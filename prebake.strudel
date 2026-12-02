@@ -273,7 +273,7 @@ function installMixer() {
 
   const overlay = box(
     'position:fixed;right:12px;bottom:12px;z-index:9999;display:flex;flex-direction:column;' +
-      'gap:6px;align-items:flex-end;pointer-events:none;font:12px/1.2 monospace;'
+      'gap:6px;align-items:flex-end;pointer-events:none;font-size:12px;line-height:1.2;font-family:var(--mx-font,monospace);'
   )
   overlay.id = 'mixer-overlay'
 
@@ -289,19 +289,21 @@ function installMixer() {
       fg: pick('--foreground', edStyle?.color || '#ddd'),
       dim: pick('--gutterForeground', '#888'),
       accent: pick('--selection', '#555'),
+      font: getComputedStyle(document.querySelector('.cm-content') || ed || document.body).fontFamily || 'monospace',
     }
   }
 
   let lastTheme = ''
   const syncTheme = () => {
     const t = readTheme()
-    const sig = t.bg + '|' + t.fg + '|' + t.dim + '|' + t.accent
+    const sig = t.bg + '|' + t.fg + '|' + t.dim + '|' + t.accent + '|' + t.font
     if (sig === lastTheme) return
     lastTheme = sig
     overlay.style.setProperty('--mx-bg', t.bg)
     overlay.style.setProperty('--mx-fg', t.fg)
     overlay.style.setProperty('--mx-dim', t.dim)
     overlay.style.setProperty('--mx-accent', t.accent)
+    overlay.style.setProperty('--mx-font', t.font)
   }
   syncTheme()
 
@@ -377,7 +379,7 @@ function installMixer() {
   }
 
   const makeKnob = (name) => {
-    const cell = box('display:flex;flex-direction:column;align-items:center;width:64px;color:var(--mx-fg);')
+    const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mx-fg);')
     cell.innerHTML =
       '<div style="font-size:10px;color:var(--mx-dim);max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
       '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
