@@ -45,7 +45,7 @@ function installMixer() {
 
   // ---------- state ----------
   // Survives re-evaluation. Bump STATE_VERSION whenever its shape changes.
-  const STATE_VERSION = 2
+  const STATE_VERSION = 3
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
@@ -71,7 +71,13 @@ function installMixer() {
     if (on) set.add(k)
     else set.delete(k)
   }
-  const stage = () => (M.staged ??= clone(M.live))
+  const stage = () =>
+    (M.staged ??= {
+      muted: new Set(M.live.muted),
+      soloed: new Set(M.live.soloed),
+      params: null, // set when a revert is queued
+      save: false,  // set when a save is queued
+    })
   const knobDef = (n) => M.knobs[n]?.def
   const liveVal = (n) => M.live.params[n] ?? knobDef(n)
   const savedVal = (n) => M.saved.params[n] ?? knobDef(n)
@@ -104,16 +110,19 @@ function installMixer() {
     unsoloAll: () => M.live.soloed.clear(),
     set(name, v) {
       M.live.params[name] = v
+      if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
     },
     nudge(name, d) {
       if (M.knobs[name]) M.live.params[name] = liveVal(name) + d
     },
     commit() {
-      // apply prepared mutes/solos
-      if (!M.staged) return
-      M.live.muted = M.staged.muted
-      M.live.soloed = M.staged.soloed
+      const s = M.staged
+      if (!s) return
       M.staged = null
+      M.live.muted = s.muted
+      M.live.soloed = s.soloed
+      if (s.params) M.live.params = s.params
+      if (s.save) M.saved = clone(M.live) // saves the state you just committed
     },
     save() {
       M.saved = clone(M.live)
@@ -123,11 +132,14 @@ function installMixer() {
       M.live = clone(M.saved)
     },
     prepareRevert() {
-      // knobs revert now, mutes/solos wait for Alt release
       const s = stage()
       s.muted = new Set(M.saved.muted)
       s.soloed = new Set(M.saved.soloed)
-      M.live.params = { ...M.saved.params }
+      s.params = { ...M.saved.params }
+      s.save = false // reverting cancels a queued save
+    },
+    prepareSave() {
+      stage().save = true
     },
     quant(q) {
       M.quant = q
@@ -219,10 +231,7 @@ function installMixer() {
     } else if (e.code === 'KeyR') {
       action = () => mixer.prepareRevert()
     } else if (e.code === 'KeyS') {
-      action = () => {
-        mixer.commit()
-        mixer.save()
-      }
+      action = () => mixer.prepareSave()
     }
     if (!action) return
     e.preventDefault()
@@ -296,7 +305,11 @@ function installMixer() {
     })
     const html =
       '<div style="color:#aaa">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued' +
-      (M.staged ? ' &nbsp; <b style="color:#fff">release Alt to apply</b>' : '') +
+      (M.staged
+        ? ' &nbsp; <b style="color:#fff">release Alt to apply' +
+          (M.staged.params ? ' (revert)' : '') +
+          (M.staged.save ? ' (save)' : '') + '</b>'
+        : '') +
       '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw">' +
       cells.join('') + '</div>'
@@ -366,14 +379,17 @@ function installMixer() {
       const el = (knobEls[name] ??= makeKnob(name))
       const live = liveVal(name)
       const saved = savedVal(name)
+      const target = M.staged?.params ? (M.staged.params[name] ?? knobDef(name)) : live
+      const pending = target !== live
       const dirty = live !== saved
       el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
-      el.ghost.style.transform = 'rotate(' + angleOf(name, saved) + 'deg)'
-      el.ghost.style.opacity = dirty ? '0.9' : '0'
-      el.dial.style.borderColor = dirty ? '#e0b030' : '#555'
+      el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
+      el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
+      el.dial.style.borderColor = dirty || pending ? '#e0b030' : '#555'
+      el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
       const v = fmt(live)
       if (el.val.textContent !== v) el.val.textContent = v
-      const w = dirty ? 'was ' + fmt(saved) : ''
+      const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
       if (el.was.textContent !== w) el.was.textContent = w
     })
   }
