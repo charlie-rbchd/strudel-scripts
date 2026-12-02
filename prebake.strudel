@@ -256,6 +256,8 @@ function installPerformanceMixer() {
       action = () => (M.prepared ? mixer.prepareSave() : mixer.save())
     } else if (e.code === 'KeyP') {
       action = () => mixer.togglePrepared()
+    } else if (e.code === 'KeyQ') {
+      action = () => mixer.quant(M.quant === 'now' ? 'cycle' : 'now')
     } else if (e.code === 'Escape') {
       action = () => (M.staged = null)
     }
