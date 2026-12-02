@@ -28,13 +28,10 @@ const flood = register('flood', (amt, pat) => {
 })
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
-// Elektron-style mixer: mute / solo / save / revert, knobs, on-screen overlay.
-// Globals exposed: mixer, knob. Everything else is private to installMixer().
-// Single-quoted strings only: Strudel's transpiler rewrites double-quoted and backtick strings.
-
+// elektron-style performance mixer
 function installMixer() {
   // ---------- lifecycle ----------
-  // Re-running this code first undoes the previous run (listeners, overlay, p hook, timers).
+  // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
   globalThis.__mixerTeardown?.()
   const cleanups = []
   globalThis.__mixerTeardown = () => cleanups.splice(0).forEach((fn) => fn())
@@ -44,7 +41,7 @@ function installMixer() {
   }
 
   // ---------- state ----------
-  // Survives re-evaluation. Bump STATE_VERSION whenever its shape changes.
+  // survives re-evaluation, bump STATE_VERSION whenever its shape changes
   const STATE_VERSION = 4
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
@@ -52,14 +49,14 @@ function installMixer() {
   if (globalThis.__mixerState?.version !== STATE_VERSION) {
     globalThis.__mixerState = {
       version: STATE_VERSION,
-      quant: 'now',      // 'now' = immediate, 'cycle' = changes land on the next cycle
-      tracks: [],        // track keys in order of appearance (Alt+1 = first)
-      knobs: {},         // name -> { def, min, max }
-      marks: {},         // key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
-      live: emptyMix(),  // what you're editing
-      saved: emptyMix(), // last Alt+S
+      quant: 'now',        // 'now' = immediate, 'cycle' = changes land on the next cycle
+      tracks: [],          // track keys in order of appearance (alt+1 = first)
+      knobs: {},           // name -> { def, min, max }
+      marks: {},           // key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+      live: emptyMix(),    // what you're editing
+      saved: emptyMix(),   // last alt+S
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
-      staged: null,      // mutes/solos prepared while Alt is held
+      staged: null,        // mutes/solos prepared while alt is held
       lastCycle: null,
     }
   }
@@ -160,9 +157,6 @@ function installMixer() {
     for (const s of [M.live, M.saved, M.applied]) delete s.params[n]
   }
 
-  // Called at the start of every evaluation. After the code has run, any knob it
-  // didn't declare is gone from the code, so drop it. This also handles the last
-  // knob being deleted, since it doesn't depend on knob() being called.
   const beginKnobGeneration = () => {
     seen = new Set()
     clearTimeout(sweepTimer)
@@ -193,8 +187,8 @@ function installMixer() {
     return { name: id, mark: null }
   }
 
-  // The code's marker only takes effect when it changes (or first appears), so
-  // your Alt toggles aren't overwritten on every re-evaluation.
+  // the code's marker only takes effect when it changes (or first appears),
+  // so alt toggles aren't overwritten on every re-evaluation.
   const applyMark = (key, mark) => {
     if ((M.marks[key] ?? null) === mark) return
     M.marks[key] = mark
@@ -220,7 +214,7 @@ function installMixer() {
     beginKnobGeneration()
   }
 
-  // The repl assigns Pattern.prototype.p at the start of each evaluation; intercept that.
+  // the repl assigns Pattern.prototype.p at the start of each evaluation, intercept it
   let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
   let wrapped = raw && wrap(raw)
   Object.defineProperty(Pattern.prototype, 'p', {
@@ -237,9 +231,9 @@ function installMixer() {
   )
 
   // ---------- keyboard ----------
-  // Alt+1..9 mute, Alt+Shift+1..9 solo, Alt+0 / Alt+Shift+0 clear all.
-  // Changes are staged and applied when Alt is released.
-  // Alt+S commits and saves, Alt+R reverts.
+  // alt+1..9 mute, alt+Shift+1..9 solo, alt+0 / alt+Shift+0 clear all
+  // changes are staged and applied when alt is released
+  // alt+s commits and saves, alt+r reverts.
   const onKeyDown = (e) => {
     if (!e.altKey) return
     const digit = /^Digit(\d)$/.exec(e.code)
@@ -263,7 +257,7 @@ function installMixer() {
     if (!e.repeat) action() // ignore key auto-repeat
   }
   const onKeyUp = (e) => {
-    if (e.key === 'Alt') mixer.commit()
+    if (e.key.toLowerCase() === 'alt') mixer.commit()
   }
   const onBlur = () => {
     M.staged = null // alt-tabbing away discards anything unapplied
@@ -291,7 +285,7 @@ function installMixer() {
     'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw;' +
       'pointer-events:auto;user-select:none;' // only the knobs take clicks
   )
-  overlay.append(trackRow, knobRow)
+  overlay.append(knobRow, trackRow)
   document.body.appendChild(overlay)
   cleanups.push(() => overlay.remove())
 
@@ -328,9 +322,9 @@ function installMixer() {
       )
     })
     const html =
-      '<div style="color:#aaa">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued' +
+      '<div style="color:#aaa;margin-bottom:6px">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.staged
-        ? ' &nbsp; <b style="color:#fff">release Alt to apply' +
+        ? ' &nbsp; <b style="color:#fff">release to apply' +
           (M.staged.params ? ' (revert)' : '') +
           (M.staged.save ? ' (save)' : '') + '</b>'
         : '') +
