@@ -1,0 +1,436 @@
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// sane defaults
+setGainCurve((x) => Math.pow(x, 2))
+
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// utility functions
+globalThis.min = Math.min
+globalThis.max = Math.max
+globalThis.constrainBetween = (low, high, x) => max(low, min(high, x))
+
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// pattern extensions
+const ratchet = register('ratchet', (pat) => pat.sometimes(ply(2)))
+
+const acidenv = register('acidenv', (x, pat) => {
+  return pat
+    .lpf(100)
+    .lpenv(x * 9)
+    .lpsustain(.2)
+    .lpdecay(.12)
+    .lpq(2)
+})
+
+const flood = register('flood', (amt, pat) => {
+  return pat
+    .room(amt * 1.1)
+    .dry(constrainBetween(0, 1, 2 + amt * -2))
+})
+
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// elektron-style mutes and states
+if (!globalThis.__mixerState) {
+  const empty = () => ({ muted: new Set(), soloed: new Set(), params: {} });
+  globalThis.__mixerState = {
+    quant: 'now', // 'cycle' = changes land on next cycle, 'now' = immediate
+    tracks: [], // string keys, in order of first appearance
+    defaults: {},
+    live: empty(),
+    saved: empty(),
+    applied: empty(),
+    lastCycle: null,
+  };
+}
+const M = globalThis.__mixerState;
+
+const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
+const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
+const isMuted = (name, v) => v.soloed.size > 0 ? !v.soloed.has(name) : v.muted.has(name)
+
+const view = (t) => {
+  if (M.quant === 'now') {
+    return M.live
+  }
+  const c = Math.floor(t.valueOf())
+  if (c !== M.lastCycle) {
+    M.lastCycle = c
+    M.applied = clone(M.live)
+  }
+  return M.applied
+}
+
+globalThis.mixer = {
+  mute(x) {
+    const n = resolve(x)
+    if (n) {
+      M.live.muted.add(n)
+    }
+  },
+  unmute(x) {
+    const n = resolve(x)
+    if (n) {
+      M.live.muted.delete(n)
+    }
+  },
+  unmuteAll() {
+    M.live.muted.clear()
+  },
+  toggleMute(x) {
+    const n = resolve(x)
+    if (n) {
+      if (M.live.muted.has(n)) {
+        M.live.muted.delete(n)
+      } else {
+        M.live.muted.add(n)
+      }
+    }
+  },
+  solo(x) {
+    const n = resolve(x)
+    if (n) {
+      M.live.soloed.add(n)
+    }
+  },
+  unsolo(x) {
+    const n = resolve(x)
+    if (n) {
+      M.live.soloed.delete(n)
+    }
+  },
+  unsoloAll(x) {
+    M.live.soloed.clear()
+  },
+  toggleSolo(x) {
+    const n = resolve(x)
+    if (n) {
+      if (M.live.soloed.has(n)) {
+        M.live.soloed.delete(n)
+      } else {
+        M.live.soloed.add(n)
+      }
+    }
+  },
+  set(name, v) {
+    M.live.params[name] = v
+  },
+  nudge(name, d) {
+    M.live.params[name] = (M.live.params[name] ?? M.defaults?.[name] ?? 0) + d
+  },
+  commit() {
+    if (!M.staged) return
+    M.live.muted = M.staged.muted
+    M.live.soloed = M.staged.soloed
+    M.staged = null
+  },
+  save() {
+    M.saved = clone(M.live)
+    M.savedSliders = Object.assign({}, sliderValues)
+  },
+  revert(prepare) {
+    if (prepare) {
+      // mutes/solos are staged until Alt is released, knobs revert immediately
+      const s = (M.staged ??= clone(M.live))
+      s.muted = new Set(M.saved.muted)
+      s.soloed = new Set(M.saved.soloed)
+      M.live.params = { ...M.saved.params }
+    } else {
+      M.staged = null
+      M.live = clone(M.saved)
+    }
+    if (M.savedSliders) Object.assign(sliderValues, M.savedSliders)
+  },
+  quant(q) {
+    M.quant = q
+  },
+  get tracks() {
+    return M.tracks
+  },
+}
+
+// keyboard shortcuts
+if (globalThis.__mixerKeyHandler) window.removeEventListener('keydown', globalThis.__mixerKeyHandler, true)
+if (globalThis.__mixerKeyUpHandler) window.removeEventListener('keyup', globalThis.__mixerKeyUpHandler, true)
+if (globalThis.__mixerBlurHandler) window.removeEventListener('blur', globalThis.__mixerBlurHandler)
+
+const toggleIn = (set, k) => {
+  if (set.has(k)) set.delete(k)
+  else set.add(k)
+}
+const stage = () => (M.staged ??= clone(M.live))
+
+globalThis.__mixerKeyHandler = (e) => {
+  if (!e.altKey) return
+  const handleEvent = (fn) => {
+    e.preventDefault()
+    e.stopPropagation()
+    if (!e.repeat) fn() // ignore key auto-repeat
+  }
+
+  const d = /^Digit([0-9])$/.exec(e.code)
+  if (d) {
+    handleEvent(() => {
+      const n = +d[1]
+      const s = stage()
+      if (n === 0) {
+        if (e.shiftKey) s.soloed.clear() // alt+shift+0: unsolo all
+        else s.muted.clear() // alt+0: unmute all
+      } else {
+        const k = resolve(n)
+        if (k) toggleIn(e.shiftKey ? s.soloed : s.muted, k)
+      }
+    })
+  } else if (e.code === 'KeyR') {
+    handleEvent(() => mixer.revert(true))
+  } else if (e.code === 'KeyS') {
+    handleEvent(() => {
+      mixer.commit() // save what you've prepared
+      mixer.save()
+    })
+  }
+}
+
+globalThis.__mixerKeyUpHandler = (e) => {
+  if (e.key === 'Alt') mixer.commit() // releasing Alt applies the prepared state
+}
+
+globalThis.__mixerBlurHandler = () => {
+  M.staged = null // alt-tabbing away discards anything unapplied
+}
+
+window.addEventListener('keydown', globalThis.__mixerKeyHandler, true)
+window.addEventListener('keyup', globalThis.__mixerKeyUpHandler, true)
+window.addEventListener('blur', globalThis.__mixerBlurHandler)
+
+// patch Pattern.p to gate the pattern based on the current mute/solo state
+const gate = (pat, key) => pat.mask(signal((t) => !isMuted(key, view(t))))
+
+const existing = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')
+let inner = existing && existing.get ? existing.get.__orig : Pattern.prototype.p
+let wrapped = null
+let anon = 0
+
+const wrap = (orig) => {
+  const w = function (id) {
+    const ignored = typeof id === 'string' && (id.startsWith('_') || id.endsWith('_'))
+    if (ignored) return orig.call(this, id)
+    const key = id === undefined || id === '$' ? '$' + anon++ : String(id)
+    if (!M.tracks.includes(key)) M.tracks.push(key)
+    return orig.call(gate(this, key), id)
+  }
+  w.__orig = orig
+  return w
+}
+
+const getter = function () { return wrapped || undefined }
+getter.__orig = inner
+
+Object.defineProperty(Pattern.prototype, 'p', {
+  configurable: true,
+  get: function () { return wrapped || undefined },
+  set: function (fn) {
+    inner = fn
+    getter.__orig = fn
+    anon = 0               // new evaluation: restart $0, $1, ...
+    M.tracks.length = 0    // and rebuild the track list
+    wrapped = wrap(fn)
+  },
+})
+if (inner) wrapped = wrap(inner)
+
+// knob programmatic interface
+M.knobRange ??= {}
+
+const dropKnob = (n) => {
+  delete M.defaults[n]
+  delete M.knobRange[n]
+  delete M.live.params[n]
+  delete M.saved.params[n]
+  delete M.applied.params[n]
+}
+
+globalThis.knob = (name, defaultValue, min, max) => {
+  // first knob() call of an evaluation starts a new generation
+  if (!M.knobBurst) {
+    M.knobBurst = true
+    M.knobSeen = new Set()
+    setTimeout(() => {
+      M.knobBurst = false
+      Object.keys(M.defaults).forEach((n) => {
+        if (!M.knobSeen.has(n)) dropKnob(n) // not declared this time: renamed or deleted
+      })
+    }, 0)
+  }
+  M.knobSeen.add(name)
+
+  M.defaults[name] = defaultValue
+  M.knobRange[name] = {
+    min: min ?? 0,
+    max: max ?? (defaultValue * 2 || 1),
+  }
+  return signal((t) => view(t).params[name] ?? defaultValue)
+}
+
+globalThis.mixer.clearKnobs = () => Object.keys(M.defaults).forEach(dropKnob)
+
+// overlay
+if (globalThis.__mixerOverlayRaf) cancelAnimationFrame(globalThis.__mixerOverlayRaf)
+document.getElementById('mixer-overlay')?.remove()
+
+const overlay = document.createElement('div')
+overlay.id = 'mixer-overlay'
+Object.assign(overlay.style, {
+  position: 'fixed',
+  right: '12px',
+  bottom: '12px',
+  zIndex: 9999,
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '6px',
+  alignItems: 'flex-end',
+  pointerEvents: 'none',
+  font: '12px/1.2 monospace',
+})
+document.body.appendChild(overlay)
+
+const trackRow = document.createElement('div')
+overlay.appendChild(trackRow)
+
+const knobRow = document.createElement('div')
+Object.assign(knobRow.style, {
+  display: 'flex',
+  gap: '8px',
+  flexWrap: 'wrap',
+  justifyContent: 'flex-end',
+  maxWidth: '80vw',
+  pointerEvents: 'auto', // knobs need clicks, the rest of the overlay still doesn't
+  userSelect: 'none',
+})
+overlay.appendChild(knobRow)
+
+const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
+const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
+
+const status = (k, s) =>
+  isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
+
+const COLORS = {
+  on:   { bg: '#1f6f3a', fg: '#d8ffe4' },
+  mute: { bg: '#7a2430', fg: '#ffd9de' },
+  solo: { bg: '#c99a00', fg: '#1a1400' },
+  off:  { bg: '#333',    fg: '#888' },
+}
+
+const cellStyle = (c, pending) =>
+  'min-width:52px;padding:4px 6px;border-radius:4px;text-align:center;' +
+  'background:' + c.bg + ';color:' + c.fg + ';' +
+  'outline:' + (pending ? '2px dashed #fff' : '2px solid transparent') + ';'
+
+let lastHtml = ''
+const ANG = 135
+const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
+const liveVal = (n) => M.live.params[n] ?? M.defaults[n]
+const savedVal = (n) => M.saved.params[n] ?? M.defaults[n]
+const angleOf = (n, v) => {
+  const r = M.knobRange[n]
+  const f = (v - r.min) / (r.max - r.min || 1)
+  return (Math.min(1, Math.max(0, f)) * 2 - 1) * ANG
+}
+
+const needle = 'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;transform-origin:1px 15px;border-radius:1px;'
+
+const makeKnob = (name) => {
+  const cell = document.createElement('div')
+  cell.style.cssText = 'display:flex;flex-direction:column;align-items:center;width:64px;color:#ddd;'
+  cell.innerHTML =
+    '<div style="font-size:10px;color:#aaa;max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
+    '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;background:#222;' +
+      'border:2px solid #555;cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
+      '<div data-r="ghost" style="' + needle + 'background:#888;opacity:0"></div>' +
+      '<div data-r="needle" style="' + needle + 'background:#fff"></div>' +
+    '</div>' +
+    '<div data-r="val" style="font-weight:bold"></div>' +
+    '<div data-r="was" style="font-size:10px;color:#e0b030;height:12px"></div>'
+
+  const ref = (k) => cell.querySelector('[data-r=' + k + ']')
+  const el = { cell: cell, dial: ref('dial'), ghost: ref('ghost'), needle: ref('needle'), val: ref('val'), was: ref('was') }
+
+  let drag = null
+  el.dial.addEventListener('pointerdown', (e) => {
+    el.dial.setPointerCapture(e.pointerId)
+    drag = { y: e.clientY, v: liveVal(name) }
+  })
+  el.dial.addEventListener('pointermove', (e) => {
+    if (!drag) return
+    const r = M.knobRange[name]
+    const span = r.max - r.min
+    const sens = e.shiftKey ? 1500 : 150 // px for the full range; hold shift for fine
+    const v = drag.v + ((drag.y - e.clientY) / sens) * span
+    mixer.set(name, Math.min(r.max, Math.max(r.min, v)))
+  })
+  const end = () => { drag = null }
+  el.dial.addEventListener('pointerup', end)
+  el.dial.addEventListener('pointercancel', end)
+  el.dial.addEventListener('dblclick', () => mixer.set(name, savedVal(name))) // snap back to saved
+
+  knobRow.appendChild(cell)
+  return el
+}
+
+const knobEls = {}
+const updateKnobs = () => {
+  Object.keys(knobEls).forEach((name) => {
+    if (!(name in M.defaults) || !M.knobRange[name]) {
+      knobEls[name].cell.remove()
+      delete knobEls[name]
+    }
+  })
+  Object.keys(M.defaults).forEach((name) => {
+    if (!M.knobRange[name]) return
+    const el = knobEls[name] || (knobEls[name] = makeKnob(name))
+    const live = liveVal(name)
+    const saved = savedVal(name)
+    const dirty = live !== saved
+    el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
+    el.ghost.style.transform = 'rotate(' + angleOf(name, saved) + 'deg)'
+    el.ghost.style.opacity = dirty ? '0.9' : '0'
+    el.dial.style.borderColor = dirty ? '#e0b030' : '#555'
+    const v = fmt(live)
+    if (el.val.textContent !== v) el.val.textContent = v
+    const w = dirty ? 'was ' + fmt(saved) : ''
+    if (el.was.textContent !== w) el.was.textContent = w
+  })
+}
+
+const draw = () => {
+  const cur = M.quant === 'now' ? M.live : M.applied
+  const cells = M.tracks.map((k, i) => {
+    const target = M.staged ?? M.live
+    const heard = status(k, cur)
+    const queued = status(k, target)
+    const pending = heard !== queued
+    const dirty =
+      target.muted.has(k) !== M.saved.muted.has(k) ||
+      target.soloed.has(k) !== M.saved.soloed.has(k)
+    return (
+      '<div style="' + cellStyle(COLORS[heard], pending) + '">' +
+        '<div style="opacity:.7">' + (i + 1) + (dirty ? ' •' : '') + '</div>' +
+        '<div style="font-weight:bold">' + esc(k) + '</div>' +
+        '<div>' + (pending ? esc(heard) + ' → ' + esc(queued) : esc(heard)) + '</div>' +
+      '</div>'
+    )
+  })
+  const html =
+    '<div style="color:#aaa">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued</div>' +
+    (M.staged ? ' &nbsp; <b style="color:#fff">release Alt to apply</b>' : '') +
+    '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw">' +
+    cells.join('') + '</div>'
+
+  if (html !== lastHtml) {
+    trackRow.innerHTML = html
+    lastHtml = html
+  }
+  updateKnobs()
+  globalThis.__mixerOverlayRaf = requestAnimationFrame(draw)
+}
+
+draw()
