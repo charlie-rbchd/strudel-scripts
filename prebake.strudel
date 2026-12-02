@@ -442,6 +442,7 @@ function installMixer() {
 
   // -- loop --
   let raf
+  let frame = 0
   const draw = () => {
     if (frame++ % 30 === 0) syncTheme() // about twice a second
     renderTracks()
