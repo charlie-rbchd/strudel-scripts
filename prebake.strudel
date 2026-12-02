@@ -25,8 +25,6 @@ const flood = register('flood', (amt, pat) => {
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
-// todo(cha): support non-prepared mute / solo changes (e.g. alt+1 toggles mute immediately, not on release)
-// todo(cha): keyboard shortcuts for knobs
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -40,7 +38,7 @@ function installPerformanceMixer() {
 
   // ---------- state ----------
   // survives re-evaluation, bump STATE_VERSION whenever its shape changes
-  const STATE_VERSION = 5
+  const STATE_VERSION = 6
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
@@ -56,6 +54,7 @@ function installPerformanceMixer() {
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
       prepared: true,      // true = alt shortcuts wait for alt release, false = apply immediately
       staged: null,        // mutes/solos prepared while alt is held
+      selected: null,      // name of the knob the keyboard controls
       lastCycle: null,
     }
   }
@@ -64,6 +63,7 @@ function installPerformanceMixer() {
   // ---------- core logic ----------
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
   const isMuted = (name, s) => (s.soloed.size > 0 ? !s.soloed.has(name) : s.muted.has(name))
+  const selectedKnob = () => (M.knobs[M.selected] ? M.selected : Object.keys(M.knobs)[0] ?? null)
   const flip = (set, k, on = !set.has(k)) => {
     if (on) set.add(k)
     else set.delete(k)
@@ -90,6 +90,21 @@ function installPerformanceMixer() {
     return M.applied
   }
 
+  const clamp01 = (x) => Math.min(1, Math.max(0, x))
+
+  // position (0..1) <-> value, per knob. curve: 'lin' | 'log'
+  const toPos = (n, v) => {
+    const { min, max, curve } = M.knobs[n]
+    if (max === min) return 0
+    if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
+    return clamp01((v - min) / (max - min))
+  }
+  const fromPos = (n, p) => {
+    const { min, max, curve } = M.knobs[n]
+    if (curve === 'log') return min * Math.pow(max / min, p)
+    return min + p * (max - min)
+  }
+
   // ---------- console API ----------
   const edit = (kind, x, on) => {
     const k = resolve(x)
@@ -110,7 +125,19 @@ function installPerformanceMixer() {
       if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
     },
     nudge(name, d) {
-      if (M.knobs[name]) M.live.params[name] = liveVal(name) + d
+      if (!M.knobs[name]) return
+      const { min, max } = M.knobs[name]
+      mixer.set(name, Math.min(max, Math.max(min, liveVal(name) + d)))
+    },
+    nudgePos(name, dp) {
+      if (!M.knobs[name]) return
+      mixer.set(name, fromPos(name, clamp01(toPos(name, liveVal(name)) + dp)))
+    },
+    selectKnob(dir) {
+      const names = Object.keys(M.knobs)
+      if (!names.length) return
+      const i = Math.max(0, names.indexOf(selectedKnob()))
+      M.selected = names[(i + dir + names.length) % names.length]
     },
     commit() {
       const s = M.staged
@@ -169,9 +196,17 @@ function installPerformanceMixer() {
   }
   cleanups.push(() => clearTimeout(sweepTimer))
 
-  globalThis.knob = (name, def, min = 0, max = def * 2 || 1) => {
+  globalThis.knob = (name, def, min = 0, max = def * 2 || 1, curve = 'lin') => {
+    if (curve !== 'lin' && curve !== 'log') {
+      console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
+      curve = 'lin'
+    }
+    if (curve === 'log' && (min <= 0 || max <= 0)) {
+      console.warn('knob ' + name + ': log curve needs min > 0, using linear')
+      curve = 'lin'
+    }
     seen.add(name)
-    M.knobs[name] = { def, min, max }
+    M.knobs[name] = { def, min, max, curve }
     return signal((t) => view(t).params[name] ?? def)
   }
   mixer.clearKnobs = () => Object.keys(M.knobs).forEach(dropKnob)
@@ -241,6 +276,8 @@ function installPerformanceMixer() {
     if (!e.altKey) return
     const digit = /^Digit(\d)$/.exec(e.code)
     let action = null
+    let repeatable = false
+    let held = 0 // consecutive auto-repeats, used for acceleration
     if (digit) {
       const n = +digit[1]
       const kind = e.shiftKey ? 'soloed' : 'muted'
@@ -260,11 +297,28 @@ function installPerformanceMixer() {
       action = () => mixer.quant(M.quant === 'now' ? 'cycle' : 'now')
     } else if (e.code === 'Escape') {
       action = () => (M.staged = null)
+    } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
+      action = () => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1)
+    } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+      repeatable = true
+      action = () => {
+        const k = selectedKnob()
+        if (!k) return
+        held = e.repeat ? held + 1 : 0
+        const accel = 1 + Math.min(held / 8, 5)
+        const step = (e.shiftKey ? 0.002 : 0.02) * accel
+        mixer.nudgePos(k, e.code === 'ArrowUp' ? step : -step)
+      }
+    } else if (e.code === 'Backspace') {
+      action = () => {
+        const k = selectedKnob()
+        if (k) mixer.set(k, savedVal(k))
+      }
     }
     if (!action) return
     e.preventDefault()
     e.stopPropagation()
-    if (!e.repeat) action() // ignore key auto-repeat
+    if (!e.repeat || repeatable) action() // only the arrows auto-repeat
   }
   const onKeyUp = (e) => {
     if (e.key.toLowerCase() === 'alt') mixer.commit()
@@ -388,11 +442,7 @@ function installPerformanceMixer() {
     'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
     'transform-origin:1px 15px;border-radius:1px;'
   const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
-  const angleOf = (n, v) => {
-    const { min, max } = M.knobs[n]
-    const f = (v - min) / (max - min || 1)
-    return (Math.min(1, Math.max(0, f)) * 2 - 1) * ANG
-  }
+  const angleOf = (n, v) => (toPos(n, v) * 2 - 1) * ANG
 
   const makeKnob = (name) => {
     const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;color:var(--mx-fg);')
@@ -414,14 +464,13 @@ function installPerformanceMixer() {
     const end = () => { drag = null }
     el.dial.addEventListener('pointerdown', (e) => {
       el.dial.setPointerCapture(e.pointerId)
-      drag = { y: e.clientY, v: liveVal(name) }
+      M.selected = name
+      drag = { y: e.clientY, p: toPos(name, liveVal(name)) }
     })
     el.dial.addEventListener('pointermove', (e) => {
       if (!drag || !M.knobs[name]) return
-      const { min, max } = M.knobs[name]
-      const sens = e.shiftKey ? 1500 : 150 // px for the full range; hold shift for fine
-      const v = drag.v + ((drag.y - e.clientY) / sens) * (max - min)
-      mixer.set(name, Math.min(max, Math.max(min, v)))
+      const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
+      mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))
     })
     el.dial.addEventListener('pointerup', end)
     el.dial.addEventListener('pointercancel', end)
@@ -446,11 +495,14 @@ function installPerformanceMixer() {
       const target = M.staged?.params ? (M.staged.params[name] ?? knobDef(name)) : live
       const pending = target !== live
       const dirty = live !== saved
+      const sel = name === selectedKnob()
       el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
       el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
       el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
       el.dial.style.borderColor = dirty || pending ? '#e0b030' : 'var(--mx-dim)'
       el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
+      el.cell.style.outline = sel ? '1px solid var(--mx-fg)' : '1px solid transparent'
+      el.cell.style.borderRadius = '4px'
       const v = fmt(live)
       if (el.val.textContent !== v) el.val.textContent = v
       const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
