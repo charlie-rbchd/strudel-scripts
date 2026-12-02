@@ -25,7 +25,6 @@ const flood = register('flood', (amt, pat) => {
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
-// todo(cha): knob multi-select or maybe just a "link" feature that makes them move together
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -39,7 +38,7 @@ function installPerformanceMixer() {
 
   // ---------- state ----------
   // survives re-evaluation, bump STATE_VERSION whenever its shape changes
-  const STATE_VERSION = 6
+  const STATE_VERSION = 7
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
@@ -49,6 +48,7 @@ function installPerformanceMixer() {
       quant: 'now',        // 'now' = immediate, 'cycle' = changes land on the next cycle
       tracks: [],          // track keys in order of appearance (alt+1 = first)
       knobs: {},           // name -> { def, min, max }
+      links: [],           // { leader, min, max, curve } declared by the last evaluation
       marks: {},           // key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // last alt+S
@@ -92,19 +92,15 @@ function installPerformanceMixer() {
   }
 
   const clamp01 = (x) => Math.min(1, Math.max(0, x))
-
-  // position (0..1) <-> value, per knob. curve: 'lin' | 'log'
-  const toPos = (n, v) => {
-    const { min, max, curve } = M.knobs[n]
+  const posIn = ({ min, max, curve }, v) => {
     if (max === min) return 0
     if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
     return clamp01((v - min) / (max - min))
   }
-  const fromPos = (n, p) => {
-    const { min, max, curve } = M.knobs[n]
-    if (curve === 'log') return min * Math.pow(max / min, p)
-    return min + p * (max - min)
-  }
+  const valIn = ({ min, max, curve }, p) =>
+    curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+  const toPos = (n, v) => posIn(M.knobs[n], v)
+  const fromPos = (n, p) => valIn(M.knobs[n], p)
 
   // ---------- console API ----------
   const edit = (kind, x, on) => {
@@ -210,7 +206,21 @@ function installPerformanceMixer() {
     M.knobs[name] = { def, min, max, curve }
     return signal((t) => view(t).params[name] ?? def)
   }
-  mixer.clearKnobs = () => Object.keys(M.knobs).forEach(dropKnob)
+
+  globalThis.knobLink = (leader, min, max, curve = 'lin') => {
+    if (curve !== 'lin' && curve !== 'log') curve = 'lin'
+    if (curve === 'log' && (min <= 0 || max <= 0)) {
+      console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
+      curve = 'lin'
+    }
+    const spec = { min, max, curve }
+    M.links.push({ leader, ...spec })
+    return signal((t) => {
+      const lead = M.knobs[leader]
+      if (!lead) return min // leader not declared (yet, or anymore)
+      return valIn(spec, posIn(lead, view(t).params[leader] ?? lead.def))
+    })
+  }
 
   // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
   const gate = (pat, key) => pat.mask(signal((t) => !isMuted(key, view(t))))
@@ -250,6 +260,7 @@ function installPerformanceMixer() {
   const onEvalStart = () => {
     anon = 0
     M.tracks.length = 0
+    M.links.length = 0
     beginKnobGeneration()
   }
 
@@ -446,9 +457,9 @@ function installPerformanceMixer() {
   const angleOf = (n, v) => (toPos(n, v) * 2 - 1) * ANG
 
   const makeKnob = (name) => {
-    const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px;color:var(--mx-fg);')
+    const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;color:var(--mx-fg);')
     cell.innerHTML =
-      '<div style="font-size:10px;color:var(--mx-dim);max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
+      '<div data-r="label" style="font-size:10px;color:var(--mx-dim);max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
       '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
         'background:' + mix('var(--mx-fg)', 8) + ';border:2px solid var(--mx-dim);' +
         'cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
@@ -459,7 +470,7 @@ function installPerformanceMixer() {
       '<div data-r="was" style="font-size:10px;color:#e0b030;height:12px"></div>'
 
     const ref = (k) => cell.querySelector('[data-r=' + k + ']')
-    const el = { cell, dial: ref('dial'), ghost: ref('ghost'), needle: ref('needle'), val: ref('val'), was: ref('was') }
+    const el = { cell, label: ref('label'), dial: ref('dial'), ghost: ref('ghost'), needle: ref('needle'), val: ref('val'), was: ref('was') }
 
     let drag = null
     const end = () => { drag = null }
@@ -508,6 +519,9 @@ function installPerformanceMixer() {
       if (el.val.textContent !== v) el.val.textContent = v
       const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
       if (el.was.textContent !== w) el.was.textContent = w
+      const n = M.links.filter((l) => l.leader === name).length
+      const label = name + (n ? ' +' + n : '')
+      if (el.label.textContent !== label) el.label.textContent = label
     })
   }
 
