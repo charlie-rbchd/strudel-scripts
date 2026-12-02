@@ -3,12 +3,6 @@
 setGainCurve((x) => Math.pow(x, 2))
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
-// utility functions
-globalThis.min = Math.min
-globalThis.max = Math.max
-globalThis.constrainBetween = (low, high, x) => max(low, min(high, x))
-
-// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // pattern extensions
 const ratchet = register('ratchet', (pat) => pat.sometimes(ply(2)))
 
@@ -20,6 +14,8 @@ const acidenv = register('acidenv', (x, pat) => {
     .lpdecay(.12)
     .lpq(2)
 })
+
+const constrainBetween = (low, high, x) => Math.max(low, Math.min(high, x))
 
 const flood = register('flood', (amt, pat) => {
   return pat
