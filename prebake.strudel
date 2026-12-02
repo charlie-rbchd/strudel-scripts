@@ -207,14 +207,15 @@ function installPerformanceMixer() {
     return signal((t) => view(t).params[name] ?? def)
   }
 
-  globalThis.knobLink = (leader, min, max, curve = 'lin') => {
+  globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
     if (curve !== 'lin' && curve !== 'log') curve = 'lin'
     if (curve === 'log' && (min <= 0 || max <= 0)) {
       console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
       curve = 'lin'
     }
     const spec = { min, max, curve }
-    M.links.push({ leader, ...spec })
+    const n = M.links.filter((l) => l.leader === leader).length + 1
+    M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
     return signal((t) => {
       const lead = M.knobs[leader]
       if (!lead) return min // leader not declared (yet, or anymore)
@@ -457,7 +458,7 @@ function installPerformanceMixer() {
   const angleOf = (n, v) => (toPos(n, v) * 2 - 1) * ANG
 
   const makeKnob = (name) => {
-    const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;color:var(--mx-fg);')
+    const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;width:64px;color:var(--mx-fg);')
     cell.innerHTML =
       '<div data-r="label" style="font-size:10px;color:var(--mx-dim);max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
       '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
@@ -492,14 +493,58 @@ function installPerformanceMixer() {
     return el
   }
 
+  const makeFollower = () => {
+    const cell = box(
+      'display:flex;flex-direction:column;align-items:center;gap:2px;padding:6px;width:64px;' +
+        'color:var(--mx-dim);opacity:.55;pointer-events:none;' // looks and acts disabled
+    )
+    cell.innerHTML =
+      '<div data-r="label" style="font-size:10px;max-width:64px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
+      '<div style="position:relative;width:36px;height:36px;border-radius:50%;box-sizing:border-box;' +
+        'border:2px dashed var(--mx-dim)">' +
+        '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-dim)"></div>' +
+      '</div>' +
+      '<div data-r="val" style="font-weight:bold"></div>' +
+      '<div style="height:12px"></div>' // matches the "was" line so rows stay aligned
+    const ref = (k) => cell.querySelector('[data-r=' + k + ']')
+    return { cell, label: ref('label'), needle: ref('needle'), val: ref('val') }
+  }
+
+  const renderFollower = (el, link) => {
+    const lead = M.knobs[link.leader]
+    const p = lead ? toPos(link.leader, liveVal(link.leader)) : 0
+    el.needle.style.transform = 'rotate(' + (p * 2 - 1) * ANG + 'deg)'
+    const label = '↳ ' + link.label
+    if (el.label.textContent !== label) el.label.textContent = label
+    const v = lead ? fmt(valIn(link, p)) : '?' // '?' = leader knob doesn't exist
+    if (el.val.textContent !== v) el.val.textContent = v
+  }
+
   const knobEls = {}
+  const followerEls = {}
+  let lastOrder = ''
   const renderKnobs = () => {
+    const byLeader = {}
+    M.links.forEach((l) => (byLeader[l.leader] ??= []).push(l))
+
+    const order = [] // [key, cell] in display order
+    const used = new Set()
+    const showFollowers = (leader) =>
+      (byLeader[leader] ?? []).forEach((l, i) => {
+        const key = 'f:' + leader + '#' + i
+        const el = (followerEls[key] ??= makeFollower())
+        renderFollower(el, l)
+        used.add(key)
+        order.push([key, el.cell])
+      })
+
     Object.keys(knobEls)
       .filter((n) => !M.knobs[n])
       .forEach((n) => {
         knobEls[n].cell.remove()
         delete knobEls[n]
       })
+
     Object.keys(M.knobs).forEach((name) => {
       const el = (knobEls[name] ??= makeKnob(name))
       const live = liveVal(name)
@@ -508,21 +553,38 @@ function installPerformanceMixer() {
       const pending = target !== live
       const dirty = live !== saved
       const sel = name === selectedKnob()
+      el.cell.style.outline = sel ? '1px solid var(--mx-fg)' : '1px solid transparent'
+      el.cell.style.borderRadius = '4px'
       el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
       el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
       el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
       el.dial.style.borderColor = dirty || pending ? '#e0b030' : 'var(--mx-dim)'
       el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-      el.cell.style.outline = sel ? '1px solid var(--mx-fg)' : '1px solid transparent'
-      el.cell.style.borderRadius = '4px'
       const v = fmt(live)
       if (el.val.textContent !== v) el.val.textContent = v
       const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
       if (el.was.textContent !== w) el.was.textContent = w
-      const n = M.links.filter((l) => l.leader === name).length
-      const label = name + (n ? ' +' + n : '')
-      if (el.label.textContent !== label) el.label.textContent = label
+      used.add('k:' + name)
+      order.push(['k:' + name, el.cell])
+      showFollowers(name)
     })
+
+    // followers whose leader knob doesn't exist: shown at the end with '?'
+    Object.keys(byLeader).filter((n) => !M.knobs[n]).forEach(showFollowers)
+
+    Object.keys(followerEls)
+      .filter((k) => !used.has(k))
+      .forEach((k) => {
+        followerEls[k].cell.remove()
+        delete followerEls[k]
+      })
+
+    // only touch the DOM order when it changed, so an active drag isn't disturbed
+    const sig = order.map((o) => o[0]).join('|')
+    if (sig !== lastOrder) {
+      order.forEach((o) => knobRow.appendChild(o[1]))
+      lastOrder = sig
+    }
   }
 
   // -- loop --
