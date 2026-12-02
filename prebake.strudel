@@ -276,6 +276,35 @@ function installMixer() {
       'gap:6px;align-items:flex-end;pointer-events:none;font:12px/1.2 monospace;'
   )
   overlay.id = 'mixer-overlay'
+
+    // ---- theme sync ----
+  const readTheme = () => {
+    const root = getComputedStyle(document.documentElement)
+    const ed = document.querySelector('.cm-editor')
+    const edStyle = ed && getComputedStyle(ed)
+    const opaque = (c) => c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'
+    const pick = (v, fallback) => root.getPropertyValue(v).trim() || fallback
+    return {
+      bg: pick('--background', opaque(edStyle?.backgroundColor) ? edStyle.backgroundColor : '#222'),
+      fg: pick('--foreground', edStyle?.color || '#ddd'),
+      dim: pick('--gutterForeground', '#888'),
+      accent: pick('--selection', '#555'),
+    }
+  }
+
+  let lastTheme = ''
+  const syncTheme = () => {
+    const t = readTheme()
+    const sig = t.bg + '|' + t.fg + '|' + t.dim + '|' + t.accent
+    if (sig === lastTheme) return
+    lastTheme = sig
+    overlay.style.setProperty('--mx-bg', t.bg)
+    overlay.style.setProperty('--mx-fg', t.fg)
+    overlay.style.setProperty('--mx-dim', t.dim)
+    overlay.style.setProperty('--mx-accent', t.accent)
+  }
+  syncTheme()
+
   const trackRow = box('')
   const knobRow = box(
     'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw;' +
@@ -286,19 +315,21 @@ function installMixer() {
   cleanups.push(() => overlay.remove())
 
   // -- track cells --
+  const mix = (hue, pct) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
   const COLORS = {
-    on: { bg: '#1f6f3a', fg: '#d8ffe4' },
-    mute: { bg: '#7a2430', fg: '#ffd9de' },
-    solo: { bg: '#c99a00', fg: '#1a1400' },
-    off: { bg: '#333', fg: '#888' }, // silent because another track is soloed
+    on:   { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },
+    mute: { bg: mix('#e74c3c', 45), fg: 'var(--mx-fg)' },
+    solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
+    off:  { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
   }
+
   const status = (k, s) =>
     isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
 
   const cellStyle = (c, pending) =>
     'min-width:52px;padding:4px 6px;border-radius:4px;text-align:center;' +
     'background:' + c.bg + ';color:' + c.fg + ';' +
-    'outline:' + (pending ? '2px dashed #fff' : '2px solid transparent') + ';'
+    'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
 
   let lastHtml = ''
   const renderTracks = () => {
@@ -318,9 +349,9 @@ function installMixer() {
       )
     })
     const html =
-      '<div style="color:#aaa;margin-bottom:6px">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued' +
+      '<div style="color:var(--mx-dim);margin-bottom:6px">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.staged
-        ? ' &nbsp; <b style="color:#fff">release to apply' +
+        ? ' &nbsp; <b style="color:var(--mx-fg)">release to apply' +
           (M.staged.params ? ' (revert)' : '') +
           (M.staged.save ? ' (save)' : '') + '</b>'
         : '') +
@@ -346,13 +377,14 @@ function installMixer() {
   }
 
   const makeKnob = (name) => {
-    const cell = box('display:flex;flex-direction:column;align-items:center;width:64px;color:#ddd;')
+    const cell = box('display:flex;flex-direction:column;align-items:center;width:64px;color:var(--mx-fg);')
     cell.innerHTML =
-      '<div style="font-size:10px;color:#aaa;max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
-      '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;background:#222;' +
-        'border:2px solid #555;cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
-        '<div data-r="ghost" style="' + NEEDLE + 'background:#888;opacity:0"></div>' +
-        '<div data-r="needle" style="' + NEEDLE + 'background:#fff"></div>' +
+      '<div style="font-size:10px;color:var(--mx-dim);max-width:64px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
+      '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
+        'background:' + mix('var(--mx-fg)', 8) + ';border:2px solid var(--mx-dim);' +
+        'cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
+        '<div data-r="ghost" style="' + NEEDLE + 'background:var(--mx-dim);opacity:0"></div>' +
+        '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-fg)"></div>' +
       '</div>' +
       '<div data-r="val" style="font-weight:bold"></div>' +
       '<div data-r="was" style="font-size:10px;color:#e0b030;height:12px"></div>'
@@ -399,7 +431,7 @@ function installMixer() {
       el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
       el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
       el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
-      el.dial.style.borderColor = dirty || pending ? '#e0b030' : '#555'
+      el.dial.style.borderColor = dirty || pending ? '#e0b030' : 'var(--mx-dim)'
       el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
       const v = fmt(live)
       if (el.val.textContent !== v) el.val.textContent = v
@@ -411,6 +443,7 @@ function installMixer() {
   // -- loop --
   let raf
   const draw = () => {
+    if (frame++ % 30 === 0) syncTheme() // about twice a second
     renderTracks()
     renderKnobs()
     raf = requestAnimationFrame(draw)
