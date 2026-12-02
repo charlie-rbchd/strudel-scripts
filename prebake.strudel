@@ -40,7 +40,7 @@ function installPerformanceMixer() {
 
   // ---------- state ----------
   // survives re-evaluation, bump STATE_VERSION whenever its shape changes
-  const STATE_VERSION = 4
+  const STATE_VERSION = 5
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
@@ -54,6 +54,7 @@ function installPerformanceMixer() {
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // last alt+S
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
+      prepared: true,      // true = alt shortcuts wait for alt release, false = apply immediately
       staged: null,        // mutes/solos prepared while alt is held
       lastCycle: null,
     }
@@ -136,6 +137,10 @@ function installPerformanceMixer() {
     },
     prepareSave() {
       stage().save = true
+    },
+    togglePrepared() {
+      M.prepared = !M.prepared
+      if (!M.prepared) mixer.commit() // leaving prepared mode applies anything still queued
     },
     quant(q) {
       M.quant = q
@@ -240,14 +245,17 @@ function installPerformanceMixer() {
       const n = +digit[1]
       const kind = e.shiftKey ? 'soloed' : 'muted'
       action = () => {
-        if (n === 0) return stage()[kind].clear()
+        const target = M.prepared ? stage() : M.live
+        if (n === 0) return target[kind].clear()
         const k = resolve(n)
-        if (k) flip(stage()[kind], k)
+        if (k) flip(target[kind], k)
       }
     } else if (e.code === 'KeyR') {
-      action = () => mixer.prepareRevert()
+      action = () => (M.prepared ? mixer.prepareRevert() : mixer.revert())
     } else if (e.code === 'KeyS') {
-      action = () => mixer.prepareSave()
+      action = () => (M.prepared ? mixer.prepareSave() : mixer.save())
+    } else if (e.code === 'KeyP') {
+      action = () => mixer.togglePrepared()
     } else if (e.code === 'Escape') {
       action = () => (M.staged = null)
     }
@@ -355,7 +363,9 @@ function installPerformanceMixer() {
       )
     })
     const html =
-      '<div style="color:var(--mx-dim);margin-bottom:6px">quant: ' + esc(M.quant) + ' &nbsp; • = unsaved &nbsp; dashed = queued' +
+      '<div style="color:var(--mx-dim);margin-bottom:6px">quant: ' + esc(M.quant) +
+        ' &nbsp; ' + (M.prepared ? 'prepared' : 'immediate') +
+        ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.staged
         ? ' &nbsp; <b style="color:var(--mx-fg)">release to apply' +
           (M.staged.params ? ' (revert)' : '') +
