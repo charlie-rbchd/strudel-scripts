@@ -26,9 +26,8 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): support non-prepared mute / solo changes (e.g. alt+1 toggles mute immediately, not on release)
-// todo(cha): escape to cancel queued changes
 // todo(cha): keyboard shortcuts for knobs
-function installMixer() {
+function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
   globalThis.__mixerTeardown?.()
@@ -231,7 +230,7 @@ function installMixer() {
 
   // ---------- keyboard ----------
   // alt+1..9 mute, alt+Shift+1..9 solo, alt+0 / alt+Shift+0 clear all
-  // changes are staged and applied when alt is released
+  // changes are staged and applied when alt is released, esc to cancel
   // alt+s commits and saves, alt+r reverts.
   const onKeyDown = (e) => {
     if (!e.altKey) return
@@ -249,6 +248,8 @@ function installMixer() {
       action = () => mixer.prepareRevert()
     } else if (e.code === 'KeyS') {
       action = () => mixer.prepareSave()
+    } else if (e.code === 'Escape') {
+      action = () => (M.staged = null)
     }
     if (!action) return
     e.preventDefault()
@@ -458,4 +459,4 @@ function installMixer() {
   draw()
 }
 
-installMixer()
+installPerformanceMixer()
