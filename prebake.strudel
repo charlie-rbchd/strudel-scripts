@@ -45,7 +45,7 @@ function installMixer() {
 
   // ---------- state ----------
   // Survives re-evaluation. Bump STATE_VERSION whenever its shape changes.
-  const STATE_VERSION = 3
+  const STATE_VERSION = 4
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
@@ -55,6 +55,7 @@ function installMixer() {
       quant: 'now',      // 'now' = immediate, 'cycle' = changes land on the next cycle
       tracks: [],        // track keys in order of appearance (Alt+1 = first)
       knobs: {},         // name -> { def, min, max }
+      marks: {},         // key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
       live: emptyMix(),  // what you're editing
       saved: emptyMix(), // last Alt+S
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
@@ -182,12 +183,35 @@ function installMixer() {
   const gate = (pat, key) => pat.mask(signal((t) => !isMuted(key, view(t))))
   let anon = 0
 
+  // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
+  // so a track called Snare: isn't mistaken for a solo)
+  const parseId = (id) => {
+    if (typeof id !== 'string') return { name: id, mark: null }
+    if (id.startsWith('_')) return { name: id.slice(1), mark: 'mute' }
+    if (id.endsWith('_')) return { name: id.slice(0, -1), mark: 'mute' }
+    if (id.startsWith('S$')) return { name: id.slice(1), mark: 'solo' }
+    return { name: id, mark: null }
+  }
+
+  // The code's marker only takes effect when it changes (or first appears), so
+  // your Alt toggles aren't overwritten on every re-evaluation.
+  const applyMark = (key, mark) => {
+    if ((M.marks[key] ?? null) === mark) return
+    M.marks[key] = mark
+    for (const s of [M.live, M.saved]) {
+      flip(s.muted, key, mark === 'mute')
+      flip(s.soloed, key, mark === 'solo')
+    }
+  }
+
   const wrap = (orig) =>
     function (id) {
-      if (typeof id === 'string' && (id.startsWith('_') || id.endsWith('_'))) return orig.call(this, id)
-      const key = id === undefined || id === '$' ? '$' + anon++ : String(id)
+      const { name, mark } = parseId(id)
+      const anonymous = name === undefined || name === '' || name === '$'
+      const key = anonymous ? '$' + anon++ : String(name)
       if (!M.tracks.includes(key)) M.tracks.push(key)
-      return orig.call(gate(this, key), id)
+      applyMark(key, mark)
+      return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
     }
 
   const onEvalStart = () => {
