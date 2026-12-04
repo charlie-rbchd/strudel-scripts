@@ -26,7 +26,6 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): make knob modifications instant by patching superdough
-// todo(cha): remove quant mode
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -40,14 +39,13 @@ function installPerformanceMixer() {
 
   // ---------- state ----------
   // survives re-evaluation, bump STATE_VERSION whenever its shape changes
-  const STATE_VERSION = 8
+  const STATE_VERSION = 9
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
   if (globalThis.__mixerState?.version !== STATE_VERSION) {
     globalThis.__mixerState = {
       version: STATE_VERSION,
-      quant: 'now',        // 'now' = immediate, 'cycle' = changes land on the next cycle
       tracks: [],          // track keys in order of appearance (alt+1 = first)
       knobs: {},           // name -> { def, min, max }
       links: [],           // { leader, min, max, curve } declared by the last evaluation
@@ -56,11 +54,9 @@ function installPerformanceMixer() {
       nextOrbit: 20,       // first auto-assigned orbit
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // last alt+S
-      applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
       prepared: true,      // true = alt shortcuts wait for alt release, false = apply immediately
       staged: null,        // mutes/solos prepared while alt is held
       selected: null,      // name of the knob the keyboard controls
-      lastCycle: null,
     }
   }
   const M = globalThis.__mixerState
@@ -69,7 +65,6 @@ function installPerformanceMixer() {
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
   const isMuted = (name, s) => (s.soloed.size > 0 ? !s.soloed.has(name) : s.muted.has(name))
   const selectedKnob = () => (M.knobs[M.selected] ? M.selected : Object.keys(M.knobs)[0] ?? null)
-  const heard = () => (M.quant === 'now' ? M.live : M.applied)
   const flip = (set, k, on = !set.has(k)) => {
     if (on) set.add(k)
     else set.delete(k)
@@ -84,18 +79,6 @@ function installPerformanceMixer() {
   const knobDef = (n) => M.knobs[n]?.def
   const liveVal = (n) => M.live.params[n] ?? knobDef(n)
   const savedVal = (n) => M.saved.params[n] ?? knobDef(n)
-
-  // the state patterns actually read at query time
-  const view = (t) => {
-    M.lastQuery = performance.now()
-    if (M.quant === 'now') return M.live
-    const c = Math.floor(t.valueOf())
-    if (c !== M.lastCycle) {
-      M.lastCycle = c
-      M.applied = clone(M.live)
-    }
-    return M.applied
-  }
 
   const clamp01 = (x) => Math.min(1, Math.max(0, x))
   const posIn = ({ min, max, curve }, v) => {
@@ -172,13 +155,6 @@ function installPerformanceMixer() {
       M.prepared = !M.prepared
       if (!M.prepared) mixer.commit() // leaving prepared mode applies anything still queued
     },
-    quant(q) {
-      M.quant = q
-      if (q === 'cycle') {
-        M.applied = clone(M.live) // live is what you were hearing in 'now' mode
-        M.lastCycle = null
-      }
-    },
     get tracks() {
       return M.tracks
     },
@@ -192,7 +168,7 @@ function installPerformanceMixer() {
 
   const dropKnob = (n) => {
     delete M.knobs[n]
-    for (const s of [M.live, M.saved, M.applied]) delete s.params[n]
+    for (const s of [M.live, M.saved]) delete s.params[n]
   }
 
   const beginKnobGeneration = () => {
@@ -215,7 +191,7 @@ function installPerformanceMixer() {
     }
     seen.add(name)
     M.knobs[name] = { def, min, max, curve }
-    return signal((t) => view(t).params[name] ?? def)
+    return signal(() => M.live.params[name] ?? def)
   }
 
   globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
@@ -227,10 +203,10 @@ function installPerformanceMixer() {
     const spec = { min, max, curve }
     const n = M.links.filter((l) => l.leader === leader).length + 1
     M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
-    return signal((t) => {
+    return signal(() => {
       const lead = M.knobs[leader]
       if (!lead) return min // leader not declared (yet, or anymore)
-      return valIn(spec, posIn(lead, view(t).params[leader] ?? lead.def))
+      return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
     })
   }
 
@@ -278,13 +254,9 @@ function installPerformanceMixer() {
       .filterHaps((h) => {
         const d = h.value?.duckorbit
         if (d === undefined) return true
-        const s = view(h.whole?.begin ?? h.part.begin)
-        return !isMuted(key, s) && !duckTargetsSilent(d, s) // muted ducker, or muted target: no ducking
+        return !isMuted(key, M.live) && !duckTargetsSilent(d, M.live) // muted ducker, or muted target: no ducking
       })
-      .mask(signal((t) => {
-        const s = view(t) // always called, so idle detection keeps working
-        return gated.has(key) || !isMuted(key, s)
-      }))
+      .mask(signal(() => gated.has(key) || !isMuted(key, M.live)))
 
   const setOrbitGain = (orbit, g) => {
     const ctrl = globalThis.getSuperdoughAudioController?.()
@@ -302,10 +274,9 @@ function installPerformanceMixer() {
   }
 
   const syncOrbits = () => {
-    const s = heard()
     users.forEach((keys, o) => {
       // an orbit is silent only when every track on it is muted
-      setOrbitGain(o, keys.size > 0 && [...keys].every((k) => isMuted(k, s)) ? 0 : 1)
+      setOrbitGain(o, keys.size > 0 && [...keys].every((k) => isMuted(k, M.live)) ? 0 : 1)
     })
     orbitsOf.forEach((orbits, key) => {
       // mask is skipped only for tracks that own all of their orbits alone
@@ -412,8 +383,6 @@ function installPerformanceMixer() {
       action = () => (M.prepared ? mixer.prepareSave() : mixer.save())
     } else if (e.code === 'Tab') {
       action = () => mixer.togglePrepared()
-    } else if (e.code === 'KeyQ') {
-      action = () => mixer.quant(M.quant === 'now' ? 'cycle' : 'now')
     } else if (e.code === 'Escape') {
       action = () => (M.staged = null)
     } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
@@ -520,21 +489,11 @@ function installPerformanceMixer() {
     'background:' + c.bg + ';color:' + c.fg + ';' +
     'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
 
-  // Nothing has queried the patterns recently: playback is stopped (or hasn't started),
-  // so there is nothing "heard" yet and nothing should show as transitioning.
-  const idle = () => !(performance.now() - (M.lastQuery ?? -Infinity) < 1000)
-
   let lastHtml = ''
   const renderTracks = () => {
-    if (M.quant === 'cycle' && idle()) {
-      M.applied = clone(M.live)
-      M.lastCycle = null // so the first query after starting re-syncs, even if it lands on the same cycle number
-    }
-
-    const heardState = M.quant === 'now' ? M.live : M.applied // what you're hearing
     const target = M.staged ?? M.live // what will be heard next
     const cells = M.tracks.map((k, i) => {
-      const heard = status(k, heardState)
+      const heard = status(k, M.live)
       const queued = status(k, target)
       const dirty =
         target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
@@ -547,8 +506,7 @@ function installPerformanceMixer() {
       )
     })
     const html =
-      '<div style="color:var(--mx-dim);margin-bottom:6px">quant: ' + esc(M.quant) +
-        ' &nbsp; mode: ' + (M.prepared ? 'prepared' : 'immediate') +
+      '<div style="color:var(--mx-dim);margin-bottom:6px">mode: ' + (M.prepared ? 'prepared' : 'immediate') +
         ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.staged
         ? ' &nbsp; <b style="color:var(--mx-fg)">release to apply' +
