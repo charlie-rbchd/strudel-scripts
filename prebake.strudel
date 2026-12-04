@@ -82,6 +82,7 @@ function installPerformanceMixer() {
 
   // the state patterns actually read at query time
   const view = (t) => {
+    M.lastQuery = performance.now()
     if (M.quant === 'now') return M.live
     const c = Math.floor(t.valueOf())
     if (c !== M.lastCycle) {
@@ -168,6 +169,10 @@ function installPerformanceMixer() {
     },
     quant(q) {
       M.quant = q
+      if (q === 'cycle') {
+        M.applied = clone(M.live) // live is what you were hearing in 'now' mode
+        M.lastCycle = null
+      }
     },
     get tracks() {
       return M.tracks
@@ -414,8 +419,17 @@ function installPerformanceMixer() {
     'background:' + c.bg + ';color:' + c.fg + ';' +
     'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
 
+  // Nothing has queried the patterns recently: playback is stopped (or hasn't started),
+  // so there is nothing "heard" yet and nothing should show as transitioning.
+  const idle = () => !(performance.now() - (M.lastQuery ?? -Infinity) < 1000)
+
   let lastHtml = ''
   const renderTracks = () => {
+    if (M.quant === 'cycle' && idle()) {
+      M.applied = clone(M.live)
+      M.lastCycle = null // so the first query after starting re-syncs, even if it lands on the same cycle number
+    }
+
     const heardState = M.quant === 'now' ? M.live : M.applied // what you're hearing
     const target = M.staged ?? M.live // what will be heard next
     const cells = M.tracks.map((k, i) => {
