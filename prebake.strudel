@@ -26,7 +26,6 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): make knob modifications instant by patching superdough
-// todo(cha): remove quant mode
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -412,8 +411,6 @@ function installPerformanceMixer() {
       action = () => (M.prepared ? mixer.prepareSave() : mixer.save())
     } else if (e.code === 'Tab') {
       action = () => mixer.togglePrepared()
-    } else if (e.code === 'KeyQ') {
-      action = () => mixer.quant(M.quant === 'now' ? 'cycle' : 'now')
     } else if (e.code === 'Escape') {
       action = () => (M.staged = null)
     } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
@@ -547,7 +544,7 @@ function installPerformanceMixer() {
       )
     })
     const html =
-      '<div style="color:var(--mx-dim);margin-bottom:6px">quant: ' + esc(M.quant) +
+      '<div style="color:var(--mx-dim);margin-bottom:6px"> ' +
         ' &nbsp; mode: ' + (M.prepared ? 'prepared' : 'immediate') +
         ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.staged
