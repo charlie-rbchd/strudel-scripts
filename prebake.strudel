@@ -25,6 +25,8 @@ const flood = register('flood', (amt, pat) => {
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
+// todo(cha): make knob modifications instant by patching superdough
+// todo(cha): remove quant mode
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -237,7 +239,7 @@ function installPerformanceMixer() {
   const orbitsOf = new Map() // track key -> orbits its events use
   const users = new Map()    // orbit -> track keys seen on it
   const gated = new Set()    // keys whose orbits are exclusively theirs and under our control
-  const applied = new Map()  // orbit -> last gain we set
+  const applied = new Map()  // orbit -> { gain: AudioParam, g: last value we set }
 
   const orbitFor = (key) => (M.orbitOf[key] ??= M.nextOrbit++)
   const forget = (key) => {
@@ -261,10 +263,24 @@ function installPerformanceMixer() {
       return v.orbit === undefined ? { ...v, orbit: o } : v
     })
 
+  // is every orbit this duck event targets currently silent?
+  const duckTargetsSilent = (duck, s) => {
+    const targets = String(duck).split(/[:,\s]+/).filter(Boolean).map(Number)
+    return targets.length > 0 && targets.every((o) => {
+      const keys = users.get(o)
+      return keys && keys.size > 0 && [...keys].every((k) => isMuted(k, s))
+    })
+  }
+
   const gate = (pat, key) =>
     tag(pat, key)
       // a muted track must not trigger sidechain ducking
-      .filterHaps((h) => !(h.value?.duckorbit !== undefined && isMuted(key, view(h.whole?.begin ?? h.part.begin))))
+      .filterHaps((h) => {
+        const d = h.value?.duckorbit
+        if (d === undefined) return true
+        const s = view(h.whole?.begin ?? h.part.begin)
+        return !isMuted(key, s) && !duckTargetsSilent(d, s) // muted ducker, or muted target: no ducking
+      })
       .mask(signal((t) => {
         const s = view(t) // always called, so idle detection keeps working
         return gated.has(key) || !isMuted(key, s)
@@ -273,10 +289,14 @@ function installPerformanceMixer() {
   const setOrbitGain = (orbit, g) => {
     const ctrl = globalThis.getSuperdoughAudioController?.()
     const gain = ctrl?.nodes?.[orbit]?.output?.gain
-    if (!gain) return false
-    if (applied.get(orbit) !== g) {
+    if (!gain) {
+      applied.delete(orbit) // node gone or not created yet
+      return false
+    }
+    const prev = applied.get(orbit)
+    if (!prev || prev.gain !== gain || prev.g !== g || (g === 0 && gain.value > 0.02)) {
       gain.setTargetAtTime(g, ctrl.audioContext.currentTime, RAMP)
-      applied.set(orbit, g)
+      applied.set(orbit, { gain, g })
     }
     return true
   }
@@ -293,14 +313,14 @@ function installPerformanceMixer() {
       if (owned) gated.add(key)
       else gated.delete(key)
     })
-    applied.forEach((g, o) => {
-      if (!users.get(o)?.size && g !== 1) setOrbitGain(o, 1) // nobody uses it any more
+    applied.forEach(({ g }, o) => {
+      if (!users.get(o)?.size && g !== 1) setOrbitGain(o, 1)
     })
   }
   const orbitTimer = setInterval(syncOrbits, 15)
   cleanups.push(() => {
     clearInterval(orbitTimer)
-    applied.forEach((g, o) => setOrbitGain(o, 1))
+    applied.forEach((_, o) => setOrbitGain(o, 1))
   })
 
   // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
