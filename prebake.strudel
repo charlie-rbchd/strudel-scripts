@@ -38,7 +38,7 @@ function installPerformanceMixer() {
 
   // ---------- state ----------
   // survives re-evaluation, bump STATE_VERSION whenever its shape changes
-  const STATE_VERSION = 7
+  const STATE_VERSION = 8
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
@@ -50,6 +50,8 @@ function installPerformanceMixer() {
       knobs: {},           // name -> { def, min, max }
       links: [],           // { leader, min, max, curve } declared by the last evaluation
       marks: {},           // key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+      orbitOf: {},         // track key -> orbit number (stable, never reused)
+      nextOrbit: 20,       // first auto-assigned orbit
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // last alt+S
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
@@ -65,6 +67,7 @@ function installPerformanceMixer() {
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
   const isMuted = (name, s) => (s.soloed.size > 0 ? !s.soloed.has(name) : s.muted.has(name))
   const selectedKnob = () => (M.knobs[M.selected] ? M.selected : Object.keys(M.knobs)[0] ?? null)
+  const heard = () => (M.quant === 'now' ? M.live : M.applied)
   const flip = (set, k, on = !set.has(k)) => {
     if (on) set.add(k)
     else set.delete(k)
@@ -183,6 +186,7 @@ function installPerformanceMixer() {
   const SWEEP_DELAY_MS = 100
   let seen = new Set()
   let sweepTimer
+  let pruneTimer // prune pass after each evaluation (orbit tracking)
 
   const dropKnob = (n) => {
     delete M.knobs[n]
@@ -228,8 +232,78 @@ function installPerformanceMixer() {
     })
   }
 
+  // ---------- per-track orbit gating ----------
+  const RAMP = 0.005
+  const orbitsOf = new Map() // track key -> orbits its events use
+  const users = new Map()    // orbit -> track keys seen on it
+  const gated = new Set()    // keys whose orbits are exclusively theirs and under our control
+  const applied = new Map()  // orbit -> last gain we set
+
+  const orbitFor = (key) => (M.orbitOf[key] ??= M.nextOrbit++)
+  const forget = (key) => {
+    orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
+    orbitsOf.delete(key)
+    gated.delete(key)
+  }
+  const note = (key, o) => {
+    if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
+    orbitsOf.get(key).add(o)
+    if (!users.has(o)) users.set(o, new Set())
+    users.get(o).add(key)
+  }
+
+  // auto-assign an orbit unless the pattern set one; record which orbits each track uses
+  const tag = (pat, key) =>
+    pat.withValue((v) => {
+      if (!v || typeof v !== 'object') return v
+      const o = v.orbit ?? orbitFor(key)
+      note(key, o)
+      return v.orbit === undefined ? { ...v, orbit: o } : v
+    })
+
+  const gate = (pat, key) =>
+    tag(pat, key)
+      // a muted track must not trigger sidechain ducking
+      .filterHaps((h) => !(h.value?.duckorbit !== undefined && isMuted(key, view(h.whole?.begin ?? h.part.begin))))
+      .mask(signal((t) => {
+        const s = view(t) // always called, so idle detection keeps working
+        return gated.has(key) || !isMuted(key, s)
+      }))
+
+  const setOrbitGain = (orbit, g) => {
+    const ctrl = globalThis.getSuperdoughAudioController?.()
+    const gain = ctrl?.nodes?.[orbit]?.output?.gain
+    if (!gain) return false
+    if (applied.get(orbit) !== g) {
+      gain.setTargetAtTime(g, ctrl.audioContext.currentTime, RAMP)
+      applied.set(orbit, g)
+    }
+    return true
+  }
+
+  const syncOrbits = () => {
+    const s = heard()
+    users.forEach((keys, o) => {
+      // an orbit is silent only when every track on it is muted
+      setOrbitGain(o, keys.size > 0 && [...keys].every((k) => isMuted(k, s)) ? 0 : 1)
+    })
+    orbitsOf.forEach((orbits, key) => {
+      // mask is skipped only for tracks that own all of their orbits alone
+      const owned = [...orbits].every((o) => users.get(o)?.size === 1 && applied.has(o))
+      if (owned) gated.add(key)
+      else gated.delete(key)
+    })
+    applied.forEach((g, o) => {
+      if (!users.get(o)?.size && g !== 1) setOrbitGain(o, 1) // nobody uses it any more
+    })
+  }
+  const orbitTimer = setInterval(syncOrbits, 15)
+  cleanups.push(() => {
+    clearInterval(orbitTimer)
+    applied.forEach((g, o) => setOrbitGain(o, 1))
+  })
+
   // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
-  const gate = (pat, key) => pat.mask(signal((t) => !isMuted(key, view(t))))
   let anon = 0
 
   // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
@@ -258,6 +332,7 @@ function installPerformanceMixer() {
       const { name, mark } = parseId(id)
       const anonymous = name === undefined || name === '' || name === '$'
       const key = anonymous ? '$' + anon++ : String(name)
+      forget(key) // rebuilt as its events are queried
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
       return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
@@ -267,8 +342,14 @@ function installPerformanceMixer() {
     anon = 0
     M.tracks.length = 0
     M.links.length = 0
+    gated.clear()
     beginKnobGeneration()
+    clearTimeout(pruneTimer)
+    pruneTimer = setTimeout(() => {
+      ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget) // deleted tracks
+    }, SWEEP_DELAY_MS)
   }
+  cleanups.push(() => clearTimeout(pruneTimer))
 
   // the repl assigns Pattern.prototype.p at the start of each evaluation, intercept it
   let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
