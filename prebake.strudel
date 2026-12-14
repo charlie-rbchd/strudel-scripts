@@ -56,7 +56,7 @@ function installPerformanceMixer() {
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // last alt+S
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
-      prepared: true,      // true = alt shortcuts wait for alt release, false = apply immediately
+      prepared: false,     // true = alt shortcuts wait for alt release, false = apply immediately
       staged: null,        // mutes/solos prepared while alt is held
       selected: null,      // name of the knob the keyboard controls
       lastCycle: null,
