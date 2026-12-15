@@ -26,6 +26,7 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): make knob modifications instant by patching superdough
+// todo(cha): start all tracks even if they are muted so that unmuting is instant
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -50,7 +51,8 @@ function installPerformanceMixer() {
       tracks: [],          // track keys in order of appearance (alt+1 = first)
       knobs: {},           // name -> { def, min, max }
       links: [],           // { leader, min, max, curve } declared by the last evaluation
-      marks: {},           // key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+      marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+      hold: {},            // track key -> 'mute' | 'open', momentary override while a key is held
       orbitOf: {},         // track key -> orbit number (stable, never reused)
       nextOrbit: 20,       // first auto-assigned orbit
       live: emptyMix(),    // what you're editing
@@ -66,7 +68,8 @@ function installPerformanceMixer() {
 
   // ---------- core logic ----------
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
-  const isMuted = (name, s) => (s.soloed.size > 0 ? !s.soloed.has(name) : s.muted.has(name))
+  const isMuted = (name, s) =>
+    M.hold[name] ? M.hold[name] === 'mute' : s.soloed.size > 0 ? !s.soloed.has(name) : s.muted.has(name)
   const selectedKnob = () => (M.knobs[M.selected] ? M.selected : Object.keys(M.knobs)[0] ?? null)
   const heard = () => (M.quant === 'now' ? M.live : M.applied)
   const flip = (set, k, on = !set.has(k)) => {
@@ -411,13 +414,35 @@ function installPerformanceMixer() {
   // alt+1..9 mute, alt+Shift+1..9 solo, alt+0 / alt+Shift+0 clear all
   // changes are staged and applied when alt is released, esc to cancel
   // alt+s commits and saves, alt+r reverts.
+  let faderHeld = false
+  const holds = new Map() // key code -> track keys it holds
+
+  const pressHold = (code, keys, force) => {
+    const s = heard()
+    const mine = []
+    keys.forEach((k) => {
+      if (M.hold[k]) return // already held by another key
+      M.hold[k] = force ?? (isMuted(k, s) ? 'open' : 'mute')
+      mine.push(k)
+    })
+    holds.set(code, mine)
+  }
+  const releaseHold = (code) => {
+    holds.get(code)?.forEach((k) => delete M.hold[k])
+    holds.delete(code)
+  }
+  const releaseAll = () => [...holds.keys()].forEach(releaseHold)
+
   const onKeyDown = (e) => {
     if (!e.altKey) return
     const digit = /^Digit(\d)$/.exec(e.code)
     let action = null
     let repeatable = false
     let held = 0 // consecutive auto-repeats, used for acceleration
-    if (digit) {
+    if (digit && faderHeld) {
+      const k = resolve(+digit[1])
+      action = () => k && pressHold(e.code, [k])
+    } else if (digit) {
       const n = +digit[1]
       const kind = e.shiftKey ? 'soloed' : 'muted'
       action = () => {
@@ -426,6 +451,8 @@ function installPerformanceMixer() {
         const k = resolve(n)
         if (k) flip(target[kind], k)
       }
+    } else if (e.code === 'KeyZ') {
+      action = () => { faderHeld = true }
     } else if (e.code === 'KeyR') {
       action = () => (M.prepared ? mixer.prepareRevert() : mixer.revert())
     } else if (e.code === 'KeyS') {
@@ -453,6 +480,7 @@ function installPerformanceMixer() {
       }
     } else if (e.code === 'Period') {
       action = () => {
+        if (faderHeld) return pressHold(e.code, M.tracks, 'mute')
         const t = M.prepared ? stage() : M.live
         t.soloed.clear()
         M.tracks.forEach((k) => t.muted.add(k))
@@ -464,10 +492,20 @@ function installPerformanceMixer() {
     if (!e.repeat || repeatable) action() // only the arrows auto-repeat
   }
   const onKeyUp = (e) => {
-    if (e.key.toLowerCase() === 'alt') mixer.commit()
+    releaseHold(e.code)
+    if (e.code === 'KeyZ') {
+      faderHeld = false
+      releaseAll() // letting go of Z lets go of everything
+    }
+    if (e.key === 'Alt') {
+      releaseAll()
+      mixer.commit()
+    }
   }
   const onBlur = () => {
-    M.staged = null // alt-tabbing away discards anything unapplied
+    faderHeld = false
+    releaseAll()
+    M.staged = null
   }
   listen('keydown', onKeyDown, true)
   listen('keyup', onKeyUp, true)
@@ -537,6 +575,7 @@ function installPerformanceMixer() {
   }
 
   const status = (k, s) =>
+    M.hold[k] ? (M.hold[k] === 'mute' ? 'mute' : 'on') :
     isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
 
   const cellStyle = (c, pending) =>
