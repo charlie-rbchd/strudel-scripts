@@ -26,7 +26,6 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): make knob modifications instant by patching superdough
-// todo(cha): start all tracks even if they are muted so that unmuting is instant
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -269,25 +268,25 @@ function installPerformanceMixer() {
 
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
 
+  // true once every orbit this track uses has its gates in place
+  const covered = (key) => {
+    const os = orbitsOf.get(key)
+    return !!os && os.size > 0 && [...os].every(dryReady)
+  }
+
   const gate = (pat, key) =>
-    tag(pat, key)
-      // a muted ducker keeps playing but stops ducking; muted targets still duck, since their tail is audible
-      .withHap((h) => {
-        const v = h.value
-        if (!v || typeof v !== 'object' || v.duckorbit === undefined) return h
-        const s = view(h.whole?.begin ?? h.part.begin)
-        if (!isMuted(key, s)) return h
-        const rest = { ...v }
-        DUCK_KEYS.forEach((d) => delete rest[d])
-        return h.withValue(() => rest)
-      })
-      // blocks new events while muted; sounding notes are handled by the gates below
-      .mask(signal((t) => {
-        const s = view(t) // always called, so idle detection keeps working
-        const os = orbitsOf.get(key)
-        const covered = !!os && os.size > 0 && [...os].every(dryReady)
-        return covered || !isMuted(key, s) // gates handle muting once they exist
-      }))
+    tag(pat, key).withHap((h) => {
+      const v = h.value
+      if (!v || typeof v !== 'object') return h
+      const s = view(h.whole?.begin ?? h.part.begin)
+      if (!isMuted(key, s)) return h
+      const rest = { ...v }
+      // a muted ducker keeps playing but stops ducking
+      if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
+      // no gates yet: let the event through silently so the orbit gets created
+      if (!covered(key)) rest.gain = 0
+      return h.withValue(() => rest)
+    })
 
   // destination node -> { orbit, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
   const gates = new Map()
@@ -298,7 +297,11 @@ function installPerformanceMixer() {
     if (!ctrl) return
     for (const [o, n] of Object.entries(ctrl.nodes)) {
       for (const [node, dry] of [[n.summingNode, true], [n.reverbNode, false], [n.delayNode, false]]) {
-        if (node && !gates.has(node)) gates.set(node, { orbit: +o, dry, gate: null, g: 1 })
+        if (node && !gates.has(node)) {
+          const g = node.context.createGain()
+          nativeConnect.call(g, node)
+          gates.set(node, { orbit: +o, dry, gate: g, g: 1 })
+        }
       }
     }
   }
@@ -310,10 +313,6 @@ function installPerformanceMixer() {
   AudioNode.prototype.connect = function (dest, ...rest) {
     const e = gates.get(dest)
     if (!e) return nativeConnect.call(this, dest, ...rest)
-    if (!e.gate) {
-      e.gate = dest.context.createGain()
-      nativeConnect.call(e.gate, dest)
-    }
     nativeConnect.call(this, e.gate, ...rest)
     return dest
   }
