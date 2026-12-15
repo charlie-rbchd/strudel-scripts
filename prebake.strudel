@@ -117,6 +117,10 @@ function installPerformanceMixer() {
     mute: (x) => edit('muted', x, true),
     unmute: (x) => edit('muted', x, false),
     toggleMute: (x) => edit('muted', x),
+    muteAll() {
+      M.live.soloed.clear()
+      M.tracks.forEach((k) => M.live.muted.add(k))
+    },
     unmuteAll: () => M.live.muted.clear(),
     solo: (x) => edit('soloed', x, true),
     unsolo: (x) => edit('soloed', x, false),
@@ -446,6 +450,12 @@ function installPerformanceMixer() {
       action = () => {
         const k = selectedKnob()
         if (k) mixer.set(k, savedVal(k))
+      }
+    } else if (e.code === 'Period') {
+      action = () => {
+        const t = M.prepared ? stage() : M.live
+        t.soloed.clear()
+        M.tracks.forEach((k) => t.muted.add(k))
       }
     }
     if (!action) return
