@@ -233,18 +233,16 @@ function installPerformanceMixer() {
     })
   }
 
-  // ---------- per-track orbit gating ----------
-  const RAMP = 0.005
+  // ---------- per-track orbits + dry/send gating ----------
+  const RAMP = 0.005      // seconds, time constant for mute fades
+  const SOLO_RAMP = 0.03  // softer fade while a solo is active
   const orbitsOf = new Map() // track key -> orbits its events use
   const users = new Map()    // orbit -> track keys seen on it
-  const gated = new Set()    // keys whose orbits are exclusively theirs and under our control
-  const applied = new Map()  // orbit -> { gain: AudioParam, g: last value we set }
 
   const orbitFor = (key) => (M.orbitOf[key] ??= M.nextOrbit++)
   const forget = (key) => {
     orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
     orbitsOf.delete(key)
-    gated.delete(key)
   }
   const note = (key, o) => {
     if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
@@ -262,70 +260,84 @@ function installPerformanceMixer() {
       return v.orbit === undefined ? { ...v, orbit: o } : v
     })
 
-  // is every orbit this duck event targets currently silent?
-  const duckTargetsSilent = (duck, s) => {
-    const targets = String(duck).split(/[:,\s]+/).filter(Boolean).map(Number)
-    return targets.length > 0 && targets.every((o) => {
-      const keys = users.get(o)
-      return keys && keys.size > 0 && [...keys].every((k) => isMuted(k, s))
-    })
-  }
-
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
 
   const gate = (pat, key) =>
     tag(pat, key)
-      // a muted ducker, or a ducker whose targets are all silent, keeps playing but stops ducking
+      // a muted ducker keeps playing but stops ducking; muted targets still duck, since their tail is audible
       .withHap((h) => {
         const v = h.value
         if (!v || typeof v !== 'object' || v.duckorbit === undefined) return h
         const s = view(h.whole?.begin ?? h.part.begin)
-        const noDuck = isMuted(key, s) || duckTargetsSilent(v.duckorbit, s)
-        if (!noDuck) return h
+        if (!isMuted(key, s)) return h
         const rest = { ...v }
         DUCK_KEYS.forEach((d) => delete rest[d])
         return h.withValue(() => rest)
       })
+      // blocks new events while muted; sounding notes are handled by the gates below
       .mask(signal((t) => {
-        const s = view(t)
-        return gated.has(key) || !isMuted(key, s)
+        const s = view(t) // always called, so idle detection keeps working
+        const os = orbitsOf.get(key)
+        const covered = !!os && os.size > 0 && [...os].every(dryReady)
+        return covered || !isMuted(key, s) // gates handle muting once they exist
       }))
 
-  const setOrbitGain = (orbit, g) => {
+  // destination node -> { orbit, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
+  const gates = new Map()
+  const nativeConnect = AudioNode.prototype.connect
+
+  const refreshGates = () => {
     const ctrl = globalThis.getSuperdoughAudioController?.()
-    const gain = ctrl?.nodes?.[orbit]?.output?.gain
-    if (!gain) {
-      applied.delete(orbit) // node gone or not created yet
-      return false
+    if (!ctrl) return
+    for (const [o, n] of Object.entries(ctrl.nodes)) {
+      for (const [node, dry] of [[n.summingNode, true], [n.reverbNode, false], [n.delayNode, false]]) {
+        if (node && !gates.has(node)) gates.set(node, { orbit: +o, dry, gate: null, g: 1 })
+      }
     }
-    const prev = applied.get(orbit)
-    if (!prev || prev.gain !== gain || prev.g !== g || (g === 0 && gain.value > 0.02)) {
-      gain.setTargetAtTime(g, ctrl.audioContext.currentTime, RAMP)
-      applied.set(orbit, { gain, g })
+  }
+
+  // true once an orbit's dry gate exists, so its gain alone can silence the track
+  const dryReady = (o) => [...gates.values()].some((e) => e.orbit === o && e.dry && e.gate)
+
+  // reroute note -> orbit node connections through our own gain
+  AudioNode.prototype.connect = function (dest, ...rest) {
+    const e = gates.get(dest)
+    if (!e) return nativeConnect.call(this, dest, ...rest)
+    if (!e.gate) {
+      e.gate = dest.context.createGain()
+      nativeConnect.call(e.gate, dest)
     }
-    return true
+    nativeConnect.call(this, e.gate, ...rest)
+    return dest
   }
 
   const syncOrbits = () => {
+    refreshGates()
+    const ctrl = globalThis.getSuperdoughAudioController?.()
     const s = heard()
-    users.forEach((keys, o) => {
+    const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP
+    gates.forEach((e, node) => {
+      const live = ctrl?.nodes?.[e.orbit]
+      if (!live || (live.summingNode !== node && live.reverbNode !== node && live.delayNode !== node)) {
+        return gates.delete(node) // orbit was rebuilt
+      }
+      if (!e.gate) return
       // an orbit is silent only when every track on it is muted
-      setOrbitGain(o, keys.size > 0 && [...keys].every((k) => isMuted(k, s)) ? 0 : 1)
-    })
-    orbitsOf.forEach((orbits, key) => {
-      // mask is skipped only for tracks that own all of their orbits alone
-      const owned = [...orbits].every((o) => users.get(o)?.size === 1 && applied.has(o))
-      if (owned) gated.add(key)
-      else gated.delete(key)
-    })
-    applied.forEach(({ g }, o) => {
-      if (!users.get(o)?.size && g !== 1) setOrbitGain(o, 1)
+      const keys = users.get(e.orbit)
+      const silent = !!keys && keys.size > 0 && [...keys].every((k) => isMuted(k, s))
+      const g = silent ? 0 : 1
+      if (e.g !== g) {
+        e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc)
+        e.g = g
+      }
     })
   }
   const orbitTimer = setInterval(syncOrbits, 15)
   cleanups.push(() => {
     clearInterval(orbitTimer)
-    applied.forEach((_, o) => setOrbitGain(o, 1))
+    AudioNode.prototype.connect = nativeConnect
+    gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))
+    gates.clear()
   })
 
   // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
@@ -367,7 +379,6 @@ function installPerformanceMixer() {
     anon = 0
     M.tracks.length = 0
     M.links.length = 0
-    gated.clear()
     beginKnobGeneration()
     clearTimeout(pruneTimer)
     pruneTimer = setTimeout(() => {
