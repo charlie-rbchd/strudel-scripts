@@ -271,17 +271,23 @@ function installPerformanceMixer() {
     })
   }
 
+  const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
+
   const gate = (pat, key) =>
     tag(pat, key)
-      // a muted track must not trigger sidechain ducking
-      .filterHaps((h) => {
-        const d = h.value?.duckorbit
-        if (d === undefined) return true
+      // a muted ducker, or a ducker whose targets are all silent, keeps playing but stops ducking
+      .withHap((h) => {
+        const v = h.value
+        if (!v || typeof v !== 'object' || v.duckorbit === undefined) return h
         const s = view(h.whole?.begin ?? h.part.begin)
-        return !isMuted(key, s) && !duckTargetsSilent(d, s) // muted ducker, or muted target: no ducking
+        const noDuck = isMuted(key, s) || duckTargetsSilent(v.duckorbit, s)
+        if (!noDuck) return h
+        const rest = { ...v }
+        DUCK_KEYS.forEach((d) => delete rest[d])
+        return h.withValue(() => rest)
       })
       .mask(signal((t) => {
-        const s = view(t) // always called, so idle detection keeps working
+        const s = view(t)
         return gated.has(key) || !isMuted(key, s)
       }))
 
