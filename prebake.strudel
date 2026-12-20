@@ -31,9 +31,13 @@ const flood = register('flood', (amt, pat) => {
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
-  globalThis.__mixerTeardown?.()
+  let reinstalling = false
+  globalThis.__mixerTeardown?.(true) // true = this is a re-install, keep the audio graph as it is
   const cleanups = []
-  globalThis.__mixerTeardown = () => cleanups.splice(0).forEach((fn) => fn())
+  globalThis.__mixerTeardown = (reinstall) => {
+    reinstalling = !!reinstall
+    cleanups.splice(0).forEach((fn) => fn())
+  }
   const listen = (type, fn, capture) => {
     window.addEventListener(type, fn, capture)
     cleanups.push(() => window.removeEventListener(type, fn, capture))
@@ -66,6 +70,7 @@ function installPerformanceMixer() {
     }
   }
   const M = globalThis.__mixerState
+  M.hold = {} // holds belong to key handlers of the previous install
   M.freeOrbits ??= [] // auto orbits released by deleted tracks, reused before allocating new ones
   M.prev ??= null // snapshot taken just before the last revert or restore
   M.scenes ??= {} // slot -> snapshot, the current bank (mirrored in localStorage)
@@ -182,6 +187,27 @@ function installPerformanceMixer() {
 
   syncBank()
   pruneBanks()
+
+  // ---------- prefs ----------
+  const PREFS_KEY = 'mixer-prefs'
+  const savePrefs = () => {
+    try {
+      localStorage.setItem(
+        PREFS_KEY,
+        JSON.stringify({ quant: M.quant, prepared: M.prepared, fillQuant: M.fillQuant, fillSteps: M.fillSteps })
+      )
+    } catch (e) {}
+  }
+  if (!M.prefsLoaded) {
+    M.prefsLoaded = true
+    try {
+      const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
+      if (p.quant) M.quant = p.quant
+      if (typeof p.prepared === 'boolean') M.prepared = p.prepared
+      if (p.fillQuant) M.fillQuant = p.fillQuant
+      if (p.fillSteps) M.fillSteps = p.fillSteps
+    } catch (e) {}
+  }
 
   // ---------- console API ----------
   const edit = (kind, x, on) => {
@@ -308,6 +334,7 @@ function installPerformanceMixer() {
     togglePrepared() {
       M.prepared = !M.prepared
       if (!M.prepared) mixer.commit() // leaving prepared mode applies anything still queued
+      savePrefs()
     },
     quant(q) {
       M.quant = q
@@ -315,13 +342,16 @@ function installPerformanceMixer() {
         M.applied = clone(M.live) // live is what you were hearing in 'now' mode
         M.lastCycle = null
       }
+      savePrefs()
     },
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
       if (steps > 0) M.fillSteps = steps
+      savePrefs()
     },
     toggleFillQuant() {
       M.fillQuant = M.fillQuant === 'cycle' ? 'step' : 'cycle'
+      savePrefs()
     },
     diag() {
       const ctrl = globalThis.getSuperdoughAudioController?.()
@@ -344,6 +374,14 @@ function installPerformanceMixer() {
         underrunSeconds: ctx?.playoutStats?.fallbackFramesDuration,
         connectPatched: AudioNode.prototype.connect !== nativeConnect,
       }
+    },
+    hardReset() {
+      globalThis.__mixerTeardown?.() // a real teardown: opens all gates
+      ;['__mixerOrbitsOf', '__mixerUsers', '__mixerGates', '__mixerFillSeen', '__mixerFillState', '__mixerKeys']
+        .forEach((k) => delete globalThis[k])
+      M.hold = {}
+      M.staged = null
+      console.log('mixer reset: re-evaluate the pattern, then the prebake')
     },
     get tracks() {
       return M.tracks
@@ -404,18 +442,20 @@ function installPerformanceMixer() {
   M.fillQuant ??= 'cycle' // 'cycle' | 'step'
   M.fillSteps ??= 16      // slots per cycle in step mode
 
-  const fillTracks = new Set() // tracks picked with alt+f + digit
-  const fillCodes = new Map()  // digit key code -> track it picked
-  let fillPicked = false
+  const KS = (globalThis.__mixerKeys ??= { down: new Set(), fillTracks: new Set(), fillCodes: new Map(), picked: false })
+  const down = KS.down
+  const fillTracks = KS.fillTracks
+  const fillCodes = KS.fillCodes
   const clearFill = () => {
     fillTracks.clear()
     fillCodes.clear()
-    fillPicked = false
+    KS.picked = false
   }
-  const wantsFill = (k) => down.has('KeyF') && (!fillPicked || fillTracks.has(k))
+  const wantsFill = (k) => down.has('KeyF') && (!KS.picked || fillTracks.has(k))
 
-  const fillSeen = new Set()  // tracks whose patterns carry fill events
-  const fillState = new Map() // track -> { last slot, hist: slot -> on, t }
+  const fillSeen = (globalThis.__mixerFillSeen ??= new Set())  // tracks that declare a fill
+  const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
+  let fillPending = false // .fill() was called since the last .p()
   const FILL_HISTORY = 64
 
   // The fill state is decided once per slot, the first time the scheduler queries it,
@@ -469,26 +509,30 @@ function installPerformanceMixer() {
     cleanups.push(() => (prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]))
   }
   defineMethod('fill', function (alt) {
+    fillPending = true
     return stack(mark(this, 'main'), mark(alt, 'alt'))
   })
   defineMethod('fillAdd', function (extra) {
+    fillPending = true
     return stack(this, mark(extra, 'alt'))
   })
 
-  const FILL_LABEL = { idle: 'fill', 'wait-on': '… fill', on: '<b>FILL</b>', 'wait-off': 'FILL …' }
   const fillLabel = (k) => {
     if (!fillSeen.has(k)) return '&nbsp;'
     const st = fillState.get(k)
     const on = !!st && st.last !== null && performance.now() - st.t < 1000 && !!st.hist.get(st.last)
     const want = wantsFill(k)
-    return FILL_LABEL[want ? (on ? 'on' : 'wait-on') : on ? 'wait-off' : 'idle']
+    if (want && on) return '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>'
+    if (want) return '<span style="color:#e0b030">… fill</span>'
+    if (on) return '<span style="color:#e0b030">FILL …</span>'
+    return '<span style="opacity:.6">fill</span>'
   }
 
   // ---------- per-track orbits + dry/send gating ----------
   const RAMP = 0.005      // seconds, time constant for mute fades
   const SOLO_RAMP = 0.03  // softer fade while a solo is active
-  const orbitsOf = new Map() // track key -> orbits its events use
-  const users = new Map()    // orbit -> track keys seen on it
+  const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
+  const users = (globalThis.__mixerUsers ??= new Map())       // orbit -> track keys seen on it
 
   // lowest free number first, so the pool stays compact
   const orbitFor = (key) =>
@@ -601,10 +645,11 @@ function installPerformanceMixer() {
   cleanups.push(() => {
     clearInterval(orbitTimer)
     AudioNode.prototype.connect = nativeConnect
-    gates.forEach((e) => {
-      e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime)
-      e.g = 1
-    })
+    if (!reinstalling) {
+      // a real teardown: leave nothing muted, and forget the gate nodes
+      gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))
+      gates.clear()
+    }
   })
 
   // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
@@ -638,6 +683,10 @@ function installPerformanceMixer() {
       const key = anonymous ? '$' + anon++ : String(name)
       forget(key) // rebuilt as its events are queried
       fillSeen.delete(key)
+      if (fillPending) {
+        fillSeen.add(key) // the badge shows from evaluation on, no query needed
+        fillPending = false
+      }
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
       return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
@@ -647,12 +696,15 @@ function installPerformanceMixer() {
     anon = 0
     M.tracks.length = 0
     M.links.length = 0
+    fillSeen.clear() // rebuilt by the wrap calls of this evaluation
+    fillPending = false
     beginKnobGeneration()
     clearTimeout(pruneTimer)
     pruneTimer = setTimeout(() => {
       // activePattern is only updated once the evaluation has run, so read it here
       syncBank()
       if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
+      fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
       ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit)
     }, SWEEP_DELAY_MS)
@@ -681,8 +733,7 @@ function installPerformanceMixer() {
   // alt+s commits and saves, alt+r reverts, alt+shift+r restores.
   // hold alt+q + digit: recall scene, hold alt+shift+q + digit: store scene
   // hold alt+z + digit: momentary fader mute
-    let held = 0 // consecutive auto-repeats of an arrow key, used for acceleration
-  const down = new Set() // 'KeyZ' (fader) and 'KeyQ' (scenes) while held with alt
+  let held = 0 // consecutive auto-repeats of an arrow key, used for acceleration
   let shiftNow = false // follows the shift key, so the overlay can show recall vs store live
   const sceneMode = () => (down.has('KeyQ') ? (shiftNow ? 'store' : 'recall') : null)
   const holds = new Map() // key code -> track keys it holds
@@ -737,7 +788,7 @@ function installPerformanceMixer() {
       const k = resolve(+digit[1])
       action = () => {
         if (!k) return
-        fillPicked = true
+        KS.picked = true
         fillTracks.add(k)
         fillCodes.set(e.code, k)
       }
