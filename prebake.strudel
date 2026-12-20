@@ -56,7 +56,7 @@ function installPerformanceMixer() {
       orbitOf: {},         // track key -> orbit number (stable, never reused)
       nextOrbit: 20,       // first auto-assigned orbit
       live: emptyMix(),    // what you're editing
-      saved: emptyMix(),   // last alt+S
+      saved: emptyMix(),   // mirror of the active scene
       applied: emptyMix(), // live as of the current cycle (only used when quant = 'cycle')
       prepared: false,     // true = alt shortcuts wait for alt release, false = apply immediately
       staged: null,        // mutes/solos prepared while alt is held
@@ -67,6 +67,9 @@ function installPerformanceMixer() {
   const M = globalThis.__mixerState
   M.freeOrbits ??= [] // auto orbits released by deleted tracks, reused before allocating new ones
   M.prev ??= null // snapshot taken just before the last revert or restore
+  M.scenes ??= {} // slot -> snapshot, the current bank (mirrored in localStorage)
+  M.scene ??= 1 // active slot
+  M.bankId ??= null // pattern id the loaded bank belongs to
 
   // ---------- core logic ----------
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
@@ -82,9 +85,10 @@ function installPerformanceMixer() {
     (M.staged ??= {
       muted: new Set(M.live.muted),
       soloed: new Set(M.live.soloed),
-      params: null, // set when a revert is queued
-      save: false,  // set when a save is queued
+      params: null,   // set when a revert, restore or scene recall is queued
+      save: false,    // set when a save is queued
       restore: false, // set when a restore is queued
+      scene: null,    // set when a scene recall is queued
     })
   const knobDef = (n) => M.knobs[n]?.def
   const liveVal = (n) => M.live.params[n] ?? knobDef(n)
@@ -112,6 +116,71 @@ function installPerformanceMixer() {
     curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
   const toPos = (n, v) => posIn(M.knobs[n], v)
   const fromPos = (n, p) => valIn(M.knobs[n], p)
+
+  // ---------- scenes ----------
+  // One bank of scenes per pattern, keyed by the repl's active pattern id.
+  // Snapshots are plain JSON (arrays instead of Sets) so they can go into localStorage.
+  const SCENES_KEY = 'mixer-scenes'
+  const toSnap = (s) => ({ muted: [...s.muted], soloed: [...s.soloed], params: { ...s.params } })
+  const fromSnap = (sn) => ({ muted: new Set(sn.muted), soloed: new Set(sn.soloed), params: { ...sn.params } })
+
+  const readBanks = () => {
+    try {
+      return JSON.parse(localStorage.getItem(SCENES_KEY) || '{}') || {}
+    } catch (e) {
+      return {}
+    }
+  }
+  const writeBanks = (banks) => {
+    try {
+      localStorage.setItem(SCENES_KEY, JSON.stringify(banks))
+    } catch (e) {
+      console.warn('mixer: could not save scenes', e)
+    }
+  }
+  const currentBankId = () => sessionStorage.getItem('activePattern') || 'default'
+
+  const persistScenes = () => {
+    const banks = readBanks()
+    banks[M.bankId ?? 'default'] = M.scenes
+    writeBanks(banks)
+  }
+
+  // load the bank of the pattern that is active now (no-op if it is already loaded)
+  const syncBank = () => {
+    const id = currentBankId()
+    if (id === M.bankId) return
+    const first = M.bankId === null
+    M.bankId = id
+    M.scenes = readBanks()[id] ?? {}
+    M.scene = 1
+    if (!first) M.prev = null // the previous snapshot belonged to the other pattern
+    if (M.scenes[1]) M.saved = fromSnap(M.scenes[1])
+    else if (!first) M.saved = emptyMix()
+  }
+
+  // banks of patterns that were deleted in the repl are removed
+  const pruneBanks = () => {
+    let up
+    try {
+      up = JSON.parse(localStorage.getItem('strudel-settingsuserPatterns') || 'null')
+    } catch (e) {
+      return
+    }
+    if (!up || typeof up !== 'object' || !Object.keys(up).length) return
+    const banks = readBanks()
+    let changed = false
+    Object.keys(banks).forEach((id) => {
+      if (id !== 'default' && id !== M.bankId && !(id in up)) {
+        delete banks[id]
+        changed = true
+      }
+    })
+    if (changed) writeBanks(banks)
+  }
+
+  syncBank()
+  pruneBanks()
 
   // ---------- console API ----------
   const edit = (kind, x, on) => {
@@ -159,11 +228,18 @@ function installPerformanceMixer() {
       M.live.muted = s.muted
       M.live.soloed = s.soloed
       if (s.params) M.live.params = s.params
-      if (s.params || s.restore) M.prev = before // saved is never touched by a revert
-      if (s.save) M.saved = clone(M.live)
+      if (s.params || s.restore) M.prev = before // a revert, restore or recall can be undone
+      if (s.scene) {
+        // the scene itself is the baseline, not the live state with extra toggles on top
+        M.scene = s.scene
+        M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
+      }
+      if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
     },
     save() {
       M.saved = clone(M.live)
+      M.scenes[M.scene] = toSnap(M.saved)
+      persistScenes()
     },
     revert() {
       M.staged = null
@@ -177,6 +253,35 @@ function installPerformanceMixer() {
       M.live = clone(M.prev)
       M.prev = before
     },
+    recallScene(n) {
+      const sn = M.scenes[n]
+      if (!sn) return // empty slot: nothing happens
+      M.staged = null
+      M.prev = clone(M.live)
+      M.live = fromSnap(sn)
+      M.saved = fromSnap(sn)
+      M.scene = n
+    },
+    storeScene(n) {
+      M.scene = n
+      mixer.save()
+    },
+    clearScenes() {
+      M.scenes = {}
+      M.scene = 1
+      persistScenes()
+    },
+    prepareScene(n) {
+      const sn = M.scenes[n]
+      if (!sn) return
+      const s = stage()
+      s.muted = new Set(sn.muted)
+      s.soloed = new Set(sn.soloed)
+      s.params = { ...sn.params }
+      s.scene = n
+      s.save = false
+      s.restore = false
+    },
     prepareSave() {
       stage().save = true
     },
@@ -187,6 +292,7 @@ function installPerformanceMixer() {
       s.params = { ...M.saved.params }
       s.save = false // reverting cancels a queued save
       s.restore = false
+      s.scene = null
     },
     prepareRestore() {
       if (!M.prev) return
@@ -196,6 +302,7 @@ function installPerformanceMixer() {
       s.params = { ...M.prev.params }
       s.restore = true
       s.save = false
+      s.scene = null
     },
     togglePrepared() {
       M.prepared = !M.prepared
@@ -217,6 +324,9 @@ function installPerformanceMixer() {
         tracks: M.tracks.length,
         orbitOf: { ...M.orbitOf },
         freeOrbits: [...M.freeOrbits],
+        bank: M.bankId,
+        scene: M.scene,
+        scenes: Object.keys(M.scenes),
         sampleRate: ctx?.sampleRate,
         state: ctx?.state,
         baseLatency: ctx?.baseLatency,
@@ -232,7 +342,7 @@ function installPerformanceMixer() {
   const SWEEP_DELAY_MS = 100
   let seen = new Set()
   let sweepTimer
-  let pruneTimer // prune pass after each evaluation (orbit tracking)
+  let pruneTimer // prune pass after each evaluation (orbit tracking, scene bank)
 
   const dropKnob = (n) => {
     delete M.knobs[n]
@@ -441,6 +551,8 @@ function installPerformanceMixer() {
     beginKnobGeneration()
     clearTimeout(pruneTimer)
     pruneTimer = setTimeout(() => {
+      // activePattern is only updated once the evaluation has run, so read it here
+      syncBank()
       if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
       ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit)
@@ -467,35 +579,60 @@ function installPerformanceMixer() {
   // ---------- keyboard ----------
   // alt+1..9 mute, alt+Shift+1..9 solo, alt+0 / alt+Shift+0 clear all
   // changes are staged and applied when alt is released, esc to cancel
-  // alt+s commits and saves, alt+r reverts.
-  let faderHeld = false
+  // alt+s commits and saves, alt+r reverts, alt+shift+r restores.
+  // hold alt+q + digit: recall scene, hold alt+shift+q + digit: store scene
+  // hold alt+z + digit: momentary fader mute
+    let held = 0 // consecutive auto-repeats of an arrow key, used for acceleration
+  const down = new Set() // 'KeyZ' (fader) and 'KeyQ' (scenes) while held with alt
+  let shiftNow = false // follows the shift key, so the overlay can show recall vs store live
+  const sceneMode = () => (down.has('KeyQ') ? (shiftNow ? 'store' : 'recall') : null)
   const holds = new Map() // key code -> track keys it holds
+
+    let chordForce = null // direction of the current alt+z chord, set by its first press
 
   const pressHold = (code, keys, force) => {
     const s = heard()
     const mine = []
     keys.forEach((k) => {
       if (M.hold[k]) return // already held by another key
-      M.hold[k] = force ?? (isMuted(k, s) ? 'open' : 'mute')
+      const dir = force ?? chordForce ?? (isMuted(k, s) ? 'open' : 'mute')
+      if (!force && chordForce === null) chordForce = dir
+      M.hold[k] = dir
       mine.push(k)
     })
-    holds.set(code, mine)
+    if (mine.length) holds.set(code, mine)
+    syncOrbits() // apply now, don't wait for the 15 ms timer
   }
   const releaseHold = (code) => {
     holds.get(code)?.forEach((k) => delete M.hold[k])
     holds.delete(code)
+    if (!holds.size) chordForce = null // chord is over, the next press picks a new direction
+    syncOrbits()
   }
   const releaseAll = () => [...holds.keys()].forEach(releaseHold)
 
   const onKeyDown = (e) => {
-    if (!e.altKey) return
+    shiftNow = e.shiftKey // also runs for the shift key itself
+    if (!e.altKey) {
+      down.clear() // alt is not held, so nothing can be armed
+      return
+    }
     const digit = /^Digit(\d)$/.exec(e.code)
+    const fader = down.has('KeyZ')
+    const scene = sceneMode()
     let action = null
     let repeatable = false
-    let held = 0 // consecutive auto-repeats, used for acceleration
-    if (digit && faderHeld) {
+    if (digit && fader) {
       const k = resolve(+digit[1])
       action = () => k && pressHold(e.code, [k])
+    } else if (digit && scene) {
+      const n = +digit[1]
+      action = () => {
+        if (n === 0) return
+        if (scene === 'store') mixer.storeScene(n)
+        else if (M.prepared) mixer.prepareScene(n)
+        else mixer.recallScene(n)
+      }
     } else if (digit) {
       const n = +digit[1]
       const kind = e.shiftKey ? 'soloed' : 'muted'
@@ -505,8 +642,8 @@ function installPerformanceMixer() {
         const k = resolve(n)
         if (k) flip(target[kind], k)
       }
-    } else if (e.code === 'KeyZ') {
-      action = () => { faderHeld = true }
+    } else if (e.code === 'KeyZ' || e.code === 'KeyQ') {
+      action = () => down.add(e.code)
     } else if (e.code === 'KeyR') {
       action = () => {
         if (e.shiftKey) return M.prepared ? mixer.prepareRestore() : mixer.restore()
@@ -537,7 +674,7 @@ function installPerformanceMixer() {
       }
     } else if (e.code === 'Period') {
       action = () => {
-        if (faderHeld) return pressHold(e.code, M.tracks, 'mute')
+        if (fader) return pressHold(e.code, M.tracks, 'mute')
         const t = M.prepared ? stage() : M.live
         t.soloed.clear()
         M.tracks.forEach((k) => t.muted.add(k))
@@ -549,18 +686,19 @@ function installPerformanceMixer() {
     if (!e.repeat || repeatable) action() // only the arrows auto-repeat
   }
   const onKeyUp = (e) => {
+    shiftNow = e.shiftKey
+    down.delete(e.code)
     releaseHold(e.code)
-    if (e.code === 'KeyZ') {
-      faderHeld = false
-      releaseAll() // letting go of Z lets go of everything
-    }
+    // z only arms the chord; held tracks end with their own key or when alt is released
     if (e.key === 'Alt') {
+      down.clear()
       releaseAll()
       mixer.commit()
     }
   }
   const onBlur = () => {
-    faderHeld = false
+    down.clear()
+    shiftNow = false
     releaseAll()
     M.staged = null
   }
@@ -583,7 +721,7 @@ function installPerformanceMixer() {
   )
   overlay.id = 'mixer-overlay'
 
-    // ---- theme sync ----
+  // ---- theme sync ----
   const readTheme = () => {
     const root = getComputedStyle(document.documentElement)
     const ed = document.querySelector('.cm-editor')
@@ -640,6 +778,13 @@ function installPerformanceMixer() {
     'background:' + c.bg + ';color:' + c.fg + ';' +
     'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
 
+  // slot row: filled = solid, active = solid outline, queued recall = dashed outline
+  const slotStyle = (filled, active, queued) =>
+    'width:18px;padding:2px 0;border-radius:3px;text-align:center;' +
+    'background:' + (filled ? mix('var(--mx-fg)', 30) : 'transparent') + ';' +
+    'color:' + (filled ? 'var(--mx-fg)' : 'var(--mx-dim)') + ';' +
+    'outline:' + (queued ? '2px dashed var(--mx-fg)' : active ? '2px solid var(--mx-fg)' : '2px solid transparent') + ';'
+
   // Nothing has queried the patterns recently: playback is stopped (or hasn't started),
   // so there is nothing "heard" yet and nothing should show as transitioning.
   const idle = () => !(performance.now() - (M.lastQuery ?? -Infinity) < 1000)
@@ -666,14 +811,26 @@ function installPerformanceMixer() {
         '</div>'
       )
     })
+
+    const filledSlots = Object.keys(M.scenes).map(Number)
+    const slotCount = Math.min(9, Math.max(4, M.scene, ...filledSlots))
+    const slots = []
+    for (let i = 1; i <= slotCount; i++) {
+      slots.push('<div style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</div>')
+    }
+
     const html =
+      '<div style="display:flex;gap:4px;justify-content:flex-end;align-items:center;margin-bottom:6px;color:var(--mx-dim)">' +
+        'scene ' + slots.join('') +
+        (sceneMode() ? ' &nbsp; <b style="color:var(--mx-fg)">' + sceneMode() + ': press 1-9</b>' : '') +
+      '</div>' +
       '<div style="color:var(--mx-dim);margin-bottom:6px"> ' +
         ' &nbsp; mode: ' + (M.prepared ? 'prepared' : 'immediate') +
         ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.prev ? ' &nbsp; Alt+⇧R: restore' : '') +
       (M.staged
         ? ' &nbsp; <b style="color:var(--mx-fg)">release to apply' +
-          (M.staged.params ? (M.staged.restore ? ' (restore)' : ' (revert)') : '')
+          (M.staged.scene ? ' (scene ' + M.staged.scene + ')' : M.staged.params ? (M.staged.restore ? ' (restore)' : ' (revert)') : '') +
           (M.staged.save ? ' (save)' : '') + '</b>'
         : '') +
       '</div>' +
