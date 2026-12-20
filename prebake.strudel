@@ -548,8 +548,8 @@ function installPerformanceMixer() {
     })
 
   // destination node -> { orbit, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
-  const gates = new Map()
-  const nativeConnect = AudioNode.prototype.connect
+  const gates = (globalThis.__mixerGates ??= new Map()) // survives re-evaluation, so gates never pile up
+  const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect)
 
   const refreshGates = () => {
     const ctrl = globalThis.getSuperdoughAudioController?.()
@@ -601,8 +601,10 @@ function installPerformanceMixer() {
   cleanups.push(() => {
     clearInterval(orbitTimer)
     AudioNode.prototype.connect = nativeConnect
-    gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))
-    gates.clear()
+    gates.forEach((e) => {
+      e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime)
+      e.g = 1
+    })
   })
 
   // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
