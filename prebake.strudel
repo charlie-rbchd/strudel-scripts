@@ -333,6 +333,12 @@ function installPerformanceMixer() {
       s.save = false
       s.scene = null
     },
+    setMode(mode) {
+      if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
+      if (M.mode === 'momentary') releaseAll() // and leaving momentary lets go of every hold
+      M.mode = mode
+      savePrefs()
+    },
     cycleMode() {
       const modes = ['immediate', 'prepared', 'momentary']
       if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
@@ -820,6 +826,12 @@ function installPerformanceMixer() {
       }
     } else if (e.code === 'KeyS') {
       action = () => (prepared() ? mixer.prepareSave() : mixer.save())
+    } else if (e.code === 'KeyP') {
+      action = () => mixer.setMode('prepared')
+    } else if (e.code === 'KeyI') {
+      action = () => mixer.setMode('immediate')
+    } else if (e.code === 'KeyM') {
+      action = () => mixer.setMode('momentary')
     } else if (e.code === 'Tab') {
       action = () => mixer.cycleMode()
     } else if (e.code === 'Escape') {
