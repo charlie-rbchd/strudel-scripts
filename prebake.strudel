@@ -26,7 +26,6 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): Make knob modifications instant by patching Superdough.
-// todo(cha): Review UI and key bindings, add help overlay if necessary.
 // todo(cha): Alt+Q+Delete to clear current scene, additional delete to confirm.
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
@@ -330,8 +329,12 @@ function installPerformanceMixer() {
       if (steps > 0) M.fillSteps = steps
       savePrefs()
     },
-    toggleFillQuant() {
-      M.fillQuant = M.fillQuant === 'cycle' ? 'step' : 'cycle'
+    cycleFillGrid() {
+      const grids = [['cycle', 1], ['step', 4], ['step', 16]]
+      const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
+      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/8 starts again at cycle
+      M.fillQuant = q
+      if (q === 'step') M.fillSteps = n
       savePrefs()
     },
     diag() {
@@ -716,10 +719,11 @@ function installPerformanceMixer() {
   // hold alt+z + digit: momentary fader mute
   let held = 0 // consecutive auto-repeats of an arrow key, used for acceleration
   let shiftNow = false // follows the shift key, so the overlay can show recall vs store live
+  let altNow = false // follows the alt key, so the mode line can show mute vs solo live
   const sceneMode = () => (down.has('KeyQ') ? (shiftNow ? 'store' : 'recall') : null)
   const holds = new Map() // key code -> track keys it holds
 
-    let chordForce = null // direction of the current alt+z chord, set by its first press
+  let chordForce = null // direction of the current alt+z chord, set by its first press
 
   const pressHold = (code, keys, force) => {
     const s = M.live
@@ -744,6 +748,7 @@ function installPerformanceMixer() {
 
   const onKeyDown = (e) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
+    altNow = e.altKey
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
       clearFill()
@@ -773,6 +778,9 @@ function installPerformanceMixer() {
         fillTracks.add(k)
         fillCodes.set(e.code, k)
       }
+    } else if (digit && down.has('KeyK')) {
+      const name = Object.keys(M.knobs)[+digit[1] - 1]
+      action = () => { if (name) M.selected = name }
     } else if (digit) {
       const n = +digit[1]
       const kind = e.shiftKey ? 'soloed' : 'muted'
@@ -783,8 +791,10 @@ function installPerformanceMixer() {
         if (k) flip(target[kind], k)
       }
     } else if (e.code === 'KeyF') {
-      action = () => (e.shiftKey ? mixer.toggleFillQuant() : down.add('KeyF'))
-    } else if (e.code === 'KeyZ' || e.code === 'KeyQ') {
+      action = () => down.add('KeyF')
+    } else if (e.code === 'KeyG') {
+      action = () => mixer.cycleFillGrid()
+    } else if (e.code === 'KeyZ' || e.code === 'KeyQ' || e.code === 'KeyK') {
       action = () => down.add(e.code)
     } else if (e.code === 'KeyR') {
       action = () => {
@@ -799,7 +809,7 @@ function installPerformanceMixer() {
       action = () => (M.staged = null)
     } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
       action = () => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1)
-    } else if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
+    } else if (e.code === 'Minus' || e.code === 'Equal') {
       repeatable = true
       action = () => {
         const k = selectedKnob()
@@ -807,7 +817,7 @@ function installPerformanceMixer() {
         held = e.repeat ? held + 1 : 0
         const accel = 1 + Math.min(held / 8, 5)
         const step = (e.shiftKey ? 0.002 : 0.02) * accel
-        mixer.nudgePos(k, e.code === 'ArrowUp' ? step : -step)
+        mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
       }
     } else if (e.code === 'Backspace') {
       action = () => {
@@ -829,6 +839,7 @@ function installPerformanceMixer() {
   }
   const onKeyUp = (e) => {
     shiftNow = e.shiftKey
+    altNow = e.altKey
     down.delete(e.code)
     const picked = fillCodes.get(e.code)
     if (picked) {
@@ -849,6 +860,7 @@ function installPerformanceMixer() {
     down.clear()
     clearFill()
     shiftNow = false
+    altNow = false
     releaseAll()
     M.staged = null
   }
@@ -906,7 +918,11 @@ function installPerformanceMixer() {
     'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw;' +
       'pointer-events:auto;user-select:none;' // only the knobs take clicks
   )
-  overlay.append(knobRow, trackRow)
+  const modeRow = box(
+    'display:flex;justify-content:space-between;align-items:center;gap:16px;align-self:stretch;' +
+      'min-width:420px;height:22px;white-space:nowrap;color:var(--mx-dim);'
+  )
+  overlay.append(knobRow, trackRow, modeRow)
   document.body.appendChild(overlay)
   cleanups.push(() => overlay.remove())
 
@@ -941,52 +957,83 @@ function installPerformanceMixer() {
 
   let lastHtml = ''
   const renderTracks = () => {
-    const s = M.live
-    const target = M.staged ?? M.live // what will be heard next
-    const anyFill = M.tracks.some((k) => fillSeen.has(k))
+    const target = M.staged ?? M.live
     const cells = M.tracks.map((k, i) => {
-      const heard = status(k, s)
+      const heard = status(k, M.live)
       const queued = status(k, target)
+      const pending = heard !== queued
       const dirty =
         target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
+      const line2 = pending ? esc(heard) + ' → ' + esc(queued) : fillSeen.has(k) ? fillLabel(k) : '&nbsp;'
       return (
-        '<div style="' + cellStyle(COLORS[heard], heard !== queued) + '">' +
-          '<div style="opacity:.7">' + (i + 1) + (dirty ? ' •' : '') + '</div>' +
-          '<div style="font-weight:bold">' + esc(k) + '</div>' +
-          '<div>' + (heard !== queued ? esc(heard) + ' → ' + esc(queued) : esc(heard)) + '</div>' +
-          (anyFill ? '<div style="font-size:10px;opacity:.8">' + fillLabel(k) + '</div>' : '') +
+        '<div style="' + cellStyle(COLORS[heard], pending) + '">' +
+          '<div style="font-weight:bold">' + (i + 1) + ' ' + esc(k) +
+            (dirty ? ' <span style="color:#e0b030">•</span>' : '') + '</div>' +
+          '<div style="font-size:10px">' + line2 + '</div>' +
         '</div>'
       )
     })
-
-    const filledSlots = Object.keys(M.scenes).map(Number)
-    const slotCount = Math.min(9, Math.max(4, M.scene, ...filledSlots))
-    const slots = []
-    for (let i = 1; i <= slotCount; i++) {
-      slots.push('<div style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</div>')
-    }
-
     const html =
-      '<div style="display:flex;gap:4px;justify-content:flex-end;align-items:center;margin-bottom:6px;color:var(--mx-dim)">' +
-        'scene &nbsp;' + slots.join('') +
-        (sceneMode() ? ' &nbsp; <b style="color:var(--mx-fg)">' + sceneMode() + ': press 1-9</b>' : '') +
-      '</div>' +
-      '<div style="color:var(--mx-dim);margin-bottom:6px"> ' +
-        ' &nbsp; mode: ' + (M.prepared ? 'prepared' : 'immediate') +
-        ' &nbsp; fill: ' + (M.fillQuant === 'cycle' ? 'cycle' : 'step/' + M.fillSteps) +
-        ' &nbsp; • = unsaved &nbsp; dashed = queued' +
-      (M.prev ? ' &nbsp; Alt+⇧R: restore' : '') +
-      (M.staged
-        ? ' &nbsp; <b style="color:var(--mx-fg)">release to apply' +
-          (M.staged.scene ? ' (scene ' + M.staged.scene + ')' : M.staged.params ? (M.staged.restore ? ' (restore)' : ' (revert)') : '') +
-          (M.staged.save ? ' (save)' : '') + '</b>'
-        : '') +
-      '</div>' +
       '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw">' +
       cells.join('') + '</div>'
     if (html !== lastHtml) {
       trackRow.innerHTML = html
       lastHtml = html
+    }
+  }
+
+  // ---------- mode line: one fixed-height row, like vim's ----------
+  const hint = () => {
+    const st = M.staged
+    if (st) {
+      const what = st.scene ? ' · scene ' + st.scene : st.params ? (st.restore ? ' · restore' : ' · revert') : ''
+      return '<b>release Alt to apply</b>' + what + (st.save ? ' · save' : '') + ' · Esc cancels'
+    }
+    const scene = sceneMode()
+    if (scene) return '<b>' + scene.toUpperCase() + '</b> press 1-9' + (scene === 'recall' ? ' · add Shift to store' : '')
+    if (down.has('KeyZ')) return '<b>FADER</b> hold 1-9 to flip · . for all'
+    if (down.has('KeyF')) {
+      const picked = [...fillTracks].map((k) => M.tracks.indexOf(k) + 1).sort((a, b) => a - b).join(',')
+      return '<b>FILL</b> ' + (KS.picked ? 'tracks ' + picked : 'all tracks · or press 1-9')
+    }
+    if (down.has('KeyK')) return '<b>KNOB</b> press 1-9 to select'
+    if (altNow) {
+      return shiftNow
+        ? '<b>SOLO</b> press 1-9 · 0 clears'
+        : '<b>MUTE</b> press 1-9 · . all · 0 clears'
+    }
+    return ''
+  }
+
+  const slotsHtml = () => {
+    const filled = Object.keys(M.scenes).map(Number)
+    if (!filled.length && !sceneMode()) return ''
+    const n = Math.min(9, Math.max(4, M.scene, ...filled))
+    let s = ''
+    for (let i = 1; i <= n; i++) {
+      s += '<span style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</span>'
+    }
+    return s
+  }
+
+  let lastModeHtml = ''
+  const renderMode = () => {
+    const fill = M.tracks.some((k) => fillSeen.has(k))
+      ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
+      : ''
+    const html =
+      '<span style="overflow:hidden;text-overflow:ellipsis">' +
+        '<span style="' + (M.prepared ? 'color:var(--mx-fg);font-weight:500' : '') + '">-- ' +
+          (M.prepared ? 'PREPARED' : 'IMMEDIATE') + ' --</span>' +
+        ' <span style="color:var(--mx-fg)">' + hint() + '</span>' +
+      '</span>' +
+      '<span style="display:flex;gap:3px;align-items:center;flex:none">' +
+        (M.prev ? '<span title="Alt+Shift+R restores" style="margin-right:6px">⟲</span>' : '') +
+        (fill ? '<span style="margin-right:6px">' + fill + '</span>' : '') + slotsHtml() +
+      '</span>'
+    if (html !== lastModeHtml) {
+      modeRow.innerHTML = html
+      lastModeHtml = html
     }
   }
 
@@ -1086,7 +1133,7 @@ function installPerformanceMixer() {
         delete knobEls[n]
       })
 
-    Object.keys(M.knobs).forEach((name) => {
+    Object.keys(M.knobs).forEach((name, idx) => {
       const el = (knobEls[name] ??= makeKnob(name))
       const live = liveVal(name)
       const saved = savedVal(name)
@@ -1105,6 +1152,8 @@ function installPerformanceMixer() {
       if (el.val.textContent !== v) el.val.textContent = v
       const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
       if (el.was.textContent !== w) el.was.textContent = w
+      const label = idx < 9 ? (idx + 1) + ' ' + name : name
+      if (el.label.textContent !== label) el.label.textContent = label
       used.add('k:' + name)
       order.push(['k:' + name, el.cell])
       showFollowers(name)
@@ -1134,6 +1183,7 @@ function installPerformanceMixer() {
   const draw = () => {
     if (frame++ % 30 === 0) syncTheme() // about twice a second
     renderTracks()
+    renderMode()
     renderKnobs()
     raf = requestAnimationFrame(draw)
   }
