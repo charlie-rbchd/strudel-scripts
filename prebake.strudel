@@ -27,6 +27,9 @@ const flood = register('flood', (amt, pat) => {
 // elektron-style performance mixer
 // todo(cha): Make knob modifications instant by patching Superdough.
 // todo(cha): Alt+Q+Delete to clear current scene, additional delete to confirm.
+// todo(cha): Change Alt+Z into a real momentary mute / solo mode
+// todo(cha): Should fill all require to press . ?
+// todo(cha): Implement solo all?
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -987,21 +990,16 @@ function installPerformanceMixer() {
     const st = M.staged
     if (st) {
       const what = st.scene ? ' · scene ' + st.scene : st.params ? (st.restore ? ' · restore' : ' · revert') : ''
-      return '<b>release Alt to apply</b>' + what + (st.save ? ' · save' : '') + ' · Esc cancels'
+      return '<b>RELEASE to apply</b>' + what + (st.save ? ' · save' : '')
     }
     const scene = sceneMode()
-    if (scene) return '<b>' + scene.toUpperCase() + '</b> press 1-9' + (scene === 'recall' ? ' · add Shift to store' : '')
+    if (scene) return '<b>' + scene.toUpperCase() + '</b> press 1-9'
     if (down.has('KeyZ')) return '<b>FADER</b> hold 1-9 to flip · . for all'
     if (down.has('KeyF')) {
       const picked = [...fillTracks].map((k) => M.tracks.indexOf(k) + 1).sort((a, b) => a - b).join(',')
       return '<b>FILL</b> ' + (KS.picked ? 'tracks ' + picked : 'all tracks · or press 1-9')
     }
-    if (down.has('KeyK')) return '<b>KNOB</b> press 1-9 to select'
-    if (altNow) {
-      return shiftNow
-        ? '<b>SOLO</b> press 1-9 · 0 clears'
-        : '<b>MUTE</b> press 1-9 · . all · 0 clears'
-    }
+    if (down.has('KeyK')) return '<b>KNOB</b> press 1-9'
     return ''
   }
 
