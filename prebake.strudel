@@ -872,7 +872,7 @@ function installPerformanceMixer() {
     'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw;' +
       'pointer-events:auto;user-select:none;' // only the knobs take clicks
   )
-  overlay.append(knobRow, trackRow)
+  overlay.append(trackRow, knobRow)
   document.body.appendChild(overlay)
   cleanups.push(() => overlay.remove())
 
@@ -939,7 +939,7 @@ function installPerformanceMixer() {
 
     const html =
       '<div style="display:flex;gap:4px;justify-content:flex-end;align-items:center;margin-bottom:6px;color:var(--mx-dim)">' +
-        'scene ' + slots.join('') +
+        'scene &nbsp;' + slots.join('') +
         (sceneMode() ? ' &nbsp; <b style="color:var(--mx-fg)">' + sceneMode() + ': press 1-9</b>' : '') +
       '</div>' +
       '<div style="color:var(--mx-dim);margin-bottom:6px"> ' +
