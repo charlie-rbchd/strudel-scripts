@@ -27,7 +27,7 @@ const flood = register('flood', (amt, pat) => {
 // elektron-style performance mixer
 // todo(cha): Instant knob modifications?
 // todo(cha): Implement more scene operations: delete, copy, chaining, etc.
-// todo(cha): Change Alt+Z into a real momentary mute / solo mode.
+// todo(cha): Review mode line interface.
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -61,7 +61,6 @@ function installPerformanceMixer() {
       nextOrbit: 20,       // first auto-assigned orbit
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // mirror of the active scene
-      prepared: false,     // true = alt shortcuts wait for alt release, false = apply immediately
       staged: null,        // mutes/solos prepared while alt is held
       selected: null,      // name of the knob the keyboard controls
     }
@@ -73,11 +72,24 @@ function installPerformanceMixer() {
   M.scenes ??= {} // slot -> snapshot, the current bank (mirrored in localStorage)
   M.scene ??= 1 // active slot
   M.bankId ??= null // pattern id the loaded bank belongs to
+  M.mode ??= M.prepared ? 'prepared' : 'immediate' // 'immediate' | 'prepared' | 'momentary'
+  const prepared = () => M.mode === 'prepared'
 
   // ---------- core logic ----------
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
-  const isMuted = (name, s) =>
-    M.hold[name] ? M.hold[name] === 'mute' : s.soloed.size > 0 ? !s.soloed.has(name) : s.muted.has(name)
+  const isMuted = (name, s) => {
+    const h = M.hold[name]
+    if (h === 'mute') return true
+    if (h === 'open') return false
+    let solos = s.soloed
+    for (const k in M.hold) {
+      if (M.hold[k] === 'solo') {
+        solos = new Set(Object.keys(M.hold).filter((x) => M.hold[x] === 'solo'))
+        break
+      }
+    }
+    return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
+  }
   const selectedKnob = () => (M.knobs[M.selected] ? M.selected : Object.keys(M.knobs)[0] ?? null)
   const flip = (set, k, on = !set.has(k)) => {
     if (on) set.add(k)
@@ -184,7 +196,7 @@ function installPerformanceMixer() {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ prepared: M.prepared, fillQuant: M.fillQuant, fillSteps: M.fillSteps })
+        JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps })
       )
     } catch (e) {}
   }
@@ -192,7 +204,8 @@ function installPerformanceMixer() {
     M.prefsLoaded = true
     try {
       const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
-      if (typeof p.prepared === 'boolean') M.prepared = p.prepared
+      if (p.mode) M.mode = p.mode
+      else if (typeof p.prepared === 'boolean') M.mode = p.prepared ? 'prepared' : 'immediate'
       if (p.fillQuant) M.fillQuant = p.fillQuant
       if (p.fillSteps) M.fillSteps = p.fillSteps
     } catch (e) {}
@@ -320,9 +333,11 @@ function installPerformanceMixer() {
       s.save = false
       s.scene = null
     },
-    togglePrepared() {
-      M.prepared = !M.prepared
-      if (!M.prepared) mixer.commit() // leaving prepared mode applies anything still queued
+    cycleMode() {
+      const modes = ['immediate', 'prepared', 'momentary']
+      if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
+      if (M.mode === 'momentary') releaseAll() // and leaving momentary lets go of every hold
+      M.mode = modes[(modes.indexOf(M.mode) + 1) % modes.length]
       savePrefs()
     },
     setFillQuant(mode, steps) {
@@ -756,19 +771,15 @@ function installPerformanceMixer() {
       return
     }
     const digit = /^Digit(\d)$/.exec(e.code)
-    const fader = down.has('KeyZ')
     const scene = sceneMode()
     let action = null
     let repeatable = false
-    if (digit && fader) {
-      const k = resolve(+digit[1])
-      action = () => k && pressHold(e.code, [k])
-    } else if (digit && scene) {
+    if (digit && scene) {
       const n = +digit[1]
       action = () => {
         if (n === 0) return
         if (scene === 'store') mixer.storeScene(n)
-        else if (M.prepared) mixer.prepareScene(n)
+        else if (prepared()) mixer.prepareScene(n)
         else mixer.recallScene(n)
       }
     } else if (digit && down.has('KeyF')) {
@@ -784,28 +795,33 @@ function installPerformanceMixer() {
       action = () => { if (name) M.selected = name }
     } else if (digit) {
       const n = +digit[1]
-      const kind = e.shiftKey ? 'soloed' : 'muted'
-      action = () => {
-        const target = M.prepared ? stage() : M.live
-        if (n === 0) return target[kind].clear()
+      if (M.mode === 'momentary') {
         const k = resolve(n)
-        if (k) flip(target[kind], k)
+        action = () => k && pressHold(e.code, [k], e.shiftKey ? 'solo' : undefined)
+      } else {
+        const kind = e.shiftKey ? 'soloed' : 'muted'
+        action = () => {
+          const target = prepared() ? stage() : M.live
+          if (n === 0) return target[kind].clear()
+          const k = resolve(n)
+          if (k) flip(target[kind], k)
+        }
       }
     } else if (e.code === 'KeyF') {
       action = () => down.add('KeyF')
     } else if (e.code === 'KeyG') {
       action = () => mixer.cycleFillGrid()
-    } else if (e.code === 'KeyZ' || e.code === 'KeyQ' || e.code === 'KeyK') {
+    } else if (e.code === 'KeyQ' || e.code === 'KeyK') {
       action = () => down.add(e.code)
     } else if (e.code === 'KeyR') {
       action = () => {
-        if (e.shiftKey) return M.prepared ? mixer.prepareRestore() : mixer.restore()
-        return M.prepared ? mixer.prepareRevert() : mixer.revert()
+        if (e.shiftKey) return prepared() ? mixer.prepareRestore() : mixer.restore()
+        return prepared() ? mixer.prepareRevert() : mixer.revert()
       }
     } else if (e.code === 'KeyS') {
-      action = () => (M.prepared ? mixer.prepareSave() : mixer.save())
+      action = () => (prepared() ? mixer.prepareSave() : mixer.save())
     } else if (e.code === 'Tab') {
-      action = () => mixer.togglePrepared()
+      action = () => mixer.cycleMode()
     } else if (e.code === 'Escape') {
       action = () => (M.staged = null)
     } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
@@ -827,8 +843,8 @@ function installPerformanceMixer() {
       }
     } else if (e.code === 'Period') {
       action = () => {
-        if (fader) return pressHold(e.code, M.tracks, 'mute')
-        const t = M.prepared ? stage() : M.live
+        if (M.mode === 'momentary') return pressHold(e.code, M.tracks, 'mute')
+        const t = prepared() ? stage() : M.live
         t.soloed.clear()
         M.tracks.forEach((k) => t.muted.add(k))
       }
@@ -937,7 +953,7 @@ function installPerformanceMixer() {
   }
 
   const status = (k, s) =>
-    M.hold[k] ? (M.hold[k] === 'mute' ? 'mute' : 'on') :
+    M.hold[k] === 'mute' ? 'mute' : M.hold[k] === 'open' ? 'on' : M.hold[k] === 'solo' ? 'solo' :
     isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
 
   const cellStyle = (c, pending) =>
@@ -992,7 +1008,6 @@ function installPerformanceMixer() {
     }
     const scene = sceneMode()
     if (scene) return '<b>' + scene.toUpperCase() + '</b> press 1-9'
-    if (down.has('KeyZ')) return '<b>FADER</b> hold 1-9 to flip · . for all'
     if (down.has('KeyF')) {
       const picked = [...fillTracks].map((k) => M.tracks.indexOf(k) + 1).sort((a, b) => a - b).join(',')
       return '<b>FILL</b> ' + (KS.picked ? 'tracks ' + picked : 'all tracks · or press 1-9')
@@ -1019,8 +1034,8 @@ function installPerformanceMixer() {
       : ''
     const html =
       '<span style="overflow:hidden;text-overflow:ellipsis">' +
-        '<span style="' + (M.prepared ? 'color:var(--mx-fg);font-weight:500' : '') + '">-- ' +
-          (M.prepared ? 'PREPARED' : 'IMMEDIATE') + ' --</span>' +
+        '<span style="' + (prepared() ? 'color:var(--mx-fg);font-weight:500' : '') + '">-- ' +
+          (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --</span>' +
         ' <span style="color:var(--mx-fg)">' + hint() + '</span>' +
       '</span>' +
       '<span style="display:flex;gap:3px;align-items:center;flex:none">' +
