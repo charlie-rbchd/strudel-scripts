@@ -26,7 +26,6 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): Make knob modifications instant by patching Superdough.
-// todo(cha): Fills, with step or cycle quantization.
 // todo(cha): Knob jump and per-track level, since they make the keyboard-only setup comfortable.
 // todo(cha): Review key bindings and add a help overlay.
 function installPerformanceMixer() {
@@ -317,21 +316,32 @@ function installPerformanceMixer() {
         M.lastCycle = null
       }
     },
+    setFillQuant(mode, steps) {
+      M.fillQuant = mode === 'step' ? 'step' : 'cycle'
+      if (steps > 0) M.fillSteps = steps
+    },
+    toggleFillQuant() {
+      M.fillQuant = M.fillQuant === 'cycle' ? 'step' : 'cycle'
+    },
     diag() {
       const ctrl = globalThis.getSuperdoughAudioController?.()
       const ctx = ctrl?.audioContext
       return {
         orbits: ctrl ? Object.keys(ctrl.nodes).length : null,
-        gates: gates.size,
-        tracks: M.tracks.length,
         orbitOf: { ...M.orbitOf },
         freeOrbits: [...M.freeOrbits],
+        gates: gates.size,
+        gateEntries: [...gates.values()].map((e) => e.orbit + (e.dry ? ' dry' : ' send') + ' g=' + e.g),
+        tracks: M.tracks.length,
         bank: M.bankId,
         scene: M.scene,
         scenes: Object.keys(M.scenes),
         sampleRate: ctx?.sampleRate,
         state: ctx?.state,
         baseLatency: ctx?.baseLatency,
+        outputLatency: ctx?.outputLatency,
+        underruns: ctx?.playoutStats?.underrunEvents,
+        underrunSeconds: ctx?.playoutStats?.fallbackFramesDuration,
         connectPatched: AudioNode.prototype.connect !== nativeConnect,
       }
     },
@@ -390,6 +400,90 @@ function installPerformanceMixer() {
     })
   }
 
+  // ---------- fills ----------
+  M.fillQuant ??= 'cycle' // 'cycle' | 'step'
+  M.fillSteps ??= 16      // slots per cycle in step mode
+
+  const fillTracks = new Set() // tracks picked with alt+f + digit
+  const fillCodes = new Map()  // digit key code -> track it picked
+  let fillPicked = false
+  const clearFill = () => {
+    fillTracks.clear()
+    fillCodes.clear()
+    fillPicked = false
+  }
+  const wantsFill = (k) => down.has('KeyF') && (!fillPicked || fillTracks.has(k))
+
+  const fillSeen = new Set()  // tracks whose patterns carry fill events
+  const fillState = new Map() // track -> { last slot, hist: slot -> on, t }
+  const FILL_HISTORY = 64
+
+  // The fill state is decided once per slot, the first time the scheduler queries it,
+  // so a fill always starts and ends on a slot boundary.
+  const fillOn = (key, time) => {
+    const steps = M.fillQuant === 'step' ? M.fillSteps : 1
+    const slot = Math.floor(time.valueOf() * steps + 1e-9)
+    const now = performance.now()
+    let st = fillState.get(key)
+    if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
+    st.t = now
+    const known = st.hist.get(slot)
+    if (known !== undefined) return known
+    const want = wantsFill(key)
+    if (st.last !== null && slot < st.last) return want // older than the history we keep
+    if (st.last !== null) {
+      // slots skipped since the last query keep the old state, so an out-of-order hap can't jump the gun
+      const prev = st.hist.get(st.last)
+      for (let s = st.last + 1; s < slot && s < st.last + FILL_HISTORY; s++) st.hist.set(s, prev)
+    }
+    st.hist.set(slot, want)
+    st.last = slot
+    st.hist.forEach((_, s) => {
+      if (s < slot - FILL_HISTORY) st.hist.delete(s)
+    })
+    return want
+  }
+
+  const asPattern = (x) =>
+    x && typeof x.queryArc === 'function' ? x : typeof reify === 'function' ? reify(x) : x
+  const mark = (pat, m) =>
+    asPattern(pat).withValue((v) => (v && typeof v === 'object' ? { ...v, _fill: m } : v))
+  const stripFill = (v) => {
+    if (v && typeof v === 'object' && '_fill' in v) {
+      const { _fill, ...rest } = v
+      return rest
+    }
+    return v
+  }
+  const fillPass = (key, h) => {
+    const m = h.value?._fill
+    if (!m) return true
+    fillSeen.add(key)
+    const on = fillOn(key, h.whole?.begin ?? h.part.begin)
+    return m === 'alt' ? on : !on
+  }
+
+  const defineMethod = (name, fn) => {
+    const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
+    Pattern.prototype[name] = fn
+    cleanups.push(() => (prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]))
+  }
+  defineMethod('fill', function (alt) {
+    return stack(mark(this, 'main'), mark(alt, 'alt'))
+  })
+  defineMethod('fillAdd', function (extra) {
+    return stack(this, mark(extra, 'alt'))
+  })
+
+  const FILL_LABEL = { idle: 'fill', 'wait-on': '… fill', on: '<b>FILL</b>', 'wait-off': 'FILL …' }
+  const fillLabel = (k) => {
+    if (!fillSeen.has(k)) return '&nbsp;'
+    const st = fillState.get(k)
+    const on = !!st && st.last !== null && performance.now() - st.t < 1000 && !!st.hist.get(st.last)
+    const want = wantsFill(k)
+    return FILL_LABEL[want ? (on ? 'on' : 'wait-on') : on ? 'wait-off' : 'idle']
+  }
+
   // ---------- per-track orbits + dry/send gating ----------
   const RAMP = 0.005      // seconds, time constant for mute fades
   const SOLO_RAMP = 0.03  // softer fade while a solo is active
@@ -440,7 +534,7 @@ function installPerformanceMixer() {
   }
 
   const gate = (pat, key) =>
-    tag(pat, key).withHap((h) => {
+    tag(pat.filterHaps((h) => fillPass(key, h)).withValue(stripFill), key).withHap((h) => {
       const v = h.value
       if (!v || typeof v !== 'object') return h
       const s = view(h.whole?.begin ?? h.part.begin)
@@ -541,6 +635,7 @@ function installPerformanceMixer() {
       const anonymous = name === undefined || name === '' || name === '$'
       const key = anonymous ? '$' + anon++ : String(name)
       forget(key) // rebuilt as its events are queried
+      fillSeen.delete(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
       return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
@@ -617,6 +712,7 @@ function installPerformanceMixer() {
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
+      clearFill()
       return
     }
     const digit = /^Digit(\d)$/.exec(e.code)
@@ -635,6 +731,14 @@ function installPerformanceMixer() {
         else if (M.prepared) mixer.prepareScene(n)
         else mixer.recallScene(n)
       }
+    } else if (digit && down.has('KeyF')) {
+      const k = resolve(+digit[1])
+      action = () => {
+        if (!k) return
+        fillPicked = true
+        fillTracks.add(k)
+        fillCodes.set(e.code, k)
+      }
     } else if (digit) {
       const n = +digit[1]
       const kind = e.shiftKey ? 'soloed' : 'muted'
@@ -644,6 +748,8 @@ function installPerformanceMixer() {
         const k = resolve(n)
         if (k) flip(target[kind], k)
       }
+    } else if (e.code === 'KeyF') {
+      action = () => (e.shiftKey ? mixer.toggleFillQuant() : down.add('KeyF'))
     } else if (e.code === 'KeyZ' || e.code === 'KeyQ') {
       action = () => down.add(e.code)
     } else if (e.code === 'KeyR') {
@@ -690,16 +796,24 @@ function installPerformanceMixer() {
   const onKeyUp = (e) => {
     shiftNow = e.shiftKey
     down.delete(e.code)
+    const picked = fillCodes.get(e.code)
+    if (picked) {
+      fillTracks.delete(picked)
+      fillCodes.delete(e.code)
+    }
+    if (e.code === 'KeyF') clearFill()
     releaseHold(e.code)
     // z only arms the chord; held tracks end with their own key or when alt is released
     if (e.key === 'Alt') {
       down.clear()
+      clearFill()
       releaseAll()
       mixer.commit()
     }
   }
   const onBlur = () => {
     down.clear()
+    clearFill()
     shiftNow = false
     releaseAll()
     M.staged = null
@@ -800,6 +914,7 @@ function installPerformanceMixer() {
 
     const heardState = M.quant === 'now' ? M.live : M.applied // what you're hearing
     const target = M.staged ?? M.live // what will be heard next
+    const anyFill = M.tracks.some((k) => fillSeen.has(k))
     const cells = M.tracks.map((k, i) => {
       const heard = status(k, heardState)
       const queued = status(k, target)
@@ -810,6 +925,7 @@ function installPerformanceMixer() {
           '<div style="opacity:.7">' + (i + 1) + (dirty ? ' •' : '') + '</div>' +
           '<div style="font-weight:bold">' + esc(k) + '</div>' +
           '<div>' + (heard !== queued ? esc(heard) + ' → ' + esc(queued) : esc(heard)) + '</div>' +
+          (anyFill ? '<div style="font-size:10px;opacity:.8">' + fillLabel(k) + '</div>' : '') +
         '</div>'
       )
     })
@@ -828,6 +944,7 @@ function installPerformanceMixer() {
       '</div>' +
       '<div style="color:var(--mx-dim);margin-bottom:6px"> ' +
         ' &nbsp; mode: ' + (M.prepared ? 'prepared' : 'immediate') +
+        ' &nbsp; fill: ' + (M.fillQuant === 'cycle' ? 'cycle' : 'step/' + M.fillSteps) +
         ' &nbsp; • = unsaved &nbsp; dashed = queued' +
       (M.prev ? ' &nbsp; Alt+⇧R: restore' : '') +
       (M.staged
