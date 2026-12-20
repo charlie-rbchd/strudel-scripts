@@ -65,6 +65,7 @@ function installPerformanceMixer() {
   }
   const M = globalThis.__mixerState
   M.freeOrbits ??= [] // auto orbits released by deleted tracks, reused before allocating new ones
+  M.prev ??= null // snapshot taken just before the last revert or restore
 
   // ---------- core logic ----------
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
@@ -82,6 +83,7 @@ function installPerformanceMixer() {
       soloed: new Set(M.live.soloed),
       params: null, // set when a revert is queued
       save: false,  // set when a save is queued
+      restore: false, // set when a restore is queued
     })
   const knobDef = (n) => M.knobs[n]?.def
   const liveVal = (n) => M.live.params[n] ?? knobDef(n)
@@ -152,17 +154,30 @@ function installPerformanceMixer() {
       const s = M.staged
       if (!s) return
       M.staged = null
+      const before = clone(M.live)
       M.live.muted = s.muted
       M.live.soloed = s.soloed
       if (s.params) M.live.params = s.params
-      if (s.save) M.saved = clone(M.live) // saves the state you just committed
+      if (s.params || s.restore) M.prev = before // saved is never touched by a revert
+      if (s.save) M.saved = clone(M.live)
     },
     save() {
       M.saved = clone(M.live)
     },
     revert() {
       M.staged = null
+      M.prev = clone(M.live)
       M.live = clone(M.saved)
+    },
+    restore() {
+      if (!M.prev) return
+      M.staged = null
+      const before = clone(M.live)
+      M.live = clone(M.prev)
+      M.prev = before
+    },
+    prepareSave() {
+      stage().save = true
     },
     prepareRevert() {
       const s = stage()
@@ -170,9 +185,16 @@ function installPerformanceMixer() {
       s.soloed = new Set(M.saved.soloed)
       s.params = { ...M.saved.params }
       s.save = false // reverting cancels a queued save
+      s.restore = false
     },
-    prepareSave() {
-      stage().save = true
+    prepareRestore() {
+      if (!M.prev) return
+      const s = stage()
+      s.muted = new Set(M.prev.muted)
+      s.soloed = new Set(M.prev.soloed)
+      s.params = { ...M.prev.params }
+      s.restore = true
+      s.save = false
     },
     togglePrepared() {
       M.prepared = !M.prepared
@@ -485,7 +507,10 @@ function installPerformanceMixer() {
     } else if (e.code === 'KeyZ') {
       action = () => { faderHeld = true }
     } else if (e.code === 'KeyR') {
-      action = () => (M.prepared ? mixer.prepareRevert() : mixer.revert())
+      action = () => {
+        if (e.shiftKey) return M.prepared ? mixer.prepareRestore() : mixer.restore()
+        return M.prepared ? mixer.prepareRevert() : mixer.revert()
+      }
     } else if (e.code === 'KeyS') {
       action = () => (M.prepared ? mixer.prepareSave() : mixer.save())
     } else if (e.code === 'Tab') {
@@ -644,9 +669,10 @@ function installPerformanceMixer() {
       '<div style="color:var(--mx-dim);margin-bottom:6px"> ' +
         ' &nbsp; mode: ' + (M.prepared ? 'prepared' : 'immediate') +
         ' &nbsp; • = unsaved &nbsp; dashed = queued' +
+      (M.prev ? ' &nbsp; Alt+⇧R: restore' : '') +
       (M.staged
         ? ' &nbsp; <b style="color:var(--mx-fg)">release to apply' +
-          (M.staged.params ? ' (revert)' : '') +
+          (M.staged.params ? (M.staged.restore ? ' (restore)' : ' (revert)') : '')
           (M.staged.save ? ' (save)' : '') + '</b>'
         : '') +
       '</div>' +
