@@ -64,6 +64,7 @@ function installPerformanceMixer() {
     }
   }
   const M = globalThis.__mixerState
+  M.freeOrbits ??= [] // auto orbits released by deleted tracks, reused before allocating new ones
 
   // ---------- core logic ----------
   const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
@@ -184,6 +185,21 @@ function installPerformanceMixer() {
         M.lastCycle = null
       }
     },
+    diag() {
+      const ctrl = globalThis.getSuperdoughAudioController?.()
+      const ctx = ctrl?.audioContext
+      return {
+        orbits: ctrl ? Object.keys(ctrl.nodes).length : null,
+        gates: gates.size,
+        tracks: M.tracks.length,
+        orbitOf: { ...M.orbitOf },
+        freeOrbits: [...M.freeOrbits],
+        sampleRate: ctx?.sampleRate,
+        state: ctx?.state,
+        baseLatency: ctx?.baseLatency,
+        connectPatched: AudioNode.prototype.connect !== nativeConnect,
+      }
+    },
     get tracks() {
       return M.tracks
     },
@@ -245,11 +261,25 @@ function installPerformanceMixer() {
   const orbitsOf = new Map() // track key -> orbits its events use
   const users = new Map()    // orbit -> track keys seen on it
 
-  const orbitFor = (key) => (M.orbitOf[key] ??= M.nextOrbit++)
+  // lowest free number first, so the pool stays compact
+  const orbitFor = (key) =>
+    (M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift() : M.nextOrbit++)
+
+  const releaseOrbit = (key) => {
+    const o = M.orbitOf[key]
+    if (o === undefined) return
+    forget(key) // drop it from orbitsOf/users first
+    if (users.get(o)?.size) return // something else still uses it, so keep the mapping
+    delete M.orbitOf[key]
+    M.freeOrbits.push(o)
+    M.freeOrbits.sort((a, b) => a - b)
+  }
+
   const forget = (key) => {
     orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
     orbitsOf.delete(key)
   }
+
   const note = (key, o) => {
     if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
     orbitsOf.get(key).add(o)
@@ -388,7 +418,9 @@ function installPerformanceMixer() {
     beginKnobGeneration()
     clearTimeout(pruneTimer)
     pruneTimer = setTimeout(() => {
-      ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget) // deleted tracks
+      if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
+      ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
+      Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit)
     }, SWEEP_DELAY_MS)
   }
   cleanups.push(() => clearTimeout(pruneTimer))
