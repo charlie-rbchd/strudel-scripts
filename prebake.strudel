@@ -948,8 +948,8 @@ function installPerformanceMixer() {
       'pointer-events:auto;user-select:none;' // only the knobs take clicks
   )
   const modeRow = box(
-    'display:flex;justify-content:space-between;align-items:center;gap:16px;align-self:stretch;' +
-      'min-width:560px;height:22px;white-space:nowrap;color:var(--mx-dim);'
+    'display:flex;justify-content:flex-end;align-items:center;gap:12px;' +
+      'height:22px;white-space:nowrap;color:var(--mx-dim);'
   )
   const sceneRow = box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
   overlay.append(knobRow, trackRow, sceneRow, modeRow)
@@ -1045,8 +1045,9 @@ function installPerformanceMixer() {
       ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
       : ''
     const label = '-- ' + (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --'
+    const h = hint()
     const html =
-      '<span style="overflow:hidden;text-overflow:ellipsis;color:var(--mx-fg)">' + hint() + '</span>' +
+      (h ? '<span style="color:var(--mx-fg)">' + h + '</span>' : '') +
       '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
         '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
         '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
