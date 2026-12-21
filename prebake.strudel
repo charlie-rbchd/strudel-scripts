@@ -949,9 +949,10 @@ function installPerformanceMixer() {
   )
   const modeRow = box(
     'display:flex;justify-content:space-between;align-items:center;gap:16px;align-self:stretch;' +
-      'min-width:420px;height:22px;white-space:nowrap;color:var(--mx-dim);'
+      'min-width:560px;height:22px;white-space:nowrap;color:var(--mx-dim);'
   )
-  overlay.append(knobRow, trackRow, modeRow)
+  const sceneRow = box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
+  overlay.append(knobRow, trackRow, sceneRow, modeRow)
   document.body.appendChild(overlay)
   cleanups.push(() => overlay.remove())
 
@@ -980,10 +981,6 @@ function installPerformanceMixer() {
     'color:' + (filled ? 'var(--mx-fg)' : 'var(--mx-dim)') + ';' +
     'outline:' + (queued ? '2px dashed var(--mx-fg)' : active ? '2px solid var(--mx-fg)' : '2px solid transparent') + ';'
 
-  // Nothing has queried the patterns recently: playback is stopped (or hasn't started),
-  // so there is nothing "heard" yet and nothing should show as transitioning.
-  const idle = () => !(performance.now() - (M.lastQuery ?? -Infinity) < 1000)
-
   let lastHtml = ''
   const renderTracks = () => {
     const target = M.staged ?? M.live
@@ -1011,6 +1008,20 @@ function installPerformanceMixer() {
     }
   }
 
+  let lastSceneHtml = ''
+  const renderScenes = () => {
+    const used = Object.keys(M.scenes).map(Number)
+    const n = Math.min(9, Math.max(4, M.scene, ...used))
+    let html = 'scene '
+    for (let i = 1; i <= n; i++) {
+      html += '<span style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</span>'
+    }
+    if (html !== lastSceneHtml) {
+      sceneRow.innerHTML = html
+      lastSceneHtml = html
+    }
+  }
+
   // ---------- mode line: one fixed-height row, like vim's ----------
   const hint = () => {
     const st = M.staged
@@ -1028,31 +1039,19 @@ function installPerformanceMixer() {
     return ''
   }
 
-  const slotsHtml = () => {
-    const filled = Object.keys(M.scenes).map(Number)
-    if (!filled.length && !sceneMode()) return ''
-    const n = Math.min(9, Math.max(4, M.scene, ...filled))
-    let s = ''
-    for (let i = 1; i <= n; i++) {
-      s += '<span style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</span>'
-    }
-    return s
-  }
-
   let lastModeHtml = ''
   const renderMode = () => {
     const fill = M.tracks.some((k) => fillSeen.has(k))
       ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
       : ''
+    const label = '-- ' + (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --'
     const html =
-      '<span style="overflow:hidden;text-overflow:ellipsis">' +
-        '<span style="' + (prepared() ? 'color:var(--mx-fg);font-weight:500' : '') + '">-- ' +
-          (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --</span>' +
-        ' <span style="color:var(--mx-fg)">' + hint() + '</span>' +
-      '</span>' +
-      '<span style="display:flex;gap:3px;align-items:center;flex:none">' +
-        (M.prev ? '<span title="Alt+Shift+R restores" style="margin-right:6px">⟲</span>' : '') +
-        (fill ? '<span style="margin-right:6px">' + fill + '</span>' : '') + slotsHtml() +
+      '<span style="overflow:hidden;text-overflow:ellipsis;color:var(--mx-fg)">' + hint() + '</span>' +
+      '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
+        '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
+        '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
+        '<span style="min-width:16ch;text-align:right;' +
+          (M.mode === 'immediate' ? '' : 'color:var(--mx-fg);font-weight:500') + '">' + label + '</span>' +
       '</span>'
     if (html !== lastModeHtml) {
       modeRow.innerHTML = html
@@ -1206,6 +1205,7 @@ function installPerformanceMixer() {
   const draw = () => {
     if (frame++ % 30 === 0) syncTheme() // about twice a second
     renderTracks()
+    renderScenes()
     renderMode()
     renderKnobs()
     raf = requestAnimationFrame(draw)
