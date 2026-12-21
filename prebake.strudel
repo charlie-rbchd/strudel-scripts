@@ -897,7 +897,7 @@ function installPerformanceMixer() {
           mixer.clearScenes() // second Delete: all scenes
         } else clearArm = true
       }
-    } else if (e.code === 'KeyZ' && e.shiftKey) {
+    } else if (e.code === 'KeyZ') {
       action = () => mixer.undoClear()
     } else if (e.code === 'Backspace') {
       action = () => {
@@ -1082,6 +1082,10 @@ function installPerformanceMixer() {
     if (st) {
       const what = st.scene ? ' · scene ' + st.scene : st.params ? (st.restore ? ' · restore' : ' · revert') : ''
       return '<b>RELEASE to apply</b>' + what + (st.save ? ' · save' : '')
+    }
+    const u = M.sceneUndo
+    if (u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000) {
+      return u.what + ' cleared · alt+z to undo'
     }
     const scene = sceneMode()
     if (down.has('KeyQ') && clearArm) return '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
