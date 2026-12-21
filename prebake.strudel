@@ -27,7 +27,6 @@ const flood = register('flood', (amt, pat) => {
 // elektron-style performance mixer
 // todo(cha): Instant knob modifications?
 // todo(cha): Implement more scene operations: delete, copy, chaining, etc.
-// todo(cha): Review mode line interface.
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -90,6 +89,7 @@ function installPerformanceMixer() {
     }
     return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
   }
+  const trackOf = (g) => (g === null ? null : M.tracks.find((t) => t === g || t === '$' + g) ?? null)
   const knobGroup = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(0, i) : null }
   const knobShort = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(i + 1) : n }
   // groups in track order, then other prefixes in order of appearance, then global
@@ -101,7 +101,10 @@ function installPerformanceMixer() {
       by.get(g).push(n)
     })
     const first = [...by.keys()]
-    const rank = (g) => (g === null ? 1e6 : M.tracks.includes(g) ? M.tracks.indexOf(g) : 1000 + first.indexOf(g))
+    const rank = (g) => {
+      const t = trackOf(g)
+      return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1000 + first.indexOf(g)
+    }
     return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }))
   }
   const knobOrder = () => knobGroups().flatMap((g) => g.names)
@@ -1242,13 +1245,13 @@ function installPerformanceMixer() {
 
     layout.forEach(([g]) => {
       const ge = (groupEls[keyOf(g)] ??= makeGroup())
-      const isTrack = g !== null && M.tracks.includes(g)
-      const st = isTrack ? status(g, M.live) : null
-      const head = g === null ? 'global' : isTrack ? M.tracks.indexOf(g) + 1 + ' ' + g : g
+      const tk = trackOf(g)
+      const st = tk ? status(tk, M.live) : null
+      const head = g === null ? 'global' : tk ? M.tracks.indexOf(tk) + 1 + ' ' + g : g
       if (ge.head.textContent !== head) ge.head.textContent = head
       ge.head.style.background = st ? COLORS[st].bg : 'transparent'
       ge.head.style.color = st ? COLORS[st].fg : 'var(--mx-dim)'
-      ge.el.style.opacity = st === 'mute' || st === 'off' ? '0.55' : '1'
+      ge.el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'
     })
 
     // only touch the DOM when the structure changed, so an active drag isn't disturbed
