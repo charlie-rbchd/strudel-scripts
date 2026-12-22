@@ -87,7 +87,7 @@ function installPerformanceMixer() {
     }
     return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
   }
-  const trackOf = (g) => (g === null ? null : M.tracks.find((t) => t === g || t === '$' + g) ?? null)
+  const trackOf = (g) => (g !== null && M.tracks.includes(g) ? g : null)
   const knobGroup = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(0, i) : null }
   const knobShort = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(i + 1) : n }
   // groups in track order, then other prefixes in order of appearance, then global
