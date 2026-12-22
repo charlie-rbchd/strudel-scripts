@@ -4,6 +4,7 @@ setGainCurve((x) => Math.pow(x, 2))
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // pattern extensions
+// todo(cha): implement live auto-tune effect
 const ratchet = register('ratchet', (pat) => pat.sometimes(ply(2)))
 
 const acidenv = register('acidenv', (x, pat) => {
@@ -25,6 +26,7 @@ const flood = register('flood', (amt, pat) => {
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
+// todo(cha): knobs change parameters in realtime (might not be possible)
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -53,8 +55,8 @@ function installPerformanceMixer() {
       knobs: {},           // name -> { def, min, max }
       links: [],           // { leader, min, max, curve } declared by the last evaluation
       marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
-      hold: {},            // track key -> 'mute' | 'open', momentary override while a key is held
-      orbitOf: {},         // track key -> orbit number (stable, never reused)
+      hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
+      orbitOf: {},         // track key -> orbit number
       nextOrbit: 20,       // first auto-assigned orbit
       live: emptyMix(),    // what you're editing
       saved: emptyMix(),   // mirror of the active scene
@@ -123,12 +125,6 @@ function installPerformanceMixer() {
   const knobDef = (n) => M.knobs[n]?.def
   const liveVal = (n) => M.live.params[n] ?? knobDef(n)
   const savedVal = (n) => M.saved.params[n] ?? knobDef(n)
-
-  // the state patterns actually read at query time
-  const view = () => {
-    M.lastQuery = performance.now()
-    return M.live
-  }
 
   const clamp01 = (x) => Math.min(1, Math.max(0, x))
   const posIn = ({ min, max, curve }, v) => {
@@ -371,17 +367,15 @@ function installPerformanceMixer() {
       s.scene = null
     },
     setMode(mode) {
-      if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
-      if (M.mode === 'momentary') releaseAll() // and leaving momentary lets go of every hold
+      if (mode === M.mode) return
+      if (M.mode === 'prepared') mixer.commit()
+      if (M.mode === 'momentary') releaseAll()
       M.mode = mode
       savePrefs()
     },
     cycleMode() {
       const modes = ['immediate', 'prepared', 'momentary']
-      if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
-      if (M.mode === 'momentary') releaseAll() // and leaving momentary lets go of every hold
-      M.mode = modes[(modes.indexOf(M.mode) + 1) % modes.length]
-      savePrefs()
+      mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
     },
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
@@ -466,7 +460,7 @@ function installPerformanceMixer() {
     }
     seen.add(name)
     M.knobs[name] = { def, min, max, curve }
-    return signal((t) => view(t).params[name] ?? def)
+    return signal(() => M.live.params[name] ?? def)
   }
 
   globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
@@ -478,10 +472,10 @@ function installPerformanceMixer() {
     const spec = { min, max, curve }
     const n = M.links.filter((l) => l.leader === leader).length + 1
     M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
-    return signal((t) => {
+    return signal(() => {
       const lead = M.knobs[leader]
-      if (!lead) return min // leader not declared (yet, or anymore)
-      return valIn(spec, posIn(lead, view(t).params[leader] ?? lead.def))
+      if (!lead) return min
+      return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
     })
   }
 
@@ -649,8 +643,7 @@ function installPerformanceMixer() {
     tag(pat.filterHaps((h) => fillPass(key, h)).withHap((h) => applyLocks(key, h)).withValue(stripFill), key).withHap((h) => {
       const v = h.value
       if (!v || typeof v !== 'object') return h
-      const s = view(h.whole?.begin ?? h.part.begin)
-      if (!isMuted(key, s)) return h
+      if (!isMuted(key, M.live)) return h
       const rest = { ...v }
       // a muted ducker keeps playing but stops ducking
       if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
@@ -796,19 +789,13 @@ function installPerformanceMixer() {
   )
 
   // ---------- keyboard ----------
-  // alt+1..9 mute, alt+Shift+1..9 solo, alt+0 / alt+Shift+0 clear all
-  // changes are staged and applied when alt is released, esc to cancel
-  // alt+s commits and saves, alt+r reverts, alt+shift+r restores.
-  // hold alt+q + digit: recall scene, hold alt+shift+q + digit: store scene
-  // hold alt+z + digit: momentary fader mute
   let held = 0 // consecutive auto-repeats of an arrow key, used for acceleration
   let shiftNow = false // follows the shift key, so the overlay can show recall vs store live
-  let altNow = false // follows the alt key, so the mode line can show mute vs solo live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
   const sceneMode = () => (down.has('KeyQ') ? (shiftNow ? 'store' : 'recall') : null)
   const holds = new Map() // key code -> track keys it holds
 
-  let chordForce = null // direction of the current alt+z chord, set by its first press
+  let chordForce = null // direction of the current chord, set by its first press
 
   const pressHold = (code, keys, force) => {
     const s = M.live
@@ -833,7 +820,6 @@ function installPerformanceMixer() {
 
   const onKeyDown = (e) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
-    altNow = e.altKey
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
       return
@@ -936,10 +922,9 @@ function installPerformanceMixer() {
   }
   const onKeyUp = (e) => {
     shiftNow = e.shiftKey
-    altNow = e.altKey
     down.delete(e.code)
     if (e.code === 'KeyQ') clearArm = false
-    if (e.code === 'KeyF' && performance.now() - KS.fAt < TAP_MS) fireShot() // tap = one-shot
+    if (down.delete(e.code) && e.code === 'KeyF' && performance.now() - KS.fAt < TAP_MS) fireShot()
     releaseHold(e.code)
     // z only arms the chord; held tracks end with their own key or when alt is released
     if (e.key === 'Alt') {
@@ -952,14 +937,16 @@ function installPerformanceMixer() {
   const onBlur = () => {
     down.clear()
     shiftNow = false
-    altNow = false
     clearArm = false
     releaseAll()
     M.staged = null
   }
-  listen('keydown', onKeyDown, true)
-  listen('keyup', onKeyUp, true)
-  listen('blur', onBlur, false) // non-capturing: only fires when the whole window loses focus
+    const guard = (fn) => (e) => {
+    try { fn(e) } catch (err) { console.warn('mixer key handler:', err) }
+  }
+  listen('keydown', guard(onKeyDown), true)
+  listen('keyup', guard(onKeyUp), true)
+  listen('blur', guard(onBlur), false)
 
   // ---------- overlay ----------
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
@@ -971,7 +958,7 @@ function installPerformanceMixer() {
   }
 
   const overlay = box(
-    'position:absolute;z-index:11;right:12px;bottom:12px;display:flex;flex-direction:column;' +
+    'position:absolute;z-index:11;right:12px;bottom:12px;max-width:calc(100% - 24px);display:flex;flex-direction:column;' +
       'gap:6px;align-items:flex-end;pointer-events:none;font-size:12px;line-height:1.2;font-family:var(--mx-font,monospace);'
   )
   overlay.id = 'mixer-overlay'
@@ -1008,7 +995,7 @@ function installPerformanceMixer() {
 
   const trackRow = box('')
   const knobRow = box(
-    'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;max-width:95%;' +
+    'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' +
       'pointer-events:auto;user-select:none;' // only the knobs take clicks
   )
   const modeRow = box(
@@ -1070,7 +1057,7 @@ function installPerformanceMixer() {
       )
     })
     const html =
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end;max-width:80vw">' +
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' +
       cells.join('') + '</div>'
     if (html !== lastHtml) {
       trackRow.innerHTML = html
@@ -1324,15 +1311,36 @@ function installPerformanceMixer() {
   let raf
   let frame = 0
   const draw = () => {
-    if (frame++ % 30 === 0) syncTheme() // about twice a second
-    renderTracks()
-    renderScenes()
-    renderMode()
-    renderKnobs()
-    raf = requestAnimationFrame(draw)
+    raf = requestAnimationFrame(draw) // schedule first, so one exception can't stop the loop
+    try {
+      if (frame++ % 30 === 0) syncTheme()
+      renderTracks()
+      renderScenes()
+      renderMode()
+      renderKnobs()
+    } catch (err) {
+      if (!draw.warned) console.warn('mixer overlay:', err)
+      draw.warned = true
+    }
   }
   cleanups.push(() => cancelAnimationFrame(raf))
   draw()
+
+  const selfCheck = () => {
+    const ok = {
+      'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
+      getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
+      '.code-container': !!document.querySelector('.code-container'),
+      activePattern: !!sessionStorage.getItem('activePattern'),
+      userPatterns: !!localStorage.getItem('strudel-settingsuserPatterns'),
+    }
+    const missing = Object.keys(ok).filter((k) => !ok[k])
+    if (missing.length) console.warn('mixer: missing Strudel dependencies:', missing.join(', '))
+    return ok
+  }
+  mixer.check = selfCheck
+  const checkTimer = setTimeout(selfCheck, 500)
+  cleanups.push(() => clearTimeout(checkTimer))
 }
 
 installPerformanceMixer()
