@@ -887,7 +887,7 @@ function installPerformanceMixer() {
         if (!k) return
         held = e.repeat ? held + 1 : 0
         const accel = 1 + Math.min(held / 8, 5)
-        const step = (e.shiftKey ? 0.002 : 0.02) * accel
+        const step = (e.ctrlKey ? 0.002 : 0.02) * accel
         mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
       }
     } else if ((e.code === 'Backspace' || e.code === 'Delete') && down.has('KeyQ')) {
