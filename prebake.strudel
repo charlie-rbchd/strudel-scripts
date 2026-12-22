@@ -217,7 +217,7 @@ function installPerformanceMixer() {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps })
+        JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps, shotLen: M.shotLen })
       )
     } catch (e) {}
   }
@@ -229,6 +229,7 @@ function installPerformanceMixer() {
       else if (typeof p.prepared === 'boolean') M.mode = p.prepared ? 'prepared' : 'immediate'
       if (p.fillQuant) M.fillQuant = p.fillQuant
       if (p.fillSteps) M.fillSteps = p.fillSteps
+      if (p.shotLen) M.shotLen = p.shotLen
     } catch (e) {}
   }
 
@@ -387,6 +388,10 @@ function installPerformanceMixer() {
       if (steps > 0) M.fillSteps = steps
       savePrefs()
     },
+    setShotLen(n) {
+      if (n > 0) M.shotLen = n
+      savePrefs()
+    },
     cycleFillGrid() {
       const grids = [['cycle', 1], ['step', 4], ['step', 16]]
       const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
@@ -484,16 +489,19 @@ function installPerformanceMixer() {
   M.fillQuant ??= 'cycle' // 'cycle' | 'step'
   M.fillSteps ??= 16      // slots per cycle in step mode
 
-  const KS = (globalThis.__mixerKeys ??= { down: new Set(), fillTracks: new Set(), fillCodes: new Map(), picked: false })
+  const KS = (globalThis.__mixerKeys ??= { down: new Set() })
+  KS.shots ??= new Map()  // track -> { n slots left, t when armed }
+  KS.fAt ??= 0            // time alt+f went down
   const down = KS.down
-  const fillTracks = KS.fillTracks
-  const fillCodes = KS.fillCodes
-  const clearFill = () => {
-    fillTracks.clear()
-    fillCodes.clear()
-    KS.picked = false
+  const TAP_MS = 200       // shorter than this = a tap (one-shot), longer = a hold
+  const SHOT_TTL_MS = 8000 // an unused one-shot expires, e.g. when playback is stopped
+  M.shotLen ??= 1          // slots a one-shot lasts
+
+  const wantsFill = () => down.has('KeyF') && performance.now() - KS.fAt >= TAP_MS
+  const fireShot = () => {
+    const t = performance.now()
+    M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }))
   }
-  const wantsFill = (k) => down.has('KeyF') && (!KS.picked || fillTracks.has(k))
 
   const fillSeen = (globalThis.__mixerFillSeen ??= new Set())  // tracks that declare a fill
   const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
@@ -511,8 +519,15 @@ function installPerformanceMixer() {
     st.t = now
     const known = st.hist.get(slot)
     if (known !== undefined) return known
-    const want = wantsFill(key)
+    let want = wantsFill()
     if (st.last !== null && slot < st.last) return want // older than the history we keep
+    const shot = KS.shots.get(key) // a one-shot starts at the first slot not yet decided
+    if (shot) {
+      if (now - shot.t < SHOT_TTL_MS) {
+        want = true
+        if (--shot.n <= 0) KS.shots.delete(key)
+      } else KS.shots.delete(key)
+    }
     if (st.last !== null) {
       // slots skipped since the last query keep the old state, so an out-of-order hap can't jump the gun
       const prev = st.hist.get(st.last)
@@ -563,7 +578,7 @@ function installPerformanceMixer() {
     if (!fillSeen.has(k)) return '&nbsp;'
     const st = fillState.get(k)
     const on = !!st && st.last !== null && performance.now() - st.t < 1000 && !!st.hist.get(st.last)
-    const want = wantsFill(k)
+    const want = wantsFill() || KS.shots.has(k)
     if (want && on) return '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>'
     if (want) return '<span style="color:#e0b030">… fill</span>'
     if (on) return '<span style="color:#e0b030">FILL …</span>'
@@ -810,7 +825,6 @@ function installPerformanceMixer() {
     altNow = e.altKey
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
-      clearFill()
       return
     }
     if (clearArm && !/^(Digit\d|Backspace|Delete|KeyQ|Alt|Shift)/.test(e.code)) clearArm = false
@@ -830,14 +844,6 @@ function installPerformanceMixer() {
         else if (M.mode === 'prepared') mixer.prepareScene(n)
         else mixer.recallScene(n)
       }
-    } else if (digit && down.has('KeyF')) {
-      const k = resolve(+digit[1])
-      action = () => {
-        if (!k) return
-        KS.picked = true
-        fillTracks.add(k)
-        fillCodes.set(e.code, k)
-      }
     } else if (digit && down.has('KeyK')) {
       const name = knobOrder()[+digit[1] - 1]
       action = () => { if (name) M.selected = name }
@@ -856,7 +862,7 @@ function installPerformanceMixer() {
         }
       }
     } else if (e.code === 'KeyF') {
-      action = () => down.add('KeyF')
+      action = () => { down.add('KeyF'); KS.fAt = performance.now() }
     } else if (e.code === 'KeyG') {
       action = () => mixer.cycleFillGrid()
     } else if (e.code === 'KeyQ' || e.code === 'KeyK') {
@@ -922,17 +928,11 @@ function installPerformanceMixer() {
     altNow = e.altKey
     down.delete(e.code)
     if (e.code === 'KeyQ') clearArm = false
-    const picked = fillCodes.get(e.code)
-    if (picked) {
-      fillTracks.delete(picked)
-      fillCodes.delete(e.code)
-    }
-    if (e.code === 'KeyF') clearFill()
+    if (e.code === 'KeyF' && performance.now() - KS.fAt < TAP_MS) fireShot() // tap = one-shot
     releaseHold(e.code)
     // z only arms the chord; held tracks end with their own key or when alt is released
     if (e.key === 'Alt') {
       down.clear()
-      clearFill()
       clearArm = false
       releaseAll()
       mixer.commit()
@@ -940,7 +940,6 @@ function installPerformanceMixer() {
   }
   const onBlur = () => {
     down.clear()
-    clearFill()
     shiftNow = false
     altNow = false
     clearArm = false
@@ -1096,10 +1095,7 @@ function installPerformanceMixer() {
     const scene = sceneMode()
     if (down.has('KeyQ') && clearArm) return '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
     if (scene) return '<b>' + scene.toUpperCase() + '</b> press 1-9'
-    if (down.has('KeyF')) {
-      const picked = [...fillTracks].map((k) => M.tracks.indexOf(k) + 1).sort((a, b) => a - b).join(',')
-      return '<b>FILL</b> ' + (KS.picked ? 'tracks ' + picked : 'all tracks · or press 1-9')
-    }
+    if (down.has('KeyF')) return '<b>FILL</b> tap = one-shot · hold = continuous'
     if (down.has('KeyK')) return '<b>KNOB</b> press 1-9'
     return ''
   }
