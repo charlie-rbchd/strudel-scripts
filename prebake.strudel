@@ -546,8 +546,8 @@ function installPerformanceMixer() {
   const mark = (pat, m) =>
     asPattern(pat).withValue((v) => (v && typeof v === 'object' ? { ...v, _fill: m } : v))
   const stripFill = (v) => {
-    if (v && typeof v === 'object' && '_fill' in v) {
-      const { _fill, ...rest } = v
+    if (v && typeof v === 'object' && ('_fill' in v || '_fillSet' in v)) {
+      const { _fill, _fillSet, ...rest } = v
       return rest
     }
     return v
@@ -558,6 +558,13 @@ function installPerformanceMixer() {
     fillSeen.add(key)
     const on = fillOn(key, h.whole?.begin ?? h.part.begin)
     return m === 'alt' ? on : !on
+  }
+  // while the fill is on for this slot, the locked values replace the event's own
+  const applyLocks = (key, h) => {
+    const locks = h.value?._fillSet
+    if (!locks || typeof locks !== 'object') return h
+    if (!fillOn(key, h.whole?.begin ?? h.part.begin)) return h
+    return h.withValue((v) => ({ ...v, ...locks }))
   }
 
   const defineMethod = (name, fn) => {
@@ -572,6 +579,10 @@ function installPerformanceMixer() {
   defineMethod('fillAdd', function (extra) {
     fillPending = true
     return stack(this, mark(extra, 'alt'))
+  })
+  defineMethod('fillSet', function (locks) {
+    fillPending = true // the track declares a fill, so the badge and one-shots work
+    return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
   })
 
   const fillLabel = (k) => {
@@ -635,7 +646,7 @@ function installPerformanceMixer() {
   }
 
   const gate = (pat, key) =>
-    tag(pat.filterHaps((h) => fillPass(key, h)).withValue(stripFill), key).withHap((h) => {
+    tag(pat.filterHaps((h) => fillPass(key, h)).withHap((h) => applyLocks(key, h)).withValue(stripFill), key).withHap((h) => {
       const v = h.value
       if (!v || typeof v !== 'object') return h
       const s = view(h.whole?.begin ?? h.part.begin)
