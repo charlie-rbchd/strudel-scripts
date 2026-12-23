@@ -26,7 +26,9 @@ const flood = register('flood', (amt, pat) => {
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
-// todo(cha): knobs change parameters in realtime (might not be possible)
+// todo(cha): live knobs change in superdough
+// todo(cha): alt+h toggle overlay
+// todo(cha): split code into function factories
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
@@ -789,13 +791,13 @@ function installPerformanceMixer() {
   )
 
   // ---------- keyboard ----------
-  let held = 0 // consecutive auto-repeats of an arrow key, used for acceleration
-  let shiftNow = false // follows the shift key, so the overlay can show recall vs store live
+  // Every shortcut is declared in ARMS or KEYS below. The handler, the mode-line hint and the
+  // help panel (hold alt+/) all read these tables, so they can't drift apart.
+  let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
+  let shiftNow = false // follows the shift key, so hints can show recall vs store live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
-  const sceneMode = () => (down.has('KeyQ') ? (shiftNow ? 'store' : 'recall') : null)
   const holds = new Map() // key code -> track keys it holds
-
-  let chordForce = null // direction of the current chord, set by its first press
+  let chordForce = null // direction of the current momentary chord, set by its first press
 
   const pressHold = (code, keys, force) => {
     const s = M.live
@@ -818,6 +820,137 @@ function installPerformanceMixer() {
   }
   const releaseAll = () => [...holds.keys()].forEach(releaseHold)
 
+  // prepared mode queues a change until alt is released, the other modes apply it now
+  const act = (now, queued) => (prepared() ? queued() : now())
+
+  const clearStep = () => {
+    if (clearArm) {
+      clearArm = false
+      mixer.clearScenes() // second Delete: all scenes
+    } else clearArm = true
+  }
+
+  // digits with no arm key held: mute / solo, or a momentary hold
+  const digitDefault = (n, e) => {
+    if (M.mode === 'momentary') {
+      const k = resolve(n)
+      return k && pressHold(e.code, [k], e.shiftKey ? 'solo' : undefined)
+    }
+    const kind = e.shiftKey ? 'soloed' : 'muted'
+    const target = prepared() ? stage() : M.live
+    if (n === 0) return target[kind].clear()
+    const k = resolve(n)
+    if (k) flip(target[kind], k)
+  }
+
+  // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
+  // the digits, and the first armed key supplies the mode-line hint.
+  const ARMS = [
+    {
+      code: 'KeyQ', label: 'Q',
+      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all)',
+      hint: () =>
+        clearArm
+          ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
+          : '<b>' + (shiftNow ? 'STORE' : 'RECALL') + '</b> press 1-9',
+      digit(n, e) {
+        if (clearArm) {
+          clearArm = false
+          return mixer.clearScene(n)
+        }
+        if (n === 0) return
+        if (e.shiftKey) mixer.storeScene(n)
+        else act(() => mixer.recallScene(n), () => mixer.prepareScene(n))
+      },
+      keys: { Backspace: clearStep, Delete: clearStep },
+      up() { clearArm = false },
+    },
+    {
+      code: 'KeyF', label: 'F',
+      doc: 'fill: tap = one-shot, hold = continuous',
+      hint: () => '<b>FILL</b> tap = one-shot · hold = continuous',
+      down() { KS.fAt = performance.now() },
+      up() { if (performance.now() - KS.fAt < TAP_MS) fireShot() },
+    },
+    {
+      code: 'KeyK', label: 'K',
+      doc: 'knobs: +1-9 select',
+      hint: () => '<b>KNOB</b> press 1-9',
+      digit(n) {
+        const name = knobOrder()[n - 1]
+        if (name) M.selected = name
+      },
+    },
+    { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => '<b>HELP</b>' },
+  ]
+
+  // Plain alt+key bindings. `repeat: true` lets key auto-repeat re-run the action.
+  const MODE_KEYS = { KeyI: 'immediate', KeyP: 'prepared', KeyM: 'momentary' }
+  const KEYS = {
+    KeyR: {
+      label: 'R', doc: 'revert to the active scene · +Shift restore',
+      run: (e) => (e.shiftKey ? act(mixer.restore, mixer.prepareRestore) : act(mixer.revert, mixer.prepareRevert)),
+    },
+    KeyS: { label: 'S', doc: 'save into the active scene', run: () => act(mixer.save, mixer.prepareSave) },
+    KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
+    KeyZ: { label: 'Z', doc: 'undo the last scene clear', run: () => mixer.undoClear() },
+    Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
+    Escape: { label: 'Esc', doc: 'cancel queued changes', run: () => (M.staged = null) },
+    Backspace: {
+      label: 'Backspace', doc: 'snap the selected knob to its saved value',
+      run: () => {
+        const k = selectedKnob()
+        if (k) mixer.set(k, savedVal(k))
+      },
+    },
+    Period: {
+      label: '.', doc: 'mute everything',
+      run: (e) => {
+        if (M.mode === 'momentary') return pressHold(e.code, M.tracks, 'mute')
+        const t = prepared() ? stage() : M.live
+        t.soloed.clear()
+        M.tracks.forEach((k) => t.muted.add(k))
+      },
+    },
+  }
+  const modeKey = { label: 'I P M', doc: 'immediate / prepared / momentary mode', run: (e) => mixer.setMode(MODE_KEYS[e.code]) }
+  Object.keys(MODE_KEYS).forEach((c) => (KEYS[c] = modeKey))
+  const bracketKey = {
+    label: '[ ]', doc: 'previous / next knob',
+    run: (e) => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1),
+  }
+  KEYS.BracketLeft = KEYS.BracketRight = bracketKey
+  const nudgeKey = {
+    label: '- =', doc: 'nudge the selected knob · Ctrl = fine', repeat: true,
+    run: (e) => {
+      const k = selectedKnob()
+      if (!k) return
+      held = e.repeat ? held + 1 : 0
+      const accel = 1 + Math.min(held / 8, 5)
+      const step = (e.ctrlKey ? 0.002 : 0.02) * accel
+      mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
+    },
+  }
+  KEYS.Minus = KEYS.Equal = nudgeKey
+
+  const armedKeys = () => ARMS.filter((a) => down.has(a.code))
+
+  // find what a keydown should do: { fn, repeat } or undefined
+  const resolveKey = (e) => {
+    const digit = /^Digit(\d)$/.exec(e.code)
+    const arms = armedKeys()
+    if (digit) {
+      const n = +digit[1]
+      const owner = arms.find((a) => a.digit)
+      return { fn: () => (owner ? owner.digit(n, e) : digitDefault(n, e)) }
+    }
+    const arm = ARMS.find((a) => a.code === e.code)
+    if (arm) return { fn: () => { down.add(arm.code); arm.down?.() } }
+    for (const a of arms) if (a.keys?.[e.code]) return { fn: a.keys[e.code] } // keys an armed key adds
+    const k = KEYS[e.code]
+    return k && { fn: () => k.run(e), repeat: k.repeat }
+  }
+
   const onKeyDown = (e) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
@@ -825,109 +958,20 @@ function installPerformanceMixer() {
       return
     }
     if (clearArm && !/^(Digit\d|Backspace|Delete|KeyQ|Alt|Shift)/.test(e.code)) clearArm = false
-    const digit = /^Digit(\d)$/.exec(e.code)
-    const scene = sceneMode()
-    let action = null
-    let repeatable = false
-    if (digit && scene) {
-      const n = +digit[1]
-      action = () => {
-        if (clearArm) {
-          clearArm = false
-          return mixer.clearScene(n)
-        }
-        if (n === 0) return
-        if (scene === 'store') mixer.storeScene(n)
-        else if (M.mode === 'prepared') mixer.prepareScene(n)
-        else mixer.recallScene(n)
-      }
-    } else if (digit && down.has('KeyK')) {
-      const name = knobOrder()[+digit[1] - 1]
-      action = () => { if (name) M.selected = name }
-    } else if (digit) {
-      const n = +digit[1]
-      if (M.mode === 'momentary') {
-        const k = resolve(n)
-        action = () => k && pressHold(e.code, [k], e.shiftKey ? 'solo' : undefined)
-      } else {
-        const kind = e.shiftKey ? 'soloed' : 'muted'
-        action = () => {
-          const target = prepared() ? stage() : M.live
-          if (n === 0) return target[kind].clear()
-          const k = resolve(n)
-          if (k) flip(target[kind], k)
-        }
-      }
-    } else if (e.code === 'KeyF') {
-      action = () => { down.add('KeyF'); KS.fAt = performance.now() }
-    } else if (e.code === 'KeyG') {
-      action = () => mixer.cycleFillGrid()
-    } else if (e.code === 'KeyQ' || e.code === 'KeyK') {
-      action = () => down.add(e.code)
-    } else if (e.code === 'KeyR') {
-      action = () => {
-        if (e.shiftKey) return prepared() ? mixer.prepareRestore() : mixer.restore()
-        return prepared() ? mixer.prepareRevert() : mixer.revert()
-      }
-    } else if (e.code === 'KeyS') {
-      action = () => (prepared() ? mixer.prepareSave() : mixer.save())
-    } else if (e.code === 'KeyP') {
-      action = () => mixer.setMode('prepared')
-    } else if (e.code === 'KeyI') {
-      action = () => mixer.setMode('immediate')
-    } else if (e.code === 'KeyM') {
-      action = () => mixer.setMode('momentary')
-    } else if (e.code === 'Tab') {
-      action = () => mixer.cycleMode()
-    } else if (e.code === 'Escape') {
-      action = () => (M.staged = null)
-    } else if (e.code === 'BracketLeft' || e.code === 'BracketRight') {
-      action = () => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1)
-    } else if (e.code === 'Minus' || e.code === 'Equal') {
-      repeatable = true
-      action = () => {
-        const k = selectedKnob()
-        if (!k) return
-        held = e.repeat ? held + 1 : 0
-        const accel = 1 + Math.min(held / 8, 5)
-        const step = (e.ctrlKey ? 0.002 : 0.02) * accel
-        mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
-      }
-    } else if ((e.code === 'Backspace' || e.code === 'Delete') && down.has('KeyQ')) {
-      action = () => {
-        if (clearArm) {
-          clearArm = false
-          mixer.clearScenes() // second Delete: all scenes
-        } else clearArm = true
-      }
-    } else if (e.code === 'KeyZ') {
-      action = () => mixer.undoClear()
-    } else if (e.code === 'Backspace') {
-      action = () => {
-        const k = selectedKnob()
-        if (k) mixer.set(k, savedVal(k))
-      }
-    } else if (e.code === 'Period') {
-      action = () => {
-        if (M.mode === 'momentary') return pressHold(e.code, M.tracks, 'mute')
-        const t = prepared() ? stage() : M.live
-        t.soloed.clear()
-        M.tracks.forEach((k) => t.muted.add(k))
-      }
-    }
-    if (!action) return
+    const hit = resolveKey(e)
+    if (!hit) return
     e.preventDefault()
     e.stopPropagation()
-    if (!e.repeat || repeatable) action() // only the arrows auto-repeat
+    if (!e.repeat || hit.repeat) hit.fn()
   }
   const onKeyUp = (e) => {
     shiftNow = e.shiftKey
-    down.delete(e.code)
-    if (e.code === 'KeyQ') clearArm = false
-    if (down.delete(e.code) && e.code === 'KeyF' && performance.now() - KS.fAt < TAP_MS) fireShot()
+    const arm = ARMS.find((a) => a.code === e.code)
+    if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
     releaseHold(e.code)
-    // z only arms the chord; held tracks end with their own key or when alt is released
     if (e.key === 'Alt') {
+      // alt came up first: finish whatever was armed (a quick F tap still counts)
+      armedKeys().forEach((a) => a.up?.())
       down.clear()
       clearArm = false
       releaseAll()
@@ -941,12 +985,12 @@ function installPerformanceMixer() {
     releaseAll()
     M.staged = null
   }
-    const guard = (fn) => (e) => {
+  const guard = (fn) => (e) => {
     try { fn(e) } catch (err) { console.warn('mixer key handler:', err) }
   }
   listen('keydown', guard(onKeyDown), true)
   listen('keyup', guard(onKeyUp), true)
-  listen('blur', guard(onBlur), false)
+  listen('blur', onBlur, false) // non-capturing: only fires when the whole window loses focus
 
   // ---------- overlay ----------
   const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
@@ -1003,7 +1047,13 @@ function installPerformanceMixer() {
       'height:22px;white-space:nowrap;color:var(--mx-dim);'
   )
   const sceneRow = box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
-  overlay.append(knobRow, trackRow, sceneRow, modeRow)
+  const helpRow = box(
+    'display:none;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left;padding:8px 12px;' +
+      'border-radius:8px;color:var(--mx-fg);' +
+      'background:' + 'color-mix(in srgb, var(--mx-fg) 12%, var(--mx-bg))' + ';' +
+      'border:1px solid color-mix(in srgb, var(--mx-fg) 22%, var(--mx-bg));'
+  )
+  overlay.append(helpRow, knobRow, trackRow, sceneRow, modeRow)
 
   const host = document.querySelector('.code-container') ?? document.body
   if (getComputedStyle(host).position === 'static') {
@@ -1079,6 +1129,24 @@ function installPerformanceMixer() {
     }
   }
 
+  const HELP_LINES = [
+    ['1-9', 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key'],
+    ...ARMS.map((a) => [a.label, a.doc]),
+    ...[...new Set(Object.values(KEYS))].map((k) => [k.label, k.doc]),
+  ]
+  const HELP_HTML =
+    '<div style="grid-column:1/3;color:var(--mx-dim)">every shortcut is alt + …</div>' +
+    HELP_LINES.map(([k, d]) => '<b style="font-weight:500">' + esc(k) + '</b><span>' + esc(d) + '</span>').join('')
+
+  let helpOn = false
+  const renderHelp = () => {
+    const on = down.has('Slash')
+    if (on === helpOn) return
+    helpOn = on
+    helpRow.style.display = on ? 'grid' : 'none'
+    if (on) helpRow.innerHTML = HELP_HTML
+  }
+
   // ---------- mode line: one fixed-height row, like vim's ----------
   const hint = () => {
     const st = M.staged
@@ -1090,12 +1158,8 @@ function installPerformanceMixer() {
     if (u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000) {
       return u.what + ' cleared · alt+z to undo'
     }
-    const scene = sceneMode()
-    if (down.has('KeyQ') && clearArm) return '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-    if (scene) return '<b>' + scene.toUpperCase() + '</b> press 1-9'
-    if (down.has('KeyF')) return '<b>FILL</b> tap = one-shot · hold = continuous'
-    if (down.has('KeyK')) return '<b>KNOB</b> press 1-9'
-    return ''
+    const a = ARMS.find((x) => down.has(x.code))
+    return a ? a.hint() : ''
   }
 
   let lastModeHtml = ''
@@ -1318,6 +1382,7 @@ function installPerformanceMixer() {
       renderScenes()
       renderMode()
       renderKnobs()
+      renderHelp()
     } catch (err) {
       if (!draw.warned) console.warn('mixer overlay:', err)
       draw.warned = true
