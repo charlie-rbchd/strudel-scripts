@@ -791,8 +791,10 @@ function installPerformanceMixer() {
   )
 
   // ---------- keyboard ----------
-  // Every shortcut is declared in ARMS or KEYS below. The handler, the mode-line hint and the
-  // help panel (hold alt+/) all read these tables, so they can't drift apart.
+  // Every shortcut is declared in ARMS, KEYS or DIGIT below. The handlers only know about
+  // modifiers and those tables, and the mode-line hint and the help panel are generated from
+  // them too. A binding can provide: label, doc, run / digit / keys, and the optional hooks
+  // down, up, reset, stray, hint, queued and toast.
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
@@ -822,7 +824,9 @@ function installPerformanceMixer() {
 
   // prepared mode queues a change until alt is released, the other modes apply it now
   const act = (now, queued) => (prepared() ? queued() : now())
+  const chord = (b) => 'alt+' + b.label.toLowerCase()
 
+  const clearReset = () => { clearArm = false }
   const clearStep = () => {
     if (clearArm) {
       clearArm = false
@@ -841,6 +845,11 @@ function installPerformanceMixer() {
     if (n === 0) return target[kind].clear()
     const k = resolve(n)
     if (k) flip(target[kind], k)
+  }
+  const DIGIT = {
+    label: '1-9',
+    doc: 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key',
+    run: digitDefault,
   }
 
   // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
@@ -863,7 +872,8 @@ function installPerformanceMixer() {
         else act(() => mixer.recallScene(n), () => mixer.prepareScene(n))
       },
       keys: { Backspace: clearStep, Delete: clearStep },
-      up() { clearArm = false },
+      queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),
+      up: clearReset, reset: clearReset, stray: clearReset, // any other key cancels a pending clear
     },
     {
       code: 'KeyF', label: 'F',
@@ -890,10 +900,27 @@ function installPerformanceMixer() {
     KeyR: {
       label: 'R', doc: 'revert to the active scene · +Shift restore',
       run: (e) => (e.shiftKey ? act(mixer.restore, mixer.prepareRestore) : act(mixer.revert, mixer.prepareRevert)),
+      queued() {
+        const s = M.staged
+        return s?.params && !s.scene ? (s.restore ? 'restore' : 'revert') : null
+      },
     },
-    KeyS: { label: 'S', doc: 'save into the active scene', run: () => act(mixer.save, mixer.prepareSave) },
+    KeyS: {
+      label: 'S', doc: 'save into the active scene',
+      run: () => act(mixer.save, mixer.prepareSave),
+      queued: () => (M.staged?.save ? 'save' : null),
+    },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
-    KeyZ: { label: 'Z', doc: 'undo the last scene clear', run: () => mixer.undoClear() },
+    KeyZ: {
+      label: 'Z', doc: 'undo the last scene clear',
+      run: () => mixer.undoClear(),
+      toast() {
+        const u = M.sceneUndo
+        return u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000
+          ? u.what + ' cleared · ' + chord(KEYS.KeyZ) + ' to undo'
+          : null
+      },
+    },
     Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
     Escape: { label: 'Esc', doc: 'cancel queued changes', run: () => (M.staged = null) },
     Backspace: {
@@ -933,23 +960,31 @@ function installPerformanceMixer() {
   }
   KEYS.Minus = KEYS.Equal = nudgeKey
 
+  // every distinct binding, in priority order: what hints and help are generated from
+  const BINDINGS = [...ARMS, ...new Set(Object.values(KEYS))]
   const armedKeys = () => ARMS.filter((a) => down.has(a.code))
 
-  // find what a keydown should do: { fn, repeat } or undefined
+  // find what a keydown should do: { fn, repeat, owner } or undefined
   const resolveKey = (e) => {
     const digit = /^Digit(\d)$/.exec(e.code)
     const arms = armedKeys()
     if (digit) {
       const n = +digit[1]
       const owner = arms.find((a) => a.digit)
-      return { fn: () => (owner ? owner.digit(n, e) : digitDefault(n, e)) }
+      return { owner, fn: () => (owner ? owner.digit(n, e) : DIGIT.run(n, e)) }
     }
     const arm = ARMS.find((a) => a.code === e.code)
-    if (arm) return { fn: () => { down.add(arm.code); arm.down?.() } }
-    for (const a of arms) if (a.keys?.[e.code]) return { fn: a.keys[e.code] } // keys an armed key adds
+    if (arm) return { owner: arm, fn: () => { down.add(arm.code); arm.down?.() } }
+    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] } // keys an armed key adds
     const k = KEYS[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
+
+  // what the handlers do besides dispatching bindings: three small lifecycle lists
+  const ON_KEYUP = [(e) => releaseHold(e.code)]
+  const ON_ALT_UP = [releaseAll, () => mixer.commit()]
+  const ON_BLUR = [releaseAll, () => (M.staged = null)]
+  const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
 
   const onKeyDown = (e) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
@@ -957,8 +992,8 @@ function installPerformanceMixer() {
       down.clear() // alt is not held, so nothing can be armed
       return
     }
-    if (clearArm && !/^(Digit\d|Backspace|Delete|KeyQ|Alt|Shift)/.test(e.code)) clearArm = false
     const hit = resolveKey(e)
+    if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.(e))
     if (!hit) return
     e.preventDefault()
     e.stopPropagation()
@@ -968,22 +1003,19 @@ function installPerformanceMixer() {
     shiftNow = e.shiftKey
     const arm = ARMS.find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
-    releaseHold(e.code)
+    ON_KEYUP.forEach((fn) => fn(e))
     if (e.key === 'Alt') {
-      // alt came up first: finish whatever was armed (a quick F tap still counts)
-      armedKeys().forEach((a) => a.up?.())
+      armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
       down.clear()
-      clearArm = false
-      releaseAll()
-      mixer.commit()
+      ARMS.forEach((a) => a.reset?.())
+      ON_ALT_UP.forEach((fn) => fn())
     }
   }
   const onBlur = () => {
     down.clear()
     shiftNow = false
-    clearArm = false
-    releaseAll()
-    M.staged = null
+    ARMS.forEach((a) => a.reset?.())
+    ON_BLUR.forEach((fn) => fn())
   }
   const guard = (fn) => (e) => {
     try { fn(e) } catch (err) { console.warn('mixer key handler:', err) }
@@ -1129,11 +1161,7 @@ function installPerformanceMixer() {
     }
   }
 
-  const HELP_LINES = [
-    ['1-9', 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key'],
-    ...ARMS.map((a) => [a.label, a.doc]),
-    ...[...new Set(Object.values(KEYS))].map((k) => [k.label, k.doc]),
-  ]
+  const HELP_LINES = [DIGIT, ...BINDINGS].map((b) => [b.label, b.doc])
   const HELP_HTML =
     '<div style="grid-column:1/3;color:var(--mx-dim)">every shortcut is alt + …</div>' +
     HELP_LINES.map(([k, d]) => '<b style="font-weight:500">' + esc(k) + '</b><span>' + esc(d) + '</span>').join('')
@@ -1149,17 +1177,15 @@ function installPerformanceMixer() {
 
   // ---------- mode line: one fixed-height row, like vim's ----------
   const hint = () => {
-    const st = M.staged
-    if (st) {
-      const what = st.scene ? ' · scene ' + st.scene : st.params ? (st.restore ? ' · restore' : ' · revert') : ''
-      return '<b>RELEASE to apply</b>' + what + (st.save ? ' · save' : '')
+    if (M.staged) {
+      const parts = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
+      return '<b>RELEASE to apply</b>' + parts.map((p) => ' · ' + p).join('')
     }
-    const u = M.sceneUndo
-    if (u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000) {
-      return u.what + ' cleared · alt+z to undo'
+    for (const b of BINDINGS) {
+      const t = b.toast?.()
+      if (t) return t
     }
-    const a = ARMS.find((x) => down.has(x.code))
-    return a ? a.hint() : ''
+    return armedKeys()[0]?.hint() ?? ''
   }
 
   let lastModeHtml = ''
