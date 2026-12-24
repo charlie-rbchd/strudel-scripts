@@ -4,6 +4,7 @@ setGainCurve((x) => Math.pow(x, 2))
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // pattern extensions
+// todo(cha): realtime auto-tune effect
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // vim settings
@@ -88,9 +89,11 @@ installThemeOverrides()
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
+// todo(cha): review live input implementation
 // todo(cha): break down overlay into smaller components
-// todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
 // todo(cha): better handling of tracks past 9
+// todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
+// liveinput, and mixer api
 function installPerformanceMixer() {
   // ---------- runtime: teardown and listeners ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
