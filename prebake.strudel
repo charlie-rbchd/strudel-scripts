@@ -88,6 +88,7 @@ installThemeOverrides()
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
+// todo(cha): capture live input
 // todo(cha): break down overlay into smaller components
 // todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
 // todo(cha): better handling of tracks past 9
