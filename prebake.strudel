@@ -121,28 +121,23 @@
   }
 
   // src/mixer/prefs.ts
+  var SAVED = ["mode", "launchQuant", "fillQuant", "fillSteps", "shotLen", "hidden", "mic"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
+    const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
     const save = () => {
-      const { mode, launchQuant, fillQuant, fillSteps, shotLen, hidden, mic } = M;
-      const stored = { mode, launchQuant, fillQuant, fillSteps, shotLen, hidden, mic };
       try {
-        localStorage.setItem(PREFS_KEY, JSON.stringify(stored));
+        localStorage.setItem(PREFS_KEY, JSON.stringify(pick(M)));
       } catch (e) {
       }
     };
     if (!M.prefsLoaded) {
       M.prefsLoaded = true;
       try {
-        const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-        if (p.mode) M.mode = p.mode;
-        else if (typeof p.prepared === "boolean") M.mode = p.prepared ? "prepared" : "immediate";
-        if (p.launchQuant) M.launchQuant = p.launchQuant;
-        if (p.fillQuant) M.fillQuant = p.fillQuant;
-        if (p.fillSteps) M.fillSteps = p.fillSteps;
-        if (p.shotLen) M.shotLen = p.shotLen;
-        if (typeof p.hidden === "boolean") M.hidden = p.hidden;
-        if (typeof p.mic === "boolean") M.mic = p.mic;
+        const stored = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+        if (typeof stored.prepared === "boolean") stored.mode ??= stored.prepared ? "prepared" : "immediate";
+        const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k]);
+        Object.assign(M, Object.fromEntries(valid));
       } catch (e) {
       }
     }

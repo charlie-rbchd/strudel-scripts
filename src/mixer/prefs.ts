@@ -1,30 +1,28 @@
 import type { State } from './state'
 
-type Stored = Pick<State, 'mode' | 'launchQuant' | 'fillQuant' | 'fillSteps' | 'shotLen' | 'hidden' | 'mic'>
+// the fields of the state that survive a page reload: to save another one, add it here
+const SAVED = ['mode', 'launchQuant', 'fillQuant', 'fillSteps', 'shotLen', 'hidden', 'mic'] as const
+
+type Stored = Pick<State, (typeof SAVED)[number]>
 
 // Prefs: settings that survive a page reload
 export function createPrefs(M: State) {
   const PREFS_KEY = 'mixer-prefs'
+  const pick = (from: Partial<Stored>) => Object.fromEntries(SAVED.map((k) => [k, from[k]])) as Partial<Stored>
   const save = () => {
-    const { mode, launchQuant, fillQuant, fillSteps, shotLen, hidden, mic } = M
-    const stored: Stored = { mode, launchQuant, fillQuant, fillSteps, shotLen, hidden, mic }
     try {
-      localStorage.setItem(PREFS_KEY, JSON.stringify(stored))
+      localStorage.setItem(PREFS_KEY, JSON.stringify(pick(M)))
     } catch (e) {}
   }
   if (!M.prefsLoaded) {
     M.prefsLoaded = true
     try {
+      const stored: Partial<Stored> & { prepared?: boolean } = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
       // `prepared` is how older versions stored the mode
-      const p: Partial<Stored> & { prepared?: boolean } = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
-      if (p.mode) M.mode = p.mode
-      else if (typeof p.prepared === 'boolean') M.mode = p.prepared ? 'prepared' : 'immediate'
-      if (p.launchQuant) M.launchQuant = p.launchQuant
-      if (p.fillQuant) M.fillQuant = p.fillQuant
-      if (p.fillSteps) M.fillSteps = p.fillSteps
-      if (p.shotLen) M.shotLen = p.shotLen
-      if (typeof p.hidden === 'boolean') M.hidden = p.hidden
-      if (typeof p.mic === 'boolean') M.mic = p.mic
+      if (typeof stored.prepared === 'boolean') stored.mode ??= stored.prepared ? 'prepared' : 'immediate'
+      // whatever is missing, or isn't what it should be, keeps its default
+      const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k as keyof Stored])
+      Object.assign(M, Object.fromEntries(valid))
     } catch (e) {}
   }
   return { save }

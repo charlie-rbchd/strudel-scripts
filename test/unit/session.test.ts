@@ -71,6 +71,14 @@ describe('preferences', () => {
     expect(state()).toMatchObject({ mode: 'momentary', fillQuant: 'step', fillSteps: 8, shotLen: 2 })
   })
 
+  it('ignore values of the wrong type, and read the mode of older versions', () => {
+    localStorage.setItem('mixer-prefs', JSON.stringify({ prepared: true, shotLen: 'two', hidden: true, unknown: 1 }))
+    delete (globalThis as any).__mixerState
+    install()
+    expect(state()).toMatchObject({ mode: 'prepared', shotLen: 1, hidden: true })
+    expect(state()).not.toHaveProperty('unknown')
+  })
+
   it('fall back to the defaults when storage is unreadable', () => {
     localStorage.setItem('mixer-prefs', '{broken')
     delete (globalThis as any).__mixerState
