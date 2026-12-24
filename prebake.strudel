@@ -27,7 +27,6 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
-// todo(cha): alt+h toggle overlay
 // todo(cha): split code into function factories
 function installPerformanceMixer() {
   // ---------- lifecycle ----------
@@ -73,6 +72,7 @@ function installPerformanceMixer() {
   M.scenes ??= {} // slot -> snapshot, the current bank (mirrored in localStorage)
   M.scene ??= 1 // active slot
   M.bankId ??= null // pattern id the loaded bank belongs to
+  M.hidden ??= false // overlay hidden
   M.mode ??= M.prepared ? 'prepared' : 'immediate' // 'immediate' | 'prepared' | 'momentary'
   const prepared = () => M.mode === 'prepared'
 
@@ -215,7 +215,7 @@ function installPerformanceMixer() {
     try {
       localStorage.setItem(
         PREFS_KEY,
-        JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps, shotLen: M.shotLen })
+        JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps, shotLen: M.shotLen, hidden: M.hidden })
       )
     } catch (e) {}
   }
@@ -228,6 +228,7 @@ function installPerformanceMixer() {
       if (p.fillQuant) M.fillQuant = p.fillQuant
       if (p.fillSteps) M.fillSteps = p.fillSteps
       if (p.shotLen) M.shotLen = p.shotLen
+      if (typeof p.hidden === 'boolean') M.hidden = p.hidden
     } catch (e) {}
   }
 
@@ -378,6 +379,11 @@ function installPerformanceMixer() {
     cycleMode() {
       const modes = ['immediate', 'prepared', 'momentary']
       mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
+    },
+    toggleOverlay() {
+      M.hidden = !M.hidden
+      applyHidden()
+      savePrefs()
     },
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
@@ -939,6 +945,7 @@ function installPerformanceMixer() {
         M.tracks.forEach((k) => t.muted.add(k))
       },
     },
+    KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }
   const modeKey = { label: 'I P M', doc: 'immediate / prepared / momentary mode', run: (e) => mixer.setMode(MODE_KEYS[e.code]) }
   Object.keys(MODE_KEYS).forEach((c) => (KEYS[c] = modeKey))
@@ -1094,6 +1101,9 @@ function installPerformanceMixer() {
   }
   host.appendChild(overlay)
   cleanups.push(() => overlay.remove())
+
+  const applyHidden = () => { overlay.style.display = M.hidden ? 'none' : 'flex' }
+  applyHidden()
 
   // -- track cells --
   const mix = (hue, pct) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
@@ -1402,6 +1412,7 @@ function installPerformanceMixer() {
   let frame = 0
   const draw = () => {
     raf = requestAnimationFrame(draw) // schedule first, so one exception can't stop the loop
+    if (M.hidden) return
     try {
       if (frame++ % 30 === 0) syncTheme()
       renderTracks()
