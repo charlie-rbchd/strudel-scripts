@@ -1,0 +1,5 @@
+# generated
+prebake.strudel
+pnpm-lock.yaml
+# hand-formatted tables
+MANUAL.md

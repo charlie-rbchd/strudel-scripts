@@ -13,7 +13,7 @@ The prebake installs four features. Each runs through `installFeature(name, setu
 | Vim system clipboard | Vim yanks go to the system clipboard, and a focus event syncs it back |
 | Theme overrides | Cursor and active-line styling |
 
-Two habits of the whole script: strings are single-quoted (Strudel’s transpiler rewrites double-quoted and backtick strings as mini-notation), and every feature cleans up after itself on re-evaluation.
+Every feature cleans up after itself on re-evaluation. The script is written in TypeScript under `src/` and bundled into `prebake.strudel` (see section 14 and the README).
 
 ## 2. Quick start
 
@@ -198,11 +198,11 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()` |
 | Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, fill grid, one-shot length, overlay hidden) |
 
-For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The first note on a brand-new orbit is made silent with `gain: 0` until the gates exist.
+For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
 ## 14. Architecture
 
-The mixer is one function made of factories, wired together at the bottom of the file:
+`src/main.ts` installs the features. The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `controls.ts`, and the parts of Strudel the script uses are declared in `src/strudel.d.ts`.
 
 | Factory | Owns |
 | --- | --- |
@@ -233,7 +233,7 @@ The mixer is one function made of factories, wired together at the bottom of the
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-A UI component is a factory returning `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
+A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__mixerLive`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 

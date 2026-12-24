@@ -1,0 +1,40 @@
+type Cleanup = () => void
+
+export interface FeatureContext {
+  reinstalling: boolean // true while a re-evaluation is replacing this run, so features can keep what should survive it
+  onCleanup(fn: Cleanup): void
+  listen<K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void, capture?: boolean): void
+}
+
+// Run a prebake feature once per evaluation: re-running it first undoes the previous run.
+// setup(ctx) gets { onCleanup, listen, reinstalling } and may also return its own cleanup function.
+export function installFeature(name: string, setup: (ctx: FeatureContext) => Cleanup | void) {
+  const key = '__' + name + 'Cleanup'
+  const cleanups: Cleanup[] = []
+  const ctx: FeatureContext = {
+    reinstalling: false,
+    onCleanup: (fn) => cleanups.push(fn),
+    listen: (type, fn, capture) => {
+      window.addEventListener(type, fn, capture)
+      cleanups.push(() => window.removeEventListener(type, fn, capture))
+    },
+  }
+  const registry = globalThis as unknown as Record<string, ((reinstall?: boolean) => void) | undefined>
+  registry[key]?.(true) // undo the previous run, telling it this is a re-install
+  registry[key] = (reinstall) => {
+    ctx.reinstalling = !!reinstall
+    // one failing cleanup must not stop the others
+    cleanups
+      .splice(0)
+      .reverse()
+      .forEach((fn) => {
+        try {
+          fn()
+        } catch (err) {
+          console.warn(name + ' cleanup:', err)
+        }
+      })
+  }
+  const own = setup(ctx) // registered before setup runs, so a setup that throws can still be undone
+  if (typeof own === 'function') cleanups.push(own)
+}

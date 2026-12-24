@@ -1,0 +1,135 @@
+import { note } from '@strudel/core'
+import { describe, expect, it, vi } from 'vitest'
+import { evaluate, key, overlay, press, state, tracks, useMixer } from './helpers'
+
+useMixer()
+
+const text = (els: HTMLElement[]) => els.map((el) => (el.firstElementChild ?? el).textContent!.trim())
+const many = (n: number) => tracks(...Array.from({ length: n }, (_, i) => 't' + (i + 1)))
+
+describe('track grid', () => {
+  it.each([
+    [3, 3],
+    [9, 9],
+    [10, 18],
+    [18, 18],
+    [20, 27],
+  ])('%d tracks take %d cells', (n, cells) => {
+    evaluate(many(n))
+    expect(overlay().cells).toHaveLength(cells)
+  })
+
+  it('numbers tracks and placeholders', () => {
+    evaluate(many(10))
+    expect(text(overlay().cells).slice(8, 12)).toEqual(['9 t9', 'T1 t10', 'T2', 'T3'])
+  })
+
+  it('marks tracks that differ from the scene, and queued changes', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('a')
+    expect(text(overlay().cells)).toEqual(['1 a •', '2 b'])
+    mixer.setMode('prepared')
+    press('Digit2')
+    expect(overlay().cells[1].textContent).toContain('on → mute')
+  })
+
+  it('escapes track names', () => {
+    evaluate(tracks('<img>'))
+    expect(overlay().cells[0].querySelector('img')).toBeNull()
+  })
+
+  it('shows which tracks have a fill', () => {
+    evaluate(() => {
+      note('c').fill(note('d')).p('a')
+      note('c').p('b')
+    })
+    expect(overlay().cells.map((c) => c.textContent!.includes('fill'))).toEqual([true, false])
+  })
+})
+
+describe('knob panel', () => {
+  const dials = () => [...overlay().knobs.querySelectorAll<HTMLElement>('[data-r=dial]')]
+
+  it('groups knobs by track, and adds and removes dials', () => {
+    evaluate(() => {
+      knob('a.x', 1)
+      knob('b.x', 1)
+      knobLink('a.x', 0, 10)
+      tracks('a', 'b')()
+    })
+    expect([...overlay().knobs.children].map((g) => g.firstChild!.textContent)).toEqual(['1 a', '2 b'])
+    expect(overlay().knobs.textContent).toContain('↳ a.x.1')
+    expect(dials()).toHaveLength(2)
+    evaluate(() => {
+      knob('b.x', 1)
+      tracks('a', 'b')()
+    })
+    expect(dials()).toHaveLength(1)
+  })
+
+  it('leaves the dials in place while nothing changes', () => {
+    evaluate(() => void knob('x', 1))
+    overlay()
+    const append = vi.spyOn(Node.prototype, 'appendChild')
+    overlay()
+    expect(append).not.toHaveBeenCalled()
+  })
+
+  it('drags a dial, also through a re-evaluation', () => {
+    const code = () => {
+      knob('x', 0.5, 0, 1)
+      tracks('a')()
+    }
+    evaluate(code)
+    const [dial] = dials()
+    dial.setPointerCapture = () => {}
+    dial.dispatchEvent(new MouseEvent('pointerdown', { clientY: 100 }))
+    dial.dispatchEvent(new MouseEvent('pointermove', { clientY: 85 })) // 150px is the full range
+    expect(state().live.params.x).toBeCloseTo(0.6)
+    evaluate(code)
+    expect(dials()[0]).toBe(dial)
+    dial.dispatchEvent(new MouseEvent('pointermove', { clientY: 70 }))
+    expect(state().live.params.x).toBeCloseTo(0.7)
+    dial.dispatchEvent(new MouseEvent('dblclick'))
+    expect(state().live.params.x).toBe(0.5)
+  })
+})
+
+describe('the rest of the overlay', () => {
+  it('shows the mode and the hint of a held key', () => {
+    mixer.setMode('prepared')
+    expect(overlay().mode.textContent).toContain('-- PREPARED --')
+    key('keydown', 'KeyQ')
+    expect(overlay().mode.textContent).toContain('RECALL press 1-9')
+  })
+
+  it('shows more scene slots once higher ones are used', () => {
+    expect(overlay().scenes.children).toHaveLength(4)
+    mixer.storeScene(6)
+    expect(overlay().scenes.children).toHaveLength(6)
+  })
+
+  it('shows the help panel while / is held', () => {
+    expect(overlay().help.style.display).toBe('none')
+    key('keydown', 'Slash')
+    expect(overlay().help.style.display).toBe('grid')
+    key('keyup', 'Slash')
+    expect(overlay().help.style.display).toBe('none')
+  })
+
+  it('hides and shows', () => {
+    press('KeyH')
+    expect(overlay().el.style.display).toBe('none')
+    press('KeyH')
+    expect(overlay().el.style.display).toBe('flex')
+  })
+})
+
+describe('keyboard', () => {
+  it('only takes alt shortcuts it knows', () => {
+    evaluate(tracks('a'))
+    expect(key('keydown', 'Digit1', { altKey: false }).defaultPrevented).toBe(false)
+    expect(key('keydown', 'KeyX').defaultPrevented).toBe(false)
+    expect(key('keydown', 'Digit1').defaultPrevented).toBe(true)
+  })
+})

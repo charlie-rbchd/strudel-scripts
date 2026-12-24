@@ -1,0 +1,40 @@
+import { describe, expect, it, vi } from 'vitest'
+import { installFeature } from '../../src/feature'
+
+describe('installFeature', () => {
+  it('undoes the previous run first, in reverse order', () => {
+    const log: string[] = []
+    const setup = (run: string) =>
+      installFeature('test', (rt) => {
+        log.push('setup ' + run)
+        rt.onCleanup(() => log.push(`first ${run} ${rt.reinstalling}`))
+        return () => log.push('last ' + run)
+      })
+    setup('1')
+    setup('2')
+    expect(log).toEqual(['setup 1', 'last 1', 'first 1 true', 'setup 2'])
+  })
+
+  it('runs every cleanup, even when one fails', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    const cleanup = vi.fn()
+    installFeature('failing', (rt) => {
+      rt.onCleanup(cleanup)
+      rt.onCleanup(() => {
+        throw new Error('no')
+      })
+    })
+    ;(globalThis as any).__failingCleanup()
+    expect(cleanup).toHaveBeenCalledOnce()
+    expect(warn).toHaveBeenCalledOnce()
+  })
+
+  it('removes its listeners', () => {
+    const onBlur = vi.fn()
+    installFeature('listening', (rt) => rt.listen('blur', onBlur))
+    window.dispatchEvent(new Event('blur'))
+    ;(globalThis as any).__listeningCleanup()
+    window.dispatchEvent(new Event('blur'))
+    expect(onBlur).toHaveBeenCalledOnce()
+  })
+})
