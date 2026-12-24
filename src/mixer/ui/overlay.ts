@@ -44,10 +44,11 @@ export function createOverlay({
     scenes: createSceneSlots({ ui, M }),
     mode: createModeLine({ ui, M, mixer, fills, keyboard }),
   }
-  const overlay = ui.box(
-    'position:absolute;z-index:11;right:12px;bottom:12px;max-width:calc(100% - 24px);display:flex;flex-direction:column;' +
-      'gap:6px;align-items:flex-end;pointer-events:none;font-size:12px;line-height:1.2;font-family:var(--mx-font,monospace);',
-  )
+  const overlay = ui.box(`
+    position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);
+    display:flex; flex-direction:column; gap:6px; align-items:flex-end; pointer-events:none;
+    font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
+  `)
   overlay.id = 'mixer-overlay'
   overlay.append(...Object.values(components).map((c) => c.el))
 
@@ -76,7 +77,7 @@ export function createOverlay({
     try {
       fn()
     } catch (err) {
-      if (!warned.has(name)) console.warn('mixer overlay, ' + name + ':', err)
+      if (!warned.has(name)) console.warn(`mixer overlay, ${name}:`, err)
       warned.add(name)
     }
   }

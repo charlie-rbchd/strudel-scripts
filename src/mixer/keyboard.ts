@@ -104,7 +104,7 @@ export function createKeyboard({
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-          : '<b>' + (shiftNow ? 'STORE' : 'RECALL') + '</b> press 1-9',
+          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> press 1-9`,
       digit(n, e) {
         if (clearArm) {
           clearArm = false
@@ -319,7 +319,7 @@ export function createKeyboard({
   const hint = () => {
     if (M.staged) {
       const parts = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
-      return '<b>RELEASE to apply</b>' + parts.map((p) => ' · ' + p).join('')
+      return ['<b>RELEASE to apply</b>', ...parts].join(' · ')
     }
     for (const b of BINDINGS) {
       const t = b.toast?.()

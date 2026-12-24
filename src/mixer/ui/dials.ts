@@ -16,15 +16,17 @@ interface FollowerProps {
 export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: Mixer; knobs: Knobs }) {
   const { short, def, live, saved, toPos, fromPos, valIn, clamp01 } = knobs
   const { box, refs, setText, esc, mix, CHANGED } = ui
-  const CELL = 'display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;'
-  const LABEL = 'font-size:10px;max-width:58px;overflow:hidden;text-overflow:ellipsis;'
-  const DIAL = 'position:relative;width:36px;height:36px;border-radius:50%;box-sizing:border-box;'
-  const NEEDLE =
-    'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
-    'transform-origin:1px 15px;border-radius:1px;'
+  const CELL = `
+    display:flex; flex-direction:column; align-items:center; gap:2px;
+    padding:4px 2px; width:58px;`
+  const LABEL = 'font-size:10px; max-width:58px; overflow:hidden; text-overflow:ellipsis;'
+  const DIAL = 'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;'
+  const NEEDLE = `
+    position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
+    transform-origin:1px 15px; border-radius:1px;`
   const fmt = (v: number) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
   const point = (needle: HTMLElement, pos: number) => {
-    needle.style.transform = 'rotate(' + (pos * 2 - 1) * 135 + 'deg)'
+    needle.style.transform = `rotate(${(pos * 2 - 1) * 135}deg)`
   }
 
   const makeDraggable = (dial: HTMLElement, name: string) => {
@@ -48,30 +50,21 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
   }
 
   const knob = (name: string): Component<KnobProps> => {
-    const el = box(CELL + 'color:var(--mx-fg);border-radius:4px;')
-    el.innerHTML =
-      '<div data-r="label" style="' +
-      LABEL +
-      'color:var(--mx-dim)">' +
-      esc(name) +
-      '</div>' +
-      '<div data-r="dial" style="' +
-      DIAL +
-      'background:' +
-      mix('var(--mx-fg)', 8) +
-      ';' +
-      'border:2px solid var(--mx-dim);cursor:ns-resize;touch-action:none">' +
-      '<div data-r="ghost" style="' +
-      NEEDLE +
-      'background:var(--mx-dim);opacity:0"></div>' +
-      '<div data-r="needle" style="' +
-      NEEDLE +
-      'background:var(--mx-fg)"></div>' +
-      '</div>' +
-      '<div data-r="val" style="font-weight:bold"></div>' +
-      '<div data-r="was" style="font-size:10px;color:' +
-      CHANGED +
-      ';height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>'
+    const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`)
+    el.innerHTML = `
+      <div data-r="label" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
+      <div data-r="dial" style="
+        ${DIAL} background:${mix('var(--mx-fg)', 8)}; border:2px solid var(--mx-dim);
+        cursor:ns-resize; touch-action:none;
+      ">
+        <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
+        <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
+      </div>
+      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="was" style="
+        font-size:10px; color:${CHANGED}; height:12px;
+        white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis;
+      "></div>`
     const r = refs(el, 'label', 'dial', 'ghost', 'needle', 'val', 'was')
     makeDraggable(r.dial, name)
 
@@ -87,35 +80,30 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       r.ghost.style.opacity = dirty || pending ? '0.9' : '0'
       r.dial.style.borderColor = dirty || pending ? CHANGED : 'var(--mx-dim)'
       r.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-      setText(r.label, (index < 9 ? index + 1 + ' ' : '') + short(name))
+      setText(r.label, index < 9 ? `${index + 1} ${short(name)}` : short(name))
       setText(r.val, fmt(now))
-      setText(r.was, pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(was) : '')
+      setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : '')
     }
     return { el, render }
   }
 
   const follower = (): Component<FollowerProps> => {
-    const el = box(CELL + 'color:var(--mx-dim);opacity:.55;pointer-events:none;') // looks and acts disabled
-    el.innerHTML =
-      '<div data-r="label" style="' +
-      LABEL +
-      'white-space:nowrap"></div>' +
-      '<div style="' +
-      DIAL +
-      'border:2px dashed var(--mx-dim)">' +
-      '<div data-r="needle" style="' +
-      NEEDLE +
-      'background:var(--mx-dim)"></div>' +
-      '</div>' +
-      '<div data-r="val" style="font-weight:bold"></div>' +
-      '<div style="height:12px"></div>' // matches the 'was' line so rows stay aligned
+    const el = box(`${CELL} color:var(--mx-dim); opacity:.55; pointer-events:none;`) // looks and acts disabled
+    // the empty last line matches a knob's 'was' line, so rows stay aligned
+    el.innerHTML = `
+      <div data-r="label" style="${LABEL} white-space:nowrap"></div>
+      <div style="${DIAL} border:2px dashed var(--mx-dim)">
+        <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
+      </div>
+      <div data-r="val" style="font-weight:bold"></div>
+      <div style="height:12px"></div>`
     const r = refs(el, 'label', 'needle', 'val')
 
     const render = ({ link }: FollowerProps) => {
       const hasLeader = !!M.knobs[link.leader]
       const pos = hasLeader ? toPos(link.leader, live(link.leader)) : 0
       point(r.needle, pos)
-      setText(r.label, '↳ ' + link.label)
+      setText(r.label, `↳ ${link.label}`)
       setText(r.val, hasLeader ? fmt(valIn(link, pos)) : '?') // '?' = leader knob doesn't exist
     }
     return { el, render }

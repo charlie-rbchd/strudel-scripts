@@ -25,24 +25,21 @@ export function createKnobGroup({
   group: string | null
 }): KnobGroup {
   const { box, mix, setText, STATUS } = ui
-  const el = box(
-    'background:' +
-      mix('var(--mx-fg)', 12) +
-      ';border:1px solid ' +
-      mix('var(--mx-fg)', 22) +
-      ';border-radius:8px;padding:4px 4px 6px;',
-  )
-  const head = box(
-    'font-size:11px;font-weight:bold;text-align:center;padding:2px 6px;border-radius:4px;' +
-      'margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;',
-  )
-  const inner = box('display:flex;gap:2px;')
+  const el = box(`
+    background:${mix('var(--mx-fg)', 12)}; border:1px solid ${mix('var(--mx-fg)', 22)};
+    border-radius:8px; padding:4px 4px 6px;
+  `)
+  const head = box(`
+    font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
+    margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+  `)
+  const inner = box('display:flex; gap:2px;')
   el.append(head, inner)
 
   const render = () => {
     const track = knobs.trackOf(group)
     const st = track ? mutes.status(track, M.live) : null
-    setText(head, group === null ? 'global' : track ? trackLabel(M.tracks.indexOf(track)) + ' ' + group : group)
+    setText(head, group === null ? 'global' : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group)
     head.style.background = st ? STATUS[st].bg : 'transparent'
     head.style.color = st ? STATUS[st].fg : 'var(--mx-dim)'
     el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'

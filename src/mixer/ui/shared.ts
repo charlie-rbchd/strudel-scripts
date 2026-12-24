@@ -30,12 +30,9 @@ export function createUi() {
   }
   // the elements marked data-r='name' inside el, by name
   const refs = <Name extends string>(el: HTMLElement, ...names: Name[]) =>
-    Object.fromEntries(names.map((name) => [name, el.querySelector('[data-r=' + name + ']')])) as Record<
-      Name,
-      HTMLElement
-    >
+    Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)])) as Record<Name, HTMLElement>
 
-  const mix = (hue: string, pct: number) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
+  const mix = (hue: string, pct: number) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`
   const CHANGED = '#e0b030' // amber: differs from the active scene
   const STATUS: Record<Status, { bg: string; fg: string }> = {
     on: { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },

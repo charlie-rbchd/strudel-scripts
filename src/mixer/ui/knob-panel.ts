@@ -36,9 +36,11 @@ export function createKnobPanel({
   trackLabel: TrackLabel
 }): Component {
   const dials = createDials({ ui, M, mixer, knobs })
-  const el = ui.box(
-    'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' + 'pointer-events:auto;user-select:none;', // only the knobs take clicks
-  )
+  // the overlay ignores the mouse, only the knobs take clicks
+  const el = ui.box(`
+    display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;
+    pointer-events:auto; user-select:none;
+  `)
   const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
   const followerDials: ByKey<ReturnType<Dials['follower']>> = new Map()
   const knobGroups: Map<string | null, KnobGroup> = new Map() // by name, null = global
@@ -63,7 +65,7 @@ export function createKnobPanel({
     M.links.forEach((l) => byLeader.set(l.leader, [...(byLeader.get(l.leader) ?? []), l]))
     const followers = (leader: string): Item[] =>
       (byLeader.get(leader) ?? []).map((link, i) => {
-        const key = 'f:' + leader + '#' + i
+        const key = `f:${leader}#${i}`
         return {
           key,
           draw() {
@@ -77,7 +79,7 @@ export function createKnobPanel({
     const selected = knobs.selected()
     let count = 0
     const knob = (name: string): Item => {
-      const key = 'k:' + name
+      const key = `k:${name}`
       const index = count++
       return {
         key,

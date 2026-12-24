@@ -4,7 +4,7 @@ import { evaluate, key, overlay, press, state, tracks, useMixer } from './helper
 
 useMixer()
 
-const text = (els: HTMLElement[]) => els.map((el) => el.firstChild!.textContent!.trim())
+const text = (els: HTMLElement[]) => els.map((el) => (el.firstElementChild ?? el).textContent!.trim())
 const many = (n: number) => tracks(...Array.from({ length: n }, (_, i) => 't' + (i + 1)))
 
 describe('track grid', () => {
