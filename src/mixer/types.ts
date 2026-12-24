@@ -42,11 +42,13 @@ export interface Mixer {
   save(): void
   revert(): void
   restore(): void
-  prepareSave(): void
   prepareRevert(): void
   prepareRestore(): void
   setMode(mode: Mode): void
   cycleMode(): void
+
+  setLaunchQuant(cycles: number): void
+  cycleLaunchQuant(): void
 
   recallScene(n: number): void
   storeScene(n: number): void

@@ -1,0 +1,282 @@
+import { note } from '@strudel/core'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import {
+  evaluate,
+  install,
+  isOpen,
+  key,
+  orbitNodes,
+  overlay,
+  play,
+  press,
+  releaseAlt,
+  state,
+  SYNC,
+  tracks,
+  useMixer,
+  values,
+  wait,
+} from './helpers'
+
+useMixer()
+
+// Strudel's scheduler, playing half a cycle per second. It has asked for the events up to lastEnd.
+const scheduler = {
+  started: true,
+  cps: 0.5,
+  latency: 0.1,
+  lastEnd: 0,
+  clock: { duration: 0.05 },
+  now: () => 0,
+  getTime: () => 0,
+}
+const reach = (cycle: number) => {
+  scheduler.lastEnd = cycle
+  wait(SYNC)
+}
+
+beforeEach(() => {
+  Object.assign(scheduler, { started: true, lastEnd: 1.2, now: () => scheduler.lastEnd })
+  globalThis.strudelMirror = { repl: { state: { pending: false }, scheduler } }
+})
+afterEach(() => {
+  delete (globalThis as any).strudelMirror
+})
+
+const muted = () => [...state().live.muted]
+
+describe('immediate mode', () => {
+  it('applies changes at once while quantize is off', () => {
+    evaluate(tracks('a'))
+    press('Digit1')
+    expect(muted()).toEqual(['a'])
+  })
+
+  it('waits for a multiple of the cycles', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.setLaunchQuant(4)
+    press('Digit1')
+    reach(3)
+    press('Digit2')
+    releaseAlt()
+    reach(4) // everything before cycle 4 is decided, cycle 4 itself isn't
+    expect(muted()).toEqual([])
+    reach(4.1)
+    expect(muted()).toEqual(['a', 'b'])
+  })
+
+  it('takes the next boundary once the scheduler is past this one', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(1)
+    scheduler.lastEnd = 2.1 // cycle 2 may not be heard yet, but its notes are on their way
+    press('Digit1')
+    expect(state().staged!.at).toBe(3)
+  })
+
+  it('takes a change back when you press the key again', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    press('Digit1')
+    expect(state().staged).toBeNull()
+  })
+
+  it('cancels with escape', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    press('Escape')
+    reach(3)
+    expect(muted()).toEqual([])
+  })
+
+  it('still lands after the window loses focus', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    window.dispatchEvent(new Event('blur'))
+    reach(2.1)
+    expect(muted()).toEqual(['a'])
+  })
+
+  it('applies changes at once while nothing plays, also those that were waiting', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    scheduler.started = false
+    wait(SYNC)
+    expect(muted()).toEqual(['a'])
+    press('Digit2')
+    expect(muted()).toEqual(['a', 'b'])
+  })
+
+  it('saves what you hear at once, and leaves the queue alone', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('a')
+    mixer.setLaunchQuant(1)
+    press('Digit2')
+    press('KeyS')
+    expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
+    reach(2.1)
+    expect(muted()).toEqual(['a', 'b'])
+    expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
+  })
+})
+
+describe('the other modes', () => {
+  it('prepared: waits for alt, and then for the boundary', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.setLaunchQuant(1)
+    mixer.setMode('prepared')
+    press('Digit1')
+    reach(2.5)
+    expect(muted()).toEqual([])
+    releaseAlt()
+    expect(muted()).toEqual([])
+    press('Digit2') // holding alt again to add something
+    reach(3.5)
+    expect(muted()).toEqual([])
+    releaseAlt()
+    reach(4.1)
+    expect(muted()).toEqual(['a', 'b'])
+  })
+
+  it('momentary: never waits', () => {
+    evaluate(tracks('a'))
+    play()
+    mixer.setLaunchQuant(4)
+    mixer.setMode('momentary')
+    key('keydown', 'Digit1')
+    expect(isOpen(20)).toBe(false)
+    key('keyup', 'Digit1')
+    expect(isOpen(20)).toBe(true)
+  })
+})
+
+describe('the boundary', () => {
+  const ramp = () =>
+    note('c3')
+      .fast(4)
+      .set(knob('x', 100, 0, 1000).withValue((lpf) => ({ lpf })))
+  const lpf = (events: any[]) => events.map((e) => e.lpf)
+
+  // a scene with x at 900, queued while x is at 100
+  const queueScene = (code: () => void) => {
+    evaluate(code)
+    mixer.set('x', 900)
+    mixer.storeScene(2)
+    mixer.set('x', 100)
+    mixer.setLaunchQuant(1)
+    key('keydown', 'KeyQ')
+    press('Digit2')
+    key('keyup', 'KeyQ')
+    expect(state().staged!.at).toBe(2)
+  }
+
+  it('is exact for knobs, inside one query of the scheduler', () => {
+    queueScene(() => ramp().p('a'))
+    expect(lpf(values('a', 1.5, 2.5))).toEqual([100, 100, 900, 900])
+    expect(state().live.params.x).toBe(100) // not applied yet, so the next track gets the same
+    expect(lpf(values('a', 1.5, 2.5))).toEqual([100, 100, 900, 900])
+  })
+
+  it('is exact when the pattern has its own speed', () => {
+    queueScene(() => ramp().fast(3).p('a'))
+    expect(lpf(values('a', 1.75, 2))).toEqual([100, 100, 100])
+    expect(lpf(values('a', 2, 2.25))).toEqual([900, 900, 900])
+  })
+
+  it('is exact for the ducking of a muted track', () => {
+    evaluate(() => note('c3').fast(4).set({ duckorbit: 2 }).p('a'))
+    play()
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    expect(values('a', 1.5, 2.5).map((e) => 'duckorbit' in e)).toEqual([true, true, false, false])
+  })
+
+  it('closes and opens the gates when it is heard', () => {
+    evaluate(tracks('a', 'b'))
+    play()
+    mixer.mute('b')
+    wait(SYNC)
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    press('Digit2')
+    const gates = [20, 21].map((o) => __mixerGates.get(orbitNodes()[o].summingNode as any)!.gate.gain)
+    const calls = gates.map((gain) => vi.spyOn(gain, 'setTargetAtTime'))
+    scheduler.now = () => 1.9 // 0.1 cycles before: 0.2 s, and what you hear is 0.05 s behind now()
+    reach(2.1)
+    calls.forEach((spy, i) => {
+      expect(spy).toHaveBeenCalledOnce()
+      const [gain, time] = spy.mock.lastCall!
+      expect(gain).toBe(i)
+      expect(time).toBeCloseTo(0.25 - 0.02) // a little early, for the fade
+    })
+  })
+})
+
+describe('changes made while others wait', () => {
+  it('from the console apply at once, and stay after landing', () => {
+    evaluate(tracks('a', 'b', 'c'))
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    mixer.mute('b')
+    expect(muted()).toEqual(['b'])
+    reach(2.1)
+    expect(muted().sort()).toEqual(['a', 'b'])
+  })
+
+  it('in the code stay after landing', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.setLaunchQuant(4)
+    press('Digit1')
+    evaluate(tracks('a', '_b'))
+    reach(4.1)
+    expect(muted().sort()).toEqual(['a', 'b'])
+  })
+
+  it('to the quantize setting move the boundary', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(8)
+    press('Digit1')
+    mixer.setLaunchQuant(1)
+    expect(state().staged!.at).toBe(2)
+    mixer.setLaunchQuant(0)
+    expect(muted()).toEqual(['a'])
+  })
+
+  it('survive evaluating the prebake again', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(1)
+    press('Digit1')
+    install()
+    reach(2.1)
+    expect(muted()).toEqual(['a'])
+  })
+})
+
+describe('the setting', () => {
+  it('cycles with alt+b, and survives a page reload', () => {
+    const seen = Array.from({ length: 5 }, () => {
+      press('KeyB')
+      return state().launchQuant
+    })
+    expect(seen).toEqual([1, 2, 4, 8, 0])
+    press('KeyB')
+    Reflect.deleteProperty(globalThis, '__mixerState')
+    install()
+    expect(state().launchQuant).toBe(1)
+  })
+
+  it('shows in the mode line, with a countdown', () => {
+    evaluate(tracks('a'))
+    mixer.setLaunchQuant(4)
+    press('Digit1')
+    const { mode, cells } = overlay()
+    expect(mode.textContent).toContain('launch 4')
+    expect(mode.textContent).toMatch(/LANDS in 2\.8/)
+    expect(cells[0].textContent).toContain('on → mute')
+    key('keydown', 'KeyQ') // an armed key keeps its hint
+    expect(overlay().mode.textContent).toMatch(/RECALL.*LANDS/s)
+  })
+})

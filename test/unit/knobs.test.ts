@@ -1,12 +1,17 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createKnobs } from '../../src/mixer/knobs'
+import type { Quantize } from '../../src/mixer/quantize'
 import { evaluate, evaluateWithError, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
 const read = (pattern: any) => pattern.queryArc(0, 1)[0].value
 const evaluation = { onStart: () => 0, onSettled: () => 0, onFailed: () => 0, hookP: () => {} }
-const knobs = () => createKnobs({ M: state(), mixer: { ...mixer }, evaluation })
+const knobs = () => {
+  const M = state()
+  const quantize = { mixAt: () => M.live } as unknown as Quantize
+  return createKnobs({ M, mixer: { ...mixer }, evaluation, quantize })
+}
 
 describe('knob', () => {
   it('returns a signal that follows the knob', () => {

@@ -4,6 +4,7 @@ import type { Mutes } from './mutes'
 import type { Gating } from './audio'
 import type { Fills } from './fills'
 import type { Evaluation } from './evaluation'
+import type { Quantize } from './quantize'
 import { isControls } from './controls'
 
 // Tracks: every $: / name: block becomes a gated track
@@ -14,6 +15,7 @@ export function createTracks({
   audio,
   fills,
   evaluation,
+  quantize,
 }: {
   M: State
   mixer: Mixer
@@ -21,6 +23,7 @@ export function createTracks({
   audio: Gating
   fills: Fills
   evaluation: Evaluation
+  quantize: Quantize
 }) {
   const { isMuted, flip } = mutes
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
@@ -40,7 +43,7 @@ export function createTracks({
     audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value
       if (!isControls(v)) return h
-      if (!isMuted(key, M.live)) return h
+      if (!isMuted(key, quantize.mixAt())) return h
       const rest = { ...v }
       // a muted ducker keeps playing but stops ducking
       if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
@@ -64,7 +67,8 @@ export function createTracks({
   const applyMark = (key: string, mark: Mark) => {
     if ((M.marks[key] ?? null) === mark) return
     M.marks[key] = mark
-    for (const s of [M.live, M.saved]) {
+    for (const s of [M.live, M.saved, M.staged]) {
+      if (!s) continue
       flip(s.muted, key, mark === 'mute')
       flip(s.soloed, key, mark === 'solo')
     }
@@ -79,7 +83,7 @@ export function createTracks({
       fills.declare(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
-      return register.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
+      return register.call(quantize.track(gate(this, key)), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
     }
 
   evaluation.hookP(wrap)

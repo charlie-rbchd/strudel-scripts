@@ -40,15 +40,16 @@ describe('prepared mode', () => {
     expect(muted()).toEqual([])
   })
 
-  it('makes a queued revert cancel a queued save', () => {
-    evaluate(tracks('a'))
+  it('saves at once, without what is queued', () => {
+    evaluate(tracks('a', 'b'))
     mixer.mute('a')
     mixer.setMode('prepared')
+    press('Digit2')
     press('KeyS')
-    press('KeyR')
+    expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
     releaseAlt()
-    expect(muted()).toEqual([])
-    expect(state().scenes).toEqual({})
+    expect(muted()).toEqual(['a', 'b'])
+    expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
   })
 
   it('applies what is queued when the mode changes', () => {

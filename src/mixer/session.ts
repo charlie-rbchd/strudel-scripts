@@ -1,8 +1,9 @@
-import type { State } from './state'
+import type { Staged, State } from './state'
 import type { Mixer, Mode } from './types'
 import type { Mixes } from './mixes'
 import type { Mutes } from './mutes'
 import type { Prefs } from './prefs'
+import type { Quantize } from './quantize'
 
 // Session: modes, staged changes, save / revert / restore
 export function createSession({
@@ -11,27 +12,46 @@ export function createSession({
   mixes,
   mutes,
   prefs,
+  quantize,
 }: {
   M: State
   mixer: Mixer
   mixes: Mixes
   mutes: Mutes
   prefs: Prefs
+  quantize: Quantize
 }) {
   const { clone, fromSnap } = mixes
   const prepared = () => M.mode === 'prepared'
-  const stage = () =>
-    (M.staged ??= {
+  // whether changes wait: for alt to be released, or for a boundary
+  const queueing = () => prepared() || (M.mode === 'immediate' && quantize.active())
+  const stage = () => {
+    M.staged ??= {
       muted: new Set(M.live.muted),
       soloed: new Set(M.live.soloed),
       params: null, // set when a revert, restore or scene recall is queued
-      save: false, // set when a save is queued
       restore: false, // set when a restore is queued
       scene: null, // set when a scene recall is queued
-    })
+      at: null, // set when alt is released, or right away in immediate mode
+    }
+    if (prepared()) M.staged.at = null // more changes: they all wait for alt again
+    return M.staged
+  }
+
+  const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((k) => b.has(k))
+  const changesNothing = (s: Staged) =>
+    !s.params && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed)
+  // the queue is complete: apply it, or let it wait for its boundary
+  const launch = () => {
+    const s = M.staged
+    if (!s) return
+    if (changesNothing(s)) M.staged = null
+    else if (!quantize.active()) mixer.commit()
+    else s.at ??= quantize.next()
+  }
 
   Object.assign(mixer, {
-    // applies whatever was queued while alt was held
+    // applies whatever is queued, now
     commit() {
       const s = M.staged
       if (!s) return
@@ -46,7 +66,6 @@ export function createSession({
         M.scene = s.scene
         M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
       }
-      if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
     },
     revert() {
       M.staged = null
@@ -61,15 +80,11 @@ export function createSession({
       M.prev = before
     },
     // prepared-mode variants: queue the change until alt is released
-    prepareSave() {
-      stage().save = true
-    },
     prepareRevert() {
       const s = stage()
       s.muted = new Set(M.saved.muted)
       s.soloed = new Set(M.saved.soloed)
       s.params = { ...M.saved.params }
-      s.save = false // reverting cancels a queued save
       s.restore = false
       s.scene = null
     },
@@ -80,12 +95,11 @@ export function createSession({
       s.soloed = new Set(M.prev.soloed)
       s.params = { ...M.prev.params }
       s.restore = true
-      s.save = false
       s.scene = null
     },
     setMode(mode: Mode) {
       if (mode === M.mode) return
-      if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
+      if (M.mode === 'prepared') launch() // leaving prepared applies anything queued
       if (M.mode === 'momentary') mutes.releaseAll() // and leaving momentary lets go of every hold
       M.mode = mode
       prefs.save()
@@ -96,7 +110,7 @@ export function createSession({
     },
   } satisfies Partial<Mixer>)
 
-  return { prepared, stage }
+  return { prepared, queueing, stage, launch }
 }
 
 export type Session = ReturnType<typeof createSession>

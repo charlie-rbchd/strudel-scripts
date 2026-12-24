@@ -94,6 +94,8 @@ describe('fills', () => {
     mixer.cycleFillGrid()
     expect(grid()).toEqual(['step', 4])
     mixer.cycleFillGrid()
+    expect(grid()).toEqual(['step', 8])
+    mixer.cycleFillGrid()
     expect(grid()).toEqual(['step', 16])
     mixer.cycleFillGrid()
     expect(state().fillQuant).toBe('cycle')

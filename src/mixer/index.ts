@@ -4,6 +4,7 @@ import { createMixes } from './mixes'
 import { createState } from './state'
 import { createPrefs } from './prefs'
 import { createEvaluation } from './evaluation'
+import { createQuantize } from './quantize'
 import { createMutes } from './mutes'
 import { createSession } from './session'
 import { createScenes } from './scenes'
@@ -27,15 +28,16 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const mixer = (globalThis.mixer = {} as Mixer)
   const prefs = createPrefs(M)
   const evaluation = createEvaluation({ rt })
+  const quantize = createQuantize({ rt, M, mixer, prefs })
   const mutes = createMutes({ M, mixer, evaluation })
-  const session = createSession({ M, mixer, mixes, mutes, prefs })
+  const session = createSession({ M, mixer, mixes, mutes, prefs, quantize })
   createScenes({ M, mixer, mixes, session, evaluation })
-  const knobs = createKnobs({ M, mixer, evaluation })
+  const knobs = createKnobs({ M, mixer, evaluation, quantize })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
-  const audio = createAudio({ rt, M, mutes, evaluation })
+  const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   createLiveInput({ rt, M, mixer, prefs, audio })
-  createTracks({ M, mixer, mutes, audio, fills, evaluation })
-  const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills })
+  createTracks({ M, mixer, mutes, audio, fills, evaluation, quantize })
+  const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills, quantize })
   createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
   createDiagnostics({ rt, M, audio, mixer })
 }

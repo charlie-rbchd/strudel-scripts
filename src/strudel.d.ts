@@ -7,10 +7,13 @@ declare namespace Strudel {
   // a fraction of cycles
   interface Time {
     valueOf(): number
+    add(x: number): Time
+    sub(x: Time): Time
   }
   interface TimeSpan {
     begin: Time
     end: Time
+    withTime(fn: (time: Time) => Time): TimeSpan // both ends
   }
   // an event. `whole` is missing for continuous signals.
   interface Hap {
@@ -22,6 +25,20 @@ declare namespace Strudel {
   interface QueryState {
     span: TimeSpan
     controls?: { cyclist?: string; [name: string]: unknown }
+    withSpan(fn: (span: TimeSpan) => TimeSpan): QueryState
+  }
+  // what asks the pattern for events, a little ahead of time
+  interface Scheduler {
+    started: boolean
+    cps: number
+    latency: number // seconds between the time it plans an event for and the time it is heard
+    lastEnd?: number // the cycle up to which it has asked for events
+    clock?: { duration: number }
+    now(): number // in cycles
+    getTime(): number // in seconds, of the audio clock
+  }
+  interface Editor {
+    repl?: { state?: { pending: boolean; evalError?: unknown }; scheduler?: Scheduler }
   }
   // Pattern.prototype.p, what `name: pattern` calls
   type Register = (this: Pattern, id?: unknown) => Pattern
@@ -47,6 +64,8 @@ declare namespace Strudel {
 }
 
 declare class Pattern {
+  constructor(query: (state: Strudel.QueryState) => Strudel.Hap[])
+  query(state: Strudel.QueryState): Strudel.Hap[]
   p?: Strudel.Register
   queryArc(begin: number, end: number, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
@@ -58,14 +77,14 @@ declare class Pattern {
   fillAdd(extra: unknown): Pattern
   fillSet(locks: unknown): Pattern
 }
-declare function signal(fn: (time: Strudel.Time) => unknown): Pattern
+declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern
 declare function stack(...patterns: Pattern[]): Pattern
 declare function reify(value: unknown): Pattern
 declare function setGainCurve(fn: (gain: number) => number): void
 
 // these may be missing, depending on the Strudel version
 declare var getSuperdoughAudioController: (() => Strudel.AudioController | undefined) | undefined
-declare var strudelMirror: { repl?: { state?: { pending: boolean; evalError?: unknown } } } | undefined // the editor
+declare var strudelMirror: Strudel.Editor | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds

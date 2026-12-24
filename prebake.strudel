@@ -100,6 +100,7 @@
       sceneUndo: null,
       clearedAt: 0,
       mode: "immediate",
+      launchQuant: 0,
       fillQuant: "cycle",
       fillSteps: 16,
       shotLen: 1,
@@ -123,8 +124,8 @@
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const save = () => {
-      const { mode, fillQuant, fillSteps, shotLen, hidden, mic } = M;
-      const stored = { mode, fillQuant, fillSteps, shotLen, hidden, mic };
+      const { mode, launchQuant, fillQuant, fillSteps, shotLen, hidden, mic } = M;
+      const stored = { mode, launchQuant, fillQuant, fillSteps, shotLen, hidden, mic };
       try {
         localStorage.setItem(PREFS_KEY, JSON.stringify(stored));
       } catch (e) {
@@ -136,6 +137,7 @@
         const p = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
         if (p.mode) M.mode = p.mode;
         else if (typeof p.prepared === "boolean") M.mode = p.prepared ? "prepared" : "immediate";
+        if (p.launchQuant) M.launchQuant = p.launchQuant;
         if (p.fillQuant) M.fillQuant = p.fillQuant;
         if (p.fillSteps) M.fillSteps = p.fillSteps;
         if (p.shotLen) M.shotLen = p.shotLen;
@@ -199,6 +201,79 @@
     };
   }
 
+  // src/mixer/quantize.ts
+  function createQuantize({ rt, M, mixer, prefs }) {
+    const CYCLES = [0, 1, 2, 4, 8];
+    const landFns = [];
+    let queried = 0;
+    let reading = null;
+    const scheduler = () => {
+      const s = globalThis.strudelMirror?.repl?.scheduler;
+      return s?.started ? s : void 0;
+    };
+    const decided = (s) => s.lastEnd ?? queried;
+    const heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+    const active = () => M.launchQuant > 0 && !!scheduler();
+    const next = () => Math.ceil(decided(scheduler()) / M.launchQuant) * M.launchQuant;
+    const landsAt = () => M.staged?.at ?? null;
+    const remaining = () => {
+      const s = scheduler();
+      const at = landsAt();
+      return s && at !== null ? Math.max(0, (heardAt(s, at) - s.getTime()) * s.cps) : null;
+    };
+    const land = () => {
+      const at = landsAt();
+      if (at === null) return;
+      const s = scheduler();
+      if (s && decided(s) <= at) return;
+      const time = s ? heardAt(s, at) : 0;
+      mixer.commit();
+      landFns.forEach((fn) => fn(time));
+    };
+    const timer = setInterval(land, 15);
+    rt.onCleanup(() => clearInterval(timer));
+    const upcoming = () => {
+      const { muted, soloed, params } = M.staged;
+      return { muted, soloed, params: params ?? M.live.params };
+    };
+    const read = (mix, fn) => {
+      reading = mix;
+      try {
+        return fn();
+      } finally {
+        reading = null;
+      }
+    };
+    const mixAt = (time, controls) => {
+      if (reading) return reading;
+      const at = landsAt();
+      return at !== null && time && controls?.cyclist && time.valueOf() >= at ? upcoming() : M.live;
+    };
+    const track = (pat) => new Pattern((state) => {
+      if (!state.controls?.cyclist) return pat.query(state);
+      const { begin, end } = state.span;
+      queried = end.valueOf();
+      const at = landsAt();
+      if (at === null || queried <= at) return read(M.live, () => pat.query(state));
+      if (begin.valueOf() >= at) return read(upcoming(), () => pat.query(state));
+      const boundary = begin.sub(begin).add(at);
+      const before = state.withSpan((span) => span.withTime((t) => t === end ? boundary : t));
+      const after = state.withSpan((span) => span.withTime((t) => t === begin ? boundary : t));
+      return [...read(M.live, () => pat.query(before)), ...read(upcoming(), () => pat.query(after))];
+    });
+    Object.assign(mixer, {
+      setLaunchQuant(cycles) {
+        M.launchQuant = cycles > 0 ? Math.max(1, Math.round(cycles)) : 0;
+        prefs.save();
+        if (landsAt() === null) return;
+        if (active()) M.staged.at = next();
+        else mixer.commit();
+      },
+      cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length])
+    });
+    return { active, next, land, remaining, mixAt, track, onLand: (fn) => landFns.push(fn) };
+  }
+
   // src/mixer/mutes.ts
   function createMutes({ M, mixer, evaluation }) {
     const resolve = (x) => typeof x === "number" ? M.tracks[x - 1] : x;
@@ -249,23 +324,28 @@
       notify();
     };
     const releaseAll = () => [...holds.keys()].forEach(release);
+    const apply = (fn) => [M.live, M.staged].forEach((s) => s && fn(s));
     const edit = (kind, x, on) => {
       const k = resolve(x);
-      if (k) flip(M.live[kind], k, on);
+      if (!k) return;
+      const target = on ?? !M.live[kind].has(k);
+      apply((s) => flip(s[kind], k, target));
     };
     Object.assign(mixer, {
       mute: (x) => edit("muted", x, true),
       unmute: (x) => edit("muted", x, false),
       toggleMute: (x) => edit("muted", x),
       muteAll() {
-        M.live.soloed.clear();
-        M.tracks.forEach((k) => M.live.muted.add(k));
+        apply((s) => {
+          s.soloed.clear();
+          M.tracks.forEach((k) => s.muted.add(k));
+        });
       },
-      unmuteAll: () => M.live.muted.clear(),
+      unmuteAll: () => apply((s) => s.muted.clear()),
       solo: (x) => edit("soloed", x, true),
       unsolo: (x) => edit("soloed", x, false),
       toggleSolo: (x) => edit("soloed", x),
-      unsoloAll: () => M.live.soloed.clear()
+      unsoloAll: () => apply((s) => s.soloed.clear())
     });
     return {
       resolve,
@@ -286,24 +366,39 @@
     mixer,
     mixes,
     mutes,
-    prefs
+    prefs,
+    quantize
   }) {
     const { clone, fromSnap } = mixes;
     const prepared = () => M.mode === "prepared";
-    const stage = () => M.staged ??= {
-      muted: new Set(M.live.muted),
-      soloed: new Set(M.live.soloed),
-      params: null,
-      // set when a revert, restore or scene recall is queued
-      save: false,
-      // set when a save is queued
-      restore: false,
-      // set when a restore is queued
-      scene: null
-      // set when a scene recall is queued
+    const queueing = () => prepared() || M.mode === "immediate" && quantize.active();
+    const stage = () => {
+      M.staged ??= {
+        muted: new Set(M.live.muted),
+        soloed: new Set(M.live.soloed),
+        params: null,
+        // set when a revert, restore or scene recall is queued
+        restore: false,
+        // set when a restore is queued
+        scene: null,
+        // set when a scene recall is queued
+        at: null
+        // set when alt is released, or right away in immediate mode
+      };
+      if (prepared()) M.staged.at = null;
+      return M.staged;
+    };
+    const same = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+    const changesNothing = (s) => !s.params && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed);
+    const launch = () => {
+      const s = M.staged;
+      if (!s) return;
+      if (changesNothing(s)) M.staged = null;
+      else if (!quantize.active()) mixer.commit();
+      else s.at ??= quantize.next();
     };
     Object.assign(mixer, {
-      // applies whatever was queued while alt was held
+      // applies whatever is queued, now
       commit() {
         const s = M.staged;
         if (!s) return;
@@ -317,7 +412,6 @@
           M.scene = s.scene;
           M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live);
         }
-        if (s.save) mixer.save();
       },
       revert() {
         M.staged = null;
@@ -332,15 +426,11 @@
         M.prev = before;
       },
       // prepared-mode variants: queue the change until alt is released
-      prepareSave() {
-        stage().save = true;
-      },
       prepareRevert() {
         const s = stage();
         s.muted = new Set(M.saved.muted);
         s.soloed = new Set(M.saved.soloed);
         s.params = { ...M.saved.params };
-        s.save = false;
         s.restore = false;
         s.scene = null;
       },
@@ -351,12 +441,11 @@
         s.soloed = new Set(M.prev.soloed);
         s.params = { ...M.prev.params };
         s.restore = true;
-        s.save = false;
         s.scene = null;
       },
       setMode(mode) {
         if (mode === M.mode) return;
-        if (M.mode === "prepared") mixer.commit();
+        if (M.mode === "prepared") launch();
         if (M.mode === "momentary") mutes.releaseAll();
         M.mode = mode;
         prefs.save();
@@ -366,7 +455,7 @@
         mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length]);
       }
     });
-    return { prepared, stage };
+    return { prepared, queueing, stage, launch };
   }
 
   // src/mixer/scenes.ts
@@ -410,7 +499,7 @@
       M.bankId = id;
       M.scenes = readBanks()[id] ?? {};
       M.scene = 1;
-      if (!first) M.prev = null;
+      if (!first) M.prev = M.staged = null;
       if (M.scenes[1]) M.saved = fromSnap(M.scenes[1]);
       else if (!first) M.saved = empty();
     };
@@ -482,14 +571,18 @@
         s.soloed = new Set(sn.soloed);
         s.params = { ...sn.params };
         s.scene = n;
-        s.save = false;
         s.restore = false;
       }
     });
   }
 
   // src/mixer/knobs.ts
-  function createKnobs({ M, mixer, evaluation }) {
+  function createKnobs({
+    M,
+    mixer,
+    evaluation,
+    quantize
+  }) {
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
     const posIn = ({ min, max, curve }, v) => {
       if (max === min) return 0;
@@ -530,7 +623,7 @@
     let seen = /* @__PURE__ */ new Set();
     const drop = (n) => {
       delete M.knobs[n];
-      for (const s of [M.live, M.saved]) delete s.params[n];
+      for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[n];
     };
     evaluation.onStart(() => {
       seen = /* @__PURE__ */ new Set();
@@ -559,7 +652,7 @@
       }
       seen.add(name);
       M.knobs[name] = { def: defaultValue, min, max, curve };
-      return signal(() => M.live.params[name] ?? defaultValue);
+      return signal((time, controls) => quantize.mixAt(time, controls).params[name] ?? defaultValue);
     };
     globalThis.knobLink = (leader, min, max, curve = "lin", label) => {
       if (curve !== "lin" && curve !== "log") curve = "lin";
@@ -570,10 +663,10 @@
       const spec = { min, max, curve };
       const n = M.links.filter((l) => l.leader === leader).length + 1;
       M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
-      return signal(() => {
+      return signal((time, controls) => {
         const lead = M.knobs[leader];
         if (!lead) return min;
-        return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def));
+        return valIn(spec, posIn(lead, quantize.mixAt(time, controls).params[leader] ?? lead.def));
       });
     };
     Object.assign(mixer, {
@@ -744,6 +837,7 @@
         const grids = [
           ["cycle", 1],
           ["step", 4],
+          ["step", 8],
           ["step", 16]
         ];
         const i = grids.findIndex(([q2, n2]) => q2 === M.fillQuant && (q2 === "cycle" || n2 === M.fillSteps));
@@ -776,10 +870,12 @@
     rt,
     M,
     mutes,
-    evaluation
+    evaluation,
+    quantize
   }) {
     const { isMuted } = mutes;
     const RAMP = 5e-3;
+    const LEAD = 4 * RAMP;
     const SOLO_RAMP = 0.03;
     const orbitsOf = globalThis.__mixerOrbitsOf ??= /* @__PURE__ */ new Map();
     const users = globalThis.__mixerUsers ??= /* @__PURE__ */ new Map();
@@ -844,10 +940,10 @@
       return node;
     };
     AudioNode.prototype.connect = connect;
-    const syncOrbits = () => {
+    const syncOrbits = (at) => {
       refreshGates();
       const s = M.live;
-      const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP;
+      const tc = s.soloed.size > 0 && at === void 0 ? SOLO_RAMP : RAMP;
       gates.forEach((e, node) => {
         const live = ctrl?.nodes?.[e.orbit];
         if (!live || live.summingNode !== node && live.reverbNode !== node && live.delayNode !== node) {
@@ -859,12 +955,15 @@
         const silent = [...keys].every((k) => isMuted(k, s));
         const g = silent ? 0 : 1;
         if (e.g !== g) {
-          e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc);
+          const now = ctrl.audioContext.currentTime;
+          e.gate.gain.cancelScheduledValues(now);
+          e.gate.gain.setTargetAtTime(g, Math.max(now, at ?? 0), tc);
           e.g = g;
         }
       });
     };
     const timer = setInterval(syncOrbits, 15);
+    quantize.onLand((time) => syncOrbits(time - LEAD));
     mutes.onChange(syncOrbits);
     rt.onCleanup(() => {
       clearInterval(timer);
@@ -1016,7 +1115,8 @@
     mutes,
     audio,
     fills,
-    evaluation
+    evaluation,
+    quantize
   }) {
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
@@ -1032,7 +1132,7 @@
     const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value;
       if (!isControls(v)) return h;
-      if (!isMuted(key, M.live)) return h;
+      if (!isMuted(key, quantize.mixAt())) return h;
       const rest = { ...v };
       if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
       if (!audio.covered(key)) rest.gain = 0;
@@ -1048,7 +1148,8 @@
     const applyMark = (key, mark) => {
       if ((M.marks[key] ?? null) === mark) return;
       M.marks[key] = mark;
-      for (const s of [M.live, M.saved]) {
+      for (const s of [M.live, M.saved, M.staged]) {
+        if (!s) continue;
         flip(s.muted, key, mark === "mute");
         flip(s.soloed, key, mark === "solo");
       }
@@ -1061,7 +1162,7 @@
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
       applyMark(key, mark);
-      return register.call(gate(this, key), anonymous ? "$" : name);
+      return register.call(quantize.track(gate(this, key)), anonymous ? "$" : name);
     };
     evaluation.hookP(wrap);
   }
@@ -1074,16 +1175,25 @@
     mutes,
     session,
     knobs,
-    fills
+    fills,
+    quantize
   }) {
     const { resolve, flip } = mutes;
-    const { prepared, stage } = session;
+    const { prepared, queueing, stage, launch } = session;
     const { order: knobOrder, selected: selectedKnob, saved: savedVal } = knobs;
     const down = /* @__PURE__ */ new Set();
     let held = 0;
     let shiftNow = false;
     let clearArm = false;
-    const act = (now, queued) => prepared() ? queued() : now();
+    const act = (now, queued) => {
+      if (!queueing()) return now();
+      queued();
+      if (!prepared()) launch();
+    };
+    const edit = (change) => act(
+      () => change(M.live),
+      () => change(stage())
+    );
     const chord = (b) => "alt+" + b.label.toLowerCase();
     const clearReset = () => {
       clearArm = false;
@@ -1100,10 +1210,9 @@
         return k2 && mutes.hold(e.code, [k2], e.shiftKey ? "solo" : void 0);
       }
       const kind = e.shiftKey ? "soloed" : "muted";
-      const target = prepared() ? stage() : M.live;
-      if (n === 0) return target[kind].clear();
+      if (n === 0) return edit((s) => s[kind].clear());
       const k = resolve(n);
-      if (k) flip(target[kind], k);
+      if (k) edit((s) => flip(s[kind], k));
     };
     const DIGIT = {
       label: "1-9",
@@ -1180,8 +1289,8 @@
       KeyS: {
         label: "S",
         doc: "save into the active scene",
-        run: () => act(mixer.save, mixer.prepareSave),
-        queued: () => M.staged?.save ? "save" : null
+        run: () => mixer.save()
+        // never queued: it saves what you hear
       },
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
       KeyZ: {
@@ -1208,10 +1317,16 @@
         doc: "mute everything",
         run: (e) => {
           if (M.mode === "momentary") return mutes.hold(e.code, M.tracks, "mute");
-          const t = prepared() ? stage() : M.live;
-          t.soloed.clear();
-          M.tracks.forEach((k) => t.muted.add(k));
+          edit((s) => {
+            s.soloed.clear();
+            M.tracks.forEach((k) => s.muted.add(k));
+          });
         }
+      },
+      KeyB: {
+        label: "B",
+        doc: "launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once",
+        run: () => mixer.cycleLaunchQuant()
       },
       KeyL: {
         label: "L",
@@ -1270,11 +1385,12 @@
       return k && { fn: () => k.run(e), repeat: k.repeat };
     };
     const ON_KEYUP = [(e) => mutes.release(e.code)];
-    const ON_ALT_UP = [mutes.releaseAll, () => mixer.commit()];
-    const ON_BLUR = [mutes.releaseAll, () => M.staged = null];
+    const ON_ALT_UP = [mutes.releaseAll, launch];
+    const ON_BLUR = [mutes.releaseAll, () => M.staged?.at === null && (M.staged = null)];
     const MODIFIERS = /* @__PURE__ */ new Set(["Alt", "Shift", "Control", "Meta"]);
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
+      quantize.land();
       if (!e.altKey) {
         down.clear();
         ARMS.forEach((a) => a.reset?.());
@@ -1316,15 +1432,18 @@
     rt.listen("keyup", guard(onKeyUp), true);
     rt.listen("blur", onBlur, false);
     const hint = () => {
+      const queued = BINDINGS.map((b) => b.queued?.()).filter(Boolean);
+      const armed = armedKeys()[0]?.hint();
       if (M.staged) {
-        const parts = BINDINGS.map((b) => b.queued?.()).filter(Boolean);
-        return ["<b>RELEASE to apply</b>", ...parts].join(" · ");
+        const wait = quantize.remaining();
+        if (wait !== null) return [armed, `<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued].filter(Boolean).join(" · ");
+        return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
       }
       for (const b of BINDINGS) {
         const t = b.toast?.();
         if (t) return t;
       }
-      return armedKeys()[0]?.hint() ?? "";
+      return armed ?? "";
     };
     return { BINDINGS, DIGIT, hint, helpShown: () => down.has("Slash") };
   }
@@ -1472,6 +1591,7 @@
     const render = () => {
       const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
       const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
+      const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
       const mic = mixer.liveInput?.status().running ? "● mic" : "";
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
@@ -1481,6 +1601,7 @@
       <span style="display:flex; gap:10px; align-items:center; flex:none">
         <span style="width:5ch; color:#e74c3c">${mic}</span>
         <span style="width:2ch; text-align:center" title="Alt+Shift+R restores">${restore}</span>
+        <span style="min-width:10ch; text-align:right; color:var(--mx-fg)">${launch}</span>
         <span style="min-width:10ch; text-align:right">${fill}</span>
         <span style="min-width:16ch; text-align:right; ${modeCss}">-- ${M.mode.toUpperCase()} --</span>
       </span>`);
@@ -1839,7 +1960,7 @@
       const ok = {
         "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
         getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",
-        strudelMirror: !!globalThis.strudelMirror?.repl?.state,
+        strudelMirror: !!globalThis.strudelMirror?.repl?.state && !!globalThis.strudelMirror.repl.scheduler,
         ".code-container": !!document.querySelector(".code-container"),
         activePattern: !!sessionStorage.getItem("activePattern"),
         userPatterns: !!localStorage.getItem("strudel-settingsuserPatterns")
@@ -1859,15 +1980,16 @@
     const mixer = globalThis.mixer = {};
     const prefs = createPrefs(M);
     const evaluation = createEvaluation({ rt });
+    const quantize = createQuantize({ rt, M, mixer, prefs });
     const mutes = createMutes({ M, mixer, evaluation });
-    const session = createSession({ M, mixer, mixes, mutes, prefs });
+    const session = createSession({ M, mixer, mixes, mutes, prefs, quantize });
     createScenes({ M, mixer, mixes, session, evaluation });
-    const knobs = createKnobs({ M, mixer, evaluation });
+    const knobs = createKnobs({ M, mixer, evaluation, quantize });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
-    const audio = createAudio({ rt, M, mutes, evaluation });
+    const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
-    createTracks({ M, mixer, mutes, audio, fills, evaluation });
-    const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills });
+    createTracks({ M, mixer, mutes, audio, fills, evaluation, quantize });
+    const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });
     createDiagnostics({ rt, M, audio, mixer });
   }

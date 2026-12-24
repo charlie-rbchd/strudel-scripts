@@ -1,10 +1,11 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
-import type { Mixer } from './types'
+import type { Mix, Mixer } from './types'
 import type { Mutes } from './mutes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
 import type { Fills } from './fills'
+import type { Quantize } from './quantize'
 
 // one shortcut, or a family of them, as shown in the help panel
 interface Binding {
@@ -45,6 +46,7 @@ export function createKeyboard({
   session,
   knobs,
   fills,
+  quantize,
 }: {
   rt: FeatureContext
   M: State
@@ -53,17 +55,27 @@ export function createKeyboard({
   session: Session
   knobs: Knobs
   fills: Fills
+  quantize: Quantize
 }) {
   const { resolve, flip } = mutes
-  const { prepared, stage } = session
+  const { prepared, queueing, stage, launch } = session
   const { order: knobOrder, selected: selectedKnob, saved: savedVal } = knobs
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
 
-  // prepared mode queues a change until alt is released, the other modes apply it now
-  const act = (now: () => void, queued: () => void) => (prepared() ? queued() : now())
+  // a change applies now, or is queued: until alt is released in prepared mode, until a boundary when quantized
+  const act = (now: () => void, queued: () => void) => {
+    if (!queueing()) return now()
+    queued()
+    if (!prepared()) launch()
+  }
+  const edit = (change: (s: Pick<Mix, 'muted' | 'soloed'>) => void) =>
+    act(
+      () => change(M.live),
+      () => change(stage()),
+    )
   const chord = (b: Binding) => 'alt+' + b.label.toLowerCase()
 
   const clearReset = () => {
@@ -83,10 +95,9 @@ export function createKeyboard({
       return k && mutes.hold(e.code, [k], e.shiftKey ? 'solo' : undefined)
     }
     const kind = e.shiftKey ? 'soloed' : 'muted'
-    const target = prepared() ? stage() : M.live
-    if (n === 0) return target[kind].clear()
+    if (n === 0) return edit((s) => s[kind].clear())
     const k = resolve(n)
-    if (k) flip(target[kind], k)
+    if (k) edit((s) => flip(s[kind], k))
   }
   const DIGIT = {
     label: '1-9',
@@ -170,8 +181,7 @@ export function createKeyboard({
     KeyS: {
       label: 'S',
       doc: 'save into the active scene',
-      run: () => act(mixer.save, mixer.prepareSave),
-      queued: () => (M.staged?.save ? 'save' : null),
+      run: () => mixer.save(), // never queued: it saves what you hear
     },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
     KeyZ: {
@@ -200,10 +210,16 @@ export function createKeyboard({
       doc: 'mute everything',
       run: (e) => {
         if (M.mode === 'momentary') return mutes.hold(e.code, M.tracks, 'mute')
-        const t = prepared() ? stage() : M.live
-        t.soloed.clear()
-        M.tracks.forEach((k) => t.muted.add(k))
+        edit((s) => {
+          s.soloed.clear()
+          M.tracks.forEach((k) => s.muted.add(k))
+        })
       },
+    },
+    KeyB: {
+      label: 'B',
+      doc: 'launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once',
+      run: () => mixer.cycleLaunchQuant(),
     },
     KeyL: {
       label: 'L',
@@ -268,12 +284,13 @@ export function createKeyboard({
 
   // what the handlers do besides dispatching bindings: three small lifecycle lists
   const ON_KEYUP = [(e: KeyboardEvent) => mutes.release(e.code)]
-  const ON_ALT_UP = [mutes.releaseAll, () => mixer.commit()]
-  const ON_BLUR = [mutes.releaseAll, () => (M.staged = null)]
+  const ON_ALT_UP = [mutes.releaseAll, launch]
+  const ON_BLUR = [mutes.releaseAll, () => M.staged?.at === null && (M.staged = null)] // what waits for a boundary still lands
   const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
 
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
+    quantize.land() // a change the scheduler has passed is no longer waiting
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
       ARMS.forEach((a) => a.reset?.())
@@ -317,15 +334,19 @@ export function createKeyboard({
 
   // the text of the mode line: queued changes, then a toast, then the armed key's hint
   const hint = () => {
+    const queued = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
+    const armed = armedKeys()[0]?.hint()
     if (M.staged) {
-      const parts = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
-      return ['<b>RELEASE to apply</b>', ...parts].join(' · ')
+      const wait = quantize.remaining()
+      // a change can wait for a while, so an armed key keeps its hint
+      if (wait !== null) return [armed, `<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued].filter(Boolean).join(' · ')
+      return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
     }
     for (const b of BINDINGS) {
       const t = b.toast?.()
       if (t) return t
     }
-    return armedKeys()[0]?.hint() ?? ''
+    return armed ?? ''
   }
 
   return { BINDINGS, DIGIT, hint, helpShown: () => down.has('Slash') }

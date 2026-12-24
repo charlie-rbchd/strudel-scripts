@@ -9,14 +9,14 @@ export interface KnobLink extends KnobSpec {
   label: string
 }
 
-// Changes queued in prepared mode, applied when alt is released
+// Changes that are queued: until alt is released in prepared mode, until a boundary when quantized
 export interface Staged {
   muted: Set<string>
   soloed: Set<string>
   params: Record<string, number> | null // set when a revert, restore or scene recall is queued
-  save: boolean // set when a save is queued
   restore: boolean // set when a restore is queued
   scene: number | null // set when a scene recall is queued
+  at: number | null // the cycle they land on, once it is known
 }
 
 export interface State {
@@ -31,7 +31,7 @@ export interface State {
   live: Mix // what you're editing
   saved: Mix // mirror of the active scene
   prev: Mix | null // snapshot taken just before the last revert or restore
-  staged: Staged | null // changes prepared while alt is held
+  staged: Staged | null
   selected: string | null // name of the knob the keyboard controls
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
@@ -39,6 +39,7 @@ export interface State {
   sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; what: string } | null // one level of undo for scene clears
   clearedAt: number // when the last clear happened, for the toast
   mode: Mode
+  launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   shotLen: number // slots a one-shot fill lasts
@@ -71,6 +72,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     sceneUndo: null,
     clearedAt: 0,
     mode: 'immediate',
+    launchQuant: 0,
     fillQuant: 'cycle',
     fillSteps: 16,
     shotLen: 1,

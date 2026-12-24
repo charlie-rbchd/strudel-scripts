@@ -71,13 +71,13 @@ export const tracks =
 
 // the ids the repl got, after the mixer removed its markers
 export const replIds = () => playing.map((t) => t.id)
-const query = (id: string, cycle: number, controls?: object): any[] =>
+const query = (id: string, cycle: number, controls?: object, end = cycle + 1): any[] =>
   playing
     .find((t) => t.id === id)!
-    .pattern.queryArc(cycle, cycle + 1, controls)
+    .pattern.queryArc(cycle, end, controls)
     .map((h: any) => h.value)
 // the values the events of a track have in a cycle, as queried by the scheduler
-export const values = (id: string, cycle = 0) => query(id, cycle, { cyclist: 'cyclist' })
+export const values = (id: string, cycle = 0, end?: number) => query(id, cycle, { cyclist: 'cyclist' }, end)
 // the same, as queried by Strudel's drawing code
 export const drawnValues = (id: string, cycle = 0) => query(id, cycle)
 

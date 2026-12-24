@@ -59,7 +59,7 @@ export function createScenes({
     M.bankId = id
     M.scenes = readBanks()[id] ?? {}
     M.scene = 1
-    if (!first) M.prev = null // the previous snapshot belonged to the other pattern
+    if (!first) M.prev = M.staged = null // these belonged to the other pattern
     if (M.scenes[1]) M.saved = fromSnap(M.scenes[1])
     else if (!first) M.saved = empty()
   }
@@ -136,7 +136,6 @@ export function createScenes({
       s.soloed = new Set(sn.soloed)
       s.params = { ...sn.params }
       s.scene = n
-      s.save = false
       s.restore = false
     },
   } satisfies Partial<Mixer>)
