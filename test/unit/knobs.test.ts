@@ -1,0 +1,117 @@
+import { describe, expect, it, vi } from 'vitest'
+import { createKnobs } from '../../src/mixer/knobs'
+import { evaluate, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
+
+useMixer()
+
+const read = (pattern: any) => pattern.queryArc(0, 1)[0].value
+const evaluation = { onStart: () => 0, onSettled: () => 0, hookP: () => {} }
+const knobs = () => createKnobs({ M: state(), mixer: { ...mixer }, evaluation })
+
+describe('knob', () => {
+  it('returns a signal that follows the knob', () => {
+    const signal = knob('x', 0.5, 0, 1)
+    expect(read(signal)).toBe(0.5)
+    mixer.set('x', 0.8)
+    expect(read(signal)).toBe(0.8)
+  })
+
+  it('defaults to a range from 0 to twice the default', () => {
+    knob('x', 3)
+    knob('zero', 0)
+    expect(state().knobs).toMatchObject({ x: { min: 0, max: 6, curve: 'lin' }, zero: { min: 0, max: 1 } })
+  })
+
+  it('falls back to linear for a log curve that reaches 0', () => {
+    vi.mocked(console.warn).mockImplementation(() => {})
+    knob('x', 1, 0, 10, 'log')
+    expect(state().knobs.x.curve).toBe('lin')
+    expect(console.warn).toHaveBeenCalledOnce()
+  })
+
+  it('survives quick evaluations in a row', () => {
+    evaluate(() => void knob('x', 1))
+    startEvaluation(() => void knob('x', 1))
+    wait(60)
+    startEvaluation(() => {}) // slow code: the knob is not declared yet
+    wait(60)
+    expect(state().knobs).toHaveProperty('x')
+  })
+
+  it('is forgotten once the code no longer declares it', () => {
+    evaluate(() => void knob('x', 1))
+    mixer.set('x', 2)
+    evaluate(tracks('a'))
+    expect(state().knobs).toEqual({})
+    expect(state().live.params).toEqual({})
+  })
+})
+
+describe('curves', () => {
+  it.each([
+    ['lin', 0, 10, 5],
+    ['log', 100, 10000, 1000],
+  ] as const)('%s: the middle of %d..%d is %d', (curve, min, max, middle) => {
+    knob('x', middle, min, max, curve)
+    expect(knobs().fromPos('x', 0.5)).toBeCloseTo(middle)
+    expect(knobs().toPos('x', middle)).toBeCloseTo(0.5)
+  })
+
+  it('nudges stay in range', () => {
+    knob('x', 5, 0, 10)
+    mixer.nudgePos('x', 0.1)
+    expect(state().live.params.x).toBeCloseTo(6)
+    mixer.nudge('x', 100)
+    expect(state().live.params.x).toBe(10)
+    mixer.nudgePos('x', -5)
+    expect(state().live.params.x).toBe(0)
+  })
+})
+
+describe('knobLink', () => {
+  it('maps the leader onto its own range, also reversed', () => {
+    knob('x', 0, 0, 1)
+    const up = knobLink('x', 100, 200)
+    const inverted = knobLink('x', 1, 0)
+    mixer.set('x', 0.25)
+    expect(read(up)).toBe(125)
+    expect(read(inverted)).toBe(0.75)
+  })
+
+  it('stays at its minimum without a leader', () => {
+    expect(read(knobLink('missing', 3, 9))).toBe(3)
+  })
+})
+
+describe('order and selection', () => {
+  const declare = () => {
+    evaluate(() => {
+      knob('volume', 1)
+      knob('other.x', 1)
+      knob('b.x', 1)
+      knob('a.x', 1)
+      tracks('a', 'b')()
+    })
+  }
+
+  it('follows the tracks, then other groups, then global', () => {
+    declare()
+    expect(knobs().order()).toEqual(['a.x', 'b.x', 'other.x', 'volume'])
+  })
+
+  it('selects with the brackets, wrapping around', () => {
+    declare()
+    press('BracketRight')
+    expect(state().selected).toBe('b.x')
+    press('BracketLeft')
+    press('BracketLeft')
+    expect(state().selected).toBe('volume')
+  })
+
+  it('snaps the selected knob back with backspace', () => {
+    declare()
+    mixer.set('a.x', 1.5)
+    press('Backspace')
+    expect(state().live.params['a.x']).toBe(1)
+  })
+})

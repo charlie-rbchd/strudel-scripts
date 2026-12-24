@@ -1,0 +1,48 @@
+import { note } from '@strudel/core'
+import { describe, expect, it } from 'vitest'
+import { evaluate, install, replIds, state, tracks, useMixer, values } from './helpers'
+
+useMixer()
+
+describe('tracks', () => {
+  it('lists named and anonymous blocks in order', () => {
+    evaluate(tracks('bass', '$', 'hats', '$'))
+    expect(mixer.tracks).toEqual(['bass', '$0', 'hats', '$1'])
+  })
+
+  it('reads the markers, and hides them from the repl', () => {
+    evaluate(tracks('_a', 'b_', 'S$c', 'Snare'))
+    expect(mixer.tracks).toEqual(['a', 'b', '$c', 'Snare'])
+    expect(replIds()).toEqual(['a', 'b', '$c', 'Snare'])
+    expect([...state().live.muted]).toEqual(['a', 'b'])
+    expect([...state().live.soloed]).toEqual(['$c'])
+  })
+
+  it('applies a marker only when it changes', () => {
+    evaluate(tracks('_a'))
+    mixer.unmute('a')
+    evaluate(tracks('_a'))
+    expect(state().live.muted.has('a')).toBe(false)
+    evaluate(tracks('a'))
+    evaluate(tracks('_a'))
+    expect(state().live.muted.has('a')).toBe(true)
+  })
+
+  it('stops a muted track from ducking', () => {
+    evaluate(() => note('c3').set({ duckorbit: 2, duckdepth: 1 }).p('kick'))
+    expect(values('kick')[0]).toMatchObject({ duckorbit: 2, duckdepth: 1 })
+    mixer.mute('kick')
+    expect(values('kick')[0]).not.toHaveProperty('duckorbit')
+    expect(values('kick')[0]).not.toHaveProperty('duckdepth')
+  })
+
+  it('keeps mutes when the prebake is evaluated again', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('b')
+    install()
+    expect([...state().live.muted]).toEqual(['b'])
+    evaluate(tracks('a', 'b'))
+    expect(mixer.tracks).toEqual(['a', 'b'])
+    expect(document.querySelectorAll('#mixer-overlay')).toHaveLength(1)
+  })
+})
