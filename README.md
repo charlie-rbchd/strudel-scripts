@@ -31,6 +31,6 @@ They load the built prebake in a real browser and measure what each track sounds
 pnpm exec playwright install chromium
 ```
 
-The first run also downloads and builds Strudel into `.strudel/`. The version is pinned in `scripts/strudel.mjs`: to test against a newer Strudel, change the commit there. The tests don't need the internet after that, and only use synths because samples are blocked.
+The first run also downloads and builds Strudel into `.strudel/`. The version is pinned in `scripts/strudel.mjs`: to test against a newer Strudel, change the commit there. The tests don't need the internet after that, and only use synths because samples are blocked. The live input tests play a tone through a fake microphone, never your own.
 
 GitHub Actions runs `pnpm check` and the integration tests on every push. When an integration test fails there, the run has a `test-results` download with a trace: open it with `pnpm exec playwright show-trace <trace.zip>`.
