@@ -1,102 +1,42 @@
-import type { Staged, State } from './state'
+import type { State } from './state'
 import type { Mixer, Mode } from './types'
-import type { Mixes } from './mixes'
+import type { MixStore } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Prefs } from './prefs'
 import type { Quantize } from './quantize'
 
-// Session: modes, staged changes, save / revert / restore
+// Session: modes, and when queued changes are launched
 export function createSession({
   M,
   mixer,
-  mixes,
+  store,
   mutes,
   prefs,
   quantize,
 }: {
   M: State
   mixer: Mixer
-  mixes: Mixes
+  store: MixStore
   mutes: Mutes
   prefs: Prefs
   quantize: Quantize
 }) {
-  const { clone, fromSnap } = mixes
   const prepared = () => M.mode === 'prepared'
   // whether changes wait: for alt to be released, or for a boundary
   const queueing = () => prepared() || (M.mode === 'immediate' && quantize.active())
-  const stage = () => {
-    M.staged ??= {
-      muted: new Set(M.live.muted),
-      soloed: new Set(M.live.soloed),
-      params: null, // set when a revert, restore or scene recall is queued
-      restore: false, // set when a restore is queued
-      scene: null, // set when a scene recall is queued
-      at: null, // set when alt is released, or right away in immediate mode
-    }
-    if (prepared()) M.staged.at = null // more changes: they all wait for alt again
-    return M.staged
-  }
-
-  const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((k) => b.has(k))
-  const changesNothing = (s: Staged) =>
-    !s.params && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed)
   // the queue is complete: apply it, or let it wait for its boundary
   const launch = () => {
-    const s = M.staged
-    if (!s) return
-    if (changesNothing(s)) M.staged = null
-    else if (!quantize.active()) mixer.commit()
-    else s.at ??= quantize.next()
+    if (store.queueChangesNothing()) store.cancel()
+    else if (!quantize.active()) store.apply()
+    else if (M.staged!.at === null) store.landOn(quantize.next())
   }
 
   Object.assign(mixer, {
-    // applies whatever is queued, now
-    commit() {
-      const s = M.staged
-      if (!s) return
-      M.staged = null
-      const before = clone(M.live)
-      M.live.muted = s.muted
-      M.live.soloed = s.soloed
-      if (s.params) M.live.params = s.params
-      if (s.params || s.restore) M.prev = before // a revert, restore or recall can be undone
-      if (s.scene) {
-        // the scene itself is the baseline, not the live state with extra toggles on top
-        M.scene = s.scene
-        M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
-      }
-    },
-    revert() {
-      M.staged = null
-      M.prev = clone(M.live)
-      M.live = clone(M.saved)
-    },
-    restore() {
-      if (!M.prev) return
-      M.staged = null
-      const before = clone(M.live)
-      M.live = clone(M.prev)
-      M.prev = before
-    },
-    // prepared-mode variants: queue the change until alt is released
-    prepareRevert() {
-      const s = stage()
-      s.muted = new Set(M.saved.muted)
-      s.soloed = new Set(M.saved.soloed)
-      s.params = { ...M.saved.params }
-      s.restore = false
-      s.scene = null
-    },
-    prepareRestore() {
-      if (!M.prev) return
-      const s = stage()
-      s.muted = new Set(M.prev.muted)
-      s.soloed = new Set(M.prev.soloed)
-      s.params = { ...M.prev.params }
-      s.restore = true
-      s.scene = null
-    },
+    commit: store.apply, // applies whatever is queued, now
+    revert: () => store.now(store.queueRevert),
+    restore: () => store.now(store.queueRestore),
+    prepareRevert: store.queueRevert,
+    prepareRestore: store.queueRestore,
     setMode(mode: Mode) {
       if (mode === M.mode) return
       if (M.mode === 'prepared') launch() // leaving prepared applies anything queued
@@ -110,7 +50,7 @@ export function createSession({
     },
   } satisfies Partial<Mixer>)
 
-  return { prepared, queueing, stage, launch }
+  return { prepared, queueing, launch }
 }
 
 export type Session = ReturnType<typeof createSession>

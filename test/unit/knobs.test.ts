@@ -1,5 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createKnobs } from '../../src/mixer/knobs'
+import { createMixStore } from '../../src/mixer/mix-store'
+import { createMixes } from '../../src/mixer/mixes'
 import type { Quantize } from '../../src/mixer/quantize'
 import { evaluate, evaluateWithError, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
 
@@ -10,7 +12,8 @@ const evaluation = { onStart: () => 0, onSettled: () => 0, onFailed: () => 0, ho
 const knobs = () => {
   const M = state()
   const quantize = { mixAt: () => M.live } as unknown as Quantize
-  return createKnobs({ M, mixer: { ...mixer }, evaluation, quantize })
+  const store = createMixStore({ M, mixes: createMixes() })
+  return createKnobs({ M, mixer: { ...mixer }, store, evaluation, quantize })
 }
 
 describe('knob', () => {

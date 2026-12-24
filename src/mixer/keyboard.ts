@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
-import type { Mix, Mixer } from './types'
+import type { Mixer } from './types'
+import type { MixStore, MuteState } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
@@ -42,6 +43,7 @@ export function createKeyboard({
   rt,
   M,
   mixer,
+  store,
   mutes,
   session,
   knobs,
@@ -51,6 +53,7 @@ export function createKeyboard({
   rt: FeatureContext
   M: State
   mixer: Mixer
+  store: MixStore
   mutes: Mutes
   session: Session
   knobs: Knobs
@@ -58,7 +61,7 @@ export function createKeyboard({
   quantize: Quantize
 }) {
   const { resolve, flip } = mutes
-  const { prepared, queueing, stage, launch } = session
+  const { prepared, queueing, launch } = session
   const { order: knobOrder, selected: selectedKnob, saved: savedVal } = knobs
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
@@ -71,10 +74,10 @@ export function createKeyboard({
     queued()
     if (!prepared()) launch()
   }
-  const edit = (change: (s: Pick<Mix, 'muted' | 'soloed'>) => void) =>
+  const edit = (change: (s: MuteState) => void) =>
     act(
-      () => change(M.live),
-      () => change(stage()),
+      () => store.edit(change),
+      () => store.queue(change),
     )
   const chord = (b: Binding) => 'alt+' + b.label.toLowerCase()
 
@@ -196,7 +199,7 @@ export function createKeyboard({
       },
     },
     Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
-    Escape: { label: 'Esc', doc: 'cancel queued changes', run: () => (M.staged = null) },
+    Escape: { label: 'Esc', doc: 'cancel queued changes', run: store.cancel },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -285,7 +288,7 @@ export function createKeyboard({
   // what the handlers do besides dispatching bindings: three small lifecycle lists
   const ON_KEYUP = [(e: KeyboardEvent) => mutes.release(e.code)]
   const ON_ALT_UP = [mutes.releaseAll, launch]
-  const ON_BLUR = [mutes.releaseAll, () => M.staged?.at === null && (M.staged = null)] // what waits for a boundary still lands
+  const ON_BLUR = [mutes.releaseAll, () => M.staged?.at === null && store.cancel()] // what waits for a boundary still lands
   const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
 
   const onKeyDown = (e: KeyboardEvent) => {

@@ -1,5 +1,6 @@
 import type { State } from './state'
 import type { KnobSpec, Mixer } from './types'
+import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 
@@ -7,11 +8,13 @@ import type { Quantize } from './quantize'
 export function createKnobs({
   M,
   mixer,
+  store,
   evaluation,
   quantize,
 }: {
   M: State
   mixer: Mixer
+  store: MixStore
   evaluation: Evaluation
   quantize: Quantize
 }) {
@@ -63,7 +66,7 @@ export function createKnobs({
   let seen = new Set<string>()
   const drop = (n: string) => {
     delete M.knobs[n]
-    for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[n]
+    store.dropParam(n)
   }
   evaluation.onStart(() => {
     seen = new Set()
@@ -116,10 +119,7 @@ export function createKnobs({
   }
 
   Object.assign(mixer, {
-    set(name, v) {
-      M.live.params[name] = v
-      if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
-    },
+    set: store.setParam,
     nudge(name, d) {
       if (!M.knobs[name]) return
       const { min, max } = M.knobs[name]

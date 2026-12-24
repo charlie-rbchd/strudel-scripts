@@ -1,5 +1,6 @@
 import type { Mark, State } from './state'
 import type { Mixer } from './types'
+import type { MixStore } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Gating } from './audio'
 import type { Fills } from './fills'
@@ -11,6 +12,7 @@ import { isControls } from './controls'
 export function createTracks({
   M,
   mixer,
+  store,
   mutes,
   audio,
   fills,
@@ -19,6 +21,7 @@ export function createTracks({
 }: {
   M: State
   mixer: Mixer
+  store: MixStore
   mutes: Mutes
   audio: Gating
   fills: Fills
@@ -67,11 +70,10 @@ export function createTracks({
   const applyMark = (key: string, mark: Mark) => {
     if ((M.marks[key] ?? null) === mark) return
     M.marks[key] = mark
-    for (const s of [M.live, M.saved, M.staged]) {
-      if (!s) continue
+    store.declare((s) => {
       flip(s.muted, key, mark === 'mute')
       flip(s.soloed, key, mark === 'solo')
-    }
+    })
   }
 
   const wrap = (register: Strudel.Register): Strudel.Register =>

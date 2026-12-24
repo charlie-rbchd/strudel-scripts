@@ -1,7 +1,7 @@
 import type { State } from './state'
 import type { Mixer } from './types'
 import type { Mixes } from './mixes'
-import type { Session } from './session'
+import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import * as strudel from './strudel'
 
@@ -13,16 +13,16 @@ export function createScenes({
   M,
   mixer,
   mixes,
-  session,
+  store,
   evaluation,
 }: {
   M: State
   mixer: Mixer
   mixes: Mixes
-  session: Session
+  store: MixStore
   evaluation: Evaluation
 }) {
-  const { empty, clone, toSnap, fromSnap } = mixes
+  const { toSnap, fromSnap } = mixes
   const SCENES_KEY = 'mixer-scenes'
 
   const readBanks = (): Banks => {
@@ -60,9 +60,8 @@ export function createScenes({
     M.bankId = id
     M.scenes = readBanks()[id] ?? {}
     M.scene = 1
-    if (!first) M.prev = M.staged = null // these belonged to the other pattern
-    if (M.scenes[1]) M.saved = fromSnap(M.scenes[1])
-    else if (!first) M.saved = empty()
+    if (!first) store.forget()
+    if (M.scenes[1]) store.setSaved(fromSnap(M.scenes[1]))
   }
 
   // banks of patterns that were deleted in the repl are removed
@@ -87,20 +86,13 @@ export function createScenes({
 
   Object.assign(mixer, {
     save() {
-      M.saved = clone(M.live)
+      store.save()
       M.scenes[M.scene] = toSnap(M.saved)
       M.sceneUndo = null
       persist()
     },
-    recallScene(n) {
-      const sn = M.scenes[n]
-      if (!sn) return // empty slot: nothing happens
-      M.staged = null
-      M.prev = clone(M.live)
-      M.live = fromSnap(sn)
-      M.saved = fromSnap(sn)
-      M.scene = n
-    },
+    recallScene: (n) => store.now(() => store.queueScene(n)),
+    prepareScene: store.queueScene,
     storeScene(n) {
       M.scene = n
       mixer.save()
@@ -123,16 +115,6 @@ export function createScenes({
       M.scenes = u.scenes
       M.sceneUndo = null
       persist()
-    },
-    prepareScene(n) {
-      const sn = M.scenes[n]
-      if (!sn) return
-      const s = session.stage()
-      s.muted = new Set(sn.muted)
-      s.soloed = new Set(sn.soloed)
-      s.params = { ...sn.params }
-      s.scene = n
-      s.restore = false
     },
   } satisfies Partial<Mixer>)
 }

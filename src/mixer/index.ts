@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
 import { createMixes } from './mixes'
+import { createMixStore } from './mix-store'
 import { createState } from './state'
 import { createPrefs } from './prefs'
 import { createEvaluation } from './evaluation'
@@ -24,19 +25,20 @@ export function installPerformanceMixer(rt: FeatureContext) {
   // Features reach each other at runtime through `mixer`, so there are no cycles.
   const mixes = createMixes()
   const M = createState({ mixes })
+  const store = createMixStore({ M, mixes })
   const mixer = (globalThis.mixer = {} as Mixer)
   const prefs = createPrefs(M)
   const evaluation = createEvaluation({ rt })
-  const quantize = createQuantize({ rt, M, mixer, prefs })
-  const mutes = createMutes({ M, mixer, evaluation })
-  const session = createSession({ M, mixer, mixes, mutes, prefs, quantize })
-  createScenes({ M, mixer, mixes, session, evaluation })
-  const knobs = createKnobs({ M, mixer, evaluation, quantize })
+  const quantize = createQuantize({ rt, M, mixer, store, prefs })
+  const mutes = createMutes({ M, mixer, store, evaluation })
+  const session = createSession({ M, mixer, store, mutes, prefs, quantize })
+  createScenes({ M, mixer, mixes, store, evaluation })
+  const knobs = createKnobs({ M, mixer, store, evaluation, quantize })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   createLiveInput({ rt, M, mixer, prefs, audio })
-  createTracks({ M, mixer, mutes, audio, fills, evaluation, quantize })
-  const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills, quantize })
+  createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
+  const keyboard = createKeyboard({ rt, M, mixer, store, mutes, session, knobs, fills, quantize })
   createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
   createDiagnostics({ rt, M, audio, mixer })
 }

@@ -223,11 +223,12 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 | `createMixes` | The mute, solo and params data type, and its snapshots |
 | `strudel.ts` (functions, no factory) | Everything the mixer uses of Strudel that may change with an update, and the list behind `check()` |
 | `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
+| `createMixStore` | The live, saved, queued and previous mix. The only code that changes them. |
 | `createPrefs` | Settings saved across page reloads |
 | `createEvaluation` | The start, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
-| `createSession` | Modes, staged changes, save, revert, restore |
+| `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear and undo |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createFills` | Fill methods, the slot grid, one-shots |

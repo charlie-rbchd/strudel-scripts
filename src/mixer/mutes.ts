@@ -1,12 +1,22 @@
 import type { Hold, State } from './state'
-import type { Mix, Mixer, TrackRef } from './types'
+import type { Mixer, TrackRef } from './types'
+import type { MixStore, MuteState } from './mix-store'
 import type { Evaluation } from './evaluation'
 
 export type Status = 'on' | 'mute' | 'solo' | 'off'
-type MuteState = Pick<Mix, 'muted' | 'soloed'>
 
 // Mutes: mute / solo state, momentary holds, and the mute API
-export function createMutes({ M, mixer, evaluation }: { M: State; mixer: Mixer; evaluation: Evaluation }) {
+export function createMutes({
+  M,
+  mixer,
+  store,
+  evaluation,
+}: {
+  M: State
+  mixer: Mixer
+  store: MixStore
+  evaluation: Evaluation
+}) {
   const resolve = (x: TrackRef): string | undefined => (typeof x === 'number' ? M.tracks[x - 1] : x)
   const flip = (set: Set<string>, k: string, on = !set.has(k)) => {
     if (on) set.add(k)
@@ -77,29 +87,27 @@ export function createMutes({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
   }
   const releaseAll = () => [...holds.keys()].forEach(release)
 
-  // these apply now, and to what is queued as well, so that landing doesn't undo them
-  const apply = (fn: (s: MuteState) => void) => [M.live, M.staged].forEach((s) => s && fn(s))
   const edit = (kind: 'muted' | 'soloed', x: TrackRef, on?: boolean) => {
     const k = resolve(x)
     if (!k) return
     const target = on ?? !M.live[kind].has(k)
-    apply((s) => flip(s[kind], k, target))
+    store.edit((s) => flip(s[kind], k, target))
   }
   Object.assign(mixer, {
     mute: (x) => edit('muted', x, true),
     unmute: (x) => edit('muted', x, false),
     toggleMute: (x) => edit('muted', x),
     muteAll() {
-      apply((s) => {
+      store.edit((s) => {
         s.soloed.clear()
         M.tracks.forEach((k) => s.muted.add(k))
       })
     },
-    unmuteAll: () => apply((s) => s.muted.clear()),
+    unmuteAll: () => store.edit((s) => s.muted.clear()),
     solo: (x) => edit('soloed', x, true),
     unsolo: (x) => edit('soloed', x, false),
     toggleSolo: (x) => edit('soloed', x),
-    unsoloAll: () => apply((s) => s.soloed.clear()),
+    unsoloAll: () => store.edit((s) => s.soloed.clear()),
   } satisfies Partial<Mixer>)
 
   return {

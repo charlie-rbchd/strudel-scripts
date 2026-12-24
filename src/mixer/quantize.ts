@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mix, Mixer } from './types'
+import type { MixStore } from './mix-store'
 import type { Prefs } from './prefs'
 import { heardAt, scheduler } from './strudel'
 
@@ -10,7 +11,19 @@ type LandHook = (time: number) => void
 // The scheduler asks for events up to 0.3 s before they are heard. So from the moment it reaches
 // the cycle a change lands on, events are given the mix they will be heard with, and once it is
 // past that cycle the change is applied, with the audio time at which it should be heard.
-export function createQuantize({ rt, M, mixer, prefs }: { rt: FeatureContext; M: State; mixer: Mixer; prefs: Prefs }) {
+export function createQuantize({
+  rt,
+  M,
+  mixer,
+  store,
+  prefs,
+}: {
+  rt: FeatureContext
+  M: State
+  mixer: Mixer
+  store: MixStore
+  prefs: Prefs
+}) {
   const CYCLES = [0, 1, 2, 4, 8] // 0 = off
   const landFns: LandHook[] = []
   let queried = 0 // the cycle up to which the scheduler has asked for events
@@ -36,7 +49,7 @@ export function createQuantize({ rt, M, mixer, prefs }: { rt: FeatureContext; M:
     const s = scheduler()
     if (s && decided(s) <= at) return
     const time = s ? heardAt(s, at) : 0 // stopped: right away
-    mixer.commit()
+    store.apply()
     landFns.forEach((fn) => fn(time))
   }
   const timer = setInterval(land, 15)
@@ -81,8 +94,8 @@ export function createQuantize({ rt, M, mixer, prefs }: { rt: FeatureContext; M:
       M.launchQuant = cycles > 0 ? Math.max(1, Math.round(cycles)) : 0
       prefs.save()
       if (landsAt() === null) return
-      if (active()) M.staged!.at = next()
-      else mixer.commit()
+      if (active()) store.landOn(next())
+      else store.apply()
     },
     cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length]),
   } satisfies Partial<Mixer>)
