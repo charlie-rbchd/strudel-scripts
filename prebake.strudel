@@ -5,29 +5,93 @@ setGainCurve((x) => Math.pow(x, 2))
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // pattern extensions
 // todo(cha): implement live auto-tune effect
-const ratchet = register('ratchet', (pat) => pat.sometimes(ply(2)))
 
-const acidenv = register('acidenv', (x, pat) => {
-  return pat
-    .lpf(100)
-    .lpenv(x * 9)
-    .lpsustain(.2)
-    .lpdecay(.12)
-    .lpq(2)
-})
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// vim settings
+function installVimSystemClipboard() {
+  globalThis.__vimSystemClipboardCleanup?.()
+  globalThis.__vimSystemClipboardCleanup = null
 
-const constrainBetween = (low, high, x) => Math.max(low, Math.min(high, x))
+  const vim = window.Vim
+  if (!vim || typeof vim.getRegisterController !== 'function') return
 
-const flood = register('flood', (amt, pat) => {
-  return pat
-    .room(amt * 1.1)
-    .dry(constrainBetween(0, 1, 2 + amt * -2))
-})
+  const controller = vim.getRegisterController()
+  const unnamed = controller.unnamedRegister
+  const previousSetText = unnamed.setText
+  const origSetText = previousSetText.bind(unnamed)
+
+  unnamed.setText = function (text, linewise, blockwise) {
+    origSetText(text, linewise, blockwise)
+    // write to system clipboard (append newline for linewise yanks if missing)
+    if (text) {
+      const clipText = linewise && !text.endsWith('\n') ? text + '\n' : text
+      if (navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(clipText).catch(() => {})
+      }
+    }
+  }
+
+  // sync system clipboard back into Vim only when external clipboard changes
+  const onFocus = async () => {
+    try {
+      if (!navigator.clipboard?.readText) return
+      const clipText = await navigator.clipboard.readText()
+      // avoid overwriting internal register if it already matches what we just yanked
+      const current = unnamed.toString()
+      const normalizedCurrent = unnamed.linewise && !current.endsWith('\n') ? current + '\n' : current
+      if (clipText && clipText !== normalizedCurrent) {
+        origSetText(clipText, clipText.endsWith('\n'), false)
+      }
+    } catch (_) {}
+  }
+  window.addEventListener('focus', onFocus)
+
+  globalThis.__vimSystemClipboardCleanup = () => {
+    window.removeEventListener('focus', onFocus)
+    unnamed.setText = previousSetText
+  }
+}
+
+installVimSystemClipboard()
+
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// theme overrides
+function installThemeOverrides() {
+  globalThis.__themeOverridesCleanup?.()
+  globalThis.__themeOverridesCleanup = null
+
+  const id = 'strudel-theme-overrides'
+  const style = document.createElement('style')
+  style.id = id
+  style.textContent =
+    ':root {' +
+      '--cursor: rgba(250, 0, 0, 0.8);' +
+    '}' +
+    '.ͼq:not(.cm-focused) .cm-fat-cursor {' +
+      'outline: solid 1px var(--cursor);' +
+    '}' +
+    '.ͼq .cm-fat-cursor {' +
+      'background: var(--cursor);' +
+    '}' +
+    '.code-container .cm-cursor {' +
+      'border-left: 2px solid var(--cursor) !important;' +
+    '}' +
+    '.cm-activeLine {' +
+      'background-color: var(--selection) !important;' +
+    '}'
+  document.head.appendChild(style)
+
+  globalThis.__themeOverridesCleanup = () => style.remove()
+}
+
+installThemeOverrides()
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
 // todo(cha): break down overlay into smaller components
+// todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
+// todo(cha): better handling of tracks past 9
 function installPerformanceMixer() {
   // ---------- runtime: teardown and listeners ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
