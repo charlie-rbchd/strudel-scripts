@@ -54,7 +54,7 @@ describe('immediate mode', () => {
 
   it('waits for a multiple of the cycles', () => {
     evaluate(tracks('a', 'b'))
-    mixer.setQuantize(4)
+    mixer.setLaunchQuant(4)
     press('Digit1')
     reach(3)
     press('Digit2')
@@ -67,7 +67,7 @@ describe('immediate mode', () => {
 
   it('takes the next boundary once the scheduler is past this one', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     scheduler.lastEnd = 2.1 // cycle 2 may not be heard yet, but its notes are on their way
     press('Digit1')
     expect(state().staged!.at).toBe(3)
@@ -75,7 +75,7 @@ describe('immediate mode', () => {
 
   it('takes a change back when you press the key again', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     press('Digit1')
     expect(state().staged).toBeNull()
@@ -83,7 +83,7 @@ describe('immediate mode', () => {
 
   it('cancels with escape', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     press('Escape')
     reach(3)
@@ -92,7 +92,7 @@ describe('immediate mode', () => {
 
   it('still lands after the window loses focus', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     window.dispatchEvent(new Event('blur'))
     reach(2.1)
@@ -101,7 +101,7 @@ describe('immediate mode', () => {
 
   it('applies changes at once while nothing plays, also those that were waiting', () => {
     evaluate(tracks('a', 'b'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     scheduler.started = false
     wait(SYNC)
@@ -112,7 +112,7 @@ describe('immediate mode', () => {
 
   it('saves what is queued when it lands, or else at once', () => {
     evaluate(tracks('a', 'b'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('KeyS')
     expect(state().scenes[1]).toMatchObject({ muted: [] })
     press('Digit1')
@@ -125,7 +125,7 @@ describe('immediate mode', () => {
 describe('the other modes', () => {
   it('prepared: waits for alt, and then for the boundary', () => {
     evaluate(tracks('a', 'b'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     mixer.setMode('prepared')
     press('Digit1')
     reach(2.5)
@@ -143,7 +143,7 @@ describe('the other modes', () => {
   it('momentary: never waits', () => {
     evaluate(tracks('a'))
     play()
-    mixer.setQuantize(4)
+    mixer.setLaunchQuant(4)
     mixer.setMode('momentary')
     key('keydown', 'Digit1')
     expect(isOpen(20)).toBe(false)
@@ -165,7 +165,7 @@ describe('the boundary', () => {
     mixer.set('x', 900)
     mixer.storeScene(2)
     mixer.set('x', 100)
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     key('keydown', 'KeyQ')
     press('Digit2')
     key('keyup', 'KeyQ')
@@ -188,7 +188,7 @@ describe('the boundary', () => {
   it('is exact for the ducking of a muted track', () => {
     evaluate(() => note('c3').fast(4).set({ duckorbit: 2 }).p('a'))
     play()
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     expect(values('a', 1.5, 2.5).map((e) => 'duckorbit' in e)).toEqual([true, true, false, false])
   })
@@ -198,7 +198,7 @@ describe('the boundary', () => {
     play()
     mixer.mute('b')
     wait(SYNC)
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     press('Digit2')
     const gates = [20, 21].map((o) => __mixerGates.get(orbitNodes()[o].summingNode as any)!.gate.gain)
@@ -217,7 +217,7 @@ describe('the boundary', () => {
 describe('changes made while others wait', () => {
   it('from the console apply at once, and stay after landing', () => {
     evaluate(tracks('a', 'b', 'c'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     mixer.mute('b')
     expect(muted()).toEqual(['b'])
@@ -227,7 +227,7 @@ describe('changes made while others wait', () => {
 
   it('in the code stay after landing', () => {
     evaluate(tracks('a', 'b'))
-    mixer.setQuantize(4)
+    mixer.setLaunchQuant(4)
     press('Digit1')
     evaluate(tracks('a', '_b'))
     reach(4.1)
@@ -236,17 +236,17 @@ describe('changes made while others wait', () => {
 
   it('to the quantize setting move the boundary', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(8)
+    mixer.setLaunchQuant(8)
     press('Digit1')
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     expect(state().staged!.at).toBe(2)
-    mixer.setQuantize(0)
+    mixer.setLaunchQuant(0)
     expect(muted()).toEqual(['a'])
   })
 
   it('survive evaluating the prebake again', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(1)
+    mixer.setLaunchQuant(1)
     press('Digit1')
     install()
     reach(2.1)
@@ -258,21 +258,21 @@ describe('the setting', () => {
   it('cycles with alt+b, and survives a page reload', () => {
     const seen = Array.from({ length: 5 }, () => {
       press('KeyB')
-      return state().quantize
+      return state().launchQuant
     })
     expect(seen).toEqual([1, 2, 4, 8, 0])
     press('KeyB')
     Reflect.deleteProperty(globalThis, '__mixerState')
     install()
-    expect(state().quantize).toBe(1)
+    expect(state().launchQuant).toBe(1)
   })
 
   it('shows in the mode line, with a countdown', () => {
     evaluate(tracks('a'))
-    mixer.setQuantize(4)
+    mixer.setLaunchQuant(4)
     press('Digit1')
     const { mode, cells } = overlay()
-    expect(mode.textContent).toContain('quantize 4')
+    expect(mode.textContent).toContain('launch 4')
     expect(mode.textContent).toMatch(/LANDS in 2\.8/)
     expect(cells[0].textContent).toContain('on → mute')
     key('keydown', 'KeyQ') // an armed key keeps its hint

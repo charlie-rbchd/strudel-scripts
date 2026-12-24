@@ -24,9 +24,9 @@ export function createQuantize({ rt, M, mixer, prefs }: { rt: FeatureContext; M:
   const heardAt = (s: Strudel.Scheduler, cycle: number) =>
     s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0)
 
-  const active = () => M.quantize > 0 && !!scheduler()
+  const active = () => M.launchQuant > 0 && !!scheduler()
   // the first boundary the scheduler has not reached
-  const next = () => Math.ceil(decided(scheduler()!) / M.quantize) * M.quantize
+  const next = () => Math.ceil(decided(scheduler()!) / M.launchQuant) * M.launchQuant
 
   const landsAt = () => M.staged?.at ?? null
   // cycles until the queued changes are heard, or null when nothing is waiting
@@ -83,14 +83,14 @@ export function createQuantize({ rt, M, mixer, prefs }: { rt: FeatureContext; M:
     })
 
   Object.assign(mixer, {
-    setQuantize(cycles) {
-      M.quantize = cycles > 0 ? Math.max(1, Math.round(cycles)) : 0
+    setLaunchQuant(cycles) {
+      M.launchQuant = cycles > 0 ? Math.max(1, Math.round(cycles)) : 0
       prefs.save()
       if (landsAt() === null) return
       if (active()) M.staged!.at = next()
       else mixer.commit()
     },
-    cycleQuantize: () => mixer.setQuantize(CYCLES[(CYCLES.indexOf(M.quantize) + 1) % CYCLES.length]),
+    cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length]),
   } satisfies Partial<Mixer>)
 
   return { active, next, land, remaining, mixAt, track, onLand: (fn: LandHook) => landFns.push(fn) }

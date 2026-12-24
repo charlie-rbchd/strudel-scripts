@@ -187,10 +187,11 @@ export function createFills({
       const grids: [FillQuant, number][] = [
         ['cycle', 1],
         ['step', 4],
+        ['step', 8],
         ['step', 16],
       ]
       const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
-      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/8 starts again at cycle
+      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/32 starts again at cycle
       M.fillQuant = q
       if (q === 'step') M.fillSteps = n
       prefs.save()

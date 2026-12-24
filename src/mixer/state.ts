@@ -40,7 +40,7 @@ export interface State {
   sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; what: string } | null // one level of undo for scene clears
   clearedAt: number // when the last clear happened, for the toast
   mode: Mode
-  quantize: number // queued changes land on a multiple of this many cycles, 0 = off
+  launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   shotLen: number // slots a one-shot fill lasts
@@ -73,7 +73,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     sceneUndo: null,
     clearedAt: 0,
     mode: 'immediate',
-    quantize: 0,
+    launchQuant: 0,
     fillQuant: 'cycle',
     fillSteps: 16,
     shotLen: 1,

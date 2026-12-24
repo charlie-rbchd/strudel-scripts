@@ -48,8 +48,8 @@ export interface Mixer {
   setMode(mode: Mode): void
   cycleMode(): void
 
-  setQuantize(cycles: number): void
-  cycleQuantize(): void
+  setLaunchQuant(cycles: number): void
+  cycleLaunchQuant(): void
 
   recallScene(n: number): void
   storeScene(n: number): void

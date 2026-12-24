@@ -32,7 +32,7 @@ async function whenHeard(strudel: Strudel, track: string, becomes: 'loud' | 'sil
 test('mutes on the boundary, and unmutes on the next one', async ({ strudel }) => {
   await strudel.evaluate(drone('a') + '\n' + drone('b'))
   await strudel.expectAudible('a')
-  await strudel.mixer((m) => m.setQuantize(2))
+  await strudel.mixer((m) => m.setLaunchQuant(2))
   for (const becomes of ['silent', 'loud'] as const) {
     await strudel.waitForCycle(0.2, 0.6, 2) // at least 1.4 cycles, 2.8 seconds, to go
     const heard = whenHeard(strudel, 'a', becomes)
@@ -56,7 +56,7 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
     m.storeScene(2)
     m.set('a.gain', 0.1)
     m.set('pan', 0.1)
-    m.setQuantize(2)
+    m.setLaunchQuant(2)
   })
   // what the scheduler gets
   await strudel.page.evaluate(() => {

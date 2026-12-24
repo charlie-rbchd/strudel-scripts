@@ -90,7 +90,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | S | Save into the active scene |
 | G | Cycle the fill grid |
 | Z | Undo the last scene clear |
-| B | Cycle quantize: off, 1, 2, 4 or 8 cycles |
+| B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
 | I, P, M | Immediate, prepared, momentary mode |
 | Tab | Cycle the mode |
 | Esc | Cancel queued changes |
@@ -106,9 +106,9 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 
 The mode is saved and restored across page reloads.
 
-### Quantize
+### Launch quantization
 
-With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, quantize decides when they land.
+With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Prepared.** Releasing Alt lets the queue wait for the boundary. Adding to the queue while it waits holds it until Alt is released again.
@@ -132,7 +132,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 
 Fills are decided per grid slot, so they start and end on the grid.
 
-- **Grid.** `cycle`, `1/4` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
+- **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
 - **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for `shotLen` slots (default 1, `mixer.setShotLen(n)`). An unused one-shot expires after 8 seconds.
 - **Continuous.** Holding Alt+F longer than 200 ms fills until release.
 - **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.
@@ -159,7 +159,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, quantize, the fill grid, and the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, launch quantization, the fill grid, and the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
@@ -189,7 +189,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareSave`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
-| Modes | `setMode(mode)`, `cycleMode`, `setQuantize(cycles)` (0 = off), `cycleQuantize` |
+| Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
 | Overlay | `toggleOverlay` |
 | Live input | `liveInput.start`, `.stop`, `.toggle`, `.status`, `.devices` |
@@ -210,7 +210,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, a 15 ms check for quantized changes that land, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, quantize, fill grid, one-shot length, overlay hidden, live input on or off) |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden, live input on or off) |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 

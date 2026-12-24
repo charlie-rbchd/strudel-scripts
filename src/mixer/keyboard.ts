@@ -220,8 +220,8 @@ export function createKeyboard({
     },
     KeyB: {
       label: 'B',
-      doc: 'quantize: changes land on every 1, 2, 4 or 8 cycles, or at once',
-      run: () => mixer.cycleQuantize(),
+      doc: 'launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once',
+      run: () => mixer.cycleLaunchQuant(),
     },
     KeyL: {
       label: 'L',
