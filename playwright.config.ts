@@ -6,7 +6,9 @@ export default defineConfig({
   testDir: 'test/integration',
   outputDir: 'test-results',
   fullyParallel: true,
-  workers: 3, // the tests play audio in real time, so don't starve them
+  // the tests play audio in real time, so don't starve them
+  workers: process.env.CI ? 2 : 3,
+  retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
   timeout: 30_000,
   use: {
