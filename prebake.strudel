@@ -1,3 +1,4 @@
+// https://github.com/charlie-rbchd/strudel-scripts, AGPL-3.0-or-later
 // Generated from src/ by `pnpm build`: edit the sources, not this file.
 // mini-off
 "use strict";
@@ -64,6 +65,27 @@
     const own = setup(ctx);
     if (typeof own === "function") cleanups.push(own);
   }
+
+  // src/entries/vim-clipboard.ts
+  installFeature("vimSystemClipboard", installClipboard);
+
+  // src/theme.ts
+  function installTheme() {
+    const style = document.createElement("style");
+    style.id = "strudel-theme-overrides";
+    style.textContent = `
+    :root { --cursor: rgba(250, 0, 0, 0.8); }
+    .cm-editor:not(.cm-focused) .cm-fat-cursor { outline: solid 1px var(--cursor) !important; }
+    .cm-editor .cm-fat-cursor { background: var(--cursor) !important; }
+    .code-container .cm-cursor { border-left: 2px solid var(--cursor) !important; }
+    .cm-activeLine { background-color: var(--selection, transparent) !important; }
+  `;
+    document.head.appendChild(style);
+    return () => style.remove();
+  }
+
+  // src/entries/theme.ts
+  installFeature("themeOverrides", installTheme);
 
   // src/mixer/mixes.ts
   function createMixes() {
@@ -2051,25 +2073,10 @@
     createDiagnostics({ rt, M, audio, mixer });
   }
 
-  // src/theme.ts
-  function installTheme() {
-    const style = document.createElement("style");
-    style.id = "strudel-theme-overrides";
-    style.textContent = `
-    :root { --cursor: rgba(250, 0, 0, 0.8); }
-    .cm-editor:not(.cm-focused) .cm-fat-cursor { outline: solid 1px var(--cursor) !important; }
-    .cm-editor .cm-fat-cursor { background: var(--cursor) !important; }
-    .code-container .cm-cursor { border-left: 2px solid var(--cursor) !important; }
-    .cm-activeLine { background-color: var(--selection, transparent) !important; }
-  `;
-    document.head.appendChild(style);
-    return () => style.remove();
-  }
+  // src/entries/mixer.ts
+  installFeature("mixer", installPerformanceMixer);
 
   // src/main.ts
   setGainCurve((x) => Math.pow(x, 2));
-  installFeature("vimSystemClipboard", installClipboard);
-  installFeature("themeOverrides", installTheme);
-  installFeature("mixer", installPerformanceMixer);
 })();
 // mini-on

@@ -3,7 +3,7 @@ import globals from 'globals'
 import tseslint from 'typescript-eslint'
 
 export default tseslint.config(
-  { ignores: ['node_modules/', '.strudel/', 'test-results/'] },
+  { ignores: ['node_modules/', '.strudel/', 'test-results/', 'dist/'] },
   js.configs.recommended,
   tseslint.configs.recommended,
   {

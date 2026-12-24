@@ -1,5 +1,6 @@
 # generated
 prebake.strudel
+dist/
 pnpm-lock.yaml
 # hand-formatted tables
 MANUAL.md

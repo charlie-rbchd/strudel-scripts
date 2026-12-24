@@ -1,23 +1,36 @@
-// Bundles src/ into prebake.strudel, the single file Strudel can import.
+// Bundles src/ into files that Strudel can load: one per feature in dist/, and prebake.strudel with all of them.
 //   node scripts/build.mjs           build
 //   node scripts/build.mjs --watch   rebuild on every change
-//   node scripts/build.mjs --check   fail if prebake.strudel is out of date
-import { readFile, writeFile } from 'node:fs/promises'
+//   node scripts/build.mjs --check   fail if a built file is out of date
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises'
+import { basename, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import * as esbuild from 'esbuild'
 import { transpiler } from '@strudel/transpiler'
 
 const root = fileURLToPath(new URL('..', import.meta.url))
-const OUT = root + 'prebake.strudel'
+const { license } = JSON.parse(await readFile(root + 'package.json', 'utf8'))
+
+// built file -> its source. Every file in src/entries/ is a feature people can load on its own.
+const FILES = {
+  'prebake.strudel': 'src/main.ts',
+  ...Object.fromEntries(
+    (await readdir(root + 'src/entries')).map((f) => [`dist/${basename(f, '.ts')}.js`, 'src/entries/' + f]),
+  ),
+}
 
 // Strudel rewrites double-quoted and backtick strings into mini-notation, except between these two comments.
 // The closing one matters: shared links put the prebake in front of the pattern, whose strings must be rewritten.
-const BANNER = '// Generated from src/ by `pnpm build`: edit the sources, not this file.\n// mini-off'
+// Files that are loaded by URL don't need them, but people can also paste those.
+const BANNER = `// https://github.com/charlie-rbchd/strudel-scripts, ${license}
+// Generated from src/ by \`pnpm build\`: edit the sources, not this file.
+// mini-off`
 const FOOTER = '// mini-on'
 
 const options = {
   absWorkingDir: root,
-  entryPoints: ['src/main.ts'],
+  entryPoints: Object.entries(FILES).map(([out, source]) => ({ in: source, out })),
+  outdir: root,
   bundle: true,
   write: false,
   format: 'iife',
@@ -29,17 +42,26 @@ const options = {
 }
 
 // run the output through Strudel's own transpiler, the way the repl does
-function verify(code) {
+function verify(name, code) {
   const strings = (source) => transpiler(source, { addReturn: false }).miniLocations?.length ?? 0
-  if (strings(code) > 0) throw new Error('Strudel would rewrite strings of the prebake as mini-notation')
-  if (strings(code + '\n$: s("bd")') === 0) throw new Error('a pattern after the prebake would lose its mini-notation')
+  if (strings(code) > 0) throw new Error(`Strudel would rewrite strings of ${name} as mini-notation`)
+  if (strings(code + '\n$: s("bd")') === 0) throw new Error(`a pattern after ${name} would lose its mini-notation`)
 }
 
+// the built files, by name. esbuild adds .js to every output.
+const outputs = (result) =>
+  result.outputFiles.map(({ path, text }) => {
+    const name = path.slice(root.length).replace(/\.js$/, '')
+    verify(name, text)
+    return { name, code: text }
+  })
+
 const emit = async (result) => {
-  const code = result.outputFiles[0].text
-  verify(code)
-  await writeFile(OUT, code)
-  console.log('built prebake.strudel, ' + (code.length / 1024).toFixed(1) + ' kB')
+  for (const { name, code } of outputs(result)) {
+    await mkdir(dirname(root + name), { recursive: true })
+    await writeFile(root + name, code)
+    console.log(`built ${name}, ${(code.length / 1024).toFixed(1)} kB`)
+  }
 }
 
 if (process.argv.includes('--watch')) {
@@ -55,12 +77,13 @@ if (process.argv.includes('--watch')) {
 } else {
   const result = await esbuild.build(options)
   if (process.argv.includes('--check')) {
-    const code = result.outputFiles[0].text
-    verify(code)
-    if ((await readFile(OUT, 'utf8')) !== code) {
-      console.error('prebake.strudel is out of date: run pnpm build')
+    const stale = []
+    for (const { name, code } of outputs(result))
+      if ((await readFile(root + name, 'utf8').catch(() => '')) !== code) stale.push(name)
+    if (stale.length) {
+      console.error(`out of date: ${stale.join(', ')}. Run pnpm build`)
       process.exit(1)
     }
-    console.log('prebake.strudel is up to date')
+    console.log('the built files are up to date')
   } else await emit(result)
 }
