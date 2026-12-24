@@ -1,39 +1,60 @@
 # strudel-scripts
 
-A prebake for [Strudel](https://strudel.cc): a performance mixer with mutes, solos, scenes, fills and knobs. See [MANUAL.md](MANUAL.md) for how to use it, and [ROADMAP.md](ROADMAP.md) for what may come next.
+Features for [Strudel](https://strudel.cc) that you can pick from to build your own prebake: the script Strudel runs before your patterns.
 
-`prebake.strudel` is the file to import into Strudel (settings, prebake tab). It is generated from the TypeScript in `src/`, so edit the sources and rebuild.
+![The mixer in Strudel: knobs, tracks and scenes over the code](docs/mixer.png)
 
-## Development
+## Install
 
-Needs Node and [pnpm](https://pnpm.io).
+In Strudel, open the settings, go to the prebake tab, and paste the lines of the features you want. Click **save**, and reload the page.
 
-| Command                 | What it does                                                                  |
-| ----------------------- | ----------------------------------------------------------------------------- |
-| `pnpm install`          | Install the tools                                                             |
-| `pnpm build`            | Bundle `src/` into `prebake.strudel`, and check that Strudel can read it      |
-| `pnpm dev`              | The same, on every change                                                     |
-| `pnpm test`             | Unit tests, in `test/unit/`                                                   |
-| `pnpm test:integration` | Integration tests, in `test/integration/`, against a local Strudel            |
-| `pnpm strudel`          | Serve that local Strudel, at http://localhost:4329                            |
-| `pnpm check`            | Types, lint, formatting, unit tests, and that `prebake.strudel` is up to date |
-| `pnpm format`           | Format the sources                                                            |
-
-Commit `prebake.strudel` together with the sources it was built from.
-
-Any string quotes work in the sources: the build tells Strudel not to read them as mini-notation. Labelled loops (`outer: for ...`) don't work, because Strudel takes every label for a track.
-
-## Integration tests
-
-They load the built prebake in a real browser and measure what each track sounds like. Install the browser once:
-
-```sh
-pnpm exec playwright install chromium
+```js
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.0.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.0.0/dist/vim-clipboard.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.0.0/dist/theme.js')
 ```
 
-The first run also downloads and builds Strudel into `.strudel/`. The version is pinned in `scripts/strudel.mjs`: to test against a newer Strudel, change the commit there. The tests don't need the internet after that, and only use synths because samples are blocked. The live input tests play a tone through a fake microphone, never your own.
+Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
 
-GitHub Actions runs `pnpm check` and the integration tests on every push. When an integration test fails there, the run has a `test-results` download with a trace: open it with `pnpm exec playwright show-trace <trace.zip>`.
+- **Updates.** The number after `@` is the version. It never changes under you: to update, replace it with a newer one from the [list of versions](https://github.com/charlie-rbchd/strudel-scripts/tags).
+- **Offline.** The lines above need the internet when Strudel starts. To play without it, paste the content of the files in [dist/](dist/) instead.
+- **Sharing.** Strudel puts your prebake in the links you share, unless you turn off **share with patterns** in the prebake tab. These lines keep the links short.
+
+## Features
+
+### Performance mixer
+
+Play your patterns like a groovebox: mute, solo, scenes, fills and knobs, from the keyboard and on screen. Every `name:` in your code becomes a track. Changes can wait for the next bar, so they land in time.
+
+<!-- prettier-ignore -->
+```js
+bass: note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'))
+hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
+```
+
+Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. It also adds `s('liveinput')`, which plays your microphone or line input as a sound.
+
+File: `mixer.js`. The [manual](MANUAL.md) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
+
+### Vim clipboard
+
+Yank in Strudel and paste anywhere, and the other way around. For Strudel's Vim mode, which you turn on in its settings.
+
+File: `vim-clipboard.js`.
+
+### Theme
+
+A red cursor that is easy to find on stage, also in Vim mode, and an active line in the color of your theme's selection.
+
+File: `theme.js`.
+
+## An example
+
+[src/prebake.ts](src/prebake.ts) is my own prebake: every feature, and a steeper gain curve, which changes how loud every pattern is. [prebake.strudel](prebake.strudel) is the same in one file, to paste or import as it is.
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test this, and how to add a feature.
 
 ## License
 

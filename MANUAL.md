@@ -18,11 +18,11 @@ Every feature cleans up after itself on re-evaluation. The scripts are written i
 ## 2. Quick start
 
 ```js
-bass: note('c2 eb2 g2').s('sawtooth')
+bass: note("c2 eb2 g2").s("sawtooth")
   .lpf(knob('bass.lpf', 800, 100, 5000, 'log'))
-  .fill(note('c2*8'))
+  .fill(note("c2*8"))
 
-hats: s('hh*8').fillAdd(s('hh*16').gain(0.6))
+hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 ```
 
 Evaluate it, hold Alt and press 1 to mute `bass`, hold Alt and tap F to play the fills for one grid unit. Hold Alt and `/` at any time to list every shortcut. The help panel is generated from the keymap, so it is always current.
