@@ -4,6 +4,9 @@ import type { Mixes } from './mixes'
 import type { Session } from './session'
 import type { Evaluation } from './evaluation'
 
+type Bank = State['scenes']
+type Banks = Record<string, Bank> // by pattern id
+
 // Scenes: one bank per pattern, keyed by the repl's active pattern id
 export function createScenes({
   M,
@@ -21,14 +24,14 @@ export function createScenes({
   const { empty, clone, toSnap, fromSnap } = mixes
   const SCENES_KEY = 'mixer-scenes'
 
-  const readBanks = () => {
+  const readBanks = (): Banks => {
     try {
       return JSON.parse(localStorage.getItem(SCENES_KEY) || '{}') || {}
     } catch (e) {
       return {}
     }
   }
-  const writeBanks = (banks) => {
+  const writeBanks = (banks: Banks) => {
     try {
       localStorage.setItem(SCENES_KEY, JSON.stringify(banks))
     } catch (e) {
@@ -43,7 +46,7 @@ export function createScenes({
     writeBanks(banks)
   }
   // one level of undo for scene clears, kept per bank
-  const remember = (what) => {
+  const remember = (what: string) => {
     M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), what }
     M.clearedAt = performance.now()
   }
@@ -63,7 +66,7 @@ export function createScenes({
 
   // banks of patterns that were deleted in the repl are removed
   const prune = () => {
-    let up
+    let up: Record<string, unknown> | null
     try {
       up = JSON.parse(localStorage.getItem('strudel-settingsuserPatterns') || 'null')
     } catch (e) {
@@ -136,5 +139,5 @@ export function createScenes({
       s.save = false
       s.restore = false
     },
-  })
+  } satisfies Partial<Mixer>)
 }

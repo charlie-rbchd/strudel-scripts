@@ -6,7 +6,7 @@ import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { Keyboard } from '../keyboard'
 import type { Fills } from '../fills'
-import { createUi } from './shared'
+import { type Component, createUi } from './shared'
 import { createThemeSync } from './theme-sync'
 import { createTrackGrid } from './track-grid'
 import { createSceneSlots } from './scene-slots'
@@ -37,7 +37,7 @@ export function createOverlay({
   const ui = createUi()
   const tracks = createTrackGrid({ ui, M, mutes, fills })
   // top to bottom
-  const components = {
+  const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
     knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }), // group headers show track numbers
     tracks,
@@ -71,8 +71,8 @@ export function createOverlay({
   }
 
   // one failing component must not stop the others, and only warns once
-  const warned = new Set()
-  const attempt = (name, fn) => {
+  const warned = new Set<string>()
+  const attempt = (name: string, fn: () => void) => {
     try {
       fn()
     } catch (err) {
@@ -82,7 +82,7 @@ export function createOverlay({
   }
 
   const syncTheme = createThemeSync(overlay)
-  let raf
+  let raf = 0
   let frame = 0
   const draw = () => {
     raf = requestAnimationFrame(draw)

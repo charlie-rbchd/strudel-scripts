@@ -1,7 +1,15 @@
-import type { Ui } from './shared'
+import type { Component, Ui } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Knobs } from '../knobs'
+
+interface KnobProps {
+  index: number // the knob's place in display order
+  selected: boolean
+}
+interface FollowerProps {
+  link: KnobLink // the knobLink declaration to show
+}
 
 // Dials, one per knob or knobLink
 // Built once and updated in place, so a drag survives redraws.
@@ -14,8 +22,8 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
   const NEEDLE =
     'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
     'transform-origin:1px 15px;border-radius:1px;'
-  const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
-  const point = (needle, pos) => {
+  const fmt = (v: number) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
+  const point = (needle: HTMLElement, pos: number) => {
     needle.style.transform = 'rotate(' + (pos * 2 - 1) * 135 + 'deg)'
   }
 
@@ -39,8 +47,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     dial.addEventListener('dblclick', () => mixer.set(name, saved(name))) // snap back to saved
   }
 
-  // render({ index, selected }): index is the knob's place in display order
-  const knob = (name: string) => {
+  const knob = (name: string): Component<KnobProps> => {
     const el = box(CELL + 'color:var(--mx-fg);border-radius:4px;')
     el.innerHTML =
       '<div data-r="label" style="' +
@@ -65,10 +72,10 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       '<div data-r="was" style="font-size:10px;color:' +
       CHANGED +
       ';height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>'
-    const r = refs(el)
+    const r = refs(el, 'label', 'dial', 'ghost', 'needle', 'val', 'was')
     makeDraggable(r.dial, name)
 
-    const render = ({ index, selected }: { index: number; selected: boolean }) => {
+    const render = ({ index, selected }: KnobProps) => {
       const now = live(name)
       const was = saved(name)
       const target = M.staged?.params ? (M.staged.params[name] ?? def(name)) : now
@@ -87,8 +94,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     return { el, render }
   }
 
-  // render({ link }): the knobLink declaration this dial shows
-  const follower = () => {
+  const follower = (): Component<FollowerProps> => {
     const el = box(CELL + 'color:var(--mx-dim);opacity:.55;pointer-events:none;') // looks and acts disabled
     el.innerHTML =
       '<div data-r="label" style="' +
@@ -103,9 +109,9 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       '</div>' +
       '<div data-r="val" style="font-weight:bold"></div>' +
       '<div style="height:12px"></div>' // matches the 'was' line so rows stay aligned
-    const r = refs(el)
+    const r = refs(el, 'label', 'needle', 'val')
 
-    const render = ({ link }: { link: KnobLink }) => {
+    const render = ({ link }: FollowerProps) => {
       const hasLeader = !!M.knobs[link.leader]
       const pos = hasLeader ? toPos(link.leader, live(link.leader)) : 0
       point(r.needle, pos)
@@ -117,3 +123,5 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
 
   return { knob, follower }
 }
+
+export type Dials = ReturnType<typeof createDials>

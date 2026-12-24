@@ -12,7 +12,7 @@ export function installClipboard({ listen }: FeatureContext) {
   const previousSetText = unnamed.setText
   const origSetText = previousSetText.bind(unnamed)
 
-  unnamed.setText = function (text, linewise, blockwise) {
+  unnamed.setText = function (text?: string, linewise?: boolean, blockwise?: boolean) {
     origSetText(text, linewise, blockwise)
     if (!text) return
     // write to the system clipboard (linewise yanks get their trailing newline)

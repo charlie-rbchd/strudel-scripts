@@ -1,6 +1,7 @@
 import type { Mixes } from './mixes'
-import type { KnobSpec, Mix, Mode, Snapshot } from './types'
+import type { FillQuant, KnobSpec, Mix, Mode, Snapshot } from './types'
 
+export type Mark = 'mute' | 'solo' | null
 export type Hold = 'mute' | 'solo' | 'open'
 
 export interface KnobLink extends KnobSpec {
@@ -22,7 +23,7 @@ export interface State {
   tracks: string[] // track keys in order of appearance (alt+1 = first)
   knobs: Record<string, KnobSpec & { def: number }> // by name
   links: KnobLink[] // declared by the last evaluation
-  marks: Record<string, 'mute' | 'solo' | null> // by track key: the marker the code declared last evaluation
+  marks: Record<string, Mark> // by track key: the marker the code declared last evaluation
   hold: Record<string, Hold> // by track key: momentary override while a key is held
   orbitOf: Record<string, number> // by track key
   nextOrbit: number // first auto-assigned orbit
@@ -38,7 +39,7 @@ export interface State {
   sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; what: string } | null // one level of undo for scene clears
   clearedAt: number // when the last clear happened, for the toast
   mode: Mode
-  fillQuant: 'cycle' | 'step'
+  fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   shotLen: number // slots a one-shot fill lasts
   hidden: boolean // overlay hidden
@@ -76,10 +77,12 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     prefsLoaded: false,
   })
 
-  const M = (globalThis.__mixerState ??= {})
+  const M = (globalThis.__mixerState ??= defaults())
   const d = defaults()
-  for (const k in d) M[k] ??= d[k] // fill in whatever is missing
-  for (const k in M) if (!(k in d)) delete M[k] // drop fields that no longer exist
+  // the state may come from another version of the prebake, so don't trust its fields
+  const fields = M as unknown as Record<string, unknown>
+  for (const [k, v] of Object.entries(d)) fields[k] ??= v // fill in whatever is missing
+  for (const k in fields) if (!(k in d)) delete fields[k] // drop fields that no longer exist
   M.live = { ...mixes.empty(), ...M.live } // the nested mixes get the same treatment
   M.saved = { ...mixes.empty(), ...M.saved }
   if (M.prev) M.prev = { ...mixes.empty(), ...M.prev }

@@ -1,8 +1,12 @@
-import type { Ui } from './shared'
+import type { Component, Ui } from './shared'
 import type { State } from '../state'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { TrackLabel } from './track-grid'
+
+export interface KnobGroup extends Component {
+  place(dials: HTMLElement[]): void // puts dials in the group, in order
+}
 
 // Knob group, a titled frame that takes the state of its track
 export function createKnobGroup({
@@ -19,7 +23,7 @@ export function createKnobGroup({
   knobs: Knobs
   trackLabel: TrackLabel
   group: string | null
-}) {
+}): KnobGroup {
   const { box, mix, setText, STATUS } = ui
   const el = box(
     'background:' +

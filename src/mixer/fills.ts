@@ -1,8 +1,23 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
-import type { Mixer } from './types'
+import type { FillQuant, Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Evaluation } from './evaluation'
+import { type Controls, isControls } from './controls'
+
+// the fill key, and the one-shots waiting to be played
+export interface FillKeys {
+  held: boolean
+  at: number // when it went down
+  shots: Map<string, { n: number; t: number }> // by track: slots left to fill, and when it was fired
+}
+
+// the slots of a track that are decided
+export interface FillSlots {
+  last: number | null
+  hist: Map<number, boolean>
+  t: number // when it was last queried
+}
 
 // Fills: .fill() / .fillAdd() / .fillSet(), grid, one-shots
 export function createFills({
@@ -49,7 +64,7 @@ export function createFills({
 
   // The fill state is decided once per slot, the first time the scheduler queries it,
   // so a fill always starts and ends on a slot boundary.
-  const fillOn = (key: string, time, scheduling: boolean) => {
+  const fillOn = (key: string, time: Strudel.Time, scheduling: boolean) => {
     const steps = M.fillQuant === 'step' ? M.fillSteps : 1
     const slot = Math.floor(time.valueOf() * steps + 1e-9)
     // Strudel's drawing code also queries, up to a few cycles ahead: it must not decide anything
@@ -83,29 +98,31 @@ export function createFills({
   }
 
   // events carry a hidden marker so the track's gate can keep or drop them
-  const asPattern = (x) => (x && typeof x.queryArc === 'function' ? x : typeof reify === 'function' ? reify(x) : x)
-  const mark = (pat, m: 'main' | 'alt') =>
-    asPattern(pat).withValue((v) => (v && typeof v === 'object' ? { ...v, _fill: m } : v))
-  const strip = (v) => {
-    if (v && typeof v === 'object' && ('_fill' in v || '_fillSet' in v)) {
+  const isPattern = (x: unknown): x is Pattern => typeof (x as Pattern | undefined)?.queryArc === 'function'
+  const asPattern = (x: unknown): Pattern => (isPattern(x) ? x : reify(x))
+  const mark = (pat: unknown, m: Controls['_fill']) =>
+    asPattern(pat).withValue((v) => (isControls(v) ? { ...v, _fill: m } : v))
+  const strip = (v: unknown) => {
+    if (isControls(v) && ('_fill' in v || '_fillSet' in v)) {
       const { _fill, _fillSet, ...rest } = v
       return rest
     }
     return v
   }
-  const pass = (key: string, h, scheduling: boolean) => {
-    const m = h.value?._fill
+  const pass = (key: string, h: Strudel.Hap, scheduling: boolean) => {
+    const m = isControls(h.value) ? h.value._fill : undefined
     if (!m) return true
     fillSeen.add(key)
     const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)
     return m === 'alt' ? on : !on
   }
   // while the fill is on for this slot, the locked values replace the event's own
-  const locks = (key: string, h, scheduling: boolean) => {
-    const l = h.value?._fillSet
-    if (!l || typeof l !== 'object') return h
+  const locks = (key: string, h: Strudel.Hap, scheduling: boolean) => {
+    const event = h.value
+    if (!isControls(event) || !isControls(event._fillSet)) return h
+    const locked = { ...event, ...event._fillSet }
     if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h
-    return h.withValue((v) => ({ ...v, ...l }))
+    return h.withValue(() => locked)
   }
   // the events of a track, with its fills applied
   const apply = (pat: Pattern, key: string): Pattern =>
@@ -116,22 +133,24 @@ export function createFills({
       })
       .withValue(strip)
 
-  const defineMethod = (name: string, fn: (this: Pattern, arg: any) => Pattern) => {
+  const defineMethod = (name: 'fill' | 'fillAdd' | 'fillSet', fn: (this: Pattern, arg: unknown) => Pattern) => {
     const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
     Pattern.prototype[name] = fn
-    rt.onCleanup(() => (prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]))
+    rt.onCleanup(() =>
+      prev ? Object.defineProperty(Pattern.prototype, name, prev) : Reflect.deleteProperty(Pattern.prototype, name),
+    )
   }
-  defineMethod('fill', function (this: Pattern, alt) {
+  defineMethod('fill', function (alt) {
     pending = true
     return stack(mark(this, 'main'), mark(alt, 'alt'))
   })
-  defineMethod('fillAdd', function (this: Pattern, extra) {
+  defineMethod('fillAdd', function (extra) {
     pending = true
     return stack(this, mark(extra, 'alt'))
   })
-  defineMethod('fillSet', function (this: Pattern, l) {
+  defineMethod('fillSet', function (locks) {
     pending = true // the track declares a fill, so the badge and one-shots work
-    return this.set(asPattern(l).withValue((v) => ({ _fillSet: v })))
+    return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
   })
 
   const label = (k: string) => {
@@ -157,7 +176,7 @@ export function createFills({
   Object.assign(mixer, {
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
-      if (steps > 0) M.fillSteps = steps
+      if (steps && steps > 0) M.fillSteps = steps
       prefs.save()
     },
     setShotLen(n) {
@@ -165,7 +184,7 @@ export function createFills({
       prefs.save()
     },
     cycleFillGrid() {
-      const grids: ['cycle' | 'step', number][] = [
+      const grids: [FillQuant, number][] = [
         ['cycle', 1],
         ['step', 4],
         ['step', 16],
@@ -176,7 +195,7 @@ export function createFills({
       if (q === 'step') M.fillSteps = n
       prefs.save()
     },
-  })
+  } satisfies Partial<Mixer>)
 
   return {
     press,

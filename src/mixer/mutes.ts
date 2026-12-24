@@ -18,7 +18,7 @@ export function createMutes({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
   evaluation.onSettled(() => {
     if (M.tracks.length) settled = new Set(M.tracks) // empty: evaluation threw or declared nothing
   })
-  const exists = (k) => !settled || settled.has(k) || M.tracks.includes(k)
+  const exists = (k: string) => !settled || settled.has(k) || M.tracks.includes(k)
 
   // holds override the lasting state: 'mute' / 'open' per track, and 'solo' replaces the solo set
   const isMuted = (name: string, s: MuteState): boolean => {
@@ -94,7 +94,7 @@ export function createMutes({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
     unsolo: (x) => edit('soloed', x, false),
     toggleSolo: (x) => edit('soloed', x),
     unsoloAll: () => M.live.soloed.clear(),
-  })
+  } satisfies Partial<Mixer>)
 
   return {
     resolve,

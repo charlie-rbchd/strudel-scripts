@@ -1,12 +1,12 @@
-import type { Ui } from './shared'
+import type { Component, Ui } from './shared'
 import type { State } from '../state'
 
 // Scene slots, filled = solid, active = solid outline, queued recall = dashed outline
-export function createSceneSlots({ ui, M }: { ui: Ui; M: State }) {
+export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
   const el = ui.box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
   const setHtml = ui.htmlSetter(el)
 
-  const slot = (i) => {
+  const slot = (i: number) => {
     const filled = !!M.scenes[i]
     const outline =
       M.staged?.scene === i

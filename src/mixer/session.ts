@@ -94,7 +94,7 @@ export function createSession({
       const modes: Mode[] = ['immediate', 'prepared', 'momentary']
       mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
     },
-  })
+  } satisfies Partial<Mixer>)
 
   return { prepared, stage }
 }

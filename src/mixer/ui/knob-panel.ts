@@ -1,11 +1,23 @@
-import type { Ui } from './shared'
-import type { State } from '../state'
+import type { Component, Ui } from './shared'
+import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { TrackLabel } from './track-grid'
-import { createDials } from './dials'
-import { createKnobGroup } from './knob-group'
+import { createDials, type Dials } from './dials'
+import { createKnobGroup, type KnobGroup } from './knob-group'
+
+type ByKey<C> = Map<string, C>
+
+// a dial in a group
+interface Item {
+  key: string
+  draw(): HTMLElement // brings the dial up to date, creating it if needed
+}
+interface Group {
+  group: string | null
+  items: Item[]
+}
 
 // Knob panel, keeps the groups and dials in step with the declared knobs
 export function createKnobPanel({
@@ -22,34 +34,63 @@ export function createKnobPanel({
   mutes: Mutes
   knobs: Knobs
   trackLabel: TrackLabel
-}) {
+}): Component {
   const dials = createDials({ ui, M, mixer, knobs })
   const el = ui.box(
     'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' + 'pointer-events:auto;user-select:none;', // only the knobs take clicks
   )
-  const dialOf = new Map() // item key -> dial
-  const groupOf = new Map() // group name (null = global) -> knob group
+  const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
+  const followerDials: ByKey<ReturnType<Dials['follower']>> = new Map()
+  const knobGroups: Map<string | null, KnobGroup> = new Map() // by name, null = global
 
-  // what should be on screen, in display order: [{ group, items: [{ key, make, props }] }]
-  const layoutNow = () => {
-    const byLeader = new Map()
+  const ensure = <Key, C extends Component<never>>(map: Map<Key, C>, key: Key, make: () => C): C => {
+    const existing = map.get(key)
+    if (existing) return existing
+    const made = make()
+    map.set(key, made)
+    return made
+  }
+  const prune = <Key, C extends Component<never>>(map: Map<Key, C>, keep: Set<Key>) =>
+    map.forEach((c, key) => {
+      if (keep.has(key)) return
+      c.el.remove()
+      map.delete(key)
+    })
+
+  // what should be on screen, in display order
+  const layoutNow = (): Group[] => {
+    const byLeader = new Map<string, KnobLink[]>()
     M.links.forEach((l) => byLeader.set(l.leader, [...(byLeader.get(l.leader) ?? []), l]))
-    const followers = (leader) =>
-      (byLeader.get(leader) ?? []).map((link, i) => ({
-        key: 'f:' + leader + '#' + i,
-        make: () => dials.follower(),
-        props: { link },
-      }))
+    const followers = (leader: string): Item[] =>
+      (byLeader.get(leader) ?? []).map((link, i) => {
+        const key = 'f:' + leader + '#' + i
+        return {
+          key,
+          draw() {
+            const dial = ensure(followerDials, key, dials.follower)
+            dial.render({ link })
+            return dial.el
+          },
+        }
+      })
 
     const selected = knobs.selected()
-    let index = 0
-    const layout = knobs.groups().map(({ group, names }) => ({
-      group,
-      items: names.flatMap((name) => [
-        { key: 'k:' + name, make: () => dials.knob(name), props: { index: index++, selected: name === selected } },
-        ...followers(name),
-      ]),
-    }))
+    let count = 0
+    const knob = (name: string): Item => {
+      const key = 'k:' + name
+      const index = count++
+      return {
+        key,
+        draw() {
+          const dial = ensure(knobDials, key, () => dials.knob(name))
+          dial.render({ index, selected: name === selected })
+          return dial.el
+        },
+      }
+    }
+    const layout: Group[] = knobs
+      .groups()
+      .map(({ group, names }) => ({ group, items: names.flatMap((name) => [knob(name), ...followers(name)]) }))
 
     // followers whose leader knob doesn't exist go to the global group, showing '?'
     const orphans = [...byLeader.keys()].filter((n) => !M.knobs[n]).flatMap(followers)
@@ -61,36 +102,26 @@ export function createKnobPanel({
     return layout
   }
 
-  const ensure = (map, key, make) => {
-    if (!map.has(key)) map.set(key, make())
-    return map.get(key)
-  }
-  const prune = (map, keep) =>
-    map.forEach((c, key) => {
-      if (keep.has(key)) return
-      c.el.remove()
-      map.delete(key)
-    })
-
   let lastSig = ''
   const render = () => {
     const layout = layoutNow()
-    const items = layout.flatMap((x) => x.items)
-    prune(dialOf, new Set(items.map((it) => it.key)))
-    prune(groupOf, new Set(layout.map((x) => x.group)))
-    items.forEach((it) => ensure(dialOf, it.key, it.make).render(it.props))
-    layout.forEach(({ group }) =>
-      ensure(groupOf, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group })).render(),
-    )
+    const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)))
+    prune(knobDials, keys)
+    prune(followerDials, keys)
+    prune(knobGroups, new Set(layout.map((x) => x.group)))
+    const drawn = layout.map(({ group, items }) => {
+      const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group }))
+      frame.render()
+      return { frame, els: items.map((it) => it.draw()) }
+    })
 
     // only move elements when the structure changed, so an active drag isn't disturbed
     const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]))
     if (sig === lastSig) return
     lastSig = sig
-    layout.forEach((x) => {
-      const g = groupOf.get(x.group)
-      g.place(x.items.map((it) => dialOf.get(it.key).el))
-      el.appendChild(g.el)
+    drawn.forEach(({ frame, els }) => {
+      frame.place(els)
+      el.appendChild(frame.el)
     })
   }
   return { el, render }

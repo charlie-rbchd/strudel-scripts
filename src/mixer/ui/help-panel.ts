@@ -1,8 +1,8 @@
-import type { Ui } from './shared'
+import type { Component, Ui } from './shared'
 import type { Keyboard } from '../keyboard'
 
 // Help panel, generated from the keymap
-export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }) {
+export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }): Component {
   const { esc, mix } = ui
   const el = ui.box(
     'display:none;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left;padding:8px 12px;' +

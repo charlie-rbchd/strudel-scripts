@@ -1,55 +1,56 @@
 import type { State } from './state'
-import type { Mixer } from './types'
+import type { KnobSpec, Mixer } from './types'
 import type { Evaluation } from './evaluation'
 
 // Knobs: knob(), knobLink(), dial math, grouping, selection
 export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; evaluation: Evaluation }) {
   // dial position (0..1) <-> value, per curve
-  const clamp01 = (x) => Math.min(1, Math.max(0, x))
-  const posIn = ({ min, max, curve }, v) => {
+  const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+  const posIn = ({ min, max, curve }: KnobSpec, v: number) => {
     if (max === min) return 0
     if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
     return clamp01((v - min) / (max - min))
   }
-  const valIn = ({ min, max, curve }, p) => (curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min))
-  const toPos = (n, v) => posIn(M.knobs[n], v)
-  const fromPos = (n, p) => valIn(M.knobs[n], p)
+  const valIn = ({ min, max, curve }: KnobSpec, p: number) =>
+    curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+  const toPos = (n: string, v: number) => posIn(M.knobs[n], v)
+  const fromPos = (n: string, p: number) => valIn(M.knobs[n], p)
 
-  const def = (n) => M.knobs[n]?.def
-  const live = (n) => M.live.params[n] ?? def(n)
-  const saved = (n) => M.saved.params[n] ?? def(n)
+  const def = (n: string) => M.knobs[n]?.def
+  const live = (n: string) => M.live.params[n] ?? def(n)
+  const saved = (n: string) => M.saved.params[n] ?? def(n)
 
   // groups are the part of the name before the first dot, matched to track keys exactly
-  const trackOf = (g) => (g !== null && M.tracks.includes(g) ? g : null)
-  const groupOf = (n) => {
+  const trackOf = (g: string | null) => (g !== null && M.tracks.includes(g) ? g : null)
+  const groupOf = (n: string) => {
     const i = n.indexOf('.')
     return i > 0 ? n.slice(0, i) : null
   }
-  const short = (n) => {
+  const short = (n: string) => {
     const i = n.indexOf('.')
     return i > 0 ? n.slice(i + 1) : n
   }
   // groups in track order, then other prefixes in order of appearance, then global
   const groups = () => {
-    const by = new Map()
+    const by = new Map<string | null, string[]>()
     Object.keys(M.knobs).forEach((n) => {
       const g = groupOf(n)
       if (!by.has(g)) by.set(g, [])
-      by.get(g).push(n)
+      by.get(g)!.push(n)
     })
     const first = [...by.keys()]
-    const rank = (g) => {
+    const rank = (g: string | null) => {
       const t = trackOf(g)
       return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1000 + first.indexOf(g)
     }
-    return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }))
+    return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g)! }))
   }
   const order = () => groups().flatMap((g) => g.names)
   const selected = () => (M.selected !== null && M.knobs[M.selected] ? M.selected : (order()[0] ?? null))
 
   // knobs the code no longer declares are dropped once an evaluation has finished
-  let seen = new Set()
-  const drop = (n) => {
+  let seen = new Set<string>()
+  const drop = (n: string) => {
     delete M.knobs[n]
     for (const s of [M.live, M.saved]) delete s.params[n]
   }
@@ -113,7 +114,7 @@ export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
       const i = Math.max(0, names.indexOf(selected()))
       M.selected = names[(i + dir + names.length) % names.length]
     },
-  })
+  } satisfies Partial<Mixer>)
 
   return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected }
 }

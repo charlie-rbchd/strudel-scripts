@@ -106,10 +106,11 @@
       hidden: false,
       prefsLoaded: false
     });
-    const M = globalThis.__mixerState ??= {};
+    const M = globalThis.__mixerState ??= defaults();
     const d = defaults();
-    for (const k in d) M[k] ??= d[k];
-    for (const k in M) if (!(k in d)) delete M[k];
+    const fields = M;
+    for (const [k, v] of Object.entries(d)) fields[k] ??= v;
+    for (const k in fields) if (!(k in d)) delete fields[k];
     M.live = { ...mixes.empty(), ...M.live };
     M.saved = { ...mixes.empty(), ...M.saved };
     if (M.prev) M.prev = { ...mixes.empty(), ...M.prev };
@@ -121,17 +122,10 @@
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const save = () => {
+      const { mode, fillQuant, fillSteps, shotLen, hidden } = M;
+      const stored = { mode, fillQuant, fillSteps, shotLen, hidden };
       try {
-        localStorage.setItem(
-          PREFS_KEY,
-          JSON.stringify({
-            mode: M.mode,
-            fillQuant: M.fillQuant,
-            fillSteps: M.fillSteps,
-            shotLen: M.shotLen,
-            hidden: M.hidden
-          })
-        );
+        localStorage.setItem(PREFS_KEY, JSON.stringify(stored));
       } catch (e) {
       }
     };
@@ -585,6 +579,9 @@
     return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
   }
 
+  // src/mixer/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
   // src/mixer/fills.ts
   function createFills({
     rt,
@@ -647,27 +644,29 @@
       });
       return want;
     };
-    const asPattern = (x) => x && typeof x.queryArc === "function" ? x : typeof reify === "function" ? reify(x) : x;
-    const mark = (pat, m) => asPattern(pat).withValue((v) => v && typeof v === "object" ? { ...v, _fill: m } : v);
+    const isPattern = (x) => typeof x?.queryArc === "function";
+    const asPattern = (x) => isPattern(x) ? x : reify(x);
+    const mark = (pat, m) => asPattern(pat).withValue((v) => isControls(v) ? { ...v, _fill: m } : v);
     const strip = (v) => {
-      if (v && typeof v === "object" && ("_fill" in v || "_fillSet" in v)) {
+      if (isControls(v) && ("_fill" in v || "_fillSet" in v)) {
         const { _fill, _fillSet, ...rest } = v;
         return rest;
       }
       return v;
     };
     const pass = (key, h, scheduling) => {
-      const m = h.value?._fill;
+      const m = isControls(h.value) ? h.value._fill : void 0;
       if (!m) return true;
       fillSeen.add(key);
       const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling);
       return m === "alt" ? on : !on;
     };
     const locks = (key, h, scheduling) => {
-      const l = h.value?._fillSet;
-      if (!l || typeof l !== "object") return h;
+      const event = h.value;
+      if (!isControls(event) || !isControls(event._fillSet)) return h;
+      const locked = { ...event, ...event._fillSet };
       if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h;
-      return h.withValue((v) => ({ ...v, ...l }));
+      return h.withValue(() => locked);
     };
     const apply = (pat, key) => pat.withHaps((haps, state) => {
       const scheduling = !!state.controls?.cyclist;
@@ -676,7 +675,9 @@
     const defineMethod = (name, fn) => {
       const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name);
       Pattern.prototype[name] = fn;
-      rt.onCleanup(() => prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]);
+      rt.onCleanup(
+        () => prev ? Object.defineProperty(Pattern.prototype, name, prev) : Reflect.deleteProperty(Pattern.prototype, name)
+      );
     };
     defineMethod("fill", function(alt) {
       pending = true;
@@ -686,9 +687,9 @@
       pending = true;
       return stack(this, mark(extra, "alt"));
     });
-    defineMethod("fillSet", function(l) {
+    defineMethod("fillSet", function(locks2) {
       pending = true;
-      return this.set(asPattern(l).withValue((v) => ({ _fillSet: v })));
+      return this.set(asPattern(locks2).withValue((v) => ({ _fillSet: v })));
     });
     const label = (k) => {
       if (!fillSeen.has(k)) return "&nbsp;";
@@ -711,7 +712,7 @@
     Object.assign(mixer, {
       setFillQuant(mode, steps) {
         M.fillQuant = mode === "step" ? "step" : "cycle";
-        if (steps > 0) M.fillSteps = steps;
+        if (steps && steps > 0) M.fillSteps = steps;
         prefs.save();
       },
       setShotLen(n) {
@@ -784,7 +785,7 @@
       users.get(o).add(key);
     };
     const tag = (pat, key) => pat.withValue((v) => {
-      if (!v || typeof v !== "object") return v;
+      if (!isControls(v)) return v;
       const o = v.orbit ?? orbitFor(key);
       note(key, o);
       return v.orbit === void 0 ? { ...v, orbit: o } : v;
@@ -794,15 +795,11 @@
       ctrl = globalThis.getSuperdoughAudioController?.();
       if (!ctrl) return;
       for (const [o, n] of Object.entries(ctrl.nodes)) {
-        for (const [node, dry] of [
-          [n.summingNode, true],
-          [n.reverbNode, false],
-          [n.delayNode, false]
-        ]) {
+        for (const node of [n.summingNode, n.reverbNode, n.delayNode]) {
           if (node && !gates.has(node)) {
             const g = node.context.createGain();
             nativeConnect.call(g, node);
-            gates.set(node, { orbit: +o, dry, gate: g, g: 1 });
+            gates.set(node, { orbit: +o, dry: node === n.summingNode, gate: g, g: 1 });
           }
         }
       }
@@ -815,15 +812,17 @@
     const orbitWith = (node) => Object.values(ctrl?.nodes ?? {}).find(
       (n) => n.summingNode === node || n.reverbNode === node || n.delayNode === node
     );
-    const isTail = (node, orbit) => node === orbit.reverbNode || !!node && node === orbit.delayNode?.delayGain;
-    AudioNode.prototype.connect = function(dest, ...rest) {
-      const orbit = orbitWith(dest);
-      if (orbit && !gates.has(dest)) refreshGates();
-      const e = gates.get(dest);
+    const isTail = (node, orbit) => node === orbit.reverbNode || node === orbit.delayNode?.delayGain;
+    const connect = function(dest, ...rest) {
+      const node = dest;
+      const orbit = orbitWith(node);
+      if (orbit && !gates.has(node)) refreshGates();
+      const e = gates.get(node);
       if (!e || orbit && isTail(this, orbit)) return nativeConnect.call(this, dest, ...rest);
       nativeConnect.call(this, e.gate, ...rest);
-      return dest;
+      return node;
     };
+    AudioNode.prototype.connect = connect;
     const syncOrbits = () => {
       refreshGates();
       const s = M.live;
@@ -993,7 +992,7 @@
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
     const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value;
-      if (!v || typeof v !== "object") return h;
+      if (!isControls(v)) return h;
       if (!isMuted(key, M.live)) return h;
       const rest = { ...v };
       if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
@@ -1015,7 +1014,7 @@
         flip(s.soloed, key, mark === "solo");
       }
     };
-    const wrap = (orig) => function(id) {
+    const wrap = (register) => function(id) {
       const { name, mark } = parseId(id);
       const anonymous = name === void 0 || name === "" || name === "$";
       const key = anonymous ? "$" + anon++ : String(name);
@@ -1023,7 +1022,7 @@
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
       applyMark(key, mark);
-      return orig.call(gate(this, key), anonymous ? "$" : name);
+      return register.call(gate(this, key), anonymous ? "$" : name);
     };
     evaluation.hookP(wrap);
   }
@@ -1294,7 +1293,7 @@
   // src/mixer/ui/shared.ts
   function createUi() {
     const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
-    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c]);
+    const esc = (s) => s.replace(/[&<>"]/g, (c) => ESC[c]);
     const box = (css) => {
       const n = document.createElement("div");
       n.style.cssText = css;
@@ -1311,7 +1310,7 @@
         last = html;
       };
     };
-    const refs = (el) => Object.fromEntries([...el.querySelectorAll("[data-r]")].map((n) => [n.dataset.r, n]));
+    const refs = (el, ...names) => Object.fromEntries(names.map((name) => [name, el.querySelector("[data-r=" + name + "]")]));
     const mix = (hue, pct) => "color-mix(in srgb, " + hue + " " + pct + "%, var(--mx-bg))";
     const CHANGED = "#e0b030";
     const STATUS = {
@@ -1472,7 +1471,7 @@
     const knob = (name) => {
       const el = box(CELL + "color:var(--mx-fg);border-radius:4px;");
       el.innerHTML = '<div data-r="label" style="' + LABEL + 'color:var(--mx-dim)">' + esc(name) + '</div><div data-r="dial" style="' + DIAL + "background:" + mix("var(--mx-fg)", 8) + ';border:2px solid var(--mx-dim);cursor:ns-resize;touch-action:none"><div data-r="ghost" style="' + NEEDLE + 'background:var(--mx-dim);opacity:0"></div><div data-r="needle" style="' + NEEDLE + 'background:var(--mx-fg)"></div></div><div data-r="val" style="font-weight:bold"></div><div data-r="was" style="font-size:10px;color:' + CHANGED + ';height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>';
-      const r = refs(el);
+      const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
       const render = ({ index, selected }) => {
         const now = live(name);
@@ -1495,7 +1494,7 @@
     const follower = () => {
       const el = box(CELL + "color:var(--mx-dim);opacity:.55;pointer-events:none;");
       el.innerHTML = '<div data-r="label" style="' + LABEL + 'white-space:nowrap"></div><div style="' + DIAL + 'border:2px dashed var(--mx-dim)"><div data-r="needle" style="' + NEEDLE + 'background:var(--mx-dim)"></div></div><div data-r="val" style="font-weight:bold"></div><div style="height:12px"></div>';
-      const r = refs(el);
+      const r = refs(el, "label", "needle", "val");
       const render = ({ link }) => {
         const hasLeader = !!M.knobs[link.leader];
         const pos = hasLeader ? toPos(link.leader, live(link.leader)) : 0;
@@ -1551,25 +1550,50 @@
       "display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;pointer-events:auto;user-select:none;"
       // only the knobs take clicks
     );
-    const dialOf = /* @__PURE__ */ new Map();
-    const groupOf = /* @__PURE__ */ new Map();
+    const knobDials = /* @__PURE__ */ new Map();
+    const followerDials = /* @__PURE__ */ new Map();
+    const knobGroups = /* @__PURE__ */ new Map();
+    const ensure = (map, key, make) => {
+      const existing = map.get(key);
+      if (existing) return existing;
+      const made = make();
+      map.set(key, made);
+      return made;
+    };
+    const prune = (map, keep) => map.forEach((c, key) => {
+      if (keep.has(key)) return;
+      c.el.remove();
+      map.delete(key);
+    });
     const layoutNow = () => {
       const byLeader = /* @__PURE__ */ new Map();
       M.links.forEach((l) => byLeader.set(l.leader, [...byLeader.get(l.leader) ?? [], l]));
-      const followers = (leader) => (byLeader.get(leader) ?? []).map((link, i) => ({
-        key: "f:" + leader + "#" + i,
-        make: () => dials.follower(),
-        props: { link }
-      }));
+      const followers = (leader) => (byLeader.get(leader) ?? []).map((link, i) => {
+        const key = "f:" + leader + "#" + i;
+        return {
+          key,
+          draw() {
+            const dial = ensure(followerDials, key, dials.follower);
+            dial.render({ link });
+            return dial.el;
+          }
+        };
+      });
       const selected = knobs.selected();
-      let index = 0;
-      const layout = knobs.groups().map(({ group, names }) => ({
-        group,
-        items: names.flatMap((name) => [
-          { key: "k:" + name, make: () => dials.knob(name), props: { index: index++, selected: name === selected } },
-          ...followers(name)
-        ])
-      }));
+      let count = 0;
+      const knob = (name) => {
+        const key = "k:" + name;
+        const index = count++;
+        return {
+          key,
+          draw() {
+            const dial = ensure(knobDials, key, () => dials.knob(name));
+            dial.render({ index, selected: name === selected });
+            return dial.el;
+          }
+        };
+      };
+      const layout = knobs.groups().map(({ group, names }) => ({ group, items: names.flatMap((name) => [knob(name), ...followers(name)]) }));
       const orphans = [...byLeader.keys()].filter((n) => !M.knobs[n]).flatMap(followers);
       if (orphans.length) {
         const global = layout.find((x) => x.group === null);
@@ -1578,32 +1602,24 @@
       }
       return layout;
     };
-    const ensure = (map, key, make) => {
-      if (!map.has(key)) map.set(key, make());
-      return map.get(key);
-    };
-    const prune = (map, keep) => map.forEach((c, key) => {
-      if (keep.has(key)) return;
-      c.el.remove();
-      map.delete(key);
-    });
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
-      const items = layout.flatMap((x) => x.items);
-      prune(dialOf, new Set(items.map((it) => it.key)));
-      prune(groupOf, new Set(layout.map((x) => x.group)));
-      items.forEach((it) => ensure(dialOf, it.key, it.make).render(it.props));
-      layout.forEach(
-        ({ group }) => ensure(groupOf, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group })).render()
-      );
+      const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)));
+      prune(knobDials, keys);
+      prune(followerDials, keys);
+      prune(knobGroups, new Set(layout.map((x) => x.group)));
+      const drawn = layout.map(({ group, items }) => {
+        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group }));
+        frame.render();
+        return { frame, els: items.map((it) => it.draw()) };
+      });
       const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]));
       if (sig === lastSig) return;
       lastSig = sig;
-      layout.forEach((x) => {
-        const g = groupOf.get(x.group);
-        g.place(x.items.map((it) => dialOf.get(it.key).el));
-        el.appendChild(g.el);
+      drawn.forEach(({ frame, els }) => {
+        frame.place(els);
+        el.appendChild(frame.el);
       });
     };
     return { el, render };
@@ -1661,7 +1677,7 @@
       }
     };
     const syncTheme = createThemeSync(overlay);
-    let raf;
+    let raf = 0;
     let frame = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
@@ -1704,7 +1720,7 @@
     };
     mixer.hardReset = () => {
       globalThis.__mixerCleanup?.();
-      [
+      const shared = [
         "__mixerState",
         "__mixerOrbitsOf",
         "__mixerUsers",
@@ -1713,7 +1729,8 @@
         "__mixerFillState",
         "__mixerFillKeys",
         "__mixerLive"
-      ].forEach((k) => delete globalThis[k]);
+      ];
+      shared.forEach((k) => Reflect.deleteProperty(globalThis, k));
       console.log("mixer reset: re-evaluate the pattern, then the prebake");
     };
     mixer.check = () => {

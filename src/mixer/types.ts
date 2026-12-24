@@ -1,9 +1,11 @@
 export type Mode = 'immediate' | 'prepared' | 'momentary'
 export type Curve = 'lin' | 'log'
+export type FillQuant = 'cycle' | 'step'
 
 // a track: its number (1 = first) or its key
 export type TrackRef = number | string
 
+// what is muted, what is soloed, and the values of the knobs that were moved
 export interface Mix {
   muted: Set<string>
   soloed: Set<string>
@@ -58,7 +60,7 @@ export interface Mixer {
   nudgePos(name: string, deltaPosition: number): void
   selectKnob(direction: number): void
 
-  setFillQuant(mode: 'cycle' | 'step', steps?: number): void
+  setFillQuant(mode: FillQuant, steps?: number): void
   cycleFillGrid(): void
   setShotLen(n: number): void
 

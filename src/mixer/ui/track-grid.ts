@@ -1,10 +1,16 @@
-import type { Ui } from './shared'
+import type { Component, Ui } from './shared'
 import type { State } from '../state'
 import type { Mutes } from '../mutes'
 import type { Fills } from '../fills'
 
+export type TrackLabel = (index: number) => string
+
+interface TrackGrid extends Component {
+  trackLabel: TrackLabel
+}
+
 // Track grid
-export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mutes: Mutes; fills: Fills }) {
+export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mutes: Mutes; fills: Fills }): TrackGrid {
   const { esc, mix, STATUS, CHANGED } = ui
   const COLS = 9
   const CELL = 'box-sizing:border-box;border-radius:4px;'
@@ -13,9 +19,9 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
   const setHtml = ui.htmlSetter(el)
 
   // the digit that addresses a track: 1-9, then T1-T9
-  const trackLabel = (i) => (i < 9 ? String(i + 1) : i < 18 ? 'T' + (i - 8) : '·')
+  const trackLabel = (i: number) => (i < 9 ? String(i + 1) : i < 18 ? 'T' + (i - 8) : '·')
 
-  const trackCell = (k, i) => {
+  const trackCell = (k: string, i: number) => {
     const target = M.staged ?? M.live
     const heard = mutes.status(k, M.live)
     const queued = mutes.status(k, target)
@@ -54,7 +60,7 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
     )
   }
   // a slot without a track, showing the number the next track there would get
-  const emptyCell = (i) =>
+  const emptyCell = (i: number) =>
     '<div style="' +
     CELL +
     'padding:3px;text-align:center;font-weight:bold;color:var(--mx-dim);' + // 3px + border = a track's 4px
@@ -81,5 +87,3 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
   }
   return { el, render, trackLabel }
 }
-
-export type TrackLabel = ReturnType<typeof createTrackGrid>['trackLabel']

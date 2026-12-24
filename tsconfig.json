@@ -6,8 +6,6 @@
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "types": [],
     "strict": true,
-    // to be turned on once every parameter is typed
-    "noImplicitAny": false,
     "noUnusedLocals": true,
     "isolatedModules": true,
     "skipLibCheck": true,

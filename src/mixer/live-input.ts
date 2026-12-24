@@ -2,6 +2,14 @@ import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
 import type { Gating } from './audio'
 
+// the microphone, shared by every note
+export interface LiveInput {
+  stream: MediaStream | null
+  source: MediaStreamAudioSourceNode | null
+  gain: GainNode | null
+}
+
+// one note
 interface Voice {
   tap: GainNode
   end: number
@@ -47,7 +55,7 @@ export function createLiveInput({ rt, mixer, audio }: { rt: FeatureContext; mixe
   }
 
   // called by superdough for every event: (audio time the note starts, event value, onended callback)
-  const trigger = (time: number, _value: unknown, onended?: () => void) => {
+  const trigger: Strudel.SoundTrigger = (time, _value, onended) => {
     const gain = L.gain
     if (!gain) return // input not running: the note is silent
     const ctx = gain.context

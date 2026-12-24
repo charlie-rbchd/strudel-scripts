@@ -40,7 +40,7 @@ export function createDiagnostics({
 
   mixer.hardReset = () => {
     globalThis.__mixerCleanup?.()
-    ;[
+    const shared: (keyof typeof globalThis)[] = [
       '__mixerState',
       '__mixerOrbitsOf',
       '__mixerUsers',
@@ -49,13 +49,14 @@ export function createDiagnostics({
       '__mixerFillState',
       '__mixerFillKeys',
       '__mixerLive',
-    ].forEach((k) => delete globalThis[k])
+    ]
+    shared.forEach((k) => Reflect.deleteProperty(globalThis, k))
     console.log('mixer reset: re-evaluate the pattern, then the prebake')
   }
 
   // the mixer leans on things Strudel doesn't promise, so say so when one is missing
   mixer.check = () => {
-    const ok = {
+    const ok: Record<string, boolean> = {
       'Pattern/signal/stack':
         typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
       getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',

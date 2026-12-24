@@ -2,6 +2,17 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mutes } from './mutes'
 import type { Evaluation } from './evaluation'
+import { isControls } from './controls'
+
+// a gain node of ours, in front of an input of an orbit
+export interface Gate {
+  orbit: number
+  dry: boolean // the orbit's dry input, or else its reverb or delay
+  gate: GainNode
+  g: number // where its gain is going
+}
+
+export type Connect = (this: AudioNode, dest: AudioNode | AudioParam, ...rest: number[]) => AudioNode | void
 
 // Audio: per-track orbits, and gates on each orbit's dry and send inputs
 export function createAudio({
@@ -20,9 +31,8 @@ export function createAudio({
   const SOLO_RAMP = 0.03 // softer fade while a solo is active
   const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
   const users = (globalThis.__mixerUsers ??= new Map()) // orbit -> track keys seen on it
-  // destination node -> { orbit, dry, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
-  const gates = (globalThis.__mixerGates ??= new Map()) // survives re-evaluation, so gates never pile up
-  const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect)
+  const gates = (globalThis.__mixerGates ??= new Map()) // by the input they are in front of. survives re-evaluation, so gates never pile up
+  const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect as Connect)
 
   // lowest free number first, so the pool stays compact
   const orbitFor = (key: string): number =>
@@ -51,26 +61,22 @@ export function createAudio({
   // auto-assign an orbit unless the pattern set one; record which orbits each track uses
   const tag = (pat: Pattern, key: string): Pattern =>
     pat.withValue((v) => {
-      if (!v || typeof v !== 'object') return v
+      if (!isControls(v)) return v
       const o = v.orbit ?? orbitFor(key)
       note(key, o)
       return v.orbit === undefined ? { ...v, orbit: o } : v
     })
 
-  let ctrl: any // superdough's audio controller, as of the last sync
+  let ctrl: Strudel.AudioController | undefined // superdough's audio controller, as of the last sync
   const refreshGates = () => {
     ctrl = globalThis.getSuperdoughAudioController?.()
     if (!ctrl) return
-    for (const [o, n] of Object.entries<any>(ctrl.nodes)) {
-      for (const [node, dry] of [
-        [n.summingNode, true],
-        [n.reverbNode, false],
-        [n.delayNode, false],
-      ]) {
+    for (const [o, n] of Object.entries(ctrl.nodes)) {
+      for (const node of [n.summingNode, n.reverbNode, n.delayNode]) {
         if (node && !gates.has(node)) {
           const g = node.context.createGain()
           nativeConnect.call(g, node)
-          gates.set(node, { orbit: +o, dry, gate: g, g: 1 })
+          gates.set(node, { orbit: +o, dry: node === n.summingNode, gate: g, g: 1 })
         }
       }
     }
@@ -85,22 +91,25 @@ export function createAudio({
   }
 
   // the orbit that has this node as an input, if any
-  const orbitWith = (node) =>
-    Object.values<any>(ctrl?.nodes ?? {}).find(
+  const orbitWith = (node: AudioNode) =>
+    Object.values(ctrl?.nodes ?? {}).find(
       (n) => n.summingNode === node || n.reverbNode === node || n.delayNode === node,
     )
   // a reverb or delay on its way out: it skips the dry gate, so tails ring out when a track is muted
-  const isTail = (node, orbit) => node === orbit.reverbNode || (!!node && node === orbit.delayNode?.delayGain)
+  const isTail = (node: AudioNode, orbit: Strudel.Orbit) =>
+    node === orbit.reverbNode || node === orbit.delayNode?.delayGain
 
   // reroute note -> orbit node connections through our own gain
-  AudioNode.prototype.connect = function (dest, ...rest) {
-    const orbit = orbitWith(dest)
-    if (orbit && !gates.has(dest)) refreshGates() // a new orbit: gate it before its first note gets in
-    const e = gates.get(dest)
+  const connect: Connect = function (dest, ...rest) {
+    const node = dest as AudioNode // an AudioParam is never the input of an orbit
+    const orbit = orbitWith(node)
+    if (orbit && !gates.has(node)) refreshGates() // a new orbit: gate it before its first note gets in
+    const e = gates.get(node)
     if (!e || (orbit && isTail(this, orbit))) return nativeConnect.call(this, dest, ...rest)
     nativeConnect.call(this, e.gate, ...rest)
-    return dest
+    return node
   }
+  AudioNode.prototype.connect = connect as AudioNode['connect']
 
   const syncOrbits = () => {
     refreshGates()
@@ -120,7 +129,7 @@ export function createAudio({
       const silent = [...keys].every((k) => isMuted(k, s))
       const g = silent ? 0 : 1
       if (e.g !== g) {
-        e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc)
+        e.gate.gain.setTargetAtTime(g, ctrl!.audioContext.currentTime, tc)
         e.g = g
       }
     })
@@ -129,7 +138,7 @@ export function createAudio({
   mutes.onChange(syncOrbits) // a momentary hold applies at once, not on the next tick
   rt.onCleanup(() => {
     clearInterval(timer)
-    AudioNode.prototype.connect = nativeConnect
+    AudioNode.prototype.connect = nativeConnect as AudioNode['connect']
     if (!rt.reinstalling) {
       // a real teardown: leave nothing muted, and forget the gate nodes
       gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))

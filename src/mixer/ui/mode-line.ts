@@ -1,4 +1,4 @@
-import type { Ui } from './shared'
+import type { Component, Ui } from './shared'
 import type { State } from '../state'
 import type { Mixer } from '../types'
 import type { Fills } from '../fills'
@@ -17,7 +17,7 @@ export function createModeLine({
   mixer: Mixer
   fills: Fills
   keyboard: Keyboard
-}) {
+}): Component {
   const el = ui.box(
     'display:flex;justify-content:flex-end;align-items:center;gap:12px;' +
       'height:22px;white-space:nowrap;color:var(--mx-dim);',

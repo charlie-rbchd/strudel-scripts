@@ -1,9 +1,10 @@
-import type { State } from './state'
+import type { Mark, State } from './state'
 import type { Mixer } from './types'
 import type { Mutes } from './mutes'
 import type { Gating } from './audio'
 import type { Fills } from './fills'
 import type { Evaluation } from './evaluation'
+import { isControls } from './controls'
 
 // Tracks: every $: / name: block becomes a gated track
 export function createTracks({
@@ -32,10 +33,10 @@ export function createTracks({
   Object.defineProperty(mixer, 'tracks', { get: () => M.tracks, enumerable: true, configurable: true })
 
   // a track's pattern, in order: fills, orbit tag, then mute handling
-  const gate = (pat, key) =>
+  const gate = (pat: Pattern, key: string) =>
     audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value
-      if (!v || typeof v !== 'object') return h
+      if (!isControls(v)) return h
       if (!isMuted(key, M.live)) return h
       const rest = { ...v }
       // a muted ducker keeps playing but stops ducking
@@ -47,7 +48,7 @@ export function createTracks({
 
   // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
   // so a track called Snare: isn't mistaken for a solo)
-  const parseId = (id) => {
+  const parseId = (id: unknown): { name: unknown; mark: Mark } => {
     if (typeof id !== 'string') return { name: id, mark: null }
     if (id.startsWith('_')) return { name: id.slice(1), mark: 'mute' }
     if (id.endsWith('_')) return { name: id.slice(0, -1), mark: 'mute' }
@@ -57,7 +58,7 @@ export function createTracks({
 
   // the code's marker only takes effect when it changes (or first appears),
   // so alt toggles aren't overwritten on every re-evaluation
-  const applyMark = (key, mark) => {
+  const applyMark = (key: string, mark: Mark) => {
     if ((M.marks[key] ?? null) === mark) return
     M.marks[key] = mark
     for (const s of [M.live, M.saved]) {
@@ -66,8 +67,8 @@ export function createTracks({
     }
   }
 
-  const wrap = (orig) =>
-    function (this: Pattern, id) {
+  const wrap = (register: Strudel.Register): Strudel.Register =>
+    function (id) {
       const { name, mark } = parseId(id)
       const anonymous = name === undefined || name === '' || name === '$'
       const key = anonymous ? '$' + anon++ : String(name)
@@ -75,7 +76,7 @@ export function createTracks({
       fills.declare(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
-      return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
+      return register.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
     }
 
   evaluation.hookP(wrap)
