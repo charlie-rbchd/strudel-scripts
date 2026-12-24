@@ -1,0 +1,134 @@
+import { AUDIBLE, expect, SILENT, test } from './strudel'
+
+// a note without gaps, so silence can only come from the mixer
+const drone = (name: string, rest = '') => `${name}: note("c3").s("sine").clip(1)${rest}`
+const drones = (...names: string[]) => names.map((n) => drone(n)).join('\n')
+
+test('finds everything it needs in Strudel', async ({ strudel }) => {
+  await strudel.evaluate(drones('a'))
+  const { userPatterns: _, ...found } = await strudel.mixer((m) => m.check()) // only there once a pattern was saved
+  expect(Object.values(found)).not.toContain(false)
+  await expect(strudel.cells()).toHaveText([/1 a/])
+})
+
+test('a shared link, prebake and pattern in one, keeps its mini-notation', async ({ strudel }) => {
+  const prebake = await strudel.page.evaluate(() => localStorage.getItem('strudel-settingsprebakeScript'))
+  await strudel.evaluate(prebake + '\n' + 'a: s("sine*4")')
+  await expect(strudel.overlay()).toHaveCount(1)
+  await strudel.expectAudible('a')
+})
+
+test('mutes and solos what you hear, from the keyboard', async ({ strudel }) => {
+  const code = drones('a', 'b')
+  await strudel.evaluate(code)
+  await strudel.expectAudible('a')
+  await strudel.expectAudible('b')
+  await strudel.alt('Digit1')
+  await strudel.expectSilent('a')
+  await strudel.expectAudible('b')
+  await strudel.alt('Digit1')
+  await strudel.alt('Shift', 'Digit1')
+  await strudel.expectAudible('a')
+  await strudel.expectSilent('b')
+  expect(await strudel.code()).toBe(code) // the editor had focus, but got none of the keys
+})
+
+test('a muted track stays silent when it is deleted', async ({ strudel }) => {
+  await strudel.evaluate('setcps(2)\n' + drones('a', 'b'))
+  await strudel.expectAudible('b')
+  // a note of 8 cycles, 4 seconds, so it is still ringing when the track goes
+  await strudel.evaluate('setcps(2)\n' + drones('a') + '\n' + drone('b', '.slow(8)'))
+  await strudel.waitForCycle(0.2, 1, 8)
+  await strudel.expectAudible('b')
+  await strudel.mixer((m) => m.mute('b'))
+  await strudel.expectSilent('b')
+  const listening = strudel.peak(await strudel.orbitOf('b'), 1000) // from before the evaluation until well after
+  await strudel.evaluate('setcps(2)\n' + drones('a'))
+  expect(await listening).toBeLessThan(SILENT)
+  await strudel.expectAudible('a')
+})
+
+test('deleting a soloed track brings the others back', async ({ strudel }) => {
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.mixer((m) => m.solo('b'))
+  await strudel.expectSilent('a')
+  await strudel.evaluate(drones('a'))
+  await strudel.expectAudible('a')
+})
+
+test('a muted track stays silent when the prebake is evaluated again', async ({ strudel }) => {
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.mixer((m) => m.mute('a'))
+  await strudel.expectSilent('a')
+  const listening = strudel.peak(await strudel.orbitOf('a'), 1000)
+  await strudel.evaluatePrebake()
+  expect(await listening).toBeLessThan(SILENT)
+  await expect(strudel.overlay()).toHaveCount(1)
+  await strudel.expectAudible('b')
+})
+
+test('holding the fill key plays the fill', async ({ strudel }) => {
+  await strudel.evaluate('setcps(2)\na: s("sine*4").gain(0).fill(s("sine*4"))')
+  await strudel.expectSilent('a')
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyF')
+  await strudel.expectAudible('a')
+  await strudel.page.keyboard.up('KeyF')
+  await strudel.page.keyboard.up('Alt')
+  await strudel.expectSilent('a')
+})
+
+test('dragging a knob changes the sound', async ({ strudel }) => {
+  await strudel.evaluate(`a: s("sine*8").gain(knob('a.gain', 0, 0, 1))`)
+  await strudel.expectSilent('a')
+  const dial = (await strudel.overlay().locator('[data-r=dial]').boundingBox())!
+  const x = dial.x + dial.width / 2
+  const y = dial.y + dial.height / 2
+  await strudel.page.mouse.move(x, y)
+  await strudel.page.mouse.down()
+  await strudel.page.mouse.move(x, y - 160, { steps: 4 })
+  await strudel.page.mouse.up()
+  await expect(strudel.overlay().locator('[data-r=val]')).toHaveText('1')
+  await strudel.expectAudible('a')
+})
+
+test('the last row of tracks is completed, and lines up', async ({ strudel }) => {
+  await strudel.evaluate(drones(...Array.from({ length: 10 }, (_, i) => 't' + (i + 1))))
+  await expect(strudel.cells()).toHaveCount(18)
+  const boxes = await Promise.all((await strudel.cells().all()).map((cell) => cell.boundingBox()))
+  for (let i = 0; i < 9; i++) {
+    expect(boxes[i + 9]!.x).toBe(boxes[i]!.x)
+    expect(boxes[i + 9]!.width).toBe(boxes[i]!.width)
+    expect(boxes[i + 9]!.height).toBe(boxes[9]!.height)
+  }
+})
+
+test('scenes survive a page reload', async ({ strudel }) => {
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.alt('Digit2')
+  await strudel.alt('KeyQ', 'Shift', 'Digit3')
+  await strudel.reload()
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.expectAudible('b')
+  await strudel.alt('KeyQ', 'Digit3')
+  await strudel.expectSilent('b')
+  expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
+})
+
+// Known bugs. These tests are expected to fail, and Playwright reports it once they no longer do.
+
+// a new orbit gets its gate only after its first note was connected, so that note can't be silenced
+test.fail('a track can be muted during its very first note', async ({ strudel }) => {
+  await strudel.evaluate(drone('a', '.slow(8)'))
+  await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.mute('a'))
+  await strudel.expectSilent('a')
+})
+
+// Strudel's drawing code queries 2 cycles ahead when playback starts, which decides their fills too early
+test.fail('a fill can start in the first cycles', async ({ strudel }) => {
+  await strudel.evaluate('a: s("sine*8").gain(0).fill(s("sine*8"))')
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyF')
+  await strudel.expectAudible('a', 4000) // cycle 1 starts after 2 seconds
+})
