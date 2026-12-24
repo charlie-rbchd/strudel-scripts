@@ -1,0 +1,75 @@
+// Everything the mixer uses of Strudel that Strudel doesn't promise to keep.
+// When an update of Strudel breaks the mixer, this is the file to fix.
+
+// superdough's audio graph
+export const audioController = () => globalThis.getSuperdoughAudioController?.()
+
+export const registerSound = (name: string, trigger: Strudel.SoundTrigger, data?: object) =>
+  globalThis.registerSound?.(name, trigger, data)
+
+const repl = () => globalThis.strudelMirror?.repl
+
+// how the last evaluation went
+export const evaluationState = (): 'running' | 'failed' | 'done' => {
+  const state = repl()?.state
+  if (state?.pending) return 'running'
+  return state?.evalError ? 'failed' : 'done'
+}
+
+// what asks the patterns for events, while it is playing
+export const scheduler = () => {
+  const s = repl()?.scheduler
+  return s?.started ? s : undefined
+}
+
+// the audio time at which a cycle is heard: now() runs ahead of what you hear by the difference at the end
+export const heardAt = (s: Strudel.Scheduler, cycle: number) =>
+  s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0)
+
+// The repl assigns Pattern.prototype.p at the start of each evaluation: wrap whatever it assigns.
+// Returns a function that undoes this.
+export function hookRegister(wrap: (register: Strudel.Register) => Strudel.Register, onAssign: () => void) {
+  let raw: Strudel.Register | undefined = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
+  let wrapped = raw && wrap(raw)
+  Object.defineProperty(Pattern.prototype, 'p', {
+    configurable: true,
+    get: () => wrapped || undefined,
+    set: (fn: Strudel.Register) => {
+      raw = fn
+      wrapped = wrap(fn)
+      onAssign()
+    },
+  })
+  return () => {
+    Object.defineProperty(Pattern.prototype, 'p', { configurable: true, writable: true, value: raw })
+  }
+}
+
+// the pattern that is open. Only updated once its evaluation has run.
+const ACTIVE_PATTERN = 'activePattern'
+export const activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN)
+
+// the patterns saved in the repl. Empty when there are none, or when they can't be read.
+const USER_PATTERNS = 'strudel-settingsuserPatterns'
+export const userPatternIds = (): string[] => {
+  try {
+    const patterns: unknown = JSON.parse(localStorage.getItem(USER_PATTERNS) || 'null')
+    return patterns && typeof patterns === 'object' ? Object.keys(patterns) : []
+  } catch (e) {
+    return []
+  }
+}
+
+// the element around the editor
+export const codePane = () => document.querySelector<HTMLElement>('.code-container')
+
+// what of the above is there, by name
+export const dependencies = (): Record<string, boolean> => ({
+  'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
+  getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
+  registerSound: typeof globalThis.registerSound === 'function',
+  strudelMirror: !!repl()?.state && !!repl()?.scheduler,
+  '.code-container': !!codePane(),
+  activePattern: !!activePatternId(),
+  userPatterns: !!localStorage.getItem(USER_PATTERNS),
+})

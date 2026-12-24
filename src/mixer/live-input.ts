@@ -3,6 +3,7 @@ import type { State } from './state'
 import type { Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Gating } from './audio'
+import * as strudel from './strudel'
 
 // the microphone, shared by every note
 export interface LiveInput {
@@ -40,7 +41,7 @@ export function createLiveInput({
   let starting: Promise<void> | null = null
   let last: Voice | null = null // the most recent voice, so a new note can take over from it (mono)
 
-  const ctxOf = () => globalThis.getSuperdoughAudioController?.()?.audioContext
+  const ctxOf = () => strudel.audioController()?.audioContext
   const running = () => !!L.stream?.active && L.gain?.context === ctxOf()
 
   // a voice is one note: a gain node between the shared input and superdough's chain
@@ -145,11 +146,7 @@ export function createLiveInput({
     remember(false)
   }
 
-  if (typeof globalThis.registerSound === 'function') {
-    globalThis.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
-  } else {
-    console.warn('live input: registerSound is unavailable')
-  }
+  strudel.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
 
   mixer.liveInput = {
     start: turnOn,

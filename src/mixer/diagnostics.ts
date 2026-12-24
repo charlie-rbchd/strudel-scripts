@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Gating } from './audio'
 import type { Mixer } from './types'
+import * as strudel from './strudel'
 
 // Diagnostics: diag(), hardReset(), check()
 export function createDiagnostics({
@@ -16,7 +17,7 @@ export function createDiagnostics({
   mixer: Mixer
 }) {
   mixer.diag = () => {
-    const ctrl = globalThis.getSuperdoughAudioController?.()
+    const ctrl = strudel.audioController()
     const ctx = ctrl?.audioContext
     return {
       orbits: ctrl ? Object.keys(ctrl.nodes).length : null,
@@ -56,15 +57,7 @@ export function createDiagnostics({
 
   // the mixer leans on things Strudel doesn't promise, so say so when one is missing
   mixer.check = () => {
-    const ok: Record<string, boolean> = {
-      'Pattern/signal/stack':
-        typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
-      getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
-      strudelMirror: !!globalThis.strudelMirror?.repl?.state && !!globalThis.strudelMirror.repl.scheduler,
-      '.code-container': !!document.querySelector('.code-container'),
-      activePattern: !!sessionStorage.getItem('activePattern'),
-      userPatterns: !!localStorage.getItem('strudel-settingsuserPatterns'),
-    }
+    const ok = strudel.dependencies()
     const missing = Object.keys(ok).filter((k) => !ok[k])
     if (missing.length) console.warn('mixer: missing Strudel dependencies:', missing.join(', '))
     return ok

@@ -221,9 +221,10 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 | Factory | Owns |
 | --- | --- |
 | `createMixes` | The mute, solo and params data type, and its snapshots |
+| `strudel.ts` (functions, no factory) | Everything the mixer uses of Strudel that may change with an update, and the list behind `check()` |
 | `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
 | `createPrefs` | Settings saved across page reloads |
-| `createEvaluation` | The `p` hook, and the start, settled and failed events of an evaluation |
+| `createEvaluation` | The start, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, staged changes, save, revert, restore |
@@ -254,7 +255,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 ## 15. Limits and troubleshooting
 
-- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first.
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/mixer/strudel.ts`.
 - **Held notes and knobs.** Parameters are sampled per event, so a knob reaches a sustained note at its next event.
 - **Shared orbits.** A muted track on an orbit shared with an unmuted one stays audible. Give it its own orbit.
 - **Explicit orbits at 20 or above** can collide with the automatic ones.

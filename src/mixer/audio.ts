@@ -3,6 +3,7 @@ import type { State } from './state'
 import type { Mutes } from './mutes'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
+import * as strudel from './strudel'
 import { isControls } from './controls'
 
 // a gain node of ours, in front of an input of an orbit
@@ -73,7 +74,7 @@ export function createAudio({
 
   let ctrl: Strudel.AudioController | undefined // superdough's audio controller, as of the last sync
   const refreshGates = () => {
-    ctrl = globalThis.getSuperdoughAudioController?.()
+    ctrl = strudel.audioController()
     if (!ctrl) return
     for (const [o, n] of Object.entries(ctrl.nodes)) {
       for (const node of [n.summingNode, n.reverbNode, n.delayNode]) {

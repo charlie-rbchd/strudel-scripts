@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mix, Mixer } from './types'
 import type { Prefs } from './prefs'
+import { heardAt, scheduler } from './strudel'
 
 type LandHook = (time: number) => void
 
@@ -15,14 +16,7 @@ export function createQuantize({ rt, M, mixer, prefs }: { rt: FeatureContext; M:
   let queried = 0 // the cycle up to which the scheduler has asked for events
   let reading: Mix | null = null // the mix for the events being queried
 
-  const scheduler = () => {
-    const s = globalThis.strudelMirror?.repl?.scheduler
-    return s?.started ? s : undefined
-  }
   const decided = (s: Strudel.Scheduler) => s.lastEnd ?? queried // Strudel's synced scheduler has no lastEnd
-  // the audio time at which a cycle is heard: now() runs ahead of what you hear by the difference at the end
-  const heardAt = (s: Strudel.Scheduler, cycle: number) =>
-    s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0)
 
   const active = () => M.launchQuant > 0 && !!scheduler()
   // the first boundary the scheduler has not reached

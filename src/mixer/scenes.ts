@@ -3,6 +3,7 @@ import type { Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { Session } from './session'
 import type { Evaluation } from './evaluation'
+import * as strudel from './strudel'
 
 type Bank = State['scenes']
 type Banks = Record<string, Bank> // by pattern id
@@ -38,7 +39,7 @@ export function createScenes({
       console.warn('mixer: could not save scenes', e)
     }
   }
-  const currentBankId = () => sessionStorage.getItem('activePattern') || 'default'
+  const currentBankId = () => strudel.activePatternId() || 'default'
 
   const persist = () => {
     const banks = readBanks()
@@ -66,17 +67,12 @@ export function createScenes({
 
   // banks of patterns that were deleted in the repl are removed
   const prune = () => {
-    let up: Record<string, unknown> | null
-    try {
-      up = JSON.parse(localStorage.getItem('strudel-settingsuserPatterns') || 'null')
-    } catch (e) {
-      return
-    }
-    if (!up || typeof up !== 'object' || !Object.keys(up).length) return
+    const patterns = strudel.userPatternIds()
+    if (!patterns.length) return
     const banks = readBanks()
     let changed = false
     Object.keys(banks).forEach((id) => {
-      if (id !== 'default' && id !== M.bankId && !(id in up)) {
+      if (id !== 'default' && id !== M.bankId && !patterns.includes(id)) {
         delete banks[id]
         changed = true
       }

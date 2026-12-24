@@ -6,6 +6,7 @@ import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { Keyboard } from '../keyboard'
 import type { Fills } from '../fills'
+import { codePane } from '../strudel'
 import { type Component, createUi } from './shared'
 import { createThemeSync } from './theme-sync'
 import { createTrackGrid } from './track-grid'
@@ -53,7 +54,7 @@ export function createOverlay({
   overlay.append(...Object.values(components).map((c) => c.el))
 
   // mounted inside the code pane, so it can never cover the settings panel
-  const host = document.querySelector<HTMLElement>('.code-container') ?? document.body
+  const host = codePane() ?? document.body
   if (getComputedStyle(host).position === 'static') {
     host.style.position = 'relative' // so the overlay's absolute position is relative to the pane
     rt.onCleanup(() => (host.style.position = ''))
