@@ -91,8 +91,6 @@ installFeature('themeOverrides', () => {
 // todo(cha): live knobs change in superdough
 // todo(cha): break down overlay into smaller components
 // todo(cha): better handling of tracks past 9
-// todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
-// liveinput, and mixer api
 function installPerformanceMixer(rt) {
   // ---------- mixes: the data type behind live / saved / prev / scenes ----------
   // A mix is { muted: Set, soloed: Set, params: {} }. A snapshot is the same with arrays,

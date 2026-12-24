@@ -1,0 +1,238 @@
+# Performance mixer
+
+Elektron-style mute, solo, scenes, fills and knobs for Strudel, installed from the prebake. This document covers every feature, its API, and everything the script adds to or changes in Strudel and the browser.
+
+## 1. Overview
+
+The prebake installs four features. Each runs through `installFeature(name, setup)`, so re-evaluating the prebake first undoes the previous run.
+
+| Feature | What it does |
+| --- | --- |
+| Performance mixer | Mute, solo, momentary holds, scenes, fills, knobs, on-screen overlay, keyboard control |
+| Live input | `s('liveinput')` plays the microphone or line input as a sound |
+| Vim system clipboard | Vim yanks go to the system clipboard, and a focus event syncs it back |
+| Theme overrides | Cursor and active-line styling |
+
+Two habits of the whole script: strings are single-quoted (Strudel’s transpiler rewrites double-quoted and backtick strings as mini-notation), and every feature cleans up after itself on re-evaluation.
+
+## 2. Quick start
+
+```js
+bass: note('c2 eb2 g2').s('sawtooth')
+  .lpf(knob('bass.lpf', 800, 100, 5000, 'log'))
+  .fill(note('c2*8'))
+
+hats: s('hh*8').fillAdd(s('hh*16').gain(0.6))
+```
+
+Evaluate it, hold Alt and press 1 to mute `bass`, hold Alt and tap F to play the fills for one grid unit. Hold Alt and `/` at any time to list every shortcut. The help panel is generated from the keymap, so it is always current.
+
+## 3. Tracks
+
+Every `$:` or `name:` block is a track. The mixer wraps each one when it is evaluated.
+
+| Label in the code | Track key | Notes |
+| --- | --- | --- |
+| `bass:` | `bass` |  |
+| `$bass:` | `$bass` | A different track from `bass` |
+| `$:` | `$0`, `$1`, ... | Anonymous blocks, numbered in order |
+| `_bass:` or `bass_:` | `bass` | Starts muted |
+| `S$bass:` | `$bass` | Starts soloed |
+
+- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
+- **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
+- **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. A separate orbit means a separate reverb and delay. Tracks that share an orbit are silenced only when all of them are muted.
+- **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
+- **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
+
+## 4. What the mixer adds to Strudel
+
+### Functions
+
+| Function | Description |
+| --- | --- |
+| `knob(name, def, min, max, curve)` | A live control. Returns a signal. `min` defaults to 0, `max` to twice `def` (or 1), `curve` to `'lin'`. `'log'` needs `min > 0`. |
+| `knobLink(leader, min, max, curve, label)` | A follower of the `leader` knob, mapped onto its own range and curve. A reversed range (min above max) inverts it. Shown as a dimmed dial. |
+
+### Pattern methods
+
+| Method | Description |
+| --- | --- |
+| `.fill(alt)` | While a fill is on, replaces the main events with `alt`. `alt` must be a control pattern such as `note(...)` or `s(...)`. |
+| `.fillAdd(extra)` | While a fill is on, plays `extra` on top of the main events. |
+| `.fillSet(locks)` | While a fill is on, the control values in `locks` replace the event’s own (parameter locks). |
+
+Put `.fill(...)` before any chain that should apply to both versions. Do not set the same parameter inside `alt` and in a shared chain after it.
+
+### Sound
+
+`s('liveinput')` plays the microphone. See section 10.
+
+## 5. Keyboard
+
+Every shortcut is Alt plus a key. Keys are read by physical key code, so they work the same on macOS.
+
+| Keys | Action |
+| --- | --- |
+| 1-9 | Mute track N. With Shift, solo it. |
+| 0 | Clear all mutes. With Shift, clear all solos. |
+| . | Mute everything |
+| Q, then 1-9 | Recall scene. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. |
+| F | Tap for a one-shot fill. Hold for a continuous fill. |
+| K, then 1-9 | Select a knob |
+| \[ and \] | Previous and next knob |
+| - and = | Nudge the selected knob down and up. Holding accelerates. Ctrl makes the steps fine. |
+| Backspace | Snap the selected knob back to its saved value |
+| R | Revert to the active scene. With Shift, restore what you had before the last revert. |
+| S | Save into the active scene |
+| G | Cycle the fill grid |
+| Z | Undo the last scene clear |
+| I, P, M | Immediate, prepared, momentary mode |
+| Tab | Cycle the mode |
+| Esc | Cancel queued changes |
+| H | Hide or show the overlay |
+| L | Toggle live input |
+| / (hold) | Show the help panel |
+
+### Modes
+
+- **Immediate.** Every change applies at once.
+- **Prepared.** Mute, solo, revert, restore, save and scene recall queue while Alt is held and land together when Alt is released. Queued changes show dashed outlines and a `RELEASE to apply` hint. Esc cancels.
+- **Momentary.** A track is muted or soloed only while its key is down. The first key of a chord decides the direction: if it is audible the chord mutes, if it is muted the chord opens. In this mode Alt+. is a momentary mute-all.
+
+The mode is saved and restored across page reloads.
+
+## 6. Scenes
+
+A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the overlay compares against, that Alt+R reverts to, and that Alt+S writes to.
+
+- **Slots 1-9.** The overlay shows four slots, and more once higher ones are used.
+- **Banks.** Scenes are stored per pattern, keyed by the id the REPL keeps in `sessionStorage.activePattern`. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
+- **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
+- **Recall** also records the previous state, so Alt+Shift+R undoes a scene jump.
+- **Clearing** keeps one level of undo (Alt+Z) for the current bank until you store or save again.
+- **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
+
+## 7. Fills
+
+Fills are decided per grid slot, so they start and end on the grid.
+
+- **Grid.** `cycle`, `1/4` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
+- **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for `shotLen` slots (default 1, `mixer.setShotLen(n)`). An unused one-shot expires after 8 seconds.
+- **Continuous.** Holding Alt+F longer than 200 ms fills until release.
+- **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.
+- **Badge.** Tracks that declare a fill show `fill` in their cell. It turns amber while waiting for the boundary and bold while active.
+- **Sustained notes** that started before a fill keep ringing. A fill only replaces events that start inside it.
+
+Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`.
+
+## 8. Knobs
+
+- **Groups.** The part of the name before the first dot is the group, and it must equal a track key exactly (`bass.lpf` for `bass`, `$bass.lpf` for `$bass`). The group header takes the track’s color and number, and the group dims while the track is muted. A prefix that matches no track gets a plain header, and names without a dot go in `global`.
+- **Dial.** Drag up or down. Hold Shift for fine control. Double-click snaps to the saved value. A grey needle marks the saved value, and an amber ring with `was X` marks a difference from it.
+- **Curves.** `'lin'` or `'log'`. Position-based steps (keyboard and drag) follow the curve.
+- **Selection.** Click a dial, use \[ \], or Alt+K then a digit. Numbers 1-9 are shown on the dials in display order.
+- **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default.
+- **Revert and scenes** include knob values. Dragging a knob during a queued revert wins for that knob.
+- **Limit.** A knob is read when an event is scheduled, so a held note keeps the value it started with and a change is heard at the next event.
+
+## 9. Overlay
+
+The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. From top to bottom:
+
+1. Help panel (only while `/` is held).
+2. Knob groups.
+3. Track cells.
+4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, the fill grid, and the mode.
+
+Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
+
+## 10. Live input
+
+`s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one (mono).
+
+- **Start.** Alt+L, or `mixer.liveInput.toggle()`. It starts by itself only if microphone permission was already granted.
+- **API.** `mixer.liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.status()` and `.devices()` (a list of `{ id, label }`).
+- **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
+- **Indicator.** `● mic` shows on the mode line while it is running.
+- **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. Latency is the input plus output latency and cannot be scheduled ahead. This section describes the reviewed version of the feature.
+
+## 11. Other prebake features
+
+**Vim system clipboard.** Replaces `setText` on Vim’s unnamed register so every yank (and every delete) is also written to the system clipboard, and reads the system clipboard back into Vim when the window gains focus. It does nothing and warns if `window.Vim` is missing.
+
+**Theme overrides.** Adds a `<style id='strudel-theme-overrides'>` element with a red cursor (`--cursor`), a cursor outline when the editor is unfocused, and an active line color taken from `--selection`.
+
+## 12. Console API
+
+All methods are on `mixer`. Track arguments are a track number or a track key.
+
+| Area | Methods |
+| --- | --- |
+| Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
+| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
+| Session | `commit`, `save`, `revert`, `restore`, `prepareSave`, `prepareRevert`, `prepareRestore` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
+| Modes | `setMode(mode)`, `cycleMode` |
+| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
+| Overlay | `toggleOverlay` |
+| Live input | `liveInput.start`, `.stop`, `.toggle`, `.status`, `.devices` |
+| Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
+
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake.
+
+## 13. What the script changes
+
+| Where | What |
+| --- | --- |
+| `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
+| `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
+| `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
+| `registerSound('liveinput')` | Registers the live input sound |
+| Globals | `mixer`, `knob`, `knobLink` |
+| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none), and `#strudel-theme-overrides` in the head |
+| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
+| Timers | A 15 ms gate sync, and a 100 ms wait after each evaluation starts |
+| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()` |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, fill grid, one-shot length, overlay hidden) |
+
+For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The first note on a brand-new orbit is made silent with `gain: 0` until the gates exist.
+
+## 14. Architecture
+
+The mixer is one function made of factories, wired together at the bottom of the file:
+
+| Factory | Owns |
+| --- | --- |
+| `createMixes` | The mute, solo and params data type, and its snapshots |
+| `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
+| `createPrefs` | Settings saved across page reloads |
+| `createEvaluation` | The `p` hook, and the start and settled events of an evaluation |
+| `createMutes` | Mute and solo logic, momentary holds, the mute API |
+| `createSession` | Modes, staged changes, save, revert, restore |
+| `createScenes` | Banks, slots, persistence, clear and undo |
+| `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
+| `createFills` | Fill methods, the slot grid, one-shots |
+| `createAudio` | Orbits and the gates |
+| `createLiveInput` | The `liveinput` sound |
+| `createTracks` | Turns each block into a gated track |
+| `createKeyboard` | The keymap tables, handlers and hints |
+| `createOverlay` | All of the UI |
+| `createDiagnostics` | `diag`, `check`, `hardReset` |
+
+Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
+
+Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__mixerLive`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
+
+## 15. Limits and troubleshooting
+
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first.
+- **Held notes and knobs.** Parameters are sampled per event, so a knob reaches a sustained note at its next event.
+- **Shared orbits.** A muted track on an orbit shared with an unmuted one stays audible. Give it its own orbit.
+- **Explicit orbits at 20 or above** can collide with the automatic ones.
+- **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
+- **Audio sounds broken** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
+- **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
+- **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
+- **Stored scenes of a renamed track** are ignored until you store them again.
