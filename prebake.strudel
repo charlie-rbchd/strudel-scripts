@@ -88,7 +88,6 @@ installThemeOverrides()
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
-// todo(cha): capture live input
 // todo(cha): break down overlay into smaller components
 // todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
 // todo(cha): better handling of tracks past 9
@@ -904,6 +903,120 @@ function installPerformanceMixer() {
     return { gates, nativeConnect, tag, covered, forget }
   }
 
+  // ---------- live input ----------
+  function createLiveInput({ rt, mixer, audio }) {
+    let stream = null
+    let source = null
+    let inputGain = null
+    let starting = null
+    let active = false
+    let activeTap = null
+
+    const register = () => {
+      if (typeof globalThis.registerSound !== 'function') return false
+      globalThis.registerSound('liveinput', (_time, _hap, _onEnd) => {
+        if (!active || !inputGain) return
+        const ctx = inputGain.context
+
+        if (activeTap) {
+          activeTap.stop(ctx.currentTime)
+          activeTap = null
+        }
+
+        const tap = ctx.createGain()
+        tap.gain.value = 1
+        audio.nativeConnect.call(inputGain, tap)
+        let stopped = false
+        const trigger = {
+          node: tap,
+          nodes: { liveInput: tap },
+          stop(time) {
+            if (stopped) return
+            stopped = true
+            if (activeTap === trigger) activeTap = null
+            const when = time ?? ctx.currentTime
+            tap.gain.cancelScheduledValues(when)
+            tap.gain.setTargetAtTime(0, when, 0.005)
+            setTimeout(() => {
+              try { tap.disconnect() } catch (_) {}
+            }, 50)
+          },
+        }
+        activeTap = trigger
+        return trigger
+      }, { type: 'synth', prebake: true })
+      return true
+    }
+
+    const stop = () => {
+      try { source?.disconnect() } catch (_) {}
+      try { inputGain?.disconnect() } catch (_) {}
+
+      stream?.getTracks().forEach((track) => track.stop())
+
+      stream = null
+      source = null
+      inputGain = null
+      active = false
+      activeTap = null
+    }
+
+    const start = () => {
+      if (starting) return starting
+      if (stream) return Promise.resolve()
+
+      starting = (async () => {
+        if (!navigator.mediaDevices?.getUserMedia) {
+          throw new Error('live input: getUserMedia is unavailable')
+        }
+
+        const ctrl = globalThis.getSuperdoughAudioController?.()
+        const ctx = ctrl?.audioContext
+        if (!ctrl || !ctx) throw new Error('live input: Superdough controller is unavailable')
+
+        if (ctx.state === 'suspended') await ctx.resume()
+
+        stream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: false,
+            noiseSuppression: false,
+            autoGainControl: false,
+          },
+          video: false,
+        })
+
+        source = ctx.createMediaStreamSource(stream)
+        inputGain = ctx.createGain()
+        inputGain.gain.value = 1
+        audio.nativeConnect.call(source, inputGain)
+        active = true
+      })().catch((err) => {
+        stop()
+        throw err
+      }).finally(() => {
+        starting = null
+      })
+
+      return starting
+    }
+
+    if (!register()) {
+      console.warn('live input: registerSound is unavailable')
+    }
+    mixer.liveInput = {
+      start,
+      stop,
+      status: () => ({
+        active: !!stream,
+        ready: active,
+      }),
+    }
+    rt.onCleanup(stop)
+
+    // permission / user gesture policy is intentionally not imposed here
+    start().catch((err) => console.warn('live input:', err))
+  }
+
   // ---------- tracks: every $: / name: block becomes a gated track ----------
   function createTracks({ M, mixer, mutes, audio, fills, evaluation }) {
     const { isMuted, flip } = mutes
@@ -1666,6 +1779,7 @@ function installPerformanceMixer() {
   const knobs = createKnobs({ M, mixer, evaluation })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   const audio = createAudio({ rt, M, mutes, evaluation })
+  createLiveInput({ rt, mixer, audio })
   createTracks({ M, mixer, mutes, audio, fills, evaluation })
   const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills })
   createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
