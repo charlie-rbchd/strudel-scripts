@@ -27,390 +27,1478 @@ const flood = register('flood', (amt, pat) => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
-// todo(cha): split code into function factories
 function installPerformanceMixer() {
-  // ---------- lifecycle ----------
-  // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
-  let reinstalling = false
-  globalThis.__mixerTeardown?.(true) // true = this is a re-install, keep the audio graph as it is
-  const cleanups = []
-  globalThis.__mixerTeardown = (reinstall) => {
-    reinstalling = !!reinstall
-    cleanups.splice(0).forEach((fn) => fn())
-  }
-  const listen = (type, fn, capture) => {
-    window.addEventListener(type, fn, capture)
-    cleanups.push(() => window.removeEventListener(type, fn, capture))
-  }
-
-  // ---------- state ----------
-  // survives re-evaluation, bump STATE_VERSION whenever its shape changes
-  const STATE_VERSION = 8
+  const STATE_VERSION = 8 // bump whenever the shape of the state changes
+  const SWEEP_DELAY_MS = 100 // how long after an evaluation starts we wait before pruning what it didn't declare
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
 
-  if (globalThis.__mixerState?.version !== STATE_VERSION) {
-    globalThis.__mixerState = {
-      version: STATE_VERSION,
-      tracks: [],          // track keys in order of appearance (alt+1 = first)
-      knobs: {},           // name -> { def, min, max }
-      links: [],           // { leader, min, max, curve } declared by the last evaluation
-      marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
-      hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
-      orbitOf: {},         // track key -> orbit number
-      nextOrbit: 20,       // first auto-assigned orbit
-      live: emptyMix(),    // what you're editing
-      saved: emptyMix(),   // mirror of the active scene
-      staged: null,        // mutes/solos prepared while alt is held
-      selected: null,      // name of the knob the keyboard controls
+  // ---------- runtime: teardown and listeners ----------
+  // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
+  function createRuntime() {
+    let reinstalling = false
+    globalThis.__mixerTeardown?.(true) // true = this is a re-install, keep the audio graph as it is
+    const cleanups = []
+    globalThis.__mixerTeardown = (reinstall) => {
+      reinstalling = !!reinstall
+      cleanups.splice(0).forEach((fn) => fn())
+    }
+    const onCleanup = (fn) => cleanups.push(fn)
+    const listen = (type, fn, capture) => {
+      window.addEventListener(type, fn, capture)
+      onCleanup(() => window.removeEventListener(type, fn, capture))
+    }
+    return {
+      onCleanup,
+      listen,
+      get reinstalling() { return reinstalling },
     }
   }
-  const M = globalThis.__mixerState
-  M.hold = {} // holds belong to key handlers of the previous install
-  M.freeOrbits ??= [] // auto orbits released by deleted tracks, reused before allocating new ones
-  M.prev ??= null // snapshot taken just before the last revert or restore
-  M.scenes ??= {} // slot -> snapshot, the current bank (mirrored in localStorage)
-  M.scene ??= 1 // active slot
-  M.bankId ??= null // pattern id the loaded bank belongs to
-  M.hidden ??= false // overlay hidden
-  M.mode ??= M.prepared ? 'prepared' : 'immediate' // 'immediate' | 'prepared' | 'momentary'
-  const prepared = () => M.mode === 'prepared'
 
-  // ---------- core logic ----------
-  const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
-  const isMuted = (name, s) => {
-    const h = M.hold[name]
-    if (h === 'mute') return true
-    if (h === 'open') return false
-    let solos = s.soloed
-    for (const k in M.hold) {
-      if (M.hold[k] === 'solo') {
-        solos = new Set(Object.keys(M.hold).filter((x) => M.hold[x] === 'solo'))
-        break
+  // ---------- state: survives re-evaluation ----------
+  function createState() {
+    if (globalThis.__mixerState?.version !== STATE_VERSION) {
+      globalThis.__mixerState = {
+        version: STATE_VERSION,
+        tracks: [],          // track keys in order of appearance (alt+1 = first)
+        knobs: {},           // name -> { def, min, max, curve }
+        links: [],           // { leader, label, min, max, curve } declared by the last evaluation
+        marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+        hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
+        orbitOf: {},         // track key -> orbit number
+        nextOrbit: 20,       // first auto-assigned orbit
+        live: emptyMix(),    // what you're editing
+        saved: emptyMix(),   // mirror of the active scene
+        staged: null,        // changes prepared while alt is held
+        selected: null,      // name of the knob the keyboard controls
       }
     }
-    return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
+    const M = globalThis.__mixerState
+    M.hold = {}                 // holds belong to key handlers of the previous install
+    M.freeOrbits ??= []         // auto orbits released by deleted tracks, reused before allocating new ones
+    M.prev ??= null             // snapshot taken just before the last revert or restore
+    M.scenes ??= {}             // slot -> snapshot, the current bank (mirrored in localStorage)
+    M.scene ??= 1               // active slot
+    M.bankId ??= null           // pattern id the loaded bank belongs to
+    M.hidden ??= false          // overlay hidden
+    M.mode ??= M.prepared ? 'prepared' : 'immediate' // 'immediate' | 'prepared' | 'momentary'
+    M.fillQuant ??= 'cycle'     // 'cycle' | 'step'
+    M.fillSteps ??= 16          // slots per cycle in step mode
+    M.shotLen ??= 1             // slots a one-shot fill lasts
+    return M
   }
-  const trackOf = (g) => (g !== null && M.tracks.includes(g) ? g : null)
-  const knobGroup = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(0, i) : null }
-  const knobShort = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(i + 1) : n }
-  // groups in track order, then other prefixes in order of appearance, then global
-  const knobGroups = () => {
-    const by = new Map()
-    Object.keys(M.knobs).forEach((n) => {
-      const g = knobGroup(n)
-      if (!by.has(g)) by.set(g, [])
-      by.get(g).push(n)
-    })
-    const first = [...by.keys()]
-    const rank = (g) => {
-      const t = trackOf(g)
-      return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1000 + first.indexOf(g)
+
+  // ---------- core: pure helpers over the state ----------
+  function createCore(M) {
+    const prepared = () => M.mode === 'prepared'
+    const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
+    const isMuted = (name, s) => {
+      const h = M.hold[name]
+      if (h === 'mute') return true
+      if (h === 'open') return false
+      let solos = s.soloed
+      for (const k in M.hold) {
+        if (M.hold[k] === 'solo') {
+          solos = new Set(Object.keys(M.hold).filter((x) => M.hold[x] === 'solo'))
+          break
+        }
+      }
+      return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
     }
-    return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }))
-  }
-  const knobOrder = () => knobGroups().flatMap((g) => g.names)
-  const selectedKnob = () => (M.knobs[M.selected] ? M.selected : knobOrder()[0] ?? null)
-  const flip = (set, k, on = !set.has(k)) => {
-    if (on) set.add(k)
-    else set.delete(k)
-  }
-  const stage = () =>
-    (M.staged ??= {
-      muted: new Set(M.live.muted),
-      soloed: new Set(M.live.soloed),
-      params: null,   // set when a revert, restore or scene recall is queued
-      save: false,    // set when a save is queued
-      restore: false, // set when a restore is queued
-      scene: null,    // set when a scene recall is queued
-    })
-  const knobDef = (n) => M.knobs[n]?.def
-  const liveVal = (n) => M.live.params[n] ?? knobDef(n)
-  const savedVal = (n) => M.saved.params[n] ?? knobDef(n)
+    const flip = (set, k, on = !set.has(k)) => {
+      if (on) set.add(k)
+      else set.delete(k)
+    }
+    const stage = () =>
+      (M.staged ??= {
+        muted: new Set(M.live.muted),
+        soloed: new Set(M.live.soloed),
+        params: null,   // set when a revert, restore or scene recall is queued
+        save: false,    // set when a save is queued
+        restore: false, // set when a restore is queued
+        scene: null,    // set when a scene recall is queued
+      })
 
-  const clamp01 = (x) => Math.min(1, Math.max(0, x))
-  const posIn = ({ min, max, curve }, v) => {
-    if (max === min) return 0
-    if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
-    return clamp01((v - min) / (max - min))
-  }
-  const valIn = ({ min, max, curve }, p) =>
-    curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
-  const toPos = (n, v) => posIn(M.knobs[n], v)
-  const fromPos = (n, p) => valIn(M.knobs[n], p)
+    // knobs: groups are the part of the name before the first dot, matched to tracks exactly
+    const trackOf = (g) => (g !== null && M.tracks.includes(g) ? g : null)
+    const knobGroup = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(0, i) : null }
+    const knobShort = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(i + 1) : n }
+    // groups in track order, then other prefixes in order of appearance, then global
+    const knobGroups = () => {
+      const by = new Map()
+      Object.keys(M.knobs).forEach((n) => {
+        const g = knobGroup(n)
+        if (!by.has(g)) by.set(g, [])
+        by.get(g).push(n)
+      })
+      const first = [...by.keys()]
+      const rank = (g) => {
+        const t = trackOf(g)
+        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1000 + first.indexOf(g)
+      }
+      return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }))
+    }
+    const knobOrder = () => knobGroups().flatMap((g) => g.names)
+    const selectedKnob = () => (M.knobs[M.selected] ? M.selected : knobOrder()[0] ?? null)
+    const knobDef = (n) => M.knobs[n]?.def
+    const liveVal = (n) => M.live.params[n] ?? knobDef(n)
+    const savedVal = (n) => M.saved.params[n] ?? knobDef(n)
 
-  // ---------- scenes ----------
-  // One bank of scenes per pattern, keyed by the repl's active pattern id.
+    // dial position (0..1) <-> value, per curve
+    const clamp01 = (x) => Math.min(1, Math.max(0, x))
+    const posIn = ({ min, max, curve }, v) => {
+      if (max === min) return 0
+      if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
+      return clamp01((v - min) / (max - min))
+    }
+    const valIn = ({ min, max, curve }, p) =>
+      curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+    const toPos = (n, v) => posIn(M.knobs[n], v)
+    const fromPos = (n, p) => valIn(M.knobs[n], p)
+
+    return {
+      prepared, resolve, isMuted, flip, stage, trackOf, knobGroup, knobShort, knobGroups, knobOrder,
+      selectedKnob, knobDef, liveVal, savedVal, clamp01, posIn, valIn, toPos, fromPos,
+    }
+  }
+
+  // ---------- prefs: settings that survive a page reload ----------
+  function createPrefs(M) {
+    const PREFS_KEY = 'mixer-prefs'
+    const save = () => {
+      try {
+        localStorage.setItem(
+          PREFS_KEY,
+          JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps, shotLen: M.shotLen, hidden: M.hidden })
+        )
+      } catch (e) {}
+    }
+    if (!M.prefsLoaded) {
+      M.prefsLoaded = true
+      try {
+        const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
+        if (p.mode) M.mode = p.mode
+        else if (typeof p.prepared === 'boolean') M.mode = p.prepared ? 'prepared' : 'immediate'
+        if (p.fillQuant) M.fillQuant = p.fillQuant
+        if (p.fillSteps) M.fillSteps = p.fillSteps
+        if (p.shotLen) M.shotLen = p.shotLen
+        if (typeof p.hidden === 'boolean') M.hidden = p.hidden
+      } catch (e) {}
+    }
+    return { save }
+  }
+
+  // ---------- scenes: one bank per pattern, keyed by the repl's active pattern id ----------
   // Snapshots are plain JSON (arrays instead of Sets) so they can go into localStorage.
-  const SCENES_KEY = 'mixer-scenes'
-  const toSnap = (s) => ({ muted: [...s.muted], soloed: [...s.soloed], params: { ...s.params } })
-  const fromSnap = (sn) => ({ muted: new Set(sn.muted), soloed: new Set(sn.soloed), params: { ...sn.params } })
+  function createScenes({ M }) {
+    const SCENES_KEY = 'mixer-scenes'
+    const toSnap = (s) => ({ muted: [...s.muted], soloed: [...s.soloed], params: { ...s.params } })
+    const fromSnap = (sn) => ({ muted: new Set(sn.muted), soloed: new Set(sn.soloed), params: { ...sn.params } })
 
-  const readBanks = () => {
-    try {
-      return JSON.parse(localStorage.getItem(SCENES_KEY) || '{}') || {}
-    } catch (e) {
-      return {}
+    const readBanks = () => {
+      try {
+        return JSON.parse(localStorage.getItem(SCENES_KEY) || '{}') || {}
+      } catch (e) {
+        return {}
+      }
+    }
+    const writeBanks = (banks) => {
+      try {
+        localStorage.setItem(SCENES_KEY, JSON.stringify(banks))
+      } catch (e) {
+        console.warn('mixer: could not save scenes', e)
+      }
+    }
+    const currentBankId = () => sessionStorage.getItem('activePattern') || 'default'
+
+    const persist = () => {
+      const banks = readBanks()
+      banks[M.bankId ?? 'default'] = M.scenes
+      writeBanks(banks)
+    }
+    // one level of undo for scene clears, kept per bank
+    const remember = (what) => {
+      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), what }
+      M.clearedAt = performance.now()
+    }
+
+    // load the bank of the pattern that is active now (no-op if it is already loaded)
+    const sync = () => {
+      const id = currentBankId()
+      if (id === M.bankId) return
+      const first = M.bankId === null
+      M.bankId = id
+      M.scenes = readBanks()[id] ?? {}
+      M.scene = 1
+      if (!first) M.prev = null // the previous snapshot belonged to the other pattern
+      if (M.scenes[1]) M.saved = fromSnap(M.scenes[1])
+      else if (!first) M.saved = emptyMix()
+    }
+
+    // banks of patterns that were deleted in the repl are removed
+    const prune = () => {
+      let up
+      try {
+        up = JSON.parse(localStorage.getItem('strudel-settingsuserPatterns') || 'null')
+      } catch (e) {
+        return
+      }
+      if (!up || typeof up !== 'object' || !Object.keys(up).length) return
+      const banks = readBanks()
+      let changed = false
+      Object.keys(banks).forEach((id) => {
+        if (id !== 'default' && id !== M.bankId && !(id in up)) {
+          delete banks[id]
+          changed = true
+        }
+      })
+      if (changed) writeBanks(banks)
+    }
+
+    sync()
+    prune()
+    return { toSnap, fromSnap, persist, remember, sync }
+  }
+
+  // ---------- mixer: the console API ----------
+  function createMixer({ M, core, scenes, prefs, hooks }) {
+    const { resolve, flip, stage, liveVal, knobOrder, selectedKnob, clamp01, toPos, fromPos } = core
+    const { toSnap, fromSnap, persist, remember } = scenes
+    const edit = (kind, x, on) => {
+      const k = resolve(x)
+      if (k) flip(M.live[kind], k, on)
+    }
+
+    const mixer = (globalThis.mixer = {
+      mute: (x) => edit('muted', x, true),
+      unmute: (x) => edit('muted', x, false),
+      toggleMute: (x) => edit('muted', x),
+      muteAll() {
+        M.live.soloed.clear()
+        M.tracks.forEach((k) => M.live.muted.add(k))
+      },
+      unmuteAll: () => M.live.muted.clear(),
+      solo: (x) => edit('soloed', x, true),
+      unsolo: (x) => edit('soloed', x, false),
+      toggleSolo: (x) => edit('soloed', x),
+      unsoloAll: () => M.live.soloed.clear(),
+
+      set(name, v) {
+        M.live.params[name] = v
+        if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
+      },
+      nudge(name, d) {
+        if (!M.knobs[name]) return
+        const { min, max } = M.knobs[name]
+        mixer.set(name, Math.min(max, Math.max(min, liveVal(name) + d)))
+      },
+      nudgePos(name, dp) {
+        if (!M.knobs[name]) return
+        mixer.set(name, fromPos(name, clamp01(toPos(name, liveVal(name)) + dp)))
+      },
+      selectKnob(dir) {
+        const names = knobOrder()
+        if (!names.length) return
+        const i = Math.max(0, names.indexOf(selectedKnob()))
+        M.selected = names[(i + dir + names.length) % names.length]
+      },
+
+      // applies whatever was queued while alt was held
+      commit() {
+        const s = M.staged
+        if (!s) return
+        M.staged = null
+        const before = clone(M.live)
+        M.live.muted = s.muted
+        M.live.soloed = s.soloed
+        if (s.params) M.live.params = s.params
+        if (s.params || s.restore) M.prev = before // a revert, restore or recall can be undone
+        if (s.scene) {
+          // the scene itself is the baseline, not the live state with extra toggles on top
+          M.scene = s.scene
+          M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
+        }
+        if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
+      },
+      save() {
+        M.saved = clone(M.live)
+        M.scenes[M.scene] = toSnap(M.saved)
+        M.sceneUndo = null
+        persist()
+      },
+      revert() {
+        M.staged = null
+        M.prev = clone(M.live)
+        M.live = clone(M.saved)
+      },
+      restore() {
+        if (!M.prev) return
+        M.staged = null
+        const before = clone(M.live)
+        M.live = clone(M.prev)
+        M.prev = before
+      },
+      recallScene(n) {
+        const sn = M.scenes[n]
+        if (!sn) return // empty slot: nothing happens
+        M.staged = null
+        M.prev = clone(M.live)
+        M.live = fromSnap(sn)
+        M.saved = fromSnap(sn)
+        M.scene = n
+      },
+      storeScene(n) {
+        M.scene = n
+        mixer.save()
+      },
+      clearScene(n) {
+        if (!M.scenes[n]) return // empty slot: nothing to clear
+        remember('scene ' + n)
+        delete M.scenes[n]
+        persist()
+      },
+      clearScenes() {
+        if (!Object.keys(M.scenes).length) return
+        remember('all scenes')
+        M.scenes = {}
+        persist()
+      },
+      undoClear() {
+        const u = M.sceneUndo
+        if (!u || u.bank !== M.bankId) return
+        M.scenes = u.scenes
+        M.sceneUndo = null
+        persist()
+      },
+
+      // prepared-mode variants: queue the change until alt is released
+      prepareScene(n) {
+        const sn = M.scenes[n]
+        if (!sn) return
+        const s = stage()
+        s.muted = new Set(sn.muted)
+        s.soloed = new Set(sn.soloed)
+        s.params = { ...sn.params }
+        s.scene = n
+        s.save = false
+        s.restore = false
+      },
+      prepareSave() {
+        stage().save = true
+      },
+      prepareRevert() {
+        const s = stage()
+        s.muted = new Set(M.saved.muted)
+        s.soloed = new Set(M.saved.soloed)
+        s.params = { ...M.saved.params }
+        s.save = false // reverting cancels a queued save
+        s.restore = false
+        s.scene = null
+      },
+      prepareRestore() {
+        if (!M.prev) return
+        const s = stage()
+        s.muted = new Set(M.prev.muted)
+        s.soloed = new Set(M.prev.soloed)
+        s.params = { ...M.prev.params }
+        s.restore = true
+        s.save = false
+        s.scene = null
+      },
+
+      setMode(mode) {
+        if (mode === M.mode) return
+        if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
+        if (M.mode === 'momentary') hooks.releaseAll() // and leaving momentary lets go of every hold
+        M.mode = mode
+        prefs.save()
+      },
+      cycleMode() {
+        const modes = ['immediate', 'prepared', 'momentary']
+        mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
+      },
+
+      get tracks() {
+        return M.tracks
+      },
+    })
+    return mixer
+  }
+
+  // ---------- fills: .fill() / .fillAdd() / .fillSet(), grid, one-shots ----------
+  function createFills({ rt, M, mixer, prefs }) {
+    const KS = (globalThis.__mixerKeys ??= { down: new Set() }) // key state shared with old closures
+    KS.shots ??= new Map() // track -> { n slots left, t when armed }
+    KS.fAt ??= 0           // time alt+f went down
+    const down = KS.down
+    const TAP_MS = 200       // shorter than this = a tap (one-shot), longer = a hold
+    const SHOT_TTL_MS = 8000 // an unused one-shot expires, e.g. when playback is stopped
+    const FILL_HISTORY = 64
+
+    const fillSeen = (globalThis.__mixerFillSeen ??= new Set())   // tracks that declare a fill
+    const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
+    let pending = false // .fill() was called since the last .p()
+
+    const wantsFill = () => down.has('KeyF') && performance.now() - KS.fAt >= TAP_MS
+    const fireShot = () => {
+      const t = performance.now()
+      M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }))
+    }
+
+    // The fill state is decided once per slot, the first time the scheduler queries it,
+    // so a fill always starts and ends on a slot boundary.
+    const fillOn = (key, time) => {
+      const steps = M.fillQuant === 'step' ? M.fillSteps : 1
+      const slot = Math.floor(time.valueOf() * steps + 1e-9)
+      const now = performance.now()
+      let st = fillState.get(key)
+      if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
+      st.t = now
+      const known = st.hist.get(slot)
+      if (known !== undefined) return known
+      let want = wantsFill()
+      if (st.last !== null && slot < st.last) return want // older than the history we keep
+      const shot = KS.shots.get(key) // a one-shot starts at the first slot not yet decided
+      if (shot) {
+        if (now - shot.t < SHOT_TTL_MS) {
+          want = true
+          if (--shot.n <= 0) KS.shots.delete(key)
+        } else KS.shots.delete(key)
+      }
+      if (st.last !== null) {
+        // slots skipped since the last query keep the old state, so an out-of-order hap can't jump the gun
+        const prev = st.hist.get(st.last)
+        for (let s = st.last + 1; s < slot && s < st.last + FILL_HISTORY; s++) st.hist.set(s, prev)
+      }
+      st.hist.set(slot, want)
+      st.last = slot
+      st.hist.forEach((_, s) => {
+        if (s < slot - FILL_HISTORY) st.hist.delete(s)
+      })
+      return want
+    }
+
+    // events carry a hidden marker so the track's gate can keep or drop them
+    const asPattern = (x) =>
+      x && typeof x.queryArc === 'function' ? x : typeof reify === 'function' ? reify(x) : x
+    const mark = (pat, m) =>
+      asPattern(pat).withValue((v) => (v && typeof v === 'object' ? { ...v, _fill: m } : v))
+    const strip = (v) => {
+      if (v && typeof v === 'object' && ('_fill' in v || '_fillSet' in v)) {
+        const { _fill, _fillSet, ...rest } = v
+        return rest
+      }
+      return v
+    }
+    const pass = (key, h) => {
+      const m = h.value?._fill
+      if (!m) return true
+      fillSeen.add(key)
+      const on = fillOn(key, h.whole?.begin ?? h.part.begin)
+      return m === 'alt' ? on : !on
+    }
+    // while the fill is on for this slot, the locked values replace the event's own
+    const locks = (key, h) => {
+      const l = h.value?._fillSet
+      if (!l || typeof l !== 'object') return h
+      if (!fillOn(key, h.whole?.begin ?? h.part.begin)) return h
+      return h.withValue((v) => ({ ...v, ...l }))
+    }
+
+    const defineMethod = (name, fn) => {
+      const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
+      Pattern.prototype[name] = fn
+      rt.onCleanup(() => (prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]))
+    }
+    defineMethod('fill', function (alt) {
+      pending = true
+      return stack(mark(this, 'main'), mark(alt, 'alt'))
+    })
+    defineMethod('fillAdd', function (extra) {
+      pending = true
+      return stack(this, mark(extra, 'alt'))
+    })
+    defineMethod('fillSet', function (l) {
+      pending = true // the track declares a fill, so the badge and one-shots work
+      return this.set(asPattern(l).withValue((v) => ({ _fillSet: v })))
+    })
+
+    const label = (k) => {
+      if (!fillSeen.has(k)) return '&nbsp;'
+      const st = fillState.get(k)
+      const on = !!st && st.last !== null && performance.now() - st.t < 1000 && !!st.hist.get(st.last)
+      const want = wantsFill() || KS.shots.has(k)
+      if (want && on) return '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>'
+      if (want) return '<span style="color:#e0b030">… fill</span>'
+      if (on) return '<span style="color:#e0b030">FILL …</span>'
+      return '<span style="opacity:.6">fill</span>'
+    }
+
+    Object.assign(mixer, {
+      setFillQuant(mode, steps) {
+        M.fillQuant = mode === 'step' ? 'step' : 'cycle'
+        if (steps > 0) M.fillSteps = steps
+        prefs.save()
+      },
+      setShotLen(n) {
+        if (n > 0) M.shotLen = n
+        prefs.save()
+      },
+      cycleFillGrid() {
+        const grids = [['cycle', 1], ['step', 4], ['step', 16]]
+        const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
+        const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/8 starts again at cycle
+        M.fillQuant = q
+        if (q === 'step') M.fillSteps = n
+        prefs.save()
+      },
+    })
+
+    return {
+      KS, down, TAP_MS, fireShot, wantsFill, label, pass, locks, strip, fillSeen, fillState,
+      // called by the p hook for each track as it registers
+      declare(key) {
+        fillSeen.delete(key)
+        if (pending) {
+          fillSeen.add(key) // the badge shows from evaluation on, no query needed
+          pending = false
+        }
+      },
+      beginEvaluation() {
+        fillSeen.clear() // rebuilt by declare() calls of this evaluation
+        pending = false
+      },
+      prune(tracks) {
+        fillState.forEach((_, k) => !tracks.includes(k) && fillState.delete(k))
+      },
     }
   }
-  const writeBanks = (banks) => {
-    try {
-      localStorage.setItem(SCENES_KEY, JSON.stringify(banks))
-    } catch (e) {
-      console.warn('mixer: could not save scenes', e)
+
+  // ---------- knobs: knob(), knobLink(), and the sweep of knobs the code no longer declares ----------
+  function createKnobs({ rt, M, core }) {
+    const { valIn, posIn } = core
+    let seen = new Set()
+    let sweepTimer
+
+    const drop = (n) => {
+      delete M.knobs[n]
+      for (const s of [M.live, M.saved]) delete s.params[n]
     }
-  }
-  const currentBankId = () => sessionStorage.getItem('activePattern') || 'default'
 
-  const persistScenes = () => {
-    const banks = readBanks()
-    banks[M.bankId ?? 'default'] = M.scenes
-    writeBanks(banks)
-  }
-  // one level of undo for scene clears, kept per bank
-  const rememberScenes = (what) => {
-    M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), what }
-    M.clearedAt = performance.now()
-  }
-
-  // load the bank of the pattern that is active now (no-op if it is already loaded)
-  const syncBank = () => {
-    const id = currentBankId()
-    if (id === M.bankId) return
-    const first = M.bankId === null
-    M.bankId = id
-    M.scenes = readBanks()[id] ?? {}
-    M.scene = 1
-    if (!first) M.prev = null // the previous snapshot belonged to the other pattern
-    if (M.scenes[1]) M.saved = fromSnap(M.scenes[1])
-    else if (!first) M.saved = emptyMix()
-  }
-
-  // banks of patterns that were deleted in the repl are removed
-  const pruneBanks = () => {
-    let up
-    try {
-      up = JSON.parse(localStorage.getItem('strudel-settingsuserPatterns') || 'null')
-    } catch (e) {
-      return
+    // called at the start of every evaluation: after it has run, undeclared knobs are gone from the code
+    const beginGeneration = () => {
+      seen = new Set()
+      clearTimeout(sweepTimer)
+      sweepTimer = setTimeout(() => {
+        Object.keys(M.knobs).filter((n) => !seen.has(n)).forEach(drop)
+      }, SWEEP_DELAY_MS)
     }
-    if (!up || typeof up !== 'object' || !Object.keys(up).length) return
-    const banks = readBanks()
-    let changed = false
-    Object.keys(banks).forEach((id) => {
-      if (id !== 'default' && id !== M.bankId && !(id in up)) {
-        delete banks[id]
-        changed = true
+    rt.onCleanup(() => clearTimeout(sweepTimer))
+
+    globalThis.knob = (name, def, min = 0, max = def * 2 || 1, curve = 'lin') => {
+      if (curve !== 'lin' && curve !== 'log') {
+        console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
+        curve = 'lin'
+      }
+      if (curve === 'log' && (min <= 0 || max <= 0)) {
+        console.warn('knob ' + name + ': log curve needs min > 0, using linear')
+        curve = 'lin'
+      }
+      seen.add(name)
+      M.knobs[name] = { def, min, max, curve }
+      return signal(() => M.live.params[name] ?? def)
+    }
+
+    globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
+      if (curve !== 'lin' && curve !== 'log') curve = 'lin'
+      if (curve === 'log' && (min <= 0 || max <= 0)) {
+        console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
+        curve = 'lin'
+      }
+      const spec = { min, max, curve }
+      const n = M.links.filter((l) => l.leader === leader).length + 1
+      M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
+      return signal(() => {
+        const lead = M.knobs[leader]
+        if (!lead) return min
+        return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
+      })
+    }
+
+    return { beginGeneration }
+  }
+
+  // ---------- audio: per-track orbits, and gates on each orbit's dry and send inputs ----------
+  function createAudio({ rt, M, core }) {
+    const { isMuted } = core
+    const RAMP = 0.005     // seconds, time constant for mute fades
+    const SOLO_RAMP = 0.03 // softer fade while a solo is active
+    const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
+    const users = (globalThis.__mixerUsers ??= new Map())       // orbit -> track keys seen on it
+    // destination node -> { orbit, dry, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
+    const gates = (globalThis.__mixerGates ??= new Map()) // survives re-evaluation, so gates never pile up
+    const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect)
+
+    // lowest free number first, so the pool stays compact
+    const orbitFor = (key) =>
+      (M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift() : M.nextOrbit++)
+
+    const forget = (key) => {
+      orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
+      orbitsOf.delete(key)
+    }
+    const releaseOrbit = (key) => {
+      const o = M.orbitOf[key]
+      if (o === undefined) return
+      forget(key) // drop it from orbitsOf/users first
+      if (users.get(o)?.size) return // something else still uses it, so keep the mapping
+      delete M.orbitOf[key]
+      M.freeOrbits.push(o)
+      M.freeOrbits.sort((a, b) => a - b)
+    }
+    const note = (key, o) => {
+      if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
+      orbitsOf.get(key).add(o)
+      if (!users.has(o)) users.set(o, new Set())
+      users.get(o).add(key)
+    }
+
+    // auto-assign an orbit unless the pattern set one; record which orbits each track uses
+    const tag = (pat, key) =>
+      pat.withValue((v) => {
+        if (!v || typeof v !== 'object') return v
+        const o = v.orbit ?? orbitFor(key)
+        note(key, o)
+        return v.orbit === undefined ? { ...v, orbit: o } : v
+      })
+
+    const refreshGates = () => {
+      const ctrl = globalThis.getSuperdoughAudioController?.()
+      if (!ctrl) return
+      for (const [o, n] of Object.entries(ctrl.nodes)) {
+        for (const [node, dry] of [[n.summingNode, true], [n.reverbNode, false], [n.delayNode, false]]) {
+          if (node && !gates.has(node)) {
+            const g = node.context.createGain()
+            nativeConnect.call(g, node)
+            gates.set(node, { orbit: +o, dry, gate: g, g: 1 })
+          }
+        }
+      }
+    }
+
+    // true once an orbit's dry gate exists, so its gain alone can silence the track
+    const dryReady = (o) => [...gates.values()].some((e) => e.orbit === o && e.dry && e.gate)
+    // true once every orbit this track uses has its gates in place
+    const covered = (key) => {
+      const os = orbitsOf.get(key)
+      return !!os && os.size > 0 && [...os].every(dryReady)
+    }
+
+    // reroute note -> orbit node connections through our own gain
+    AudioNode.prototype.connect = function (dest, ...rest) {
+      const e = gates.get(dest)
+      if (!e) return nativeConnect.call(this, dest, ...rest)
+      nativeConnect.call(this, e.gate, ...rest)
+      return dest
+    }
+
+    const syncOrbits = () => {
+      refreshGates()
+      const ctrl = globalThis.getSuperdoughAudioController?.()
+      const s = M.live
+      const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP
+      gates.forEach((e, node) => {
+        const live = ctrl?.nodes?.[e.orbit]
+        if (!live || (live.summingNode !== node && live.reverbNode !== node && live.delayNode !== node)) {
+          return gates.delete(node) // orbit was rebuilt
+        }
+        if (!e.gate) return
+        // an orbit is silent only when every track on it is muted
+        const keys = users.get(e.orbit)
+        const silent = !!keys && keys.size > 0 && [...keys].every((k) => isMuted(k, s))
+        const g = silent ? 0 : 1
+        if (e.g !== g) {
+          e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc)
+          e.g = g
+        }
+      })
+    }
+    const timer = setInterval(syncOrbits, 15)
+    rt.onCleanup(() => {
+      clearInterval(timer)
+      AudioNode.prototype.connect = nativeConnect
+      if (!rt.reinstalling) {
+        // a real teardown: leave nothing muted, and forget the gate nodes
+        gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))
+        gates.clear()
       }
     })
-    if (changed) writeBanks(banks)
+
+    return {
+      orbitsOf, users, gates, nativeConnect, tag, covered, forget, syncOrbits,
+      // drop orbit bookkeeping for tracks that no longer exist
+      prune(tracks) {
+        ;[...orbitsOf.keys()].filter((k) => !tracks.includes(k)).forEach(forget)
+        Object.keys(M.orbitOf).filter((k) => !tracks.includes(k)).forEach(releaseOrbit)
+      },
+    }
   }
 
-  syncBank()
-  pruneBanks()
+  // ---------- pattern hook: every $: / name: block becomes a gated track ----------
+  function createPatternHook({ rt, M, core, audio, fills, knobs, scenes }) {
+    const { isMuted, flip } = core
+    const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
+    let anon = 0
+    let pruneTimer
 
-  // ---------- prefs ----------
-  const PREFS_KEY = 'mixer-prefs'
-  const savePrefs = () => {
-    try {
-      localStorage.setItem(
-        PREFS_KEY,
-        JSON.stringify({ mode: M.mode, fillQuant: M.fillQuant, fillSteps: M.fillSteps, shotLen: M.shotLen, hidden: M.hidden })
-      )
-    } catch (e) {}
-  }
-  if (!M.prefsLoaded) {
-    M.prefsLoaded = true
-    try {
-      const p = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
-      if (p.mode) M.mode = p.mode
-      else if (typeof p.prepared === 'boolean') M.mode = p.prepared ? 'prepared' : 'immediate'
-      if (p.fillQuant) M.fillQuant = p.fillQuant
-      if (p.fillSteps) M.fillSteps = p.fillSteps
-      if (p.shotLen) M.shotLen = p.shotLen
-      if (typeof p.hidden === 'boolean') M.hidden = p.hidden
-    } catch (e) {}
-  }
+    // a track's pattern, in order: fills, orbit tag, then mute handling
+    const gate = (pat, key) =>
+      audio
+        .tag(
+          pat.filterHaps((h) => fills.pass(key, h)).withHap((h) => fills.locks(key, h)).withValue(fills.strip),
+          key
+        )
+        .withHap((h) => {
+          const v = h.value
+          if (!v || typeof v !== 'object') return h
+          if (!isMuted(key, M.live)) return h
+          const rest = { ...v }
+          // a muted ducker keeps playing but stops ducking
+          if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
+          // no gates yet: let the event through silently so the orbit gets created
+          if (!audio.covered(key)) rest.gain = 0
+          return h.withValue(() => rest)
+        })
 
-  // ---------- console API ----------
-  const edit = (kind, x, on) => {
-    const k = resolve(x)
-    if (k) flip(M.live[kind], k, on)
-  }
+    // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
+    // so a track called Snare: isn't mistaken for a solo)
+    const parseId = (id) => {
+      if (typeof id !== 'string') return { name: id, mark: null }
+      if (id.startsWith('_')) return { name: id.slice(1), mark: 'mute' }
+      if (id.endsWith('_')) return { name: id.slice(0, -1), mark: 'mute' }
+      if (id.startsWith('S$')) return { name: id.slice(1), mark: 'solo' }
+      return { name: id, mark: null }
+    }
 
-  const mixer = (globalThis.mixer = {
-    mute: (x) => edit('muted', x, true),
-    unmute: (x) => edit('muted', x, false),
-    toggleMute: (x) => edit('muted', x),
-    muteAll() {
-      M.live.soloed.clear()
-      M.tracks.forEach((k) => M.live.muted.add(k))
-    },
-    unmuteAll: () => M.live.muted.clear(),
-    solo: (x) => edit('soloed', x, true),
-    unsolo: (x) => edit('soloed', x, false),
-    toggleSolo: (x) => edit('soloed', x),
-    unsoloAll: () => M.live.soloed.clear(),
-    set(name, v) {
-      M.live.params[name] = v
-      if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
-    },
-    nudge(name, d) {
-      if (!M.knobs[name]) return
-      const { min, max } = M.knobs[name]
-      mixer.set(name, Math.min(max, Math.max(min, liveVal(name) + d)))
-    },
-    nudgePos(name, dp) {
-      if (!M.knobs[name]) return
-      mixer.set(name, fromPos(name, clamp01(toPos(name, liveVal(name)) + dp)))
-    },
-    selectKnob(dir) {
-      const names = knobOrder()
-      if (!names.length) return
-      const i = Math.max(0, names.indexOf(selectedKnob()))
-      M.selected = names[(i + dir + names.length) % names.length]
-    },
-    commit() {
-      const s = M.staged
-      if (!s) return
-      M.staged = null
-      const before = clone(M.live)
-      M.live.muted = s.muted
-      M.live.soloed = s.soloed
-      if (s.params) M.live.params = s.params
-      if (s.params || s.restore) M.prev = before // a revert, restore or recall can be undone
-      if (s.scene) {
-        // the scene itself is the baseline, not the live state with extra toggles on top
-        M.scene = s.scene
-        M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
+    // the code's marker only takes effect when it changes (or first appears),
+    // so alt toggles aren't overwritten on every re-evaluation
+    const applyMark = (key, mark) => {
+      if ((M.marks[key] ?? null) === mark) return
+      M.marks[key] = mark
+      for (const s of [M.live, M.saved]) {
+        flip(s.muted, key, mark === 'mute')
+        flip(s.soloed, key, mark === 'solo')
       }
-      if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
-    },
-    save() {
-      M.saved = clone(M.live)
-      M.scenes[M.scene] = toSnap(M.saved)
-      M.sceneUndo = null
-      persistScenes()
-    },
-    revert() {
-      M.staged = null
-      M.prev = clone(M.live)
-      M.live = clone(M.saved)
-    },
-    restore() {
-      if (!M.prev) return
-      M.staged = null
-      const before = clone(M.live)
-      M.live = clone(M.prev)
-      M.prev = before
-    },
-    recallScene(n) {
-      const sn = M.scenes[n]
-      if (!sn) return // empty slot: nothing happens
-      M.staged = null
-      M.prev = clone(M.live)
-      M.live = fromSnap(sn)
-      M.saved = fromSnap(sn)
-      M.scene = n
-    },
-    storeScene(n) {
-      M.scene = n
-      mixer.save()
-    },
-    clearScene(n) {
-      if (!M.scenes[n]) return // empty slot: nothing to clear
-      rememberScenes('scene ' + n)
-      delete M.scenes[n]
-      persistScenes()
-    },
-    clearScenes() {
-      if (!Object.keys(M.scenes).length) return
-      rememberScenes('all scenes')
-      M.scenes = {}
-      persistScenes()
-    },
-    undoClear() {
-      const u = M.sceneUndo
-      if (!u || u.bank !== M.bankId) return
-      M.scenes = u.scenes
-      M.sceneUndo = null
-      persistScenes()
-    },
-    prepareScene(n) {
-      const sn = M.scenes[n]
-      if (!sn) return
-      const s = stage()
-      s.muted = new Set(sn.muted)
-      s.soloed = new Set(sn.soloed)
-      s.params = { ...sn.params }
-      s.scene = n
-      s.save = false
-      s.restore = false
-    },
-    prepareSave() {
-      stage().save = true
-    },
-    prepareRevert() {
-      const s = stage()
-      s.muted = new Set(M.saved.muted)
-      s.soloed = new Set(M.saved.soloed)
-      s.params = { ...M.saved.params }
-      s.save = false // reverting cancels a queued save
-      s.restore = false
-      s.scene = null
-    },
-    prepareRestore() {
-      if (!M.prev) return
-      const s = stage()
-      s.muted = new Set(M.prev.muted)
-      s.soloed = new Set(M.prev.soloed)
-      s.params = { ...M.prev.params }
-      s.restore = true
-      s.save = false
-      s.scene = null
-    },
-    setMode(mode) {
-      if (mode === M.mode) return
-      if (M.mode === 'prepared') mixer.commit()
-      if (M.mode === 'momentary') releaseAll()
-      M.mode = mode
-      savePrefs()
-    },
-    cycleMode() {
-      const modes = ['immediate', 'prepared', 'momentary']
-      mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
-    },
-    toggleOverlay() {
+    }
+
+    const wrap = (orig) =>
+      function (id) {
+        const { name, mark } = parseId(id)
+        const anonymous = name === undefined || name === '' || name === '$'
+        const key = anonymous ? '$' + anon++ : String(name)
+        audio.forget(key) // rebuilt as its events are queried
+        fills.declare(key)
+        if (!M.tracks.includes(key)) M.tracks.push(key)
+        applyMark(key, mark)
+        return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
+      }
+
+    const onEvalStart = () => {
+      anon = 0
+      M.tracks.length = 0
+      M.links.length = 0
+      fills.beginEvaluation()
+      knobs.beginGeneration()
+      clearTimeout(pruneTimer)
+      pruneTimer = setTimeout(() => {
+        // activePattern is only updated once the evaluation has run, so read it here
+        scenes.sync()
+        if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
+        fills.prune(M.tracks)
+        audio.prune(M.tracks)
+      }, SWEEP_DELAY_MS)
+    }
+    rt.onCleanup(() => clearTimeout(pruneTimer))
+
+    // the repl assigns Pattern.prototype.p at the start of each evaluation, intercept it
+    let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
+    let wrapped = raw && wrap(raw)
+    Object.defineProperty(Pattern.prototype, 'p', {
+      configurable: true,
+      get: () => wrapped || undefined,
+      set: (fn) => {
+        raw = fn
+        wrapped = wrap(fn)
+        onEvalStart()
+      },
+    })
+    rt.onCleanup(() =>
+      Object.defineProperty(Pattern.prototype, 'p', { configurable: true, writable: true, value: raw })
+    )
+  }
+
+  // ---------- keyboard ----------
+  // Every shortcut is declared in ARMS, KEYS or DIGIT below. The handlers only know about
+  // modifiers and those tables, and the mode-line hint and the help panel are generated from
+  // them too. A binding can provide: label, doc, run / digit / keys, and the optional hooks
+  // down, up, reset, stray, hint, queued and toast.
+  function createKeyboard({ rt, M, core, mixer, fills, audio, hooks }) {
+    const { prepared, resolve, isMuted, flip, stage, knobOrder, selectedKnob, savedVal } = core
+    const { KS, down, TAP_MS, fireShot } = fills
+    let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
+    let shiftNow = false // follows the shift key, so hints can show recall vs store live
+    let clearArm = false // alt+q, Delete: the next digit clears that scene
+    const holds = new Map() // key code -> track keys it holds
+    let chordForce = null // direction of the current momentary chord, set by its first press
+
+    const pressHold = (code, keys, force) => {
+      const s = M.live
+      const mine = []
+      keys.forEach((k) => {
+        if (M.hold[k]) return // already held by another key
+        const dir = force ?? chordForce ?? (isMuted(k, s) ? 'open' : 'mute')
+        if (!force && chordForce === null) chordForce = dir
+        M.hold[k] = dir
+        mine.push(k)
+      })
+      if (mine.length) holds.set(code, mine)
+      audio.syncOrbits() // apply now, don't wait for the 15 ms timer
+    }
+    const releaseHold = (code) => {
+      holds.get(code)?.forEach((k) => delete M.hold[k])
+      holds.delete(code)
+      if (!holds.size) chordForce = null // chord is over, the next press picks a new direction
+      audio.syncOrbits()
+    }
+    const releaseAll = () => [...holds.keys()].forEach(releaseHold)
+    hooks.releaseAll = releaseAll // the mixer calls this when leaving momentary mode
+
+    // prepared mode queues a change until alt is released, the other modes apply it now
+    const act = (now, queued) => (prepared() ? queued() : now())
+    const chord = (b) => 'alt+' + b.label.toLowerCase()
+
+    const clearReset = () => { clearArm = false }
+    const clearStep = () => {
+      if (clearArm) {
+        clearArm = false
+        mixer.clearScenes() // second Delete: all scenes
+      } else clearArm = true
+    }
+
+    // digits with no arm key held: mute / solo, or a momentary hold
+    const digitDefault = (n, e) => {
+      if (M.mode === 'momentary') {
+        const k = resolve(n)
+        return k && pressHold(e.code, [k], e.shiftKey ? 'solo' : undefined)
+      }
+      const kind = e.shiftKey ? 'soloed' : 'muted'
+      const target = prepared() ? stage() : M.live
+      if (n === 0) return target[kind].clear()
+      const k = resolve(n)
+      if (k) flip(target[kind], k)
+    }
+    const DIGIT = {
+      label: '1-9',
+      doc: 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key',
+      run: digitDefault,
+    }
+
+    // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
+    // the digits, and the first armed key supplies the mode-line hint.
+    const ARMS = [
+      {
+        code: 'KeyQ', label: 'Q',
+        doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all)',
+        hint: () =>
+          clearArm
+            ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
+            : '<b>' + (shiftNow ? 'STORE' : 'RECALL') + '</b> press 1-9',
+        digit(n, e) {
+          if (clearArm) {
+            clearArm = false
+            return mixer.clearScene(n)
+          }
+          if (n === 0) return
+          if (e.shiftKey) mixer.storeScene(n)
+          else act(() => mixer.recallScene(n), () => mixer.prepareScene(n))
+        },
+        keys: { Backspace: clearStep, Delete: clearStep },
+        queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),
+        up: clearReset, reset: clearReset, stray: clearReset, // any other key cancels a pending clear
+      },
+      {
+        code: 'KeyF', label: 'F',
+        doc: 'fill: tap = one-shot, hold = continuous',
+        hint: () => '<b>FILL</b> tap = one-shot · hold = continuous',
+        down() { KS.fAt = performance.now() },
+        up() { if (performance.now() - KS.fAt < TAP_MS) fireShot() },
+      },
+      {
+        code: 'KeyK', label: 'K',
+        doc: 'knobs: +1-9 select',
+        hint: () => '<b>KNOB</b> press 1-9',
+        digit(n) {
+          const name = knobOrder()[n - 1]
+          if (name) M.selected = name
+        },
+      },
+      { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => '<b>HELP</b>' },
+    ]
+
+    // Plain alt+key bindings. `repeat: true` lets key auto-repeat re-run the action.
+    const MODE_KEYS = { KeyI: 'immediate', KeyP: 'prepared', KeyM: 'momentary' }
+    const KEYS = {
+      KeyR: {
+        label: 'R', doc: 'revert to the active scene · +Shift restore',
+        run: (e) => (e.shiftKey ? act(mixer.restore, mixer.prepareRestore) : act(mixer.revert, mixer.prepareRevert)),
+        queued() {
+          const s = M.staged
+          return s?.params && !s.scene ? (s.restore ? 'restore' : 'revert') : null
+        },
+      },
+      KeyS: {
+        label: 'S', doc: 'save into the active scene',
+        run: () => act(mixer.save, mixer.prepareSave),
+        queued: () => (M.staged?.save ? 'save' : null),
+      },
+      KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
+      KeyZ: {
+        label: 'Z', doc: 'undo the last scene clear',
+        run: () => mixer.undoClear(),
+        toast() {
+          const u = M.sceneUndo
+          return u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000
+            ? u.what + ' cleared · ' + chord(KEYS.KeyZ) + ' to undo'
+            : null
+        },
+      },
+      Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
+      Escape: { label: 'Esc', doc: 'cancel queued changes', run: () => (M.staged = null) },
+      Backspace: {
+        label: 'Backspace', doc: 'snap the selected knob to its saved value',
+        run: () => {
+          const k = selectedKnob()
+          if (k) mixer.set(k, savedVal(k))
+        },
+      },
+      Period: {
+        label: '.', doc: 'mute everything',
+        run: (e) => {
+          if (M.mode === 'momentary') return pressHold(e.code, M.tracks, 'mute')
+          const t = prepared() ? stage() : M.live
+          t.soloed.clear()
+          M.tracks.forEach((k) => t.muted.add(k))
+        },
+      },
+      KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
+    }
+    const modeKey = { label: 'I P M', doc: 'immediate / prepared / momentary mode', run: (e) => mixer.setMode(MODE_KEYS[e.code]) }
+    Object.keys(MODE_KEYS).forEach((c) => (KEYS[c] = modeKey))
+    const bracketKey = {
+      label: '[ ]', doc: 'previous / next knob',
+      run: (e) => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1),
+    }
+    KEYS.BracketLeft = KEYS.BracketRight = bracketKey
+    const nudgeKey = {
+      label: '- =', doc: 'nudge the selected knob · Ctrl = fine', repeat: true,
+      run: (e) => {
+        const k = selectedKnob()
+        if (!k) return
+        held = e.repeat ? held + 1 : 0
+        const accel = 1 + Math.min(held / 8, 5)
+        const step = (e.ctrlKey ? 0.002 : 0.02) * accel
+        mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
+      },
+    }
+    KEYS.Minus = KEYS.Equal = nudgeKey
+
+    // every distinct binding, in priority order: what hints and help are generated from
+    const BINDINGS = [...ARMS, ...new Set(Object.values(KEYS))]
+    const armedKeys = () => ARMS.filter((a) => down.has(a.code))
+
+    // find what a keydown should do: { fn, repeat, owner } or undefined
+    const resolveKey = (e) => {
+      const digit = /^Digit(\d)$/.exec(e.code)
+      const arms = armedKeys()
+      if (digit) {
+        const n = +digit[1]
+        const owner = arms.find((a) => a.digit)
+        return { owner, fn: () => (owner ? owner.digit(n, e) : DIGIT.run(n, e)) }
+      }
+      const arm = ARMS.find((a) => a.code === e.code)
+      if (arm) return { owner: arm, fn: () => { down.add(arm.code); arm.down?.() } }
+      for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] } // keys an armed key adds
+      const k = KEYS[e.code]
+      return k && { fn: () => k.run(e), repeat: k.repeat }
+    }
+
+    // what the handlers do besides dispatching bindings: three small lifecycle lists
+    const ON_KEYUP = [(e) => releaseHold(e.code)]
+    const ON_ALT_UP = [releaseAll, () => mixer.commit()]
+    const ON_BLUR = [releaseAll, () => (M.staged = null)]
+    const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
+
+    const onKeyDown = (e) => {
+      shiftNow = e.shiftKey // also runs for the shift key itself
+      if (!e.altKey) {
+        down.clear() // alt is not held, so nothing can be armed
+        return
+      }
+      const hit = resolveKey(e)
+      if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.(e))
+      if (!hit) return
+      e.preventDefault()
+      e.stopPropagation()
+      if (!e.repeat || hit.repeat) hit.fn()
+    }
+    const onKeyUp = (e) => {
+      shiftNow = e.shiftKey
+      const arm = ARMS.find((a) => a.code === e.code)
+      if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
+      ON_KEYUP.forEach((fn) => fn(e))
+      if (e.key === 'Alt') {
+        armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
+        down.clear()
+        ARMS.forEach((a) => a.reset?.())
+        ON_ALT_UP.forEach((fn) => fn())
+      }
+    }
+    const onBlur = () => {
+      down.clear()
+      shiftNow = false
+      ARMS.forEach((a) => a.reset?.())
+      ON_BLUR.forEach((fn) => fn())
+    }
+    const guard = (fn) => (e) => {
+      try { fn(e) } catch (err) { console.warn('mixer key handler:', err) }
+    }
+    rt.listen('keydown', guard(onKeyDown), true)
+    rt.listen('keyup', guard(onKeyUp), true)
+    rt.listen('blur', onBlur, false) // non-capturing: only fires when the whole window loses focus
+
+    // the text of the mode line: queued changes, then a toast, then the armed key's hint
+    const hint = () => {
+      if (M.staged) {
+        const parts = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
+        return '<b>RELEASE to apply</b>' + parts.map((p) => ' · ' + p).join('')
+      }
+      for (const b of BINDINGS) {
+        const t = b.toast?.()
+        if (t) return t
+      }
+      return armedKeys()[0]?.hint() ?? ''
+    }
+
+    return { BINDINGS, DIGIT, hint, helpShown: () => down.has('Slash') }
+  }
+
+  // ---------- overlay: theme, tracks, scenes, mode line, knobs, help ----------
+  function createOverlay({ rt, M, core, mixer, prefs, keyboard, fills }) {
+    const {
+      isMuted, trackOf, knobGroups, knobShort, knobDef, liveVal, savedVal, selectedKnob,
+      toPos, fromPos, valIn, clamp01,
+    } = core
+    const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
+    const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
+    const box = (css) => {
+      const n = document.createElement('div')
+      n.style.cssText = css
+      return n
+    }
+
+    // ---- elements ----
+    const overlay = box(
+      'position:absolute;z-index:11;right:12px;bottom:12px;max-width:calc(100% - 24px);display:flex;flex-direction:column;' +
+        'gap:6px;align-items:flex-end;pointer-events:none;font-size:12px;line-height:1.2;font-family:var(--mx-font,monospace);'
+    )
+    overlay.id = 'mixer-overlay'
+    const trackRow = box('')
+    const knobRow = box(
+      'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' +
+        'pointer-events:auto;user-select:none;' // only the knobs take clicks
+    )
+    const modeRow = box(
+      'display:flex;justify-content:flex-end;align-items:center;gap:12px;' +
+        'height:22px;white-space:nowrap;color:var(--mx-dim);'
+    )
+    const sceneRow = box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
+    const helpRow = box(
+      'display:none;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left;padding:8px 12px;' +
+        'border-radius:8px;color:var(--mx-fg);' +
+        'background:color-mix(in srgb, var(--mx-fg) 12%, var(--mx-bg));' +
+        'border:1px solid color-mix(in srgb, var(--mx-fg) 22%, var(--mx-bg));'
+    )
+    overlay.append(helpRow, knobRow, trackRow, sceneRow, modeRow)
+
+    // mounted inside the code pane, so it can never cover the settings panel
+    const host = document.querySelector('.code-container') ?? document.body
+    if (getComputedStyle(host).position === 'static') {
+      host.style.position = 'relative' // so the overlay's absolute position is relative to the pane
+      rt.onCleanup(() => (host.style.position = ''))
+    }
+    host.appendChild(overlay)
+    rt.onCleanup(() => overlay.remove())
+
+    const applyHidden = () => { overlay.style.display = M.hidden ? 'none' : 'flex' }
+    applyHidden()
+    mixer.toggleOverlay = () => {
       M.hidden = !M.hidden
       applyHidden()
-      savePrefs()
-    },
-    setFillQuant(mode, steps) {
-      M.fillQuant = mode === 'step' ? 'step' : 'cycle'
-      if (steps > 0) M.fillSteps = steps
-      savePrefs()
-    },
-    setShotLen(n) {
-      if (n > 0) M.shotLen = n
-      savePrefs()
-    },
-    cycleFillGrid() {
-      const grids = [['cycle', 1], ['step', 4], ['step', 16]]
-      const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
-      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/8 starts again at cycle
-      M.fillQuant = q
-      if (q === 'step') M.fillSteps = n
-      savePrefs()
-    },
-    diag() {
+      prefs.save()
+    }
+
+    // ---- theme sync ----
+    const readTheme = () => {
+      const root = getComputedStyle(document.documentElement)
+      const ed = document.querySelector('.cm-editor')
+      const edStyle = ed && getComputedStyle(ed)
+      const opaque = (c) => c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'
+      const pick = (v, fallback) => root.getPropertyValue(v).trim() || fallback
+      return {
+        bg: pick('--background', opaque(edStyle?.backgroundColor) ? edStyle.backgroundColor : '#222'),
+        fg: pick('--foreground', edStyle?.color || '#ddd'),
+        dim: pick('--gutterForeground', '#888'),
+        accent: pick('--selection', '#555'),
+        font: getComputedStyle(document.querySelector('.cm-content') || ed || document.body).fontFamily || 'monospace',
+      }
+    }
+    let lastTheme = ''
+    const syncTheme = () => {
+      const t = readTheme()
+      const sig = t.bg + '|' + t.fg + '|' + t.dim + '|' + t.accent + '|' + t.font
+      if (sig === lastTheme) return
+      lastTheme = sig
+      overlay.style.setProperty('--mx-bg', t.bg)
+      overlay.style.setProperty('--mx-fg', t.fg)
+      overlay.style.setProperty('--mx-dim', t.dim)
+      overlay.style.setProperty('--mx-accent', t.accent)
+      overlay.style.setProperty('--mx-font', t.font)
+    }
+    syncTheme()
+
+    // ---- shared styling ----
+    const mix = (hue, pct) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
+    const COLORS = {
+      on:   { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },
+      mute: { bg: mix('#e74c3c', 45), fg: 'var(--mx-fg)' },
+      solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
+      off:  { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
+    }
+    const status = (k, s) =>
+      M.hold[k] === 'mute' ? 'mute' : M.hold[k] === 'open' ? 'on' : M.hold[k] === 'solo' ? 'solo' :
+      isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
+
+    // ---- track cells ----
+    const cellStyle = (c, pending) =>
+      'min-width:52px;padding:4px 6px;border-radius:4px;text-align:center;' +
+      'background:' + c.bg + ';color:' + c.fg + ';' +
+      'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
+
+    let lastTracksHtml = ''
+    const renderTracks = () => {
+      const target = M.staged ?? M.live
+      const cells = M.tracks.map((k, i) => {
+        const heard = status(k, M.live)
+        const queued = status(k, target)
+        const pending = heard !== queued
+        const dirty =
+          target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
+        const line2 = pending ? esc(heard) + ' → ' + esc(queued) : fills.fillSeen.has(k) ? fills.label(k) : '&nbsp;'
+        return (
+          '<div style="' + cellStyle(COLORS[heard], pending) + '">' +
+            '<div style="font-weight:bold">' + (i + 1) + ' ' + esc(k) +
+              (dirty ? ' <span style="color:#e0b030">•</span>' : '') + '</div>' +
+            '<div style="font-size:10px">' + line2 + '</div>' +
+          '</div>'
+        )
+      })
+      const html =
+        '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + cells.join('') + '</div>'
+      if (html !== lastTracksHtml) {
+        trackRow.innerHTML = html
+        lastTracksHtml = html
+      }
+    }
+
+    // ---- scene slots: filled = solid, active = solid outline, queued recall = dashed outline ----
+    const slotStyle = (filled, active, queued) =>
+      'width:18px;padding:2px 0;border-radius:3px;text-align:center;' +
+      'background:' + (filled ? mix('var(--mx-fg)', 30) : 'transparent') + ';' +
+      'color:' + (filled ? 'var(--mx-fg)' : 'var(--mx-dim)') + ';' +
+      'outline:' + (queued ? '2px dashed var(--mx-fg)' : active ? '2px solid var(--mx-fg)' : '2px solid transparent') + ';'
+
+    let lastSceneHtml = ''
+    const renderScenes = () => {
+      const used = Object.keys(M.scenes).map(Number)
+      const n = Math.min(9, Math.max(4, M.scene, ...used))
+      let html = 'scene '
+      for (let i = 1; i <= n; i++) {
+        html += '<span style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</span>'
+      }
+      if (html !== lastSceneHtml) {
+        sceneRow.innerHTML = html
+        lastSceneHtml = html
+      }
+    }
+
+    // ---- help panel: generated from the keymap ----
+    const HELP_HTML =
+      '<div style="grid-column:1/3;color:var(--mx-dim)">every shortcut is alt + …</div>' +
+      [keyboard.DIGIT, ...keyboard.BINDINGS]
+        .map((b) => '<b style="font-weight:500">' + esc(b.label) + '</b><span>' + esc(b.doc) + '</span>')
+        .join('')
+    let helpOn = false
+    const renderHelp = () => {
+      const on = keyboard.helpShown()
+      if (on === helpOn) return
+      helpOn = on
+      helpRow.style.display = on ? 'grid' : 'none'
+      if (on) helpRow.innerHTML = HELP_HTML
+    }
+
+    // ---- mode line: one fixed-height row, like vim's ----
+    let lastModeHtml = ''
+    const renderMode = () => {
+      const fill = M.tracks.some((k) => fills.fillSeen.has(k))
+        ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
+        : ''
+      const label = '-- ' + (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --'
+      const h = keyboard.hint()
+      const html =
+        (h ? '<span style="color:var(--mx-fg)">' + h + '</span>' : '') +
+        '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
+          '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
+          '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
+          '<span style="min-width:16ch;text-align:right;' +
+            (M.mode === 'immediate' ? '' : 'color:var(--mx-fg);font-weight:500') + '">' + label + '</span>' +
+        '</span>'
+      if (html !== lastModeHtml) {
+        modeRow.innerHTML = html
+        lastModeHtml = html
+      }
+    }
+
+    // ---- knob dials (built once, updated in place so drags survive redraws) ----
+    const ANG = 135
+    const NEEDLE =
+      'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
+      'transform-origin:1px 15px;border-radius:1px;'
+    const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
+    const angleOf = (n, v) => (toPos(n, v) * 2 - 1) * ANG
+
+    const makeKnob = (name) => {
+      const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;color:var(--mx-fg);')
+      cell.innerHTML =
+        '<div data-r="label" style="font-size:10px;color:var(--mx-dim);max-width:58px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
+        '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
+          'background:' + mix('var(--mx-fg)', 8) + ';border:2px solid var(--mx-dim);' +
+          'cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
+          '<div data-r="ghost" style="' + NEEDLE + 'background:var(--mx-dim);opacity:0"></div>' +
+          '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-fg)"></div>' +
+        '</div>' +
+        '<div data-r="val" style="font-weight:bold"></div>' +
+        '<div data-r="was" style="font-size:10px;color:#e0b030;height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>'
+
+      const ref = (k) => cell.querySelector('[data-r=' + k + ']')
+      const el = { cell, label: ref('label'), dial: ref('dial'), ghost: ref('ghost'), needle: ref('needle'), val: ref('val'), was: ref('was') }
+
+      let drag = null
+      const end = () => { drag = null }
+      el.dial.addEventListener('pointerdown', (e) => {
+        el.dial.setPointerCapture(e.pointerId)
+        M.selected = name
+        drag = { y: e.clientY, p: toPos(name, liveVal(name)) }
+      })
+      el.dial.addEventListener('pointermove', (e) => {
+        if (!drag || !M.knobs[name]) return
+        const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
+        mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))
+      })
+      el.dial.addEventListener('pointerup', end)
+      el.dial.addEventListener('pointercancel', end)
+      el.dial.addEventListener('dblclick', () => mixer.set(name, savedVal(name))) // snap back to saved
+
+      knobRow.appendChild(cell)
+      return el
+    }
+
+    const makeFollower = () => {
+      const cell = box(
+        'display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;' +
+          'color:var(--mx-dim);opacity:.55;pointer-events:none;' // looks and acts disabled
+      )
+      cell.innerHTML =
+        '<div data-r="label" style="font-size:10px;max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
+        '<div style="position:relative;width:36px;height:36px;border-radius:50%;box-sizing:border-box;' +
+          'border:2px dashed var(--mx-dim)">' +
+          '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-dim)"></div>' +
+        '</div>' +
+        '<div data-r="val" style="font-weight:bold"></div>' +
+        '<div style="height:12px"></div>' // matches the "was" line so rows stay aligned
+      const ref = (k) => cell.querySelector('[data-r=' + k + ']')
+      return { cell, label: ref('label'), needle: ref('needle'), val: ref('val') }
+    }
+
+    const renderFollower = (el, link) => {
+      const lead = M.knobs[link.leader]
+      const p = lead ? toPos(link.leader, liveVal(link.leader)) : 0
+      el.needle.style.transform = 'rotate(' + (p * 2 - 1) * ANG + 'deg)'
+      const label = '↳ ' + link.label
+      if (el.label.textContent !== label) el.label.textContent = label
+      const v = lead ? fmt(valIn(link, p)) : '?' // '?' = leader knob doesn't exist
+      if (el.val.textContent !== v) el.val.textContent = v
+    }
+
+    const groupEls = {}
+    const keyOf = (g) => (g === null ? '\0global' : g)
+    const makeGroup = () => {
+      const el = box(
+        'background:' + mix('var(--mx-fg)', 12) + ';border:1px solid ' + mix('var(--mx-fg)', 22) +
+          ';border-radius:8px;padding:4px 4px 6px;'
+      )
+      const head = box(
+        'font-size:11px;font-weight:bold;text-align:center;padding:2px 6px;border-radius:4px;' +
+          'margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
+      )
+      const inner = box('display:flex;gap:2px;')
+      el.append(head, inner)
+      return { el, head, inner }
+    }
+
+    const knobEls = {}
+    const followerEls = {}
+    let lastOrder = ''
+    const renderKnobs = () => {
+      const byLeader = {}
+      M.links.forEach((l) => (byLeader[l.leader] ??= []).push(l))
+
+      Object.keys(knobEls)
+        .filter((n) => !M.knobs[n])
+        .forEach((n) => {
+          knobEls[n].cell.remove()
+          delete knobEls[n]
+        })
+
+      const used = new Set()
+      const layout = [] // [group, [[childKey, cell], ...]] in display order
+      const addFollowers = (leader, kids) =>
+        (byLeader[leader] ?? []).forEach((l, i) => {
+          const key = 'f:' + leader + '#' + i
+          const el = (followerEls[key] ??= makeFollower())
+          renderFollower(el, l)
+          used.add(key)
+          kids.push([key, el.cell])
+        })
+
+      let idx = 0
+      knobGroups().forEach(({ group, names }) => {
+        const kids = []
+        names.forEach((name) => {
+          const el = (knobEls[name] ??= makeKnob(name))
+          const live = liveVal(name)
+          const saved = savedVal(name)
+          const target = M.staged?.params ? (M.staged.params[name] ?? knobDef(name)) : live
+          const pending = target !== live
+          const dirty = live !== saved
+          const sel = name === selectedKnob()
+          el.cell.style.outline = sel ? '1px solid var(--mx-fg)' : '1px solid transparent'
+          el.cell.style.borderRadius = '4px'
+          el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
+          el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
+          el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
+          el.dial.style.borderColor = dirty || pending ? '#e0b030' : 'var(--mx-dim)'
+          el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
+          const label = (idx < 9 ? idx + 1 + ' ' : '') + knobShort(name)
+          idx++
+          if (el.label.textContent !== label) el.label.textContent = label
+          const v = fmt(live)
+          if (el.val.textContent !== v) el.val.textContent = v
+          const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
+          if (el.was.textContent !== w) el.was.textContent = w
+          kids.push(['k:' + name, el.cell])
+          addFollowers(name, kids)
+        })
+        layout.push([group, kids])
+      })
+
+      // followers whose leader knob doesn't exist go to the global group, showing '?'
+      const orphans = []
+      Object.keys(byLeader).filter((n) => !M.knobs[n]).forEach((n) => addFollowers(n, orphans))
+      if (orphans.length) {
+        const g = layout.find((x) => x[0] === null)
+        if (g) g[1].push(...orphans)
+        else layout.push([null, orphans])
+      }
+
+      Object.keys(followerEls)
+        .filter((k) => !used.has(k))
+        .forEach((k) => {
+          followerEls[k].cell.remove()
+          delete followerEls[k]
+        })
+      Object.keys(groupEls)
+        .filter((k) => !layout.some((x) => keyOf(x[0]) === k))
+        .forEach((k) => {
+          groupEls[k].el.remove()
+          delete groupEls[k]
+        })
+
+      layout.forEach(([g]) => {
+        const ge = (groupEls[keyOf(g)] ??= makeGroup())
+        const tk = trackOf(g)
+        const st = tk ? status(tk, M.live) : null
+        const head = g === null ? 'global' : tk ? M.tracks.indexOf(tk) + 1 + ' ' + g : g
+        if (ge.head.textContent !== head) ge.head.textContent = head
+        ge.head.style.background = st ? COLORS[st].bg : 'transparent'
+        ge.head.style.color = st ? COLORS[st].fg : 'var(--mx-dim)'
+        ge.el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'
+      })
+
+      // only touch the DOM when the structure changed, so an active drag isn't disturbed
+      const sig = layout.map(([g, kids]) => keyOf(g) + ':' + kids.map((k) => k[0]).join(',')).join('|')
+      if (sig !== lastOrder) {
+        layout.forEach(([g, kids]) => {
+          const ge = groupEls[keyOf(g)]
+          kids.forEach((k) => ge.inner.appendChild(k[1]))
+          knobRow.appendChild(ge.el)
+        })
+        lastOrder = sig
+      }
+    }
+
+    // ---- loop ----
+    let raf
+    let frame = 0
+    const draw = () => {
+      raf = requestAnimationFrame(draw) // schedule first, so one exception can't stop the loop
+      if (M.hidden) return
+      try {
+        if (frame++ % 30 === 0) syncTheme() // about twice a second
+        renderTracks()
+        renderScenes()
+        renderMode()
+        renderKnobs()
+        renderHelp()
+      } catch (err) {
+        if (!draw.warned) console.warn('mixer overlay:', err)
+        draw.warned = true
+      }
+    }
+    rt.onCleanup(() => cancelAnimationFrame(raf))
+    draw()
+  }
+
+  // ---------- diagnostics: diag(), hardReset(), check() ----------
+  function createDiagnostics({ rt, M, scenes, audio, mixer }) {
+    mixer.diag = () => {
       const ctrl = globalThis.getSuperdoughAudioController?.()
       const ctx = ctrl?.audioContext
       return {
         orbits: ctrl ? Object.keys(ctrl.nodes).length : null,
         orbitOf: { ...M.orbitOf },
         freeOrbits: [...M.freeOrbits],
-        gates: gates.size,
-        gateEntries: [...gates.values()].map((e) => e.orbit + (e.dry ? ' dry' : ' send') + ' g=' + e.g),
+        gates: audio.gates.size,
+        gateEntries: [...audio.gates.values()].map((e) => e.orbit + (e.dry ? ' dry' : ' send') + ' g=' + e.g),
         tracks: M.tracks.length,
         bank: M.bankId,
         scene: M.scene,
@@ -421,1028 +1509,51 @@ function installPerformanceMixer() {
         outputLatency: ctx?.outputLatency,
         underruns: ctx?.playoutStats?.underrunEvents,
         underrunSeconds: ctx?.playoutStats?.fallbackFramesDuration,
-        connectPatched: AudioNode.prototype.connect !== nativeConnect,
+        connectPatched: AudioNode.prototype.connect !== audio.nativeConnect,
       }
-    },
-    hardReset() {
+    }
+
+    mixer.hardReset = () => {
       globalThis.__mixerTeardown?.() // a real teardown: opens all gates
       ;['__mixerOrbitsOf', '__mixerUsers', '__mixerGates', '__mixerFillSeen', '__mixerFillState', '__mixerKeys']
         .forEach((k) => delete globalThis[k])
       M.hold = {}
       M.staged = null
       console.log('mixer reset: re-evaluate the pattern, then the prebake')
-    },
-    get tracks() {
-      return M.tracks
-    },
-  })
-
-  // ---------- knobs ----------
-  const SWEEP_DELAY_MS = 100
-  let seen = new Set()
-  let sweepTimer
-  let pruneTimer // prune pass after each evaluation (orbit tracking, scene bank)
-
-  const dropKnob = (n) => {
-    delete M.knobs[n]
-    for (const s of [M.live, M.saved]) delete s.params[n]
-  }
-
-  const beginKnobGeneration = () => {
-    seen = new Set()
-    clearTimeout(sweepTimer)
-    sweepTimer = setTimeout(() => {
-      Object.keys(M.knobs).filter((n) => !seen.has(n)).forEach(dropKnob)
-    }, SWEEP_DELAY_MS)
-  }
-  cleanups.push(() => clearTimeout(sweepTimer))
-
-  globalThis.knob = (name, def, min = 0, max = def * 2 || 1, curve = 'lin') => {
-    if (curve !== 'lin' && curve !== 'log') {
-      console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
-      curve = 'lin'
     }
-    if (curve === 'log' && (min <= 0 || max <= 0)) {
-      console.warn('knob ' + name + ': log curve needs min > 0, using linear')
-      curve = 'lin'
-    }
-    seen.add(name)
-    M.knobs[name] = { def, min, max, curve }
-    return signal(() => M.live.params[name] ?? def)
-  }
 
-  globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
-    if (curve !== 'lin' && curve !== 'log') curve = 'lin'
-    if (curve === 'log' && (min <= 0 || max <= 0)) {
-      console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
-      curve = 'lin'
-    }
-    const spec = { min, max, curve }
-    const n = M.links.filter((l) => l.leader === leader).length + 1
-    M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
-    return signal(() => {
-      const lead = M.knobs[leader]
-      if (!lead) return min
-      return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
-    })
-  }
-
-  // ---------- fills ----------
-  M.fillQuant ??= 'cycle' // 'cycle' | 'step'
-  M.fillSteps ??= 16      // slots per cycle in step mode
-
-  const KS = (globalThis.__mixerKeys ??= { down: new Set() })
-  KS.shots ??= new Map()  // track -> { n slots left, t when armed }
-  KS.fAt ??= 0            // time alt+f went down
-  const down = KS.down
-  const TAP_MS = 200       // shorter than this = a tap (one-shot), longer = a hold
-  const SHOT_TTL_MS = 8000 // an unused one-shot expires, e.g. when playback is stopped
-  M.shotLen ??= 1          // slots a one-shot lasts
-
-  const wantsFill = () => down.has('KeyF') && performance.now() - KS.fAt >= TAP_MS
-  const fireShot = () => {
-    const t = performance.now()
-    M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }))
-  }
-
-  const fillSeen = (globalThis.__mixerFillSeen ??= new Set())  // tracks that declare a fill
-  const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
-  let fillPending = false // .fill() was called since the last .p()
-  const FILL_HISTORY = 64
-
-  // The fill state is decided once per slot, the first time the scheduler queries it,
-  // so a fill always starts and ends on a slot boundary.
-  const fillOn = (key, time) => {
-    const steps = M.fillQuant === 'step' ? M.fillSteps : 1
-    const slot = Math.floor(time.valueOf() * steps + 1e-9)
-    const now = performance.now()
-    let st = fillState.get(key)
-    if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
-    st.t = now
-    const known = st.hist.get(slot)
-    if (known !== undefined) return known
-    let want = wantsFill()
-    if (st.last !== null && slot < st.last) return want // older than the history we keep
-    const shot = KS.shots.get(key) // a one-shot starts at the first slot not yet decided
-    if (shot) {
-      if (now - shot.t < SHOT_TTL_MS) {
-        want = true
-        if (--shot.n <= 0) KS.shots.delete(key)
-      } else KS.shots.delete(key)
-    }
-    if (st.last !== null) {
-      // slots skipped since the last query keep the old state, so an out-of-order hap can't jump the gun
-      const prev = st.hist.get(st.last)
-      for (let s = st.last + 1; s < slot && s < st.last + FILL_HISTORY; s++) st.hist.set(s, prev)
-    }
-    st.hist.set(slot, want)
-    st.last = slot
-    st.hist.forEach((_, s) => {
-      if (s < slot - FILL_HISTORY) st.hist.delete(s)
-    })
-    return want
-  }
-
-  const asPattern = (x) =>
-    x && typeof x.queryArc === 'function' ? x : typeof reify === 'function' ? reify(x) : x
-  const mark = (pat, m) =>
-    asPattern(pat).withValue((v) => (v && typeof v === 'object' ? { ...v, _fill: m } : v))
-  const stripFill = (v) => {
-    if (v && typeof v === 'object' && ('_fill' in v || '_fillSet' in v)) {
-      const { _fill, _fillSet, ...rest } = v
-      return rest
-    }
-    return v
-  }
-  const fillPass = (key, h) => {
-    const m = h.value?._fill
-    if (!m) return true
-    fillSeen.add(key)
-    const on = fillOn(key, h.whole?.begin ?? h.part.begin)
-    return m === 'alt' ? on : !on
-  }
-  // while the fill is on for this slot, the locked values replace the event's own
-  const applyLocks = (key, h) => {
-    const locks = h.value?._fillSet
-    if (!locks || typeof locks !== 'object') return h
-    if (!fillOn(key, h.whole?.begin ?? h.part.begin)) return h
-    return h.withValue((v) => ({ ...v, ...locks }))
-  }
-
-  const defineMethod = (name, fn) => {
-    const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
-    Pattern.prototype[name] = fn
-    cleanups.push(() => (prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]))
-  }
-  defineMethod('fill', function (alt) {
-    fillPending = true
-    return stack(mark(this, 'main'), mark(alt, 'alt'))
-  })
-  defineMethod('fillAdd', function (extra) {
-    fillPending = true
-    return stack(this, mark(extra, 'alt'))
-  })
-  defineMethod('fillSet', function (locks) {
-    fillPending = true // the track declares a fill, so the badge and one-shots work
-    return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
-  })
-
-  const fillLabel = (k) => {
-    if (!fillSeen.has(k)) return '&nbsp;'
-    const st = fillState.get(k)
-    const on = !!st && st.last !== null && performance.now() - st.t < 1000 && !!st.hist.get(st.last)
-    const want = wantsFill() || KS.shots.has(k)
-    if (want && on) return '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>'
-    if (want) return '<span style="color:#e0b030">… fill</span>'
-    if (on) return '<span style="color:#e0b030">FILL …</span>'
-    return '<span style="opacity:.6">fill</span>'
-  }
-
-  // ---------- per-track orbits + dry/send gating ----------
-  const RAMP = 0.005      // seconds, time constant for mute fades
-  const SOLO_RAMP = 0.03  // softer fade while a solo is active
-  const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
-  const users = (globalThis.__mixerUsers ??= new Map())       // orbit -> track keys seen on it
-
-  // lowest free number first, so the pool stays compact
-  const orbitFor = (key) =>
-    (M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift() : M.nextOrbit++)
-
-  const releaseOrbit = (key) => {
-    const o = M.orbitOf[key]
-    if (o === undefined) return
-    forget(key) // drop it from orbitsOf/users first
-    if (users.get(o)?.size) return // something else still uses it, so keep the mapping
-    delete M.orbitOf[key]
-    M.freeOrbits.push(o)
-    M.freeOrbits.sort((a, b) => a - b)
-  }
-
-  const forget = (key) => {
-    orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
-    orbitsOf.delete(key)
-  }
-
-  const note = (key, o) => {
-    if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
-    orbitsOf.get(key).add(o)
-    if (!users.has(o)) users.set(o, new Set())
-    users.get(o).add(key)
-  }
-
-  // auto-assign an orbit unless the pattern set one; record which orbits each track uses
-  const tag = (pat, key) =>
-    pat.withValue((v) => {
-      if (!v || typeof v !== 'object') return v
-      const o = v.orbit ?? orbitFor(key)
-      note(key, o)
-      return v.orbit === undefined ? { ...v, orbit: o } : v
-    })
-
-  const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
-
-  // true once every orbit this track uses has its gates in place
-  const covered = (key) => {
-    const os = orbitsOf.get(key)
-    return !!os && os.size > 0 && [...os].every(dryReady)
-  }
-
-  const gate = (pat, key) =>
-    tag(pat.filterHaps((h) => fillPass(key, h)).withHap((h) => applyLocks(key, h)).withValue(stripFill), key).withHap((h) => {
-      const v = h.value
-      if (!v || typeof v !== 'object') return h
-      if (!isMuted(key, M.live)) return h
-      const rest = { ...v }
-      // a muted ducker keeps playing but stops ducking
-      if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
-      // no gates yet: let the event through silently so the orbit gets created
-      if (!covered(key)) rest.gain = 0
-      return h.withValue(() => rest)
-    })
-
-  // destination node -> { orbit, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
-  const gates = (globalThis.__mixerGates ??= new Map()) // survives re-evaluation, so gates never pile up
-  const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect)
-
-  const refreshGates = () => {
-    const ctrl = globalThis.getSuperdoughAudioController?.()
-    if (!ctrl) return
-    for (const [o, n] of Object.entries(ctrl.nodes)) {
-      for (const [node, dry] of [[n.summingNode, true], [n.reverbNode, false], [n.delayNode, false]]) {
-        if (node && !gates.has(node)) {
-          const g = node.context.createGain()
-          nativeConnect.call(g, node)
-          gates.set(node, { orbit: +o, dry, gate: g, g: 1 })
-        }
+    // the mixer leans on things Strudel doesn't promise, so say so when one is missing
+    mixer.check = () => {
+      const ok = {
+        'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
+        getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
+        '.code-container': !!document.querySelector('.code-container'),
+        activePattern: !!sessionStorage.getItem('activePattern'),
+        userPatterns: !!localStorage.getItem('strudel-settingsuserPatterns'),
       }
+      const missing = Object.keys(ok).filter((k) => !ok[k])
+      if (missing.length) console.warn('mixer: missing Strudel dependencies:', missing.join(', '))
+      return ok
     }
+    const checkTimer = setTimeout(mixer.check, 500)
+    rt.onCleanup(() => clearTimeout(checkTimer))
   }
 
-  // true once an orbit's dry gate exists, so its gain alone can silence the track
-  const dryReady = (o) => [...gates.values()].some((e) => e.orbit === o && e.dry && e.gate)
-
-  // reroute note -> orbit node connections through our own gain
-  AudioNode.prototype.connect = function (dest, ...rest) {
-    const e = gates.get(dest)
-    if (!e) return nativeConnect.call(this, dest, ...rest)
-    nativeConnect.call(this, e.gate, ...rest)
-    return dest
-  }
-
-  const syncOrbits = () => {
-    refreshGates()
-    const ctrl = globalThis.getSuperdoughAudioController?.()
-    const s = M.live
-    const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP
-    gates.forEach((e, node) => {
-      const live = ctrl?.nodes?.[e.orbit]
-      if (!live || (live.summingNode !== node && live.reverbNode !== node && live.delayNode !== node)) {
-        return gates.delete(node) // orbit was rebuilt
-      }
-      if (!e.gate) return
-      // an orbit is silent only when every track on it is muted
-      const keys = users.get(e.orbit)
-      const silent = !!keys && keys.size > 0 && [...keys].every((k) => isMuted(k, s))
-      const g = silent ? 0 : 1
-      if (e.g !== g) {
-        e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc)
-        e.g = g
-      }
-    })
-  }
-  const orbitTimer = setInterval(syncOrbits, 15)
-  cleanups.push(() => {
-    clearInterval(orbitTimer)
-    AudioNode.prototype.connect = nativeConnect
-    if (!reinstalling) {
-      // a real teardown: leave nothing muted, and forget the gate nodes
-      gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))
-      gates.clear()
-    }
-  })
-
-  // ---------- Pattern.p hook: auto-gates every $: / name: block ----------
-  let anon = 0
-
-  // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
-  // so a track called Snare: isn't mistaken for a solo)
-  const parseId = (id) => {
-    if (typeof id !== 'string') return { name: id, mark: null }
-    if (id.startsWith('_')) return { name: id.slice(1), mark: 'mute' }
-    if (id.endsWith('_')) return { name: id.slice(0, -1), mark: 'mute' }
-    if (id.startsWith('S$')) return { name: id.slice(1), mark: 'solo' }
-    return { name: id, mark: null }
-  }
-
-  // the code's marker only takes effect when it changes (or first appears),
-  // so alt toggles aren't overwritten on every re-evaluation.
-  const applyMark = (key, mark) => {
-    if ((M.marks[key] ?? null) === mark) return
-    M.marks[key] = mark
-    for (const s of [M.live, M.saved]) {
-      flip(s.muted, key, mark === 'mute')
-      flip(s.soloed, key, mark === 'solo')
-    }
-  }
-
-  const wrap = (orig) =>
-    function (id) {
-      const { name, mark } = parseId(id)
-      const anonymous = name === undefined || name === '' || name === '$'
-      const key = anonymous ? '$' + anon++ : String(name)
-      forget(key) // rebuilt as its events are queried
-      fillSeen.delete(key)
-      if (fillPending) {
-        fillSeen.add(key) // the badge shows from evaluation on, no query needed
-        fillPending = false
-      }
-      if (!M.tracks.includes(key)) M.tracks.push(key)
-      applyMark(key, mark)
-      return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
-    }
-
-  const onEvalStart = () => {
-    anon = 0
-    M.tracks.length = 0
-    M.links.length = 0
-    fillSeen.clear() // rebuilt by the wrap calls of this evaluation
-    fillPending = false
-    beginKnobGeneration()
-    clearTimeout(pruneTimer)
-    pruneTimer = setTimeout(() => {
-      // activePattern is only updated once the evaluation has run, so read it here
-      syncBank()
-      if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
-      fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
-      ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
-      Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit)
-    }, SWEEP_DELAY_MS)
-  }
-  cleanups.push(() => clearTimeout(pruneTimer))
-
-  // the repl assigns Pattern.prototype.p at the start of each evaluation, intercept it
-  let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
-  let wrapped = raw && wrap(raw)
-  Object.defineProperty(Pattern.prototype, 'p', {
-    configurable: true,
-    get: () => wrapped || undefined,
-    set: (fn) => {
-      raw = fn
-      wrapped = wrap(fn)
-      onEvalStart()
-    },
-  })
-  cleanups.push(() =>
-    Object.defineProperty(Pattern.prototype, 'p', { configurable: true, writable: true, value: raw })
-  )
-
-  // ---------- keyboard ----------
-  // Every shortcut is declared in ARMS, KEYS or DIGIT below. The handlers only know about
-  // modifiers and those tables, and the mode-line hint and the help panel are generated from
-  // them too. A binding can provide: label, doc, run / digit / keys, and the optional hooks
-  // down, up, reset, stray, hint, queued and toast.
-  let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
-  let shiftNow = false // follows the shift key, so hints can show recall vs store live
-  let clearArm = false // alt+q, Delete: the next digit clears that scene
-  const holds = new Map() // key code -> track keys it holds
-  let chordForce = null // direction of the current momentary chord, set by its first press
-
-  const pressHold = (code, keys, force) => {
-    const s = M.live
-    const mine = []
-    keys.forEach((k) => {
-      if (M.hold[k]) return // already held by another key
-      const dir = force ?? chordForce ?? (isMuted(k, s) ? 'open' : 'mute')
-      if (!force && chordForce === null) chordForce = dir
-      M.hold[k] = dir
-      mine.push(k)
-    })
-    if (mine.length) holds.set(code, mine)
-    syncOrbits() // apply now, don't wait for the 15 ms timer
-  }
-  const releaseHold = (code) => {
-    holds.get(code)?.forEach((k) => delete M.hold[k])
-    holds.delete(code)
-    if (!holds.size) chordForce = null // chord is over, the next press picks a new direction
-    syncOrbits()
-  }
-  const releaseAll = () => [...holds.keys()].forEach(releaseHold)
-
-  // prepared mode queues a change until alt is released, the other modes apply it now
-  const act = (now, queued) => (prepared() ? queued() : now())
-  const chord = (b) => 'alt+' + b.label.toLowerCase()
-
-  const clearReset = () => { clearArm = false }
-  const clearStep = () => {
-    if (clearArm) {
-      clearArm = false
-      mixer.clearScenes() // second Delete: all scenes
-    } else clearArm = true
-  }
-
-  // digits with no arm key held: mute / solo, or a momentary hold
-  const digitDefault = (n, e) => {
-    if (M.mode === 'momentary') {
-      const k = resolve(n)
-      return k && pressHold(e.code, [k], e.shiftKey ? 'solo' : undefined)
-    }
-    const kind = e.shiftKey ? 'soloed' : 'muted'
-    const target = prepared() ? stage() : M.live
-    if (n === 0) return target[kind].clear()
-    const k = resolve(n)
-    if (k) flip(target[kind], k)
-  }
-  const DIGIT = {
-    label: '1-9',
-    doc: 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key',
-    run: digitDefault,
-  }
-
-  // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
-  // the digits, and the first armed key supplies the mode-line hint.
-  const ARMS = [
-    {
-      code: 'KeyQ', label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all)',
-      hint: () =>
-        clearArm
-          ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-          : '<b>' + (shiftNow ? 'STORE' : 'RECALL') + '</b> press 1-9',
-      digit(n, e) {
-        if (clearArm) {
-          clearArm = false
-          return mixer.clearScene(n)
-        }
-        if (n === 0) return
-        if (e.shiftKey) mixer.storeScene(n)
-        else act(() => mixer.recallScene(n), () => mixer.prepareScene(n))
-      },
-      keys: { Backspace: clearStep, Delete: clearStep },
-      queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),
-      up: clearReset, reset: clearReset, stray: clearReset, // any other key cancels a pending clear
-    },
-    {
-      code: 'KeyF', label: 'F',
-      doc: 'fill: tap = one-shot, hold = continuous',
-      hint: () => '<b>FILL</b> tap = one-shot · hold = continuous',
-      down() { KS.fAt = performance.now() },
-      up() { if (performance.now() - KS.fAt < TAP_MS) fireShot() },
-    },
-    {
-      code: 'KeyK', label: 'K',
-      doc: 'knobs: +1-9 select',
-      hint: () => '<b>KNOB</b> press 1-9',
-      digit(n) {
-        const name = knobOrder()[n - 1]
-        if (name) M.selected = name
-      },
-    },
-    { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => '<b>HELP</b>' },
-  ]
-
-  // Plain alt+key bindings. `repeat: true` lets key auto-repeat re-run the action.
-  const MODE_KEYS = { KeyI: 'immediate', KeyP: 'prepared', KeyM: 'momentary' }
-  const KEYS = {
-    KeyR: {
-      label: 'R', doc: 'revert to the active scene · +Shift restore',
-      run: (e) => (e.shiftKey ? act(mixer.restore, mixer.prepareRestore) : act(mixer.revert, mixer.prepareRevert)),
-      queued() {
-        const s = M.staged
-        return s?.params && !s.scene ? (s.restore ? 'restore' : 'revert') : null
-      },
-    },
-    KeyS: {
-      label: 'S', doc: 'save into the active scene',
-      run: () => act(mixer.save, mixer.prepareSave),
-      queued: () => (M.staged?.save ? 'save' : null),
-    },
-    KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
-    KeyZ: {
-      label: 'Z', doc: 'undo the last scene clear',
-      run: () => mixer.undoClear(),
-      toast() {
-        const u = M.sceneUndo
-        return u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000
-          ? u.what + ' cleared · ' + chord(KEYS.KeyZ) + ' to undo'
-          : null
-      },
-    },
-    Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
-    Escape: { label: 'Esc', doc: 'cancel queued changes', run: () => (M.staged = null) },
-    Backspace: {
-      label: 'Backspace', doc: 'snap the selected knob to its saved value',
-      run: () => {
-        const k = selectedKnob()
-        if (k) mixer.set(k, savedVal(k))
-      },
-    },
-    Period: {
-      label: '.', doc: 'mute everything',
-      run: (e) => {
-        if (M.mode === 'momentary') return pressHold(e.code, M.tracks, 'mute')
-        const t = prepared() ? stage() : M.live
-        t.soloed.clear()
-        M.tracks.forEach((k) => t.muted.add(k))
-      },
-    },
-    KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
-  }
-  const modeKey = { label: 'I P M', doc: 'immediate / prepared / momentary mode', run: (e) => mixer.setMode(MODE_KEYS[e.code]) }
-  Object.keys(MODE_KEYS).forEach((c) => (KEYS[c] = modeKey))
-  const bracketKey = {
-    label: '[ ]', doc: 'previous / next knob',
-    run: (e) => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1),
-  }
-  KEYS.BracketLeft = KEYS.BracketRight = bracketKey
-  const nudgeKey = {
-    label: '- =', doc: 'nudge the selected knob · Ctrl = fine', repeat: true,
-    run: (e) => {
-      const k = selectedKnob()
-      if (!k) return
-      held = e.repeat ? held + 1 : 0
-      const accel = 1 + Math.min(held / 8, 5)
-      const step = (e.ctrlKey ? 0.002 : 0.02) * accel
-      mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
-    },
-  }
-  KEYS.Minus = KEYS.Equal = nudgeKey
-
-  // every distinct binding, in priority order: what hints and help are generated from
-  const BINDINGS = [...ARMS, ...new Set(Object.values(KEYS))]
-  const armedKeys = () => ARMS.filter((a) => down.has(a.code))
-
-  // find what a keydown should do: { fn, repeat, owner } or undefined
-  const resolveKey = (e) => {
-    const digit = /^Digit(\d)$/.exec(e.code)
-    const arms = armedKeys()
-    if (digit) {
-      const n = +digit[1]
-      const owner = arms.find((a) => a.digit)
-      return { owner, fn: () => (owner ? owner.digit(n, e) : DIGIT.run(n, e)) }
-    }
-    const arm = ARMS.find((a) => a.code === e.code)
-    if (arm) return { owner: arm, fn: () => { down.add(arm.code); arm.down?.() } }
-    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] } // keys an armed key adds
-    const k = KEYS[e.code]
-    return k && { fn: () => k.run(e), repeat: k.repeat }
-  }
-
-  // what the handlers do besides dispatching bindings: three small lifecycle lists
-  const ON_KEYUP = [(e) => releaseHold(e.code)]
-  const ON_ALT_UP = [releaseAll, () => mixer.commit()]
-  const ON_BLUR = [releaseAll, () => (M.staged = null)]
-  const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
-
-  const onKeyDown = (e) => {
-    shiftNow = e.shiftKey // also runs for the shift key itself
-    if (!e.altKey) {
-      down.clear() // alt is not held, so nothing can be armed
-      return
-    }
-    const hit = resolveKey(e)
-    if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.(e))
-    if (!hit) return
-    e.preventDefault()
-    e.stopPropagation()
-    if (!e.repeat || hit.repeat) hit.fn()
-  }
-  const onKeyUp = (e) => {
-    shiftNow = e.shiftKey
-    const arm = ARMS.find((a) => a.code === e.code)
-    if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
-    ON_KEYUP.forEach((fn) => fn(e))
-    if (e.key === 'Alt') {
-      armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
-      down.clear()
-      ARMS.forEach((a) => a.reset?.())
-      ON_ALT_UP.forEach((fn) => fn())
-    }
-  }
-  const onBlur = () => {
-    down.clear()
-    shiftNow = false
-    ARMS.forEach((a) => a.reset?.())
-    ON_BLUR.forEach((fn) => fn())
-  }
-  const guard = (fn) => (e) => {
-    try { fn(e) } catch (err) { console.warn('mixer key handler:', err) }
-  }
-  listen('keydown', guard(onKeyDown), true)
-  listen('keyup', guard(onKeyUp), true)
-  listen('blur', onBlur, false) // non-capturing: only fires when the whole window loses focus
-
-  // ---------- overlay ----------
-  const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
-  const box = (css) => {
-    const n = document.createElement('div')
-    n.style.cssText = css
-    return n
-  }
-
-  const overlay = box(
-    'position:absolute;z-index:11;right:12px;bottom:12px;max-width:calc(100% - 24px);display:flex;flex-direction:column;' +
-      'gap:6px;align-items:flex-end;pointer-events:none;font-size:12px;line-height:1.2;font-family:var(--mx-font,monospace);'
-  )
-  overlay.id = 'mixer-overlay'
-
-  // ---- theme sync ----
-  const readTheme = () => {
-    const root = getComputedStyle(document.documentElement)
-    const ed = document.querySelector('.cm-editor')
-    const edStyle = ed && getComputedStyle(ed)
-    const opaque = (c) => c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'
-    const pick = (v, fallback) => root.getPropertyValue(v).trim() || fallback
-    return {
-      bg: pick('--background', opaque(edStyle?.backgroundColor) ? edStyle.backgroundColor : '#222'),
-      fg: pick('--foreground', edStyle?.color || '#ddd'),
-      dim: pick('--gutterForeground', '#888'),
-      accent: pick('--selection', '#555'),
-      font: getComputedStyle(document.querySelector('.cm-content') || ed || document.body).fontFamily || 'monospace',
-    }
-  }
-
-  let lastTheme = ''
-  const syncTheme = () => {
-    const t = readTheme()
-    const sig = t.bg + '|' + t.fg + '|' + t.dim + '|' + t.accent + '|' + t.font
-    if (sig === lastTheme) return
-    lastTheme = sig
-    overlay.style.setProperty('--mx-bg', t.bg)
-    overlay.style.setProperty('--mx-fg', t.fg)
-    overlay.style.setProperty('--mx-dim', t.dim)
-    overlay.style.setProperty('--mx-accent', t.accent)
-    overlay.style.setProperty('--mx-font', t.font)
-  }
-  syncTheme()
-
-  const trackRow = box('')
-  const knobRow = box(
-    'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' +
-      'pointer-events:auto;user-select:none;' // only the knobs take clicks
-  )
-  const modeRow = box(
-    'display:flex;justify-content:flex-end;align-items:center;gap:12px;' +
-      'height:22px;white-space:nowrap;color:var(--mx-dim);'
-  )
-  const sceneRow = box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
-  const helpRow = box(
-    'display:none;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left;padding:8px 12px;' +
-      'border-radius:8px;color:var(--mx-fg);' +
-      'background:' + 'color-mix(in srgb, var(--mx-fg) 12%, var(--mx-bg))' + ';' +
-      'border:1px solid color-mix(in srgb, var(--mx-fg) 22%, var(--mx-bg));'
-  )
-  overlay.append(helpRow, knobRow, trackRow, sceneRow, modeRow)
-
-  const host = document.querySelector('.code-container') ?? document.body
-  if (getComputedStyle(host).position === 'static') {
-    host.style.position = 'relative' // so the overlay's absolute position is relative to the pane
-    cleanups.push(() => (host.style.position = ''))
-  }
-  host.appendChild(overlay)
-  cleanups.push(() => overlay.remove())
-
-  const applyHidden = () => { overlay.style.display = M.hidden ? 'none' : 'flex' }
-  applyHidden()
-
-  // -- track cells --
-  const mix = (hue, pct) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
-  const COLORS = {
-    on:   { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },
-    mute: { bg: mix('#e74c3c', 45), fg: 'var(--mx-fg)' },
-    solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
-    off:  { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
-  }
-
-  const status = (k, s) =>
-    M.hold[k] === 'mute' ? 'mute' : M.hold[k] === 'open' ? 'on' : M.hold[k] === 'solo' ? 'solo' :
-    isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
-
-  const cellStyle = (c, pending) =>
-    'min-width:52px;padding:4px 6px;border-radius:4px;text-align:center;' +
-    'background:' + c.bg + ';color:' + c.fg + ';' +
-    'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
-
-  // slot row: filled = solid, active = solid outline, queued recall = dashed outline
-  const slotStyle = (filled, active, queued) =>
-    'width:18px;padding:2px 0;border-radius:3px;text-align:center;' +
-    'background:' + (filled ? mix('var(--mx-fg)', 30) : 'transparent') + ';' +
-    'color:' + (filled ? 'var(--mx-fg)' : 'var(--mx-dim)') + ';' +
-    'outline:' + (queued ? '2px dashed var(--mx-fg)' : active ? '2px solid var(--mx-fg)' : '2px solid transparent') + ';'
-
-  let lastHtml = ''
-  const renderTracks = () => {
-    const target = M.staged ?? M.live
-    const cells = M.tracks.map((k, i) => {
-      const heard = status(k, M.live)
-      const queued = status(k, target)
-      const pending = heard !== queued
-      const dirty =
-        target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
-      const line2 = pending ? esc(heard) + ' → ' + esc(queued) : fillSeen.has(k) ? fillLabel(k) : '&nbsp;'
-      return (
-        '<div style="' + cellStyle(COLORS[heard], pending) + '">' +
-          '<div style="font-weight:bold">' + (i + 1) + ' ' + esc(k) +
-            (dirty ? ' <span style="color:#e0b030">•</span>' : '') + '</div>' +
-          '<div style="font-size:10px">' + line2 + '</div>' +
-        '</div>'
-      )
-    })
-    const html =
-      '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' +
-      cells.join('') + '</div>'
-    if (html !== lastHtml) {
-      trackRow.innerHTML = html
-      lastHtml = html
-    }
-  }
-
-  let lastSceneHtml = ''
-  const renderScenes = () => {
-    const used = Object.keys(M.scenes).map(Number)
-    const n = Math.min(9, Math.max(4, M.scene, ...used))
-    let html = 'scene '
-    for (let i = 1; i <= n; i++) {
-      html += '<span style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</span>'
-    }
-    if (html !== lastSceneHtml) {
-      sceneRow.innerHTML = html
-      lastSceneHtml = html
-    }
-  }
-
-  const HELP_LINES = [DIGIT, ...BINDINGS].map((b) => [b.label, b.doc])
-  const HELP_HTML =
-    '<div style="grid-column:1/3;color:var(--mx-dim)">every shortcut is alt + …</div>' +
-    HELP_LINES.map(([k, d]) => '<b style="font-weight:500">' + esc(k) + '</b><span>' + esc(d) + '</span>').join('')
-
-  let helpOn = false
-  const renderHelp = () => {
-    const on = down.has('Slash')
-    if (on === helpOn) return
-    helpOn = on
-    helpRow.style.display = on ? 'grid' : 'none'
-    if (on) helpRow.innerHTML = HELP_HTML
-  }
-
-  // ---------- mode line: one fixed-height row, like vim's ----------
-  const hint = () => {
-    if (M.staged) {
-      const parts = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
-      return '<b>RELEASE to apply</b>' + parts.map((p) => ' · ' + p).join('')
-    }
-    for (const b of BINDINGS) {
-      const t = b.toast?.()
-      if (t) return t
-    }
-    return armedKeys()[0]?.hint() ?? ''
-  }
-
-  let lastModeHtml = ''
-  const renderMode = () => {
-    const fill = M.tracks.some((k) => fillSeen.has(k))
-      ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
-      : ''
-    const label = '-- ' + (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --'
-    const h = hint()
-    const html =
-      (h ? '<span style="color:var(--mx-fg)">' + h + '</span>' : '') +
-      '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
-        '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
-        '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
-        '<span style="min-width:16ch;text-align:right;' +
-          (M.mode === 'immediate' ? '' : 'color:var(--mx-fg);font-weight:500') + '">' + label + '</span>' +
-      '</span>'
-    if (html !== lastModeHtml) {
-      modeRow.innerHTML = html
-      lastModeHtml = html
-    }
-  }
-
-  // -- knob dials (built once, updated in place so drags survive redraws) --
-  const ANG = 135
-  const NEEDLE =
-    'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
-    'transform-origin:1px 15px;border-radius:1px;'
-  const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
-  const angleOf = (n, v) => (toPos(n, v) * 2 - 1) * ANG
-
-  const makeKnob = (name) => {
-    const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;color:var(--mx-fg);')
-    cell.innerHTML =
-      '<div data-r="label" style="font-size:10px;color:var(--mx-dim);max-width:58px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
-      '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
-        'background:' + mix('var(--mx-fg)', 8) + ';border:2px solid var(--mx-dim);' +
-        'cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
-        '<div data-r="ghost" style="' + NEEDLE + 'background:var(--mx-dim);opacity:0"></div>' +
-        '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-fg)"></div>' +
-      '</div>' +
-      '<div data-r="val" style="font-weight:bold"></div>' +
-      '<div data-r="was" style="font-size:10px;color:#e0b030;height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>'
-
-    const ref = (k) => cell.querySelector('[data-r=' + k + ']')
-    const el = { cell, label: ref('label'), dial: ref('dial'), ghost: ref('ghost'), needle: ref('needle'), val: ref('val'), was: ref('was') }
-
-    let drag = null
-    const end = () => { drag = null }
-    el.dial.addEventListener('pointerdown', (e) => {
-      el.dial.setPointerCapture(e.pointerId)
-      M.selected = name
-      drag = { y: e.clientY, p: toPos(name, liveVal(name)) }
-    })
-    el.dial.addEventListener('pointermove', (e) => {
-      if (!drag || !M.knobs[name]) return
-      const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
-      mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))
-    })
-    el.dial.addEventListener('pointerup', end)
-    el.dial.addEventListener('pointercancel', end)
-    el.dial.addEventListener('dblclick', () => mixer.set(name, savedVal(name))) // snap back to saved
-
-    knobRow.appendChild(cell)
-    return el
-  }
-
-  const makeFollower = () => {
-    const cell = box(
-      'display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;' +
-        'color:var(--mx-dim);opacity:.55;pointer-events:none;' // looks and acts disabled
-    )
-    cell.innerHTML =
-      '<div data-r="label" style="font-size:10px;max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
-      '<div style="position:relative;width:36px;height:36px;border-radius:50%;box-sizing:border-box;' +
-        'border:2px dashed var(--mx-dim)">' +
-        '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-dim)"></div>' +
-      '</div>' +
-      '<div data-r="val" style="font-weight:bold"></div>' +
-      '<div style="height:12px"></div>' // matches the "was" line so rows stay aligned
-    const ref = (k) => cell.querySelector('[data-r=' + k + ']')
-    return { cell, label: ref('label'), needle: ref('needle'), val: ref('val') }
-  }
-
-  const renderFollower = (el, link) => {
-    const lead = M.knobs[link.leader]
-    const p = lead ? toPos(link.leader, liveVal(link.leader)) : 0
-    el.needle.style.transform = 'rotate(' + (p * 2 - 1) * ANG + 'deg)'
-    const label = '↳ ' + link.label
-    if (el.label.textContent !== label) el.label.textContent = label
-    const v = lead ? fmt(valIn(link, p)) : '?' // '?' = leader knob doesn't exist
-    if (el.val.textContent !== v) el.val.textContent = v
-  }
-
-  const groupEls = {}
-  const keyOf = (g) => (g === null ? '\0global' : g)
-  const makeGroup = () => {
-    const el = box(
-      'background:' + mix('var(--mx-fg)', 12) + ';border:1px solid ' + mix('var(--mx-fg)', 22) +
-        ';border-radius:8px;padding:4px 4px 6px;'
-    )
-    const head = box(
-      'font-size:11px;font-weight:bold;text-align:center;padding:2px 6px;border-radius:4px;' +
-        'margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
-    )
-    const inner = box('display:flex;gap:2px;')
-    el.append(head, inner)
-    return { el, head, inner }
-  }
-
-  const knobEls = {}
-  const followerEls = {}
-  let lastOrder = ''
-  const renderKnobs = () => {
-    const byLeader = {}
-    M.links.forEach((l) => (byLeader[l.leader] ??= []).push(l))
-
-    Object.keys(knobEls)
-      .filter((n) => !M.knobs[n])
-      .forEach((n) => {
-        knobEls[n].cell.remove()
-        delete knobEls[n]
-      })
-
-    const used = new Set()
-    const layout = [] // [group, [[childKey, cell], ...]] in display order
-    const addFollowers = (leader, kids) =>
-      (byLeader[leader] ?? []).forEach((l, i) => {
-        const key = 'f:' + leader + '#' + i
-        const el = (followerEls[key] ??= makeFollower())
-        renderFollower(el, l)
-        used.add(key)
-        kids.push([key, el.cell])
-      })
-
-    let idx = 0
-    knobGroups().forEach(({ group, names }) => {
-      const kids = []
-      names.forEach((name) => {
-        const el = (knobEls[name] ??= makeKnob(name))
-        const live = liveVal(name)
-        const saved = savedVal(name)
-        const target = M.staged?.params ? (M.staged.params[name] ?? knobDef(name)) : live
-        const pending = target !== live
-        const dirty = live !== saved
-        const sel = name === selectedKnob()
-        el.cell.style.outline = sel ? '1px solid var(--mx-fg)' : '1px solid transparent'
-        el.cell.style.borderRadius = '4px'
-        el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
-        el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
-        el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
-        el.dial.style.borderColor = dirty || pending ? '#e0b030' : 'var(--mx-dim)'
-        el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-        const label = (idx < 9 ? idx + 1 + ' ' : '') + knobShort(name)
-        idx++
-        if (el.label.textContent !== label) el.label.textContent = label
-        const v = fmt(live)
-        if (el.val.textContent !== v) el.val.textContent = v
-        const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
-        if (el.was.textContent !== w) el.was.textContent = w
-        kids.push(['k:' + name, el.cell])
-        addFollowers(name, kids)
-      })
-      layout.push([group, kids])
-    })
-
-    // followers whose leader knob doesn't exist go to the global group, showing '?'
-    const orphans = []
-    Object.keys(byLeader).filter((n) => !M.knobs[n]).forEach((n) => addFollowers(n, orphans))
-    if (orphans.length) {
-      const g = layout.find((x) => x[0] === null)
-      if (g) g[1].push(...orphans)
-      else layout.push([null, orphans])
-    }
-
-    Object.keys(followerEls)
-      .filter((k) => !used.has(k))
-      .forEach((k) => {
-        followerEls[k].cell.remove()
-        delete followerEls[k]
-      })
-    Object.keys(groupEls)
-      .filter((k) => !layout.some((x) => keyOf(x[0]) === k))
-      .forEach((k) => {
-        groupEls[k].el.remove()
-        delete groupEls[k]
-      })
-
-    layout.forEach(([g]) => {
-      const ge = (groupEls[keyOf(g)] ??= makeGroup())
-      const tk = trackOf(g)
-      const st = tk ? status(tk, M.live) : null
-      const head = g === null ? 'global' : tk ? M.tracks.indexOf(tk) + 1 + ' ' + g : g
-      if (ge.head.textContent !== head) ge.head.textContent = head
-      ge.head.style.background = st ? COLORS[st].bg : 'transparent'
-      ge.head.style.color = st ? COLORS[st].fg : 'var(--mx-dim)'
-      ge.el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'
-    })
-
-    // only touch the DOM when the structure changed, so an active drag isn't disturbed
-    const sig = layout.map(([g, kids]) => keyOf(g) + ':' + kids.map((k) => k[0]).join(',')).join('|')
-    if (sig !== lastOrder) {
-      layout.forEach(([g, kids]) => {
-        const ge = groupEls[keyOf(g)]
-        kids.forEach((k) => ge.inner.appendChild(k[1]))
-        knobRow.appendChild(ge.el)
-      })
-      lastOrder = sig
-    }
-  }
-
-  // -- loop --
-  let raf
-  let frame = 0
-  const draw = () => {
-    raf = requestAnimationFrame(draw) // schedule first, so one exception can't stop the loop
-    if (M.hidden) return
-    try {
-      if (frame++ % 30 === 0) syncTheme()
-      renderTracks()
-      renderScenes()
-      renderMode()
-      renderKnobs()
-      renderHelp()
-    } catch (err) {
-      if (!draw.warned) console.warn('mixer overlay:', err)
-      draw.warned = true
-    }
-  }
-  cleanups.push(() => cancelAnimationFrame(raf))
-  draw()
-
-  const selfCheck = () => {
-    const ok = {
-      'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
-      getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
-      '.code-container': !!document.querySelector('.code-container'),
-      activePattern: !!sessionStorage.getItem('activePattern'),
-      userPatterns: !!localStorage.getItem('strudel-settingsuserPatterns'),
-    }
-    const missing = Object.keys(ok).filter((k) => !ok[k])
-    if (missing.length) console.warn('mixer: missing Strudel dependencies:', missing.join(', '))
-    return ok
-  }
-  mixer.check = selfCheck
-  const checkTimer = setTimeout(selfCheck, 500)
-  cleanups.push(() => clearTimeout(checkTimer))
+  // ---------- wiring: the only place that knows how the pieces connect ----------
+  const hooks = { releaseAll() {} } // late-bound: the keyboard fills this in, the mixer calls it
+  const rt = createRuntime()
+  const M = createState()
+  const core = createCore(M)
+  const prefs = createPrefs(M)
+  const scenes = createScenes({ M })
+  const mixer = createMixer({ M, core, scenes, prefs, hooks })
+  const fills = createFills({ rt, M, mixer, prefs })
+  const knobs = createKnobs({ rt, M, core })
+  const audio = createAudio({ rt, M, core })
+  createPatternHook({ rt, M, core, audio, fills, knobs, scenes })
+  const keyboard = createKeyboard({ rt, M, core, mixer, fills, audio, hooks })
+  createOverlay({ rt, M, core, mixer, prefs, keyboard, fills })
+  createDiagnostics({ rt, M, scenes, audio, mixer })
 }
 
 installPerformanceMixer()
