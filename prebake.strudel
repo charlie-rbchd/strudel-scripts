@@ -28,10 +28,6 @@ const flood = register('flood', (amt, pat) => {
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
 function installPerformanceMixer() {
-  const SWEEP_DELAY_MS = 100 // how long after an evaluation starts we wait before pruning what it didn't declare
-  const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
-  const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
-
   // ---------- runtime: teardown and listeners ----------
   // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
   function createRuntime() {
@@ -54,120 +50,57 @@ function installPerformanceMixer() {
     }
   }
 
+  // ---------- mixes: the data type behind live / saved / prev / scenes ----------
+  // A mix is { muted: Set, soloed: Set, params: {} }. A snapshot is the same with arrays,
+  // so it can go into localStorage.
+  function createMixes() {
+    const empty = () => ({ muted: new Set(), soloed: new Set(), params: {} })
+    const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
+    const toSnap = (s) => ({ muted: [...s.muted], soloed: [...s.soloed], params: { ...s.params } })
+    const fromSnap = (sn) => ({ muted: new Set(sn.muted), soloed: new Set(sn.soloed), params: { ...sn.params } })
+    return { empty, clone, toSnap, fromSnap }
+  }
+
   // ---------- state: survives re-evaluation ----------
   // The one place that lists every field. Updated in place: patterns evaluated earlier keep a
   // reference to this object, so it must never be replaced.
-  const defaults = () => ({
-    tracks: [],          // track keys in order of appearance (alt+1 = first)
-    knobs: {},           // name -> { def, min, max, curve }
-    links: [],           // { leader, label, min, max, curve } declared by the last evaluation
-    marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
-    hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
-    orbitOf: {},         // track key -> orbit number
-    nextOrbit: 20,       // first auto-assigned orbit
-    freeOrbits: [],      // auto orbits released by deleted tracks, reused before allocating new ones
-    live: emptyMix(),    // what you're editing
-    saved: emptyMix(),   // mirror of the active scene
-    prev: null,          // snapshot taken just before the last revert or restore
-    staged: null,        // changes prepared while alt is held
-    selected: null,      // name of the knob the keyboard controls
-    scenes: {},          // slot -> snapshot, the current bank (mirrored in localStorage)
-    scene: 1,            // active slot
-    bankId: null,        // pattern id the loaded bank belongs to
-    sceneUndo: null,     // { bank, scenes, what }: one level of undo for scene clears
-    clearedAt: 0,        // when the last clear happened, for the toast
-    mode: 'immediate',   // 'immediate' | 'prepared' | 'momentary'
-    fillQuant: 'cycle',  // 'cycle' | 'step'
-    fillSteps: 16,       // slots per cycle in step mode
-    shotLen: 1,          // slots a one-shot fill lasts
-    hidden: false,       // overlay hidden
-    prefsLoaded: false,  // prefs are read from localStorage once per page load
-  })
+  function createState({ mixes }) {
+    const defaults = () => ({
+      tracks: [],          // track keys in order of appearance (alt+1 = first)
+      knobs: {},           // name -> { def, min, max, curve }
+      links: [],           // { leader, label, min, max, curve } declared by the last evaluation
+      marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+      hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
+      orbitOf: {},         // track key -> orbit number
+      nextOrbit: 20,       // first auto-assigned orbit
+      freeOrbits: [],      // auto orbits released by deleted tracks, reused before allocating new ones
+      live: mixes.empty(), // what you're editing
+      saved: mixes.empty(),// mirror of the active scene
+      prev: null,          // snapshot taken just before the last revert or restore
+      staged: null,        // changes prepared while alt is held
+      selected: null,      // name of the knob the keyboard controls
+      scenes: {},          // slot -> snapshot, the current bank (mirrored in localStorage)
+      scene: 1,            // active slot
+      bankId: null,        // pattern id the loaded bank belongs to
+      sceneUndo: null,     // { bank, scenes, what }: one level of undo for scene clears
+      clearedAt: 0,        // when the last clear happened, for the toast
+      mode: 'immediate',   // 'immediate' | 'prepared' | 'momentary'
+      fillQuant: 'cycle',  // 'cycle' | 'step'
+      fillSteps: 16,       // slots per cycle in step mode
+      shotLen: 1,          // slots a one-shot fill lasts
+      hidden: false,       // overlay hidden
+      prefsLoaded: false,  // prefs are read from localStorage once per page load
+    })
 
-  function createState() {
     const M = (globalThis.__mixerState ??= {})
     const d = defaults()
-    for (const k in d) M[k] ??= d[k]                 // fill in whatever is missing
-    for (const k in M) if (!(k in d)) delete M[k]    // drop fields that no longer exist
-    M.live = { ...emptyMix(), ...M.live }            // the nested mixes get the same treatment
-    M.saved = { ...emptyMix(), ...M.saved }
-    if (M.prev) M.prev = { ...emptyMix(), ...M.prev }
+    for (const k in d) M[k] ??= d[k]              // fill in whatever is missing
+    for (const k in M) if (!(k in d)) delete M[k] // drop fields that no longer exist
+    M.live = { ...mixes.empty(), ...M.live }      // the nested mixes get the same treatment
+    M.saved = { ...mixes.empty(), ...M.saved }
+    if (M.prev) M.prev = { ...mixes.empty(), ...M.prev }
     M.hold = {} // holds belong to key handlers of the previous install
     return M
-  }
-
-  // ---------- core: pure helpers over the state ----------
-  function createCore(M) {
-    const prepared = () => M.mode === 'prepared'
-    const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
-    const isMuted = (name, s) => {
-      const h = M.hold[name]
-      if (h === 'mute') return true
-      if (h === 'open') return false
-      let solos = s.soloed
-      for (const k in M.hold) {
-        if (M.hold[k] === 'solo') {
-          solos = new Set(Object.keys(M.hold).filter((x) => M.hold[x] === 'solo'))
-          break
-        }
-      }
-      return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
-    }
-    const flip = (set, k, on = !set.has(k)) => {
-      if (on) set.add(k)
-      else set.delete(k)
-    }
-    const stage = () =>
-      (M.staged ??= {
-        muted: new Set(M.live.muted),
-        soloed: new Set(M.live.soloed),
-        params: null,   // set when a revert, restore or scene recall is queued
-        save: false,    // set when a save is queued
-        restore: false, // set when a restore is queued
-        scene: null,    // set when a scene recall is queued
-      })
-
-    // knobs: groups are the part of the name before the first dot, matched to tracks exactly
-    const trackOf = (g) => (g !== null && M.tracks.includes(g) ? g : null)
-    const knobGroup = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(0, i) : null }
-    const knobShort = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(i + 1) : n }
-    // groups in track order, then other prefixes in order of appearance, then global
-    const knobGroups = () => {
-      const by = new Map()
-      Object.keys(M.knobs).forEach((n) => {
-        const g = knobGroup(n)
-        if (!by.has(g)) by.set(g, [])
-        by.get(g).push(n)
-      })
-      const first = [...by.keys()]
-      const rank = (g) => {
-        const t = trackOf(g)
-        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1000 + first.indexOf(g)
-      }
-      return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }))
-    }
-    const knobOrder = () => knobGroups().flatMap((g) => g.names)
-    const selectedKnob = () => (M.knobs[M.selected] ? M.selected : knobOrder()[0] ?? null)
-    const knobDef = (n) => M.knobs[n]?.def
-    const liveVal = (n) => M.live.params[n] ?? knobDef(n)
-    const savedVal = (n) => M.saved.params[n] ?? knobDef(n)
-
-    // dial position (0..1) <-> value, per curve
-    const clamp01 = (x) => Math.min(1, Math.max(0, x))
-    const posIn = ({ min, max, curve }, v) => {
-      if (max === min) return 0
-      if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
-      return clamp01((v - min) / (max - min))
-    }
-    const valIn = ({ min, max, curve }, p) =>
-      curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
-    const toPos = (n, v) => posIn(M.knobs[n], v)
-    const fromPos = (n, p) => valIn(M.knobs[n], p)
-
-    return {
-      prepared, resolve, isMuted, flip, stage, trackOf, knobGroup, knobShort, knobGroups, knobOrder,
-      selectedKnob, knobDef, liveVal, savedVal, clamp01, posIn, valIn, toPos, fromPos,
-    }
   }
 
   // ---------- prefs: settings that survive a page reload ----------
@@ -196,12 +129,213 @@ function installPerformanceMixer() {
     return { save }
   }
 
+  // ---------- evaluation: the repl's Pattern.p, and the lifecycle of one evaluation ----------
+  // Features subscribe instead of being called: onStart runs before the user's code does,
+  // onSettled runs shortly after it has finished (what it declared is known by then).
+  function createEvaluation({ rt }) {
+    const SETTLE_MS = 100 // how long after an evaluation starts its code is assumed to have run
+    const startFns = []
+    const settleFns = []
+    let timer
+    const run = (fns) =>
+      fns.forEach((fn) => {
+        try { fn() } catch (err) { console.warn('mixer evaluation hook:', err) } // never break the repl's evaluation
+      })
+    const begin = () => {
+      run(startFns)
+      clearTimeout(timer)
+      timer = setTimeout(() => run(settleFns), SETTLE_MS)
+    }
+    rt.onCleanup(() => clearTimeout(timer))
+
+    return {
+      onStart: (fn) => startFns.push(fn),
+      onSettled: (fn) => settleFns.push(fn),
+      // the repl assigns Pattern.prototype.p at the start of each evaluation: wrap whatever it assigns
+      hookP(wrap) {
+        let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
+        let wrapped = raw && wrap(raw)
+        Object.defineProperty(Pattern.prototype, 'p', {
+          configurable: true,
+          get: () => wrapped || undefined,
+          set: (fn) => {
+            raw = fn
+            wrapped = wrap(fn)
+            begin()
+          },
+        })
+        rt.onCleanup(() =>
+          Object.defineProperty(Pattern.prototype, 'p', { configurable: true, writable: true, value: raw })
+        )
+      },
+    }
+  }
+
+  // ---------- mutes: mute / solo state, momentary holds, and the mute API ----------
+  function createMutes({ M, mixer }) {
+    const resolve = (x) => (typeof x === 'number' ? M.tracks[x - 1] : x)
+    const flip = (set, k, on = !set.has(k)) => {
+      if (on) set.add(k)
+      else set.delete(k)
+    }
+    // holds override the lasting state: 'mute' / 'open' per track, and 'solo' replaces the solo set
+    const isMuted = (name, s) => {
+      const h = M.hold[name]
+      if (h === 'mute') return true
+      if (h === 'open') return false
+      let solos = s.soloed
+      for (const k in M.hold) {
+        if (M.hold[k] === 'solo') {
+          solos = new Set(Object.keys(M.hold).filter((x) => M.hold[x] === 'solo'))
+          break
+        }
+      }
+      return solos.size > 0 ? !solos.has(name) : s.muted.has(name)
+    }
+    // what a track is doing under a given mix: 'on' | 'mute' | 'solo' | 'off' (silenced by someone else's solo)
+    const status = (k, s) =>
+      M.hold[k] === 'mute' ? 'mute' : M.hold[k] === 'open' ? 'on' : M.hold[k] === 'solo' ? 'solo' :
+      isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
+
+    // momentary holds: a track is forced muted / open / soloed while its key is down
+    const holds = new Map() // key code -> track keys it holds
+    let chordForce = null // direction of the current chord, set by its first press
+    const listeners = []
+    const notify = () => listeners.forEach((fn) => fn())
+
+    const hold = (code, keys, force) => {
+      const s = M.live
+      const mine = []
+      keys.forEach((k) => {
+        if (M.hold[k]) return // already held by another key
+        const dir = force ?? chordForce ?? (isMuted(k, s) ? 'open' : 'mute')
+        if (!force && chordForce === null) chordForce = dir
+        M.hold[k] = dir
+        mine.push(k)
+      })
+      if (mine.length) holds.set(code, mine)
+      notify() // apply now, don't wait for any timer
+    }
+    const release = (code) => {
+      holds.get(code)?.forEach((k) => delete M.hold[k])
+      holds.delete(code)
+      if (!holds.size) chordForce = null // chord is over, the next press picks a new direction
+      notify()
+    }
+    const releaseAll = () => [...holds.keys()].forEach(release)
+
+    const edit = (kind, x, on) => {
+      const k = resolve(x)
+      if (k) flip(M.live[kind], k, on)
+    }
+    Object.assign(mixer, {
+      mute: (x) => edit('muted', x, true),
+      unmute: (x) => edit('muted', x, false),
+      toggleMute: (x) => edit('muted', x),
+      muteAll() {
+        M.live.soloed.clear()
+        M.tracks.forEach((k) => M.live.muted.add(k))
+      },
+      unmuteAll: () => M.live.muted.clear(),
+      solo: (x) => edit('soloed', x, true),
+      unsolo: (x) => edit('soloed', x, false),
+      toggleSolo: (x) => edit('soloed', x),
+      unsoloAll: () => M.live.soloed.clear(),
+    })
+
+    return {
+      resolve, flip, isMuted, status, hold, release, releaseAll,
+      onChange: (fn) => listeners.push(fn), // called whenever a hold starts or ends
+    }
+  }
+
+  // ---------- session: modes, staged changes, save / revert / restore ----------
+  function createSession({ M, mixer, mixes, mutes, prefs }) {
+    const { clone, fromSnap } = mixes
+    const prepared = () => M.mode === 'prepared'
+    const stage = () =>
+      (M.staged ??= {
+        muted: new Set(M.live.muted),
+        soloed: new Set(M.live.soloed),
+        params: null,   // set when a revert, restore or scene recall is queued
+        save: false,    // set when a save is queued
+        restore: false, // set when a restore is queued
+        scene: null,    // set when a scene recall is queued
+      })
+
+    Object.assign(mixer, {
+      // applies whatever was queued while alt was held
+      commit() {
+        const s = M.staged
+        if (!s) return
+        M.staged = null
+        const before = clone(M.live)
+        M.live.muted = s.muted
+        M.live.soloed = s.soloed
+        if (s.params) M.live.params = s.params
+        if (s.params || s.restore) M.prev = before // a revert, restore or recall can be undone
+        if (s.scene) {
+          // the scene itself is the baseline, not the live state with extra toggles on top
+          M.scene = s.scene
+          M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
+        }
+        if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
+      },
+      revert() {
+        M.staged = null
+        M.prev = clone(M.live)
+        M.live = clone(M.saved)
+      },
+      restore() {
+        if (!M.prev) return
+        M.staged = null
+        const before = clone(M.live)
+        M.live = clone(M.prev)
+        M.prev = before
+      },
+      // prepared-mode variants: queue the change until alt is released
+      prepareSave() {
+        stage().save = true
+      },
+      prepareRevert() {
+        const s = stage()
+        s.muted = new Set(M.saved.muted)
+        s.soloed = new Set(M.saved.soloed)
+        s.params = { ...M.saved.params }
+        s.save = false // reverting cancels a queued save
+        s.restore = false
+        s.scene = null
+      },
+      prepareRestore() {
+        if (!M.prev) return
+        const s = stage()
+        s.muted = new Set(M.prev.muted)
+        s.soloed = new Set(M.prev.soloed)
+        s.params = { ...M.prev.params }
+        s.restore = true
+        s.save = false
+        s.scene = null
+      },
+      setMode(mode) {
+        if (mode === M.mode) return
+        if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
+        if (M.mode === 'momentary') mutes.releaseAll() // and leaving momentary lets go of every hold
+        M.mode = mode
+        prefs.save()
+      },
+      cycleMode() {
+        const modes = ['immediate', 'prepared', 'momentary']
+        mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
+      },
+    })
+
+    return { prepared, stage }
+  }
+
   // ---------- scenes: one bank per pattern, keyed by the repl's active pattern id ----------
-  // Snapshots are plain JSON (arrays instead of Sets) so they can go into localStorage.
-  function createScenes({ M }) {
+  function createScenes({ M, mixer, mixes, session, evaluation }) {
+    const { empty, clone, toSnap, fromSnap } = mixes
     const SCENES_KEY = 'mixer-scenes'
-    const toSnap = (s) => ({ muted: [...s.muted], soloed: [...s.soloed], params: { ...s.params } })
-    const fromSnap = (sn) => ({ muted: new Set(sn.muted), soloed: new Set(sn.soloed), params: { ...sn.params } })
 
     const readBanks = () => {
       try {
@@ -240,7 +374,7 @@ function installPerformanceMixer() {
       M.scene = 1
       if (!first) M.prev = null // the previous snapshot belonged to the other pattern
       if (M.scenes[1]) M.saved = fromSnap(M.scenes[1])
-      else if (!first) M.saved = emptyMix()
+      else if (!first) M.saved = empty()
     }
 
     // banks of patterns that were deleted in the repl are removed
@@ -265,86 +399,15 @@ function installPerformanceMixer() {
 
     sync()
     prune()
-    return { toSnap, fromSnap, persist, remember, sync }
-  }
+    // activePattern is only updated once the evaluation has run, so read it afterwards
+    evaluation.onSettled(sync)
 
-  // ---------- mixer: the console API ----------
-  function createMixer({ M, core, scenes, prefs, hooks }) {
-    const { resolve, flip, stage, liveVal, knobOrder, selectedKnob, clamp01, toPos, fromPos } = core
-    const { toSnap, fromSnap, persist, remember } = scenes
-    const edit = (kind, x, on) => {
-      const k = resolve(x)
-      if (k) flip(M.live[kind], k, on)
-    }
-
-    const mixer = (globalThis.mixer = {
-      mute: (x) => edit('muted', x, true),
-      unmute: (x) => edit('muted', x, false),
-      toggleMute: (x) => edit('muted', x),
-      muteAll() {
-        M.live.soloed.clear()
-        M.tracks.forEach((k) => M.live.muted.add(k))
-      },
-      unmuteAll: () => M.live.muted.clear(),
-      solo: (x) => edit('soloed', x, true),
-      unsolo: (x) => edit('soloed', x, false),
-      toggleSolo: (x) => edit('soloed', x),
-      unsoloAll: () => M.live.soloed.clear(),
-
-      set(name, v) {
-        M.live.params[name] = v
-        if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
-      },
-      nudge(name, d) {
-        if (!M.knobs[name]) return
-        const { min, max } = M.knobs[name]
-        mixer.set(name, Math.min(max, Math.max(min, liveVal(name) + d)))
-      },
-      nudgePos(name, dp) {
-        if (!M.knobs[name]) return
-        mixer.set(name, fromPos(name, clamp01(toPos(name, liveVal(name)) + dp)))
-      },
-      selectKnob(dir) {
-        const names = knobOrder()
-        if (!names.length) return
-        const i = Math.max(0, names.indexOf(selectedKnob()))
-        M.selected = names[(i + dir + names.length) % names.length]
-      },
-
-      // applies whatever was queued while alt was held
-      commit() {
-        const s = M.staged
-        if (!s) return
-        M.staged = null
-        const before = clone(M.live)
-        M.live.muted = s.muted
-        M.live.soloed = s.soloed
-        if (s.params) M.live.params = s.params
-        if (s.params || s.restore) M.prev = before // a revert, restore or recall can be undone
-        if (s.scene) {
-          // the scene itself is the baseline, not the live state with extra toggles on top
-          M.scene = s.scene
-          M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
-        }
-        if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
-      },
+    Object.assign(mixer, {
       save() {
         M.saved = clone(M.live)
         M.scenes[M.scene] = toSnap(M.saved)
         M.sceneUndo = null
         persist()
-      },
-      revert() {
-        M.staged = null
-        M.prev = clone(M.live)
-        M.live = clone(M.saved)
-      },
-      restore() {
-        if (!M.prev) return
-        M.staged = null
-        const before = clone(M.live)
-        M.live = clone(M.prev)
-        M.prev = before
       },
       recallScene(n) {
         const sn = M.scenes[n]
@@ -378,12 +441,10 @@ function installPerformanceMixer() {
         M.sceneUndo = null
         persist()
       },
-
-      // prepared-mode variants: queue the change until alt is released
       prepareScene(n) {
         const sn = M.scenes[n]
         if (!sn) return
-        const s = stage()
+        const s = session.stage()
         s.muted = new Set(sn.muted)
         s.soloed = new Set(sn.soloed)
         s.params = { ...sn.params }
@@ -391,54 +452,121 @@ function installPerformanceMixer() {
         s.save = false
         s.restore = false
       },
-      prepareSave() {
-        stage().save = true
-      },
-      prepareRevert() {
-        const s = stage()
-        s.muted = new Set(M.saved.muted)
-        s.soloed = new Set(M.saved.soloed)
-        s.params = { ...M.saved.params }
-        s.save = false // reverting cancels a queued save
-        s.restore = false
-        s.scene = null
-      },
-      prepareRestore() {
-        if (!M.prev) return
-        const s = stage()
-        s.muted = new Set(M.prev.muted)
-        s.soloed = new Set(M.prev.soloed)
-        s.params = { ...M.prev.params }
-        s.restore = true
-        s.save = false
-        s.scene = null
-      },
+    })
+  }
 
-      setMode(mode) {
-        if (mode === M.mode) return
-        if (M.mode === 'prepared') mixer.commit() // leaving prepared applies anything queued
-        if (M.mode === 'momentary') hooks.releaseAll() // and leaving momentary lets go of every hold
-        M.mode = mode
-        prefs.save()
-      },
-      cycleMode() {
-        const modes = ['immediate', 'prepared', 'momentary']
-        mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length])
-      },
+  // ---------- knobs: knob(), knobLink(), dial math, grouping, selection ----------
+  function createKnobs({ M, mixer, evaluation }) {
+    // dial position (0..1) <-> value, per curve
+    const clamp01 = (x) => Math.min(1, Math.max(0, x))
+    const posIn = ({ min, max, curve }, v) => {
+      if (max === min) return 0
+      if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
+      return clamp01((v - min) / (max - min))
+    }
+    const valIn = ({ min, max, curve }, p) =>
+      curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+    const toPos = (n, v) => posIn(M.knobs[n], v)
+    const fromPos = (n, p) => valIn(M.knobs[n], p)
 
-      get tracks() {
-        return M.tracks
+    const def = (n) => M.knobs[n]?.def
+    const live = (n) => M.live.params[n] ?? def(n)
+    const saved = (n) => M.saved.params[n] ?? def(n)
+
+    // groups are the part of the name before the first dot, matched to track keys exactly
+    const trackOf = (g) => (g !== null && M.tracks.includes(g) ? g : null)
+    const groupOf = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(0, i) : null }
+    const short = (n) => { const i = n.indexOf('.'); return i > 0 ? n.slice(i + 1) : n }
+    // groups in track order, then other prefixes in order of appearance, then global
+    const groups = () => {
+      const by = new Map()
+      Object.keys(M.knobs).forEach((n) => {
+        const g = groupOf(n)
+        if (!by.has(g)) by.set(g, [])
+        by.get(g).push(n)
+      })
+      const first = [...by.keys()]
+      const rank = (g) => {
+        const t = trackOf(g)
+        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1000 + first.indexOf(g)
+      }
+      return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }))
+    }
+    const order = () => groups().flatMap((g) => g.names)
+    const selected = () => (M.knobs[M.selected] ? M.selected : order()[0] ?? null)
+
+    // knobs the code no longer declares are dropped once an evaluation has finished
+    let seen = new Set()
+    const drop = (n) => {
+      delete M.knobs[n]
+      for (const s of [M.live, M.saved]) delete s.params[n]
+    }
+    evaluation.onStart(() => {
+      seen = new Set()
+      M.links.length = 0
+    })
+    evaluation.onSettled(() => Object.keys(M.knobs).filter((n) => !seen.has(n)).forEach(drop))
+
+    globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = 'lin') => {
+      if (curve !== 'lin' && curve !== 'log') {
+        console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
+        curve = 'lin'
+      }
+      if (curve === 'log' && (min <= 0 || max <= 0)) {
+        console.warn('knob ' + name + ': log curve needs min > 0, using linear')
+        curve = 'lin'
+      }
+      seen.add(name)
+      M.knobs[name] = { def: defaultValue, min, max, curve }
+      return signal(() => M.live.params[name] ?? defaultValue)
+    }
+
+    globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
+      if (curve !== 'lin' && curve !== 'log') curve = 'lin'
+      if (curve === 'log' && (min <= 0 || max <= 0)) {
+        console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
+        curve = 'lin'
+      }
+      const spec = { min, max, curve }
+      const n = M.links.filter((l) => l.leader === leader).length + 1
+      M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
+      return signal(() => {
+        const lead = M.knobs[leader]
+        if (!lead) return min
+        return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
+      })
+    }
+
+    Object.assign(mixer, {
+      set(name, v) {
+        M.live.params[name] = v
+        if (M.staged?.params) M.staged.params[name] = v // a drag during a queued revert wins
+      },
+      nudge(name, d) {
+        if (!M.knobs[name]) return
+        const { min, max } = M.knobs[name]
+        mixer.set(name, Math.min(max, Math.max(min, live(name) + d)))
+      },
+      nudgePos(name, dp) {
+        if (!M.knobs[name]) return
+        mixer.set(name, fromPos(name, clamp01(toPos(name, live(name)) + dp)))
+      },
+      selectKnob(dir) {
+        const names = order()
+        if (!names.length) return
+        const i = Math.max(0, names.indexOf(selected()))
+        M.selected = names[(i + dir + names.length) % names.length]
       },
     })
-    return mixer
+
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected }
   }
 
   // ---------- fills: .fill() / .fillAdd() / .fillSet(), grid, one-shots ----------
-  function createFills({ rt, M, mixer, prefs }) {
-    const KS = (globalThis.__mixerKeys ??= { down: new Set() }) // key state shared with old closures
-    KS.shots ??= new Map() // track -> { n slots left, t when armed }
-    KS.fAt ??= 0           // time alt+f went down
-    const down = KS.down
+  function createFills({ rt, M, mixer, prefs, evaluation }) {
+    // shared with patterns evaluated earlier, so their fill filters keep seeing the live key state
+    const KS = (globalThis.__mixerFillKeys ??= { held: false, at: 0, shots: new Map() })
+    KS.held = false // a re-install cancels a fill that was being held
     const TAP_MS = 200       // shorter than this = a tap (one-shot), longer = a hold
     const SHOT_TTL_MS = 8000 // an unused one-shot expires, e.g. when playback is stopped
     const FILL_HISTORY = 64
@@ -447,11 +575,21 @@ function installPerformanceMixer() {
     const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
     let pending = false // .fill() was called since the last .p()
 
-    const wantsFill = () => down.has('KeyF') && performance.now() - KS.fAt >= TAP_MS
+    const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS
     const fireShot = () => {
       const t = performance.now()
       M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }))
     }
+    // the keyboard reports the fill key: a tap fires a one-shot, a hold fills until release
+    const press = () => {
+      KS.held = true
+      KS.at = performance.now()
+    }
+    const release = () => {
+      if (KS.held && performance.now() - KS.at < TAP_MS) fireShot()
+      KS.held = false
+    }
+    const cancel = () => { KS.held = false }
 
     // The fill state is decided once per slot, the first time the scheduler queries it,
     // so a fill always starts and ends on a slot boundary.
@@ -542,6 +680,15 @@ function installPerformanceMixer() {
       return '<span style="opacity:.6">fill</span>'
     }
 
+    evaluation.onStart(() => {
+      fillSeen.clear() // rebuilt by the declare() calls of this evaluation
+      pending = false
+    })
+    evaluation.onSettled(() => {
+      if (!M.tracks.length) return // evaluation threw or declared nothing: don't forget everything
+      fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
+    })
+
     Object.assign(mixer, {
       setFillQuant(mode, steps) {
         M.fillQuant = mode === 'step' ? 'step' : 'cycle'
@@ -563,8 +710,8 @@ function installPerformanceMixer() {
     })
 
     return {
-      KS, down, TAP_MS, fireShot, wantsFill, label, pass, locks, strip, fillSeen, fillState,
-      // called by the p hook for each track as it registers
+      press, release, cancel, label, pass, locks, strip, fillSeen,
+      // called by the track hook as each track registers
       declare(key) {
         fillSeen.delete(key)
         if (pending) {
@@ -572,73 +719,12 @@ function installPerformanceMixer() {
           pending = false
         }
       },
-      beginEvaluation() {
-        fillSeen.clear() // rebuilt by declare() calls of this evaluation
-        pending = false
-      },
-      prune(tracks) {
-        fillState.forEach((_, k) => !tracks.includes(k) && fillState.delete(k))
-      },
     }
-  }
-
-  // ---------- knobs: knob(), knobLink(), and the sweep of knobs the code no longer declares ----------
-  function createKnobs({ rt, M, core }) {
-    const { valIn, posIn } = core
-    let seen = new Set()
-    let sweepTimer
-
-    const drop = (n) => {
-      delete M.knobs[n]
-      for (const s of [M.live, M.saved]) delete s.params[n]
-    }
-
-    // called at the start of every evaluation: after it has run, undeclared knobs are gone from the code
-    const beginGeneration = () => {
-      seen = new Set()
-      clearTimeout(sweepTimer)
-      sweepTimer = setTimeout(() => {
-        Object.keys(M.knobs).filter((n) => !seen.has(n)).forEach(drop)
-      }, SWEEP_DELAY_MS)
-    }
-    rt.onCleanup(() => clearTimeout(sweepTimer))
-
-    globalThis.knob = (name, def, min = 0, max = def * 2 || 1, curve = 'lin') => {
-      if (curve !== 'lin' && curve !== 'log') {
-        console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
-        curve = 'lin'
-      }
-      if (curve === 'log' && (min <= 0 || max <= 0)) {
-        console.warn('knob ' + name + ': log curve needs min > 0, using linear')
-        curve = 'lin'
-      }
-      seen.add(name)
-      M.knobs[name] = { def, min, max, curve }
-      return signal(() => M.live.params[name] ?? def)
-    }
-
-    globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
-      if (curve !== 'lin' && curve !== 'log') curve = 'lin'
-      if (curve === 'log' && (min <= 0 || max <= 0)) {
-        console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
-        curve = 'lin'
-      }
-      const spec = { min, max, curve }
-      const n = M.links.filter((l) => l.leader === leader).length + 1
-      M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
-      return signal(() => {
-        const lead = M.knobs[leader]
-        if (!lead) return min
-        return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
-      })
-    }
-
-    return { beginGeneration }
   }
 
   // ---------- audio: per-track orbits, and gates on each orbit's dry and send inputs ----------
-  function createAudio({ rt, M, core }) {
-    const { isMuted } = core
+  function createAudio({ rt, M, mutes, evaluation }) {
+    const { isMuted } = mutes
     const RAMP = 0.005     // seconds, time constant for mute fades
     const SOLO_RAMP = 0.03 // softer fade while a solo is active
     const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
@@ -732,6 +818,7 @@ function installPerformanceMixer() {
       })
     }
     const timer = setInterval(syncOrbits, 15)
+    mutes.onChange(syncOrbits) // a momentary hold applies at once, not on the next tick
     rt.onCleanup(() => {
       clearInterval(timer)
       AudioNode.prototype.connect = nativeConnect
@@ -742,22 +829,27 @@ function installPerformanceMixer() {
       }
     })
 
-    return {
-      orbitsOf, users, gates, nativeConnect, tag, covered, forget, syncOrbits,
-      // drop orbit bookkeeping for tracks that no longer exist
-      prune(tracks) {
-        ;[...orbitsOf.keys()].filter((k) => !tracks.includes(k)).forEach(forget)
-        Object.keys(M.orbitOf).filter((k) => !tracks.includes(k)).forEach(releaseOrbit)
-      },
-    }
+    // drop orbit bookkeeping for tracks that no longer exist
+    evaluation.onSettled(() => {
+      if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
+      ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
+      Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit)
+    })
+
+    return { gates, nativeConnect, tag, covered, forget }
   }
 
-  // ---------- pattern hook: every $: / name: block becomes a gated track ----------
-  function createPatternHook({ rt, M, core, audio, fills, knobs, scenes }) {
-    const { isMuted, flip } = core
+  // ---------- tracks: every $: / name: block becomes a gated track ----------
+  function createTracks({ M, mixer, mutes, audio, fills, evaluation }) {
+    const { isMuted, flip } = mutes
     const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
     let anon = 0
-    let pruneTimer
+    evaluation.onStart(() => {
+      anon = 0
+      M.tracks.length = 0
+    })
+
+    Object.defineProperty(mixer, 'tracks', { get: () => M.tracks, enumerable: true, configurable: true })
 
     // a track's pattern, in order: fills, orbit tag, then mute handling
     const gate = (pat, key) =>
@@ -811,38 +903,7 @@ function installPerformanceMixer() {
         return orig.call(gate(this, key), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
       }
 
-    const onEvalStart = () => {
-      anon = 0
-      M.tracks.length = 0
-      M.links.length = 0
-      fills.beginEvaluation()
-      knobs.beginGeneration()
-      clearTimeout(pruneTimer)
-      pruneTimer = setTimeout(() => {
-        // activePattern is only updated once the evaluation has run, so read it here
-        scenes.sync()
-        if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
-        fills.prune(M.tracks)
-        audio.prune(M.tracks)
-      }, SWEEP_DELAY_MS)
-    }
-    rt.onCleanup(() => clearTimeout(pruneTimer))
-
-    // the repl assigns Pattern.prototype.p at the start of each evaluation, intercept it
-    let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')?.value
-    let wrapped = raw && wrap(raw)
-    Object.defineProperty(Pattern.prototype, 'p', {
-      configurable: true,
-      get: () => wrapped || undefined,
-      set: (fn) => {
-        raw = fn
-        wrapped = wrap(fn)
-        onEvalStart()
-      },
-    })
-    rt.onCleanup(() =>
-      Object.defineProperty(Pattern.prototype, 'p', { configurable: true, writable: true, value: raw })
-    )
+    evaluation.hookP(wrap)
   }
 
   // ---------- keyboard ----------
@@ -850,36 +911,14 @@ function installPerformanceMixer() {
   // modifiers and those tables, and the mode-line hint and the help panel are generated from
   // them too. A binding can provide: label, doc, run / digit / keys, and the optional hooks
   // down, up, reset, stray, hint, queued and toast.
-  function createKeyboard({ rt, M, core, mixer, fills, audio, hooks }) {
-    const { prepared, resolve, isMuted, flip, stage, knobOrder, selectedKnob, savedVal } = core
-    const { KS, down, TAP_MS, fireShot } = fills
+  function createKeyboard({ rt, M, mixer, mutes, session, knobs, fills }) {
+    const { resolve, flip } = mutes
+    const { prepared, stage } = session
+    const { order: knobOrder, selected: selectedKnob, saved: savedVal } = knobs
+    const down = new Set() // arm keys currently held with alt
     let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
     let shiftNow = false // follows the shift key, so hints can show recall vs store live
     let clearArm = false // alt+q, Delete: the next digit clears that scene
-    const holds = new Map() // key code -> track keys it holds
-    let chordForce = null // direction of the current momentary chord, set by its first press
-
-    const pressHold = (code, keys, force) => {
-      const s = M.live
-      const mine = []
-      keys.forEach((k) => {
-        if (M.hold[k]) return // already held by another key
-        const dir = force ?? chordForce ?? (isMuted(k, s) ? 'open' : 'mute')
-        if (!force && chordForce === null) chordForce = dir
-        M.hold[k] = dir
-        mine.push(k)
-      })
-      if (mine.length) holds.set(code, mine)
-      audio.syncOrbits() // apply now, don't wait for the 15 ms timer
-    }
-    const releaseHold = (code) => {
-      holds.get(code)?.forEach((k) => delete M.hold[k])
-      holds.delete(code)
-      if (!holds.size) chordForce = null // chord is over, the next press picks a new direction
-      audio.syncOrbits()
-    }
-    const releaseAll = () => [...holds.keys()].forEach(releaseHold)
-    hooks.releaseAll = releaseAll // the mixer calls this when leaving momentary mode
 
     // prepared mode queues a change until alt is released, the other modes apply it now
     const act = (now, queued) => (prepared() ? queued() : now())
@@ -897,7 +936,7 @@ function installPerformanceMixer() {
     const digitDefault = (n, e) => {
       if (M.mode === 'momentary') {
         const k = resolve(n)
-        return k && pressHold(e.code, [k], e.shiftKey ? 'solo' : undefined)
+        return k && mutes.hold(e.code, [k], e.shiftKey ? 'solo' : undefined)
       }
       const kind = e.shiftKey ? 'soloed' : 'muted'
       const target = prepared() ? stage() : M.live
@@ -938,8 +977,9 @@ function installPerformanceMixer() {
         code: 'KeyF', label: 'F',
         doc: 'fill: tap = one-shot, hold = continuous',
         hint: () => '<b>FILL</b> tap = one-shot · hold = continuous',
-        down() { KS.fAt = performance.now() },
-        up() { if (performance.now() - KS.fAt < TAP_MS) fireShot() },
+        down: () => fills.press(),
+        up: () => fills.release(),
+        reset: () => fills.cancel(),
       },
       {
         code: 'KeyK', label: 'K',
@@ -992,7 +1032,7 @@ function installPerformanceMixer() {
       Period: {
         label: '.', doc: 'mute everything',
         run: (e) => {
-          if (M.mode === 'momentary') return pressHold(e.code, M.tracks, 'mute')
+          if (M.mode === 'momentary') return mutes.hold(e.code, M.tracks, 'mute')
           const t = prepared() ? stage() : M.live
           t.soloed.clear()
           M.tracks.forEach((k) => t.muted.add(k))
@@ -1041,15 +1081,16 @@ function installPerformanceMixer() {
     }
 
     // what the handlers do besides dispatching bindings: three small lifecycle lists
-    const ON_KEYUP = [(e) => releaseHold(e.code)]
-    const ON_ALT_UP = [releaseAll, () => mixer.commit()]
-    const ON_BLUR = [releaseAll, () => (M.staged = null)]
+    const ON_KEYUP = [(e) => mutes.release(e.code)]
+    const ON_ALT_UP = [mutes.releaseAll, () => mixer.commit()]
+    const ON_BLUR = [mutes.releaseAll, () => (M.staged = null)]
     const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
 
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey // also runs for the shift key itself
       if (!e.altKey) {
         down.clear() // alt is not held, so nothing can be armed
+        ARMS.forEach((a) => a.reset?.())
         return
       }
       const hit = resolveKey(e)
@@ -1101,11 +1142,12 @@ function installPerformanceMixer() {
   }
 
   // ---------- overlay: theme, tracks, scenes, mode line, knobs, help ----------
-  function createOverlay({ rt, M, core, mixer, prefs, keyboard, fills }) {
+  function createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills }) {
+    const { status } = mutes
     const {
-      isMuted, trackOf, knobGroups, knobShort, knobDef, liveVal, savedVal, selectedKnob,
-      toPos, fromPos, valIn, clamp01,
-    } = core
+      trackOf, groups: knobGroups, short: knobShort, def: knobDef, live: liveVal, saved: savedVal,
+      selected: selectedKnob, toPos, fromPos, valIn, clamp01,
+    } = knobs
     const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
     const box = (css) => {
@@ -1192,9 +1234,6 @@ function installPerformanceMixer() {
       solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
       off:  { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
     }
-    const status = (k, s) =>
-      M.hold[k] === 'mute' ? 'mute' : M.hold[k] === 'open' ? 'on' : M.hold[k] === 'solo' ? 'solo' :
-      isMuted(k, s) ? (s.muted.has(k) ? 'mute' : 'off') : s.soloed.has(k) ? 'solo' : 'on'
 
     // ---- track cells ----
     const cellStyle = (c, pending) =>
@@ -1497,7 +1536,7 @@ function installPerformanceMixer() {
   }
 
   // ---------- diagnostics: diag(), hardReset(), check() ----------
-  function createDiagnostics({ rt, M, scenes, audio, mixer }) {
+  function createDiagnostics({ rt, M, audio, mixer }) {
     mixer.diag = () => {
       const ctrl = globalThis.getSuperdoughAudioController?.()
       const ctx = ctrl?.audioContext
@@ -1523,10 +1562,10 @@ function installPerformanceMixer() {
 
     mixer.hardReset = () => {
       globalThis.__mixerTeardown?.() // a real teardown: opens all gates
-      ;['__mixerOrbitsOf', '__mixerUsers', '__mixerGates', '__mixerFillSeen', '__mixerFillState', '__mixerKeys', '__mixerState']
-        .forEach((k) => delete globalThis[k])
-      M.hold = {}
-      M.staged = null
+      ;[
+        '__mixerState', '__mixerOrbitsOf', '__mixerUsers', '__mixerGates',
+        '__mixerFillSeen', '__mixerFillState', '__mixerFillKeys',
+      ].forEach((k) => delete globalThis[k])
       console.log('mixer reset: re-evaluate the pattern, then the prebake')
     }
 
@@ -1548,20 +1587,24 @@ function installPerformanceMixer() {
   }
 
   // ---------- wiring: the only place that knows how the pieces connect ----------
-  const hooks = { releaseAll() {} } // late-bound: the keyboard fills this in, the mixer calls it
+  // Order matters only where a factory needs another's result at creation time.
+  // Features reach each other at runtime through `mixer`, so there are no cycles.
   const rt = createRuntime()
-  const M = createState()
-  const core = createCore(M)
+  const mixes = createMixes()
+  const M = createState({ mixes })
+  const mixer = (globalThis.mixer = {})
   const prefs = createPrefs(M)
-  const scenes = createScenes({ M })
-  const mixer = createMixer({ M, core, scenes, prefs, hooks })
-  const fills = createFills({ rt, M, mixer, prefs })
-  const knobs = createKnobs({ rt, M, core })
-  const audio = createAudio({ rt, M, core })
-  createPatternHook({ rt, M, core, audio, fills, knobs, scenes })
-  const keyboard = createKeyboard({ rt, M, core, mixer, fills, audio, hooks })
-  createOverlay({ rt, M, core, mixer, prefs, keyboard, fills })
-  createDiagnostics({ rt, M, scenes, audio, mixer })
+  const evaluation = createEvaluation({ rt })
+  const mutes = createMutes({ M, mixer })
+  const session = createSession({ M, mixer, mixes, mutes, prefs })
+  createScenes({ M, mixer, mixes, session, evaluation })
+  const knobs = createKnobs({ M, mixer, evaluation })
+  const fills = createFills({ rt, M, mixer, prefs, evaluation })
+  const audio = createAudio({ rt, M, mutes, evaluation })
+  createTracks({ M, mixer, mutes, audio, fills, evaluation })
+  const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills })
+  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
+  createDiagnostics({ rt, M, audio, mixer })
 }
 
 installPerformanceMixer()
