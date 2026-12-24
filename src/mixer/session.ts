@@ -30,7 +30,6 @@ export function createSession({
       muted: new Set(M.live.muted),
       soloed: new Set(M.live.soloed),
       params: null, // set when a revert, restore or scene recall is queued
-      save: false, // set when a save is queued
       restore: false, // set when a restore is queued
       scene: null, // set when a scene recall is queued
       at: null, // set when alt is released, or right away in immediate mode
@@ -41,7 +40,7 @@ export function createSession({
 
   const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((k) => b.has(k))
   const changesNothing = (s: Staged) =>
-    !s.params && !s.save && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed)
+    !s.params && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed)
   // the queue is complete: apply it, or let it wait for its boundary
   const launch = () => {
     const s = M.staged
@@ -67,7 +66,6 @@ export function createSession({
         M.scene = s.scene
         M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live)
       }
-      if (s.save) mixer.save() // saves into the (possibly just recalled) active scene
     },
     revert() {
       M.staged = null
@@ -82,15 +80,11 @@ export function createSession({
       M.prev = before
     },
     // prepared-mode variants: queue the change until alt is released
-    prepareSave() {
-      stage().save = true
-    },
     prepareRevert() {
       const s = stage()
       s.muted = new Set(M.saved.muted)
       s.soloed = new Set(M.saved.soloed)
       s.params = { ...M.saved.params }
-      s.save = false // reverting cancels a queued save
       s.restore = false
       s.scene = null
     },
@@ -101,7 +95,6 @@ export function createSession({
       s.soloed = new Set(M.prev.soloed)
       s.params = { ...M.prev.params }
       s.restore = true
-      s.save = false
       s.scene = null
     },
     setMode(mode: Mode) {

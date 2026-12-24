@@ -378,8 +378,6 @@
         soloed: new Set(M.live.soloed),
         params: null,
         // set when a revert, restore or scene recall is queued
-        save: false,
-        // set when a save is queued
         restore: false,
         // set when a restore is queued
         scene: null,
@@ -391,7 +389,7 @@
       return M.staged;
     };
     const same = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
-    const changesNothing = (s) => !s.params && !s.save && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed);
+    const changesNothing = (s) => !s.params && !s.restore && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed);
     const launch = () => {
       const s = M.staged;
       if (!s) return;
@@ -414,7 +412,6 @@
           M.scene = s.scene;
           M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live);
         }
-        if (s.save) mixer.save();
       },
       revert() {
         M.staged = null;
@@ -429,15 +426,11 @@
         M.prev = before;
       },
       // prepared-mode variants: queue the change until alt is released
-      prepareSave() {
-        stage().save = true;
-      },
       prepareRevert() {
         const s = stage();
         s.muted = new Set(M.saved.muted);
         s.soloed = new Set(M.saved.soloed);
         s.params = { ...M.saved.params };
-        s.save = false;
         s.restore = false;
         s.scene = null;
       },
@@ -448,7 +441,6 @@
         s.soloed = new Set(M.prev.soloed);
         s.params = { ...M.prev.params };
         s.restore = true;
-        s.save = false;
         s.scene = null;
       },
       setMode(mode) {
@@ -579,7 +571,6 @@
         s.soloed = new Set(sn.soloed);
         s.params = { ...sn.params };
         s.scene = n;
-        s.save = false;
         s.restore = false;
       }
     });
@@ -1298,9 +1289,8 @@
       KeyS: {
         label: "S",
         doc: "save into the active scene",
-        // with changes waiting, it saves what they lead to
-        run: () => prepared() || M.staged ? mixer.prepareSave() : mixer.save(),
-        queued: () => M.staged?.save ? "save" : null
+        run: () => mixer.save()
+        // never queued: it saves what you hear
       },
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
       KeyZ: {

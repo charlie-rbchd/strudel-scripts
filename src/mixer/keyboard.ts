@@ -181,9 +181,7 @@ export function createKeyboard({
     KeyS: {
       label: 'S',
       doc: 'save into the active scene',
-      // with changes waiting, it saves what they lead to
-      run: () => (prepared() || M.staged ? mixer.prepareSave() : mixer.save()),
-      queued: () => (M.staged?.save ? 'save' : null),
+      run: () => mixer.save(), // never queued: it saves what you hear
     },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
     KeyZ: {

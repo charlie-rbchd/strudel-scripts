@@ -14,7 +14,6 @@ export interface Staged {
   muted: Set<string>
   soloed: Set<string>
   params: Record<string, number> | null // set when a revert, restore or scene recall is queued
-  save: boolean // set when a save is queued
   restore: boolean // set when a restore is queued
   scene: number | null // set when a scene recall is queued
   at: number | null // the cycle they land on, once it is known

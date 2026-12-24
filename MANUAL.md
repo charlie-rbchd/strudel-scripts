@@ -87,7 +87,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | - and = | Nudge the selected knob down and up. Holding accelerates. Ctrl makes the steps fine. |
 | Backspace | Snap the selected knob back to its saved value |
 | R | Revert to the active scene. With Shift, restore what you had before the last revert. |
-| S | Save into the active scene |
+| S | Save what you hear into the active scene, at once in every mode |
 | G | Cycle the fill grid |
 | Z | Undo the last scene clear |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
@@ -101,7 +101,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 ### Modes
 
 - **Immediate.** Every change applies at once.
-- **Prepared.** Mute, solo, revert, restore, save and scene recall queue while Alt is held and land together when Alt is released. Queued changes show dashed outlines and a `RELEASE to apply` hint. Esc cancels.
+- **Prepared.** Mute, solo, revert, restore and scene recall queue while Alt is held and land together when Alt is released. Queued changes show dashed outlines and a `RELEASE to apply` hint. Esc cancels.
 - **Momentary.** A track is muted or soloed only while its key is down. The first key of a chord decides the direction: if it is audible the chord mutes, if it is muted the chord opens. In this mode Alt+. is a momentary mute-all.
 
 The mode is saved and restored across page reloads.
@@ -113,7 +113,7 @@ With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Prepared.** Releasing Alt lets the queue wait for the boundary. Adding to the queue while it waits holds it until Alt is released again.
 - **Momentary.** Not affected.
-- **What waits.** Mutes, solos, scene recall, revert and restore, including the knob values they bring. Saving waits only when changes are queued, and then saves what they lead to. Turning a knob, storing a scene and the console API apply at once, and fills have their own grid.
+- **What waits.** Mutes, solos, scene recall, revert and restore, including the knob values they bring. Turning a knob, saving, storing a scene and the console API apply at once, and fills have their own grid.
 - **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
 - **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
 
@@ -187,7 +187,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | --- | --- |
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
-| Session | `commit`, `save`, `revert`, `restore`, `prepareSave`, `prepareRevert`, `prepareRestore` |
+| Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |

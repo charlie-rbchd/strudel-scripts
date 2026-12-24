@@ -110,14 +110,15 @@ describe('immediate mode', () => {
     expect(muted()).toEqual(['a', 'b'])
   })
 
-  it('saves what is queued when it lands, or else at once', () => {
+  it('saves what you hear at once, and leaves the queue alone', () => {
     evaluate(tracks('a', 'b'))
+    mixer.mute('a')
     mixer.setLaunchQuant(1)
+    press('Digit2')
     press('KeyS')
-    expect(state().scenes[1]).toMatchObject({ muted: [] })
-    press('Digit1')
-    press('KeyS')
+    expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
     reach(2.1)
+    expect(muted()).toEqual(['a', 'b'])
     expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
   })
 })

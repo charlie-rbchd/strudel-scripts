@@ -136,7 +136,6 @@ export function createScenes({
       s.soloed = new Set(sn.soloed)
       s.params = { ...sn.params }
       s.scene = n
-      s.save = false
       s.restore = false
     },
   } satisfies Partial<Mixer>)

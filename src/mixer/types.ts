@@ -42,7 +42,6 @@ export interface Mixer {
   save(): void
   revert(): void
   restore(): void
-  prepareSave(): void
   prepareRevert(): void
   prepareRestore(): void
   setMode(mode: Mode): void
