@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mutes } from './mutes'
 import type { Evaluation } from './evaluation'
+import type { Quantize } from './quantize'
 import { isControls } from './controls'
 
 // a gain node of ours, in front of an input of an orbit
@@ -20,14 +21,17 @@ export function createAudio({
   M,
   mutes,
   evaluation,
+  quantize,
 }: {
   rt: FeatureContext
   M: State
   mutes: Mutes
   evaluation: Evaluation
+  quantize: Quantize
 }) {
   const { isMuted } = mutes
   const RAMP = 0.005 // seconds, time constant for mute fades
+  const LEAD = 4 * RAMP // a quantized change fades just before its boundary, so the first note is whole
   const SOLO_RAMP = 0.03 // softer fade while a solo is active
   const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
   const users = (globalThis.__mixerUsers ??= new Map()) // orbit -> track keys seen on it
@@ -111,10 +115,11 @@ export function createAudio({
   }
   AudioNode.prototype.connect = connect as AudioNode['connect']
 
-  const syncOrbits = () => {
+  // `at` is the audio time of a quantized change, which is still to come
+  const syncOrbits = (at?: number) => {
     refreshGates()
     const s = M.live
-    const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP
+    const tc = s.soloed.size > 0 && at === undefined ? SOLO_RAMP : RAMP
     gates.forEach((e, node) => {
       const live = ctrl?.nodes?.[e.orbit]
       if (!live || (live.summingNode !== node && live.reverbNode !== node && live.delayNode !== node)) {
@@ -129,12 +134,15 @@ export function createAudio({
       const silent = [...keys].every((k) => isMuted(k, s))
       const g = silent ? 0 : 1
       if (e.g !== g) {
-        e.gate.gain.setTargetAtTime(g, ctrl!.audioContext.currentTime, tc)
+        const now = ctrl!.audioContext.currentTime
+        e.gate.gain.cancelScheduledValues(now) // a quantized change that isn't heard yet
+        e.gate.gain.setTargetAtTime(g, Math.max(now, at ?? 0), tc)
         e.g = g
       }
     })
   }
   const timer = setInterval(syncOrbits, 15)
+  quantize.onLand((time) => syncOrbits(time - LEAD))
   mutes.onChange(syncOrbits) // a momentary hold applies at once, not on the next tick
   rt.onCleanup(() => {
     clearInterval(timer)

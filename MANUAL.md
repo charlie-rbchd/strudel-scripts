@@ -80,6 +80,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | 0 | Clear all mutes. With Shift, clear all solos. |
 | . | Mute everything |
 | Q, then 1-9 | Recall scene. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. |
+| T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
 | K, then 1-9 | Select a knob |
 | \[ and \] | Previous and next knob |
@@ -89,6 +90,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | S | Save into the active scene |
 | G | Cycle the fill grid |
 | Z | Undo the last scene clear |
+| B | Cycle quantize: off, 1, 2, 4 or 8 cycles |
 | I, P, M | Immediate, prepared, momentary mode |
 | Tab | Cycle the mode |
 | Esc | Cancel queued changes |
@@ -103,6 +105,17 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 - **Momentary.** A track is muted or soloed only while its key is down. The first key of a chord decides the direction: if it is audible the chord mutes, if it is muted the chord opens. In this mode Alt+. is a momentary mute-all.
 
 The mode is saved and restored across page reloads.
+
+### Quantize
+
+With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, quantize decides when they land.
+
+- **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
+- **Prepared.** Releasing Alt lets the queue wait for the boundary. Adding to the queue while it waits holds it until Alt is released again.
+- **Momentary.** Not affected.
+- **What waits.** Mutes, solos, scene recall, revert and restore, including the knob values they bring. Saving waits only when changes are queued, and then saves what they lead to. Turning a knob, storing a scene and the console API apply at once, and fills have their own grid.
+- **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
+- **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
 
 ## 6. Scenes
 
@@ -146,7 +159,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, the fill grid, and the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, quantize, the fill grid, and the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
@@ -176,7 +189,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareSave`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
-| Modes | `setMode(mode)`, `cycleMode` |
+| Modes | `setMode(mode)`, `cycleMode`, `setQuantize(cycles)` (0 = off), `cycleQuantize` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
 | Overlay | `toggleOverlay` |
 | Live input | `liveInput.start`, `.stop`, `.toggle`, `.status`, `.devices` |
@@ -195,11 +208,11 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none), and `#strudel-theme-overrides` in the head |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, and a 100 ms wait after each evaluation starts |
-| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, fill grid, one-shot length, overlay hidden, live input on or off) |
+| Timers | A 15 ms gate sync, a 15 ms check for quantized changes that land, and a 100 ms wait after each evaluation starts |
+| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, quantize, fill grid, one-shot length, overlay hidden, live input on or off) |
 
-For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
+For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
 ## 14. Architecture
 
@@ -211,6 +224,7 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 | `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
 | `createPrefs` | Settings saved across page reloads |
 | `createEvaluation` | The `p` hook, and the start, settled and failed events of an evaluation |
+| `createQuantize` | When queued changes land, and which mix each event gets |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, staged changes, save, revert, restore |
 | `createScenes` | Banks, slots, persistence, clear and undo |
@@ -240,7 +254,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 ## 15. Limits and troubleshooting
 
-- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first.
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first.
 - **Held notes and knobs.** Parameters are sampled per event, so a knob reaches a sustained note at its next event.
 - **Shared orbits.** A muted track on an orbit shared with an unmuted one stays audible. Give it its own orbit.
 - **Explicit orbits at 20 or above** can collide with the automatic ones.

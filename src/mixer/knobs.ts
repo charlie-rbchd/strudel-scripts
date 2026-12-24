@@ -1,9 +1,20 @@
 import type { State } from './state'
 import type { KnobSpec, Mixer } from './types'
 import type { Evaluation } from './evaluation'
+import type { Quantize } from './quantize'
 
 // Knobs: knob(), knobLink(), dial math, grouping, selection
-export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; evaluation: Evaluation }) {
+export function createKnobs({
+  M,
+  mixer,
+  evaluation,
+  quantize,
+}: {
+  M: State
+  mixer: Mixer
+  evaluation: Evaluation
+  quantize: Quantize
+}) {
   // dial position (0..1) <-> value, per curve
   const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
   const posIn = ({ min, max, curve }: KnobSpec, v: number) => {
@@ -52,7 +63,7 @@ export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
   let seen = new Set<string>()
   const drop = (n: string) => {
     delete M.knobs[n]
-    for (const s of [M.live, M.saved]) delete s.params[n]
+    for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[n]
   }
   evaluation.onStart(() => {
     seen = new Set()
@@ -85,7 +96,7 @@ export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
     }
     seen.add(name)
     M.knobs[name] = { def: defaultValue, min, max, curve }
-    return signal(() => M.live.params[name] ?? defaultValue)
+    return signal((time, controls) => quantize.mixAt(time, controls).params[name] ?? defaultValue)
   }
 
   globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
@@ -97,10 +108,10 @@ export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
     const spec = { min, max, curve }
     const n = M.links.filter((l) => l.leader === leader).length + 1
     M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
-    return signal(() => {
+    return signal((time, controls) => {
       const lead = M.knobs[leader]
       if (!lead) return min
-      return valIn(spec, posIn(lead, M.live.params[leader] ?? lead.def))
+      return valIn(spec, posIn(lead, quantize.mixAt(time, controls).params[leader] ?? lead.def))
     })
   }
 

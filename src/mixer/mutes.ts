@@ -77,23 +77,29 @@ export function createMutes({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
   }
   const releaseAll = () => [...holds.keys()].forEach(release)
 
+  // these apply now, and to what is queued as well, so that landing doesn't undo them
+  const apply = (fn: (s: MuteState) => void) => [M.live, M.staged].forEach((s) => s && fn(s))
   const edit = (kind: 'muted' | 'soloed', x: TrackRef, on?: boolean) => {
     const k = resolve(x)
-    if (k) flip(M.live[kind], k, on)
+    if (!k) return
+    const target = on ?? !M.live[kind].has(k)
+    apply((s) => flip(s[kind], k, target))
   }
   Object.assign(mixer, {
     mute: (x) => edit('muted', x, true),
     unmute: (x) => edit('muted', x, false),
     toggleMute: (x) => edit('muted', x),
     muteAll() {
-      M.live.soloed.clear()
-      M.tracks.forEach((k) => M.live.muted.add(k))
+      apply((s) => {
+        s.soloed.clear()
+        M.tracks.forEach((k) => s.muted.add(k))
+      })
     },
-    unmuteAll: () => M.live.muted.clear(),
+    unmuteAll: () => apply((s) => s.muted.clear()),
     solo: (x) => edit('soloed', x, true),
     unsolo: (x) => edit('soloed', x, false),
     toggleSolo: (x) => edit('soloed', x),
-    unsoloAll: () => M.live.soloed.clear(),
+    unsoloAll: () => apply((s) => s.soloed.clear()),
   } satisfies Partial<Mixer>)
 
   return {
