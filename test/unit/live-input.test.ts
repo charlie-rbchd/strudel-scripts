@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { install, useMixer, wait } from './helpers'
+import { install, state, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -17,7 +17,21 @@ beforeEach(() => {
 })
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'mediaDevices')
+  Reflect.deleteProperty(navigator, 'permissions')
 })
+
+const setPermission = (state: PermissionState) =>
+  Object.defineProperty(navigator, 'permissions', {
+    configurable: true,
+    value: { query: async () => ({ state }) },
+  })
+// load the page again: only what is in storage is left
+const reload = async () => {
+  __mixerCleanup!()
+  for (const name of ['__mixerCleanup', '__mixerState', '__mixerLive']) Reflect.deleteProperty(globalThis, name)
+  install()
+  await vi.advanceTimersByTimeAsync(0)
+}
 
 // play a note of s("liveinput"), the way superdough does
 const playNote = (time: number, onended?: () => void) => {
@@ -64,6 +78,48 @@ describe('the microphone', () => {
     expect(streams[0].active).toBe(true)
     __mixerCleanup!()
     expect(streams[0].active).toBe(false)
+  })
+})
+
+describe('on or off', () => {
+  beforeEach(() => setPermission('granted'))
+
+  it('is off until you turn it on, even with permission', async () => {
+    await reload()
+    expect(getUserMedia).not.toHaveBeenCalled()
+  })
+
+  it('is remembered when the page is loaded again', async () => {
+    await mixer.liveInput.start()
+    await reload()
+    expect(mixer.liveInput.status().running).toBe(true)
+    mixer.liveInput.stop()
+    await reload()
+    expect(mixer.liveInput.status().running).toBe(false)
+  })
+
+  it('never prompts by itself, even when it was left on', async () => {
+    await mixer.liveInput.start()
+    setPermission('prompt')
+    await reload()
+    expect(getUserMedia).toHaveBeenCalledOnce() // only the first start
+  })
+
+  it('stays off when the prebake is evaluated again', async () => {
+    await mixer.liveInput.start()
+    mixer.liveInput.toggle()
+    install()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(mixer.liveInput.status().running).toBe(false)
+  })
+
+  it('stays on when the page closes, and off when the microphone was refused', async () => {
+    getUserMedia.mockRejectedValueOnce(new Error('refused'))
+    await expect(mixer.liveInput.start()).rejects.toThrow('refused')
+    expect(state().mic).toBe(false)
+    await mixer.liveInput.start()
+    __mixerCleanup!()
+    expect(state().mic).toBe(true)
   })
 })
 

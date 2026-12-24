@@ -57,6 +57,12 @@ export function evaluate(code: () => void) {
   startEvaluation(code)
   wait(SETTLE)
 }
+// code with an error in it: what comes before the error has run
+export function evaluateWithError(code: () => void) {
+  g.strudelMirror = { repl: { state: { pending: false, evalError: new Error('typo') } } }
+  evaluate(code)
+  delete g.strudelMirror
+}
 // one track per name, each playing a single note
 export const tracks =
   (...names: string[]) =>

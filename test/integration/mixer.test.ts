@@ -120,6 +120,23 @@ test('dragging a knob changes the sound', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+for (const [error, breakIt] of [
+  ['a syntax error', (code: string) => code + '\nc: note('],
+  ['an error halfway', (code: string) => code.replace('\n', '\nnope()\n')],
+] as const)
+  test(`${error} leaves the knobs and tracks alone`, async ({ strudel }) => {
+    const code = ['a', 'b'].map((n) => drone(n, `.gain(knob('${n}.gain', 0.5, 0, 1))`)).join('\n')
+    await strudel.evaluate(code)
+    await strudel.mixer((m) => m.set('b.gain', 0.8))
+    await strudel.evaluate(breakIt(code))
+    await expect(strudel.overlay().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
+    await strudel.expectAudible('b') // the previous code still plays
+    await strudel.alt('Digit2')
+    await strudel.expectSilent('b')
+    await strudel.evaluate(code)
+    await expect(strudel.overlay().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
+  })
+
 test('the last row of tracks is completed, and lines up', async ({ strudel }) => {
   await strudel.evaluate(drones(...Array.from({ length: 10 }, (_, i) => 't' + (i + 1))))
   await expect(strudel.cells()).toHaveCount(18)

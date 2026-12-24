@@ -1,11 +1,11 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createKnobs } from '../../src/mixer/knobs'
-import { evaluate, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
+import { evaluate, evaluateWithError, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
 const read = (pattern: any) => pattern.queryArc(0, 1)[0].value
-const evaluation = { onStart: () => 0, onSettled: () => 0, hookP: () => {} }
+const evaluation = { onStart: () => 0, onSettled: () => 0, onFailed: () => 0, hookP: () => {} }
 const knobs = () => createKnobs({ M: state(), mixer: { ...mixer }, evaluation })
 
 describe('knob', () => {
@@ -44,6 +44,57 @@ describe('knob', () => {
     evaluate(tracks('a'))
     expect(state().knobs).toEqual({})
     expect(state().live.params).toEqual({})
+  })
+})
+
+describe('code with an error', () => {
+  const declare = () => {
+    knob('x', 1, 0, 10)
+    knob('y', 1)
+    knobLink('x', 100, 200)
+    tracks('a', 'b')()
+  }
+
+  it('keeps the knobs, their values, and the tracks', () => {
+    evaluate(declare)
+    mixer.set('x', 2)
+    mixer.set('y', 0.5)
+    const before = JSON.stringify([state().knobs, state().links, state().tracks])
+    evaluateWithError(() => {}) // a syntax error: nothing has run
+    evaluateWithError(() => {
+      knob('x', 1, 0, 3)
+      knob('new', 1)
+      tracks('a', 'c')()
+    })
+    expect(JSON.stringify([state().knobs, state().links, state().tracks])).toBe(before)
+    expect(state().live.params).toEqual({ x: 2, y: 0.5 })
+  })
+
+  it('still forgets what is gone once the error is fixed', () => {
+    evaluate(declare)
+    mixer.set('y', 0.5)
+    evaluateWithError(() => {})
+    evaluate(() => {
+      knob('x', 1)
+      tracks('a')()
+    })
+    expect(Object.keys(state().knobs)).toEqual(['x'])
+    expect(state().live.params).toEqual({})
+    expect(state().tracks).toEqual(['a'])
+  })
+
+  it('is not mistaken for slow code', () => {
+    evaluate(declare)
+    mixer.set('y', 0.5)
+    const repl: { pending: boolean; evalError?: Error } = { pending: true, evalError: new Error('the one before') }
+    globalThis.strudelMirror = { repl: { state: repl } }
+    evaluate(() => void knob('x', 1))
+    wait(1000)
+    expect(state().live.params).toEqual({ y: 0.5 }) // y may still be declared
+    Object.assign(repl, { pending: false, evalError: undefined })
+    wait(100)
+    delete (globalThis as any).strudelMirror
+    expect(Object.keys(state().knobs)).toEqual(['x'])
   })
 })
 

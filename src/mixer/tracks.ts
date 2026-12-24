@@ -29,6 +29,9 @@ export function createTracks({
     anon = 0
     M.tracks.length = 0
   })
+  let playing = [...M.tracks] // the tracks of the last evaluation that worked
+  evaluation.onSettled(() => (playing = [...M.tracks]))
+  evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing))
 
   Object.defineProperty(mixer, 'tracks', { get: () => M.tracks, enumerable: true, configurable: true })
 

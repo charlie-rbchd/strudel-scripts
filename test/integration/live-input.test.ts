@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { expect, test as base } from './strudel'
+import { expect, type Strudel, test as base } from './strudel'
 
 // one second of a 440 Hz sine: the browser plays it in a loop as its microphone
 function sineWav() {
@@ -70,8 +70,21 @@ const LIVE = 'a: s("liveinput").clip(1)'
 test.describe('with permission for the microphone', () => {
   test.use({ permissions: ['microphone'] })
 
-  test.beforeEach(async ({ strudel }) => {
-    await expect.poll(() => strudel.mixer((m) => m.liveInput.status().running)).toBe(true) // starts by itself
+  const running = (strudel: Strudel) => strudel.mixer((m) => m.liveInput.status().running)
+
+  test.beforeEach(({ strudel }) => strudel.mixer((m) => m.liveInput.start()))
+
+  test('remembers whether you left it on or off', async ({ strudel }) => {
+    await strudel.reload()
+    await expect.poll(() => running(strudel)).toBe(true) // starts by itself
+    await strudel.alt('KeyL')
+    expect(await running(strudel)).toBe(false)
+    await strudel.evaluatePrebake()
+    await strudel.page.waitForTimeout(300) // time to start it, if it wanted to
+    expect(await running(strudel)).toBe(false)
+    await strudel.reload()
+    await strudel.page.waitForTimeout(300)
+    expect(await running(strudel)).toBe(false)
   })
 
   test('plays the microphone until it is stopped', async ({ strudel }) => {

@@ -58,11 +58,21 @@ export function createKnobs({ M, mixer, evaluation }: { M: State; mixer: Mixer; 
     seen = new Set()
     M.links.length = 0
   })
-  evaluation.onSettled(() =>
+  const keep = (names: Set<string>) =>
     Object.keys(M.knobs)
-      .filter((n) => !seen.has(n))
-      .forEach(drop),
-  )
+      .filter((n) => !names.has(n))
+      .forEach(drop)
+  const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] })
+  let playing = declared() // by the last evaluation that worked
+  evaluation.onSettled(() => {
+    keep(seen)
+    playing = declared()
+  })
+  evaluation.onFailed(() => {
+    keep(new Set(Object.keys(playing.knobs)))
+    Object.assign(M.knobs, playing.knobs) // the code may have changed a range before its error
+    M.links.splice(0, Infinity, ...playing.links)
+  })
 
   globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = 'lin') => {
     if (curve !== 'lin' && curve !== 'log') {

@@ -60,6 +60,7 @@ export function createDiagnostics({
       'Pattern/signal/stack':
         typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
       getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
+      strudelMirror: !!globalThis.strudelMirror?.repl?.state,
       '.code-container': !!document.querySelector('.code-container'),
       activePattern: !!sessionStorage.getItem('activePattern'),
       userPatterns: !!localStorage.getItem('strudel-settingsuserPatterns'),

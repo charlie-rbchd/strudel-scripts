@@ -104,6 +104,7 @@
       fillSteps: 16,
       shotLen: 1,
       hidden: false,
+      mic: false,
       prefsLoaded: false
     });
     const M = globalThis.__mixerState ??= defaults();
@@ -122,8 +123,8 @@
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const save = () => {
-      const { mode, fillQuant, fillSteps, shotLen, hidden } = M;
-      const stored = { mode, fillQuant, fillSteps, shotLen, hidden };
+      const { mode, fillQuant, fillSteps, shotLen, hidden, mic } = M;
+      const stored = { mode, fillQuant, fillSteps, shotLen, hidden, mic };
       try {
         localStorage.setItem(PREFS_KEY, JSON.stringify(stored));
       } catch (e) {
@@ -139,6 +140,7 @@
         if (p.fillSteps) M.fillSteps = p.fillSteps;
         if (p.shotLen) M.shotLen = p.shotLen;
         if (typeof p.hidden === "boolean") M.hidden = p.hidden;
+        if (typeof p.mic === "boolean") M.mic = p.mic;
       } catch (e) {
       }
     }
@@ -150,6 +152,7 @@
     const SETTLE_MS = 100;
     const startFns = [];
     const settleFns = [];
+    const failFns = [];
     let timer;
     const run = (fns) => fns.forEach((fn) => {
       try {
@@ -161,12 +164,21 @@
     const begin = () => {
       run(startFns);
       clearTimeout(timer);
-      timer = setTimeout(() => run(settleFns), SETTLE_MS);
+      timer = setTimeout(settle, SETTLE_MS);
+    };
+    const settle = () => {
+      const repl = globalThis.strudelMirror?.repl?.state;
+      if (repl?.pending) {
+        timer = setTimeout(settle, SETTLE_MS);
+        return;
+      }
+      run(repl?.evalError ? failFns : settleFns);
     };
     rt.onCleanup(() => clearTimeout(timer));
     return {
       onStart: (fn) => startFns.push(fn),
       onSettled: (fn) => settleFns.push(fn),
+      onFailed: (fn) => failFns.push(fn),
       // the repl assigns Pattern.prototype.p at the start of each evaluation: wrap whatever it assigns
       hookP(wrap) {
         let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
@@ -524,9 +536,18 @@
       seen = /* @__PURE__ */ new Set();
       M.links.length = 0;
     });
-    evaluation.onSettled(
-      () => Object.keys(M.knobs).filter((n) => !seen.has(n)).forEach(drop)
-    );
+    const keep = (names) => Object.keys(M.knobs).filter((n) => !names.has(n)).forEach(drop);
+    const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
+    let playing = declared();
+    evaluation.onSettled(() => {
+      keep(seen);
+      playing = declared();
+    });
+    evaluation.onFailed(() => {
+      keep(new Set(Object.keys(playing.knobs)));
+      Object.assign(M.knobs, playing.knobs);
+      M.links.splice(0, Infinity, ...playing.links);
+    });
     globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
       if (curve !== "lin" && curve !== "log") {
         console.warn("knob " + name + ': unknown curve "' + curve + '", using linear');
@@ -862,7 +883,13 @@
   }
 
   // src/mixer/live-input.ts
-  function createLiveInput({ rt, mixer, audio }) {
+  function createLiveInput({
+    rt,
+    M,
+    mixer,
+    prefs,
+    audio
+  }) {
     const FADE = 5e-3;
     const L = globalThis.__mixerLive ??= { stream: null, source: null, gain: null };
     let starting = null;
@@ -954,22 +981,31 @@
       });
       return starting;
     };
+    const remember = (on) => {
+      M.mic = on;
+      prefs.save();
+    };
+    const turnOn = (deviceId) => start(deviceId).then(() => remember(true));
+    const turnOff = () => {
+      release();
+      remember(false);
+    };
     if (typeof globalThis.registerSound === "function") {
       globalThis.registerSound("liveinput", trigger, { type: "synth", prebake: true });
     } else {
       console.warn("live input: registerSound is unavailable");
     }
     mixer.liveInput = {
-      start,
-      stop: release,
-      toggle: () => running() ? release() : start().catch((err) => console.warn("live input:", err)),
+      start: turnOn,
+      stop: turnOff,
+      toggle: () => running() ? turnOff() : turnOn().catch((err) => console.warn("live input:", err)),
       status: () => ({ running: running(), starting: !!starting }),
       devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label }))
     };
     rt.onCleanup(() => {
       if (!rt.reinstalling) release();
     });
-    navigator.permissions?.query({ name: "microphone" }).then((p) => p.state === "granted" ? start() : void 0).catch(() => {
+    navigator.permissions?.query({ name: "microphone" }).then((p) => M.mic && p.state === "granted" ? start() : void 0).catch(() => {
     });
   }
 
@@ -989,6 +1025,9 @@
       anon = 0;
       M.tracks.length = 0;
     });
+    let playing = [...M.tracks];
+    evaluation.onSettled(() => playing = [...M.tracks]);
+    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
     const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value;
@@ -1800,6 +1839,7 @@
       const ok = {
         "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
         getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",
+        strudelMirror: !!globalThis.strudelMirror?.repl?.state,
         ".code-container": !!document.querySelector(".code-container"),
         activePattern: !!sessionStorage.getItem("activePattern"),
         userPatterns: !!localStorage.getItem("strudel-settingsuserPatterns")
@@ -1825,7 +1865,7 @@
     const knobs = createKnobs({ M, mixer, evaluation });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const audio = createAudio({ rt, M, mutes, evaluation });
-    createLiveInput({ rt, mixer, audio });
+    createLiveInput({ rt, M, mixer, prefs, audio });
     createTracks({ M, mixer, mutes, audio, fills, evaluation });
     const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });

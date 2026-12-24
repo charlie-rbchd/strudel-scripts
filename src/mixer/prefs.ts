@@ -1,13 +1,13 @@
 import type { State } from './state'
 
-type Stored = Pick<State, 'mode' | 'fillQuant' | 'fillSteps' | 'shotLen' | 'hidden'>
+type Stored = Pick<State, 'mode' | 'fillQuant' | 'fillSteps' | 'shotLen' | 'hidden' | 'mic'>
 
 // Prefs: settings that survive a page reload
 export function createPrefs(M: State) {
   const PREFS_KEY = 'mixer-prefs'
   const save = () => {
-    const { mode, fillQuant, fillSteps, shotLen, hidden } = M
-    const stored: Stored = { mode, fillQuant, fillSteps, shotLen, hidden }
+    const { mode, fillQuant, fillSteps, shotLen, hidden, mic } = M
+    const stored: Stored = { mode, fillQuant, fillSteps, shotLen, hidden, mic }
     try {
       localStorage.setItem(PREFS_KEY, JSON.stringify(stored))
     } catch (e) {}
@@ -23,6 +23,7 @@ export function createPrefs(M: State) {
       if (p.fillSteps) M.fillSteps = p.fillSteps
       if (p.shotLen) M.shotLen = p.shotLen
       if (typeof p.hidden === 'boolean') M.hidden = p.hidden
+      if (typeof p.mic === 'boolean') M.mic = p.mic
     } catch (e) {}
   }
   return { save }

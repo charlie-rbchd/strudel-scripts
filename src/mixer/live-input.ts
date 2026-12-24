@@ -1,5 +1,7 @@
 import type { FeatureContext } from '../feature'
+import type { State } from './state'
 import type { Mixer } from './types'
+import type { Prefs } from './prefs'
 import type { Gating } from './audio'
 
 // the microphone, shared by every note
@@ -19,7 +21,19 @@ interface Voice {
 }
 
 // Live input: s("liveinput") plays the microphone / line input as a sound
-export function createLiveInput({ rt, mixer, audio }: { rt: FeatureContext; mixer: Mixer; audio: Gating }) {
+export function createLiveInput({
+  rt,
+  M,
+  mixer,
+  prefs,
+  audio,
+}: {
+  rt: FeatureContext
+  M: State
+  mixer: Mixer
+  prefs: Prefs
+  audio: Gating
+}) {
   const FADE = 0.005 // seconds: attack, release, and the cut when a new note takes over
   // the stream outlives a prebake re-evaluation, so re-running it doesn't re-open the microphone
   const L = (globalThis.__mixerLive ??= { stream: null, source: null, gain: null })
@@ -120,6 +134,17 @@ export function createLiveInput({ rt, mixer, audio }: { rt: FeatureContext; mixe
     return starting
   }
 
+  // turning it on or off is remembered, also across page reloads
+  const remember = (on: boolean) => {
+    M.mic = on
+    prefs.save()
+  }
+  const turnOn = (deviceId?: string) => start(deviceId).then(() => remember(true))
+  const turnOff = () => {
+    release()
+    remember(false)
+  }
+
   if (typeof globalThis.registerSound === 'function') {
     globalThis.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
   } else {
@@ -127,9 +152,9 @@ export function createLiveInput({ rt, mixer, audio }: { rt: FeatureContext; mixe
   }
 
   mixer.liveInput = {
-    start,
-    stop: release,
-    toggle: () => (running() ? release() : start().catch((err) => console.warn('live input:', err))),
+    start: turnOn,
+    stop: turnOff,
+    toggle: () => (running() ? turnOff() : turnOn().catch((err) => console.warn('live input:', err))),
     status: () => ({ running: running(), starting: !!starting }),
     devices: async () =>
       (await navigator.mediaDevices.enumerateDevices())
@@ -142,9 +167,9 @@ export function createLiveInput({ rt, mixer, audio }: { rt: FeatureContext; mixe
     if (!rt.reinstalling) release()
   })
 
-  // never prompt for the microphone on page load: start by itself only if permission was granted before
+  // start by itself only if it was left on, and never prompt for the microphone on page load
   navigator.permissions
     ?.query({ name: 'microphone' })
-    .then((p) => (p.state === 'granted' ? start() : undefined))
+    .then((p) => (M.mic && p.state === 'granted' ? start() : undefined))
     .catch(() => {})
 }

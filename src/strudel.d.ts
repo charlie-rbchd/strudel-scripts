@@ -65,6 +65,7 @@ declare function setGainCurve(fn: (gain: number) => number): void
 
 // these may be missing, depending on the Strudel version
 declare var getSuperdoughAudioController: (() => Strudel.AudioController | undefined) | undefined
+declare var strudelMirror: { repl?: { state?: { pending: boolean; evalError?: unknown } } } | undefined // the editor
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds

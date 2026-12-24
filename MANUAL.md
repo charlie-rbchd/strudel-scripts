@@ -41,6 +41,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 
 - **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
 - **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
+- **Errors.** When your code has an error, the previous code keeps playing, and its tracks and knob values stay as they were.
 - **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
 - **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. A separate orbit means a separate reverb and delay. Tracks that share an orbit are silenced only when all of them are muted.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
@@ -133,7 +134,7 @@ Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillA
 - **Dial.** Drag up or down. Hold Shift for fine control. Double-click snaps to the saved value. A grey needle marks the saved value, and an amber ring with `was X` marks a difference from it.
 - **Curves.** `'lin'` or `'log'`. Position-based steps (keyboard and drag) follow the curve.
 - **Selection.** Click a dial, use \[ \], or Alt+K then a digit. Numbers 1-9 are shown on the dials in display order.
-- **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default.
+- **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default. Code with an error removes nothing.
 - **Revert and scenes** include knob values. Dragging a knob during a queued revert wins for that knob.
 - **Limit.** A knob is read when an event is scheduled, so a held note keeps the value it started with and a change is heard at the next event.
 
@@ -153,7 +154,7 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 
 `s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one (mono).
 
-- **Start.** Alt+L, or `mixer.liveInput.toggle()`. It starts by itself only if microphone permission was already granted.
+- **Start.** Alt+L, or `mixer.liveInput.toggle()`. The mixer remembers whether you left it on or off, also after a page reload. If you left it on, it starts by itself, unless the browser would have to ask for the microphone again.
 - **API.** `mixer.liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.status()` and `.devices()` (a list of `{ id, label }`).
 - **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
 - **Indicator.** `● mic` shows on the mode line while it is running.
@@ -195,8 +196,8 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none), and `#strudel-theme-overrides` in the head |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, and a 100 ms wait after each evaluation starts |
-| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, fill grid, one-shot length, overlay hidden) |
+| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, fill grid, one-shot length, overlay hidden, live input on or off) |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -209,7 +210,7 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 | `createMixes` | The mute, solo and params data type, and its snapshots |
 | `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
 | `createPrefs` | Settings saved across page reloads |
-| `createEvaluation` | The `p` hook, and the start and settled events of an evaluation |
+| `createEvaluation` | The `p` hook, and the start, settled and failed events of an evaluation |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, staged changes, save, revert, restore |
 | `createScenes` | Banks, slots, persistence, clear and undo |
@@ -239,7 +240,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 ## 15. Limits and troubleshooting
 
-- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first.
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first.
 - **Held notes and knobs.** Parameters are sampled per event, so a knob reaches a sustained note at its next event.
 - **Shared orbits.** A muted track on an orbit shared with an unmuted one stays audible. Give it its own orbit.
 - **Explicit orbits at 20 or above** can collide with the automatic ones.

@@ -33,7 +33,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const knobs = createKnobs({ M, mixer, evaluation })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   const audio = createAudio({ rt, M, mutes, evaluation })
-  createLiveInput({ rt, mixer, audio })
+  createLiveInput({ rt, M, mixer, prefs, audio })
   createTracks({ M, mixer, mutes, audio, fills, evaluation })
   const keyboard = createKeyboard({ rt, M, mixer, mutes, session, knobs, fills })
   createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
