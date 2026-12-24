@@ -41,6 +41,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 
 - **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
 - **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
+- **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
 - **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. A separate orbit means a separate reverb and delay. Tracks that share an orbit are silenced only when all of them are muted.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
 - **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
