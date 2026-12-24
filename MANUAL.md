@@ -198,7 +198,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()` |
 | Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, fill grid, one-shot length, overlay hidden) |
 
-For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The first note on a brand-new orbit is made silent with `gain: 0` until the gates exist.
+For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
 ## 14. Architecture
 

@@ -33,6 +33,25 @@ test('mutes and solos what you hear, from the keyboard', async ({ strudel }) => 
   expect(await strudel.code()).toBe(code) // the editor had focus, but got none of the keys
 })
 
+test('a track can be muted during its very first note', async ({ strudel }) => {
+  await strudel.evaluate(drone('a', '.slow(8)'))
+  await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.mute('a'))
+  await strudel.expectSilent('a')
+})
+
+for (const effect of ['.room(1).size(8)', '.delay(0.8).delaytime(0.3).delayfeedback(0.9)'])
+  test('a muted track keeps the tail of ' + effect, async ({ strudel }) => {
+    // the effect comes in on an orbit that already plays
+    await strudel.evaluate(drone('a'))
+    await strudel.expectAudible('a')
+    await strudel.evaluate(drone('a', effect))
+    await strudel.page.waitForTimeout(2500)
+    await strudel.mixer((m) => m.mute('a'))
+    await strudel.page.waitForTimeout(300) // the dry sound is gone after a few ms
+    expect(await strudel.peak(await strudel.orbitOf('a'), 200)).toBeGreaterThan(SILENT * 10)
+  })
+
 test('a muted track stays silent when it is deleted', async ({ strudel }) => {
   await strudel.evaluate('setcps(2)\n' + drones('a', 'b'))
   await strudel.expectAudible('b')
@@ -116,14 +135,6 @@ test('scenes survive a page reload', async ({ strudel }) => {
 })
 
 // Known bugs. These tests are expected to fail, and Playwright reports it once they no longer do.
-
-// a new orbit gets its gate only after its first note was connected, so that note can't be silenced
-test.fail('a track can be muted during its very first note', async ({ strudel }) => {
-  await strudel.evaluate(drone('a', '.slow(8)'))
-  await strudel.expectAudible('a')
-  await strudel.mixer((m) => m.mute('a'))
-  await strudel.expectSilent('a')
-})
 
 // Strudel's drawing code queries 2 cycles ahead when playback starts, which decides their fills too early
 test.fail('a fill can start in the first cycles', async ({ strudel }) => {

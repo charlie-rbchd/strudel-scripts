@@ -82,6 +82,31 @@ describe('gates', () => {
     expect(voice.outputs[0].outputs).toEqual([summingNode])
   })
 
+  it('are there for the very first note of an orbit', () => {
+    evaluate(tracks('a'))
+    const { summingNode } = (orbitNodes()[20] = { summingNode: newNode() }) // superdough creates the orbit...
+    const voice = newNode()
+    voice.connect(summingNode) // ...and connects the note right away
+    expect(voice.outputs[0]).not.toBe(summingNode)
+    values('a')
+    mixer.mute('a')
+    wait(SYNC)
+    expect(voice.outputs[0].gain.value).toBe(0)
+  })
+
+  it('let the tails of reverb and delay through', () => {
+    evaluate(tracks('a'))
+    play()
+    const orbit = Object.assign(orbitNodes()[20], {
+      reverbNode: newNode(),
+      delayNode: Object.assign(newNode(), { delayGain: newNode() }),
+    })
+    for (const tail of [orbit.reverbNode, orbit.delayNode.delayGain]) {
+      tail.connect(orbit.summingNode)
+      expect(tail.outputs).toEqual([orbit.summingNode])
+    }
+  })
+
   it('silence the first note of a muted track until its gate exists', () => {
     evaluate(tracks('_a'))
     expect(values('a')[0].gain).toBe(0)

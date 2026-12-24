@@ -786,8 +786,9 @@
       note(key, o);
       return v.orbit === void 0 ? { ...v, orbit: o } : v;
     });
+    let ctrl;
     const refreshGates = () => {
-      const ctrl = globalThis.getSuperdoughAudioController?.();
+      ctrl = globalThis.getSuperdoughAudioController?.();
       if (!ctrl) return;
       for (const [o, n] of Object.entries(ctrl.nodes)) {
         for (const [node, dry] of [
@@ -808,15 +809,20 @@
       const os = orbitsOf.get(key);
       return !!os && os.size > 0 && [...os].every(dryReady);
     };
+    const orbitWith = (node) => Object.values(ctrl?.nodes ?? {}).find(
+      (n) => n.summingNode === node || n.reverbNode === node || n.delayNode === node
+    );
+    const isTail = (node, orbit) => node === orbit.reverbNode || !!node && node === orbit.delayNode?.delayGain;
     AudioNode.prototype.connect = function(dest, ...rest) {
+      const orbit = orbitWith(dest);
+      if (orbit && !gates.has(dest)) refreshGates();
       const e = gates.get(dest);
-      if (!e) return nativeConnect.call(this, dest, ...rest);
+      if (!e || orbit && isTail(this, orbit)) return nativeConnect.call(this, dest, ...rest);
       nativeConnect.call(this, e.gate, ...rest);
       return dest;
     };
     const syncOrbits = () => {
       refreshGates();
-      const ctrl = globalThis.getSuperdoughAudioController?.();
       const s = M.live;
       const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP;
       gates.forEach((e, node) => {

@@ -57,8 +57,9 @@ export function createAudio({
       return v.orbit === undefined ? { ...v, orbit: o } : v
     })
 
+  let ctrl: any // superdough's audio controller, as of the last sync
   const refreshGates = () => {
-    const ctrl = globalThis.getSuperdoughAudioController?.()
+    ctrl = globalThis.getSuperdoughAudioController?.()
     if (!ctrl) return
     for (const [o, n] of Object.entries<any>(ctrl.nodes)) {
       for (const [node, dry] of [
@@ -83,17 +84,26 @@ export function createAudio({
     return !!os && os.size > 0 && [...os].every(dryReady)
   }
 
+  // the orbit that has this node as an input, if any
+  const orbitWith = (node) =>
+    Object.values<any>(ctrl?.nodes ?? {}).find(
+      (n) => n.summingNode === node || n.reverbNode === node || n.delayNode === node,
+    )
+  // a reverb or delay on its way out: it skips the dry gate, so tails ring out when a track is muted
+  const isTail = (node, orbit) => node === orbit.reverbNode || (!!node && node === orbit.delayNode?.delayGain)
+
   // reroute note -> orbit node connections through our own gain
   AudioNode.prototype.connect = function (dest, ...rest) {
+    const orbit = orbitWith(dest)
+    if (orbit && !gates.has(dest)) refreshGates() // a new orbit: gate it before its first note gets in
     const e = gates.get(dest)
-    if (!e) return nativeConnect.call(this, dest, ...rest)
+    if (!e || (orbit && isTail(this, orbit))) return nativeConnect.call(this, dest, ...rest)
     nativeConnect.call(this, e.gate, ...rest)
     return dest
   }
 
   const syncOrbits = () => {
     refreshGates()
-    const ctrl = globalThis.getSuperdoughAudioController?.()
     const s = M.live
     const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP
     gates.forEach((e, node) => {
