@@ -849,7 +849,10 @@ function installPerformanceMixer(rt) {
         if (!e.gate) return
         // an orbit is silent only when every track on it is muted
         const keys = users.get(e.orbit)
-        const silent = !!keys && keys.size > 0 && [...keys].every((k) => isMuted(k, s))
+        // no known track (deleted, or re-evaluated and not queried yet): notes may still be ringing,
+        // so the gate stays as it is until a track uses the orbit again
+        if (!keys?.size) return
+        const silent = [...keys].every((k) => isMuted(k, s))
         const g = silent ? 0 : 1
         if (e.g !== g) {
           e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc)
