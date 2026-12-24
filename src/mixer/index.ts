@@ -19,7 +19,6 @@ import { createDiagnostics } from './diagnostics'
 
 // Elektron-style performance mixer.
 // This is the only place that knows how the pieces connect.
-// todo(cha): live knobs change in superdough
 export function installPerformanceMixer(rt: FeatureContext) {
   // Order matters only where a factory needs another's result at creation time.
   // Features reach each other at runtime through `mixer`, so there are no cycles.

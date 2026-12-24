@@ -1,6 +1,6 @@
 # strudel-scripts
 
-A prebake for [Strudel](https://strudel.cc): a performance mixer with mutes, solos, scenes, fills and knobs. See [MANUAL.md](MANUAL.md) for how to use it.
+A prebake for [Strudel](https://strudel.cc): a performance mixer with mutes, solos, scenes, fills and knobs. See [MANUAL.md](MANUAL.md) for how to use it, and [ROADMAP.md](ROADMAP.md) for what may come next.
 
 `prebake.strudel` is the file to import into Strudel (settings, prebake tab). It is generated from the TypeScript in `src/`, so edit the sources and rebuild.
 

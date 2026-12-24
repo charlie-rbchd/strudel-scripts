@@ -4,8 +4,6 @@ import { installFeature } from './feature'
 import { installPerformanceMixer } from './mixer'
 import { installTheme } from './theme'
 
-// todo(cha): realtime auto-tune effect
-
 // sane defaults
 setGainCurve((x) => Math.pow(x, 2))
 
