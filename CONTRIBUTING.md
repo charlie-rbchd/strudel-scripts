@@ -1,0 +1,53 @@
+# Contributing
+
+Needs Node and [pnpm](https://pnpm.io).
+
+| Command                 | What it does                                                                 |
+| ----------------------- | ---------------------------------------------------------------------------- |
+| `pnpm install`          | Install the tools                                                            |
+| `pnpm build`            | Build `dist/` and `prebake.strudel`, and check that Strudel can read them    |
+| `pnpm dev`              | The same, on every change                                                    |
+| `pnpm test`             | Unit tests, in `test/unit/`                                                  |
+| `pnpm test:integration` | Integration tests, in `test/integration/`, against a local Strudel           |
+| `pnpm strudel`          | Serve that local Strudel, at http://localhost:4329                           |
+| `pnpm check`            | Types, lint, formatting, unit tests, and that the built files are up to date |
+| `pnpm format`           | Format the sources                                                           |
+
+Commit `dist/` and `prebake.strudel` together with the sources they were built from.
+
+Any string quotes work in the sources: the build tells Strudel not to read them as mini-notation. Labelled loops (`outer: for ...`) don't work, because Strudel takes every label for a track.
+
+## Integration tests
+
+They load the built prebake in a real browser and measure what each track sounds like. Install the browser once:
+
+```sh
+pnpm exec playwright install chromium
+```
+
+The first run also downloads and builds Strudel into `.strudel/`. The version is pinned in `scripts/strudel.mjs`: to test against a newer Strudel, change the commit there. The tests don't need the internet after that, and only use synths because samples are blocked. The live input tests play a tone through a fake microphone, never your own.
+
+GitHub Actions runs `pnpm check` and the integration tests on every push. When an integration test fails there, the run has a `test-results` download with a trace: open it with `pnpm exec playwright show-trace <trace.zip>`.
+
+## Adding a feature
+
+1. Write a function that sets the feature up, and give it to `installFeature(name, setup)`. Evaluating the prebake again first undoes the previous run, so the setup has to clean up after itself: see `src/feature.ts`, and `src/theme.ts` for a short example.
+2. Install it from a new file in `src/entries/`. The build makes a file of the same name in `dist/`.
+3. Describe it in the README, with its line under Install.
+
+A feature should work on its own, and not change what people didn't ask for. Settings that are a matter of taste belong in your own prebake, like `src/prebake.ts`.
+
+## Releasing a version
+
+People load the files of a version from [jsDelivr](https://www.jsdelivr.com/documentation#id-github), which reads them from the git tag. There is nothing to upload.
+
+1. Change the version in `package.json` and in the lines of the README. A test checks that they match.
+2. Run `pnpm check` and `pnpm test:integration`, commit, and merge to `main`.
+3. On `main`, tag that commit and push the tag:
+
+```sh
+git tag v1.0.0
+git push origin v1.0.0
+```
+
+Never move or reuse a tag: jsDelivr keeps the files of a version forever. Raise the first number when people have to change their code, the second for new features, and the third for fixes.

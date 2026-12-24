@@ -19,13 +19,21 @@ export class Strudel {
     })
   }
 
-  async open() {
+  async open(prebake = PREBAKE) {
     // no internet: Strudel gets empty sample lists, and the tests only use synths
     await this.page.route(
       (url) => url.hostname !== 'localhost',
       (route) => (route.request().url().endsWith('.json') ? route.fulfill({ json: {} }) : route.abort()),
     )
-    await this.page.addInitScript((code) => localStorage.setItem('strudel-settingsprebakeScript', code), PREBAKE)
+    // the files people load by URL are the ones that were just built
+    await this.page.route('https://cdn.jsdelivr.net/gh/*/strudel-scripts@*/dist/*.js', (route) =>
+      route.fulfill({
+        path: 'dist/' + new URL(route.request().url()).pathname.split('/').pop(),
+        contentType: 'application/javascript; charset=utf-8',
+        headers: { 'access-control-allow-origin': '*' },
+      }),
+    )
+    await this.page.addInitScript((code) => localStorage.setItem('strudel-settingsprebakeScript', code), prebake)
     await this.load()
   }
   async reload() {
@@ -108,14 +116,15 @@ export class Strudel {
 export const AUDIBLE = 0.01
 export const SILENT = 0.0001
 
-export const test = base.extend<{ settings: Record<string, string>; strudel: Strudel }>({
+export const test = base.extend<{ settings: Record<string, string>; prebake: string; strudel: Strudel }>({
   settings: [{}, { option: true }], // Strudel settings that differ from the defaults
-  strudel: async ({ page, settings }, use) => {
+  prebake: [PREBAKE, { option: true }],
+  strudel: async ({ page, settings, prebake }, use) => {
     const strudel = new Strudel(page)
     await page.addInitScript((settings) => {
       for (const [name, value] of Object.entries(settings)) localStorage.setItem('strudel-settings' + name, value)
     }, settings)
-    await strudel.open()
+    await strudel.open(prebake)
     await use(strudel)
     expect(strudel.problems).toEqual([])
   },
