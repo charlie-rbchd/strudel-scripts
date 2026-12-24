@@ -45,7 +45,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 - Soft takeover: after a scene recall, a dial does nothing until it passes the knob's current value, so values don't jump.
 - Later: light the pads to show what is muted, queued or active.
 
-**In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the overlay. The mixer needs to listen to the controller itself. The browser asks for permission first, and not every browser supports MIDI.
+**In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the overlay. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 

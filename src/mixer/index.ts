@@ -14,6 +14,7 @@ import { createFills } from './fills'
 import { createAudio } from './audio'
 import { createLiveInput } from './live-input'
 import { createTracks } from './tracks'
+import { createActions } from './actions'
 import { createKeyboard } from './keyboard'
 import { createOverlay } from './ui/overlay'
 import { createDiagnostics } from './diagnostics'
@@ -38,7 +39,8 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   createLiveInput({ rt, M, mixer, prefs, audio })
   createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
-  const keyboard = createKeyboard({ rt, M, mixer, store, mutes, session, knobs, fills, quantize })
+  const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize })
+  const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize })
   createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
   createDiagnostics({ rt, M, audio, mixer })
 }

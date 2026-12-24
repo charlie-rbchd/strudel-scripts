@@ -235,7 +235,8 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 | `createAudio` | Orbits and the gates |
 | `createLiveInput` | The `liveinput` sound |
 | `createTracks` | Turns each block into a gated track |
-| `createKeyboard` | The keymap tables, handlers and hints |
+| `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
+| `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
 | `createTrackGrid` | Track cells, and the empty cells that complete the last row |

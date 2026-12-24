@@ -1,11 +1,8 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mixer } from './types'
-import type { MixStore, MuteState } from './mix-store'
-import type { Mutes } from './mutes'
-import type { Session } from './session'
+import type { Actions } from './actions'
 import type { Knobs } from './knobs'
-import type { Fills } from './fills'
 import type { Quantize } from './quantize'
 
 // one shortcut, or a family of them, as shown in the help panel
@@ -43,42 +40,22 @@ export function createKeyboard({
   rt,
   M,
   mixer,
-  store,
-  mutes,
-  session,
+  actions,
   knobs,
-  fills,
   quantize,
 }: {
   rt: FeatureContext
   M: State
   mixer: Mixer
-  store: MixStore
-  mutes: Mutes
-  session: Session
+  actions: Actions
   knobs: Knobs
-  fills: Fills
   quantize: Quantize
 }) {
-  const { resolve, flip } = mutes
-  const { prepared, queueing, launch } = session
-  const { order: knobOrder, selected: selectedKnob, saved: savedVal } = knobs
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
 
-  // a change applies now, or is queued: until alt is released in prepared mode, until a boundary when quantized
-  const act = (now: () => void, queued: () => void) => {
-    if (!queueing()) return now()
-    queued()
-    if (!prepared()) launch()
-  }
-  const edit = (change: (s: MuteState) => void) =>
-    act(
-      () => store.edit(change),
-      () => store.queue(change),
-    )
   const chord = (b: Binding) => 'alt+' + b.label.toLowerCase()
 
   const clearReset = () => {
@@ -91,21 +68,11 @@ export function createKeyboard({
     } else clearArm = true
   }
 
-  // digits with no arm key held: mute / solo, or a momentary hold
-  const digitDefault = (n: number, e: KeyboardEvent) => {
-    if (M.mode === 'momentary') {
-      const k = resolve(n)
-      return k && mutes.hold(e.code, [k], e.shiftKey ? 'solo' : undefined)
-    }
-    const kind = e.shiftKey ? 'soloed' : 'muted'
-    if (n === 0) return edit((s) => s[kind].clear())
-    const k = resolve(n)
-    if (k) edit((s) => flip(s[kind], k))
-  }
+  const kindOf = (e: KeyboardEvent) => (e.shiftKey ? 'soloed' : 'muted')
   const DIGIT = {
     label: '1-9',
     doc: 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key',
-    run: digitDefault,
+    run: (n: number, e: KeyboardEvent) => (n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)),
   }
 
   // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
@@ -126,11 +93,7 @@ export function createKeyboard({
         }
         if (n === 0) return
         if (e.shiftKey) mixer.storeScene(n)
-        else
-          act(
-            () => mixer.recallScene(n),
-            () => mixer.prepareScene(n),
-          )
+        else actions.recallScene(n)
       },
       keys: { Backspace: clearStep, Delete: clearStep },
       queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),
@@ -144,7 +107,7 @@ export function createKeyboard({
       doc: 'tracks 10-18: +1-9 mutes · +Shift solo · momentary mode: hold the key',
       hint: () => '<b>TRACKS 10-18</b> press 1-9',
       digit(n, e) {
-        if (n > 0) digitDefault(n + 9, e)
+        if (n > 0) actions.track(n + 9, kindOf(e), e.code)
       },
     },
     {
@@ -152,19 +115,16 @@ export function createKeyboard({
       label: 'F',
       doc: 'fill: tap = one-shot, hold = continuous',
       hint: () => '<b>FILL</b> tap = one-shot · hold = continuous',
-      down: () => fills.press(),
-      up: () => fills.release(),
-      reset: () => fills.cancel(),
+      down: actions.fill.press,
+      up: actions.fill.release,
+      reset: actions.fill.cancel,
     },
     {
       code: 'KeyK',
       label: 'K',
       doc: 'knobs: +1-9 select',
       hint: () => '<b>KNOB</b> press 1-9',
-      digit(n) {
-        const name = knobOrder()[n - 1]
-        if (name) M.selected = name
-      },
+      digit: (n) => actions.selectKnob(n),
     },
     { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => '<b>HELP</b>' },
   ]
@@ -175,7 +135,7 @@ export function createKeyboard({
     KeyR: {
       label: 'R',
       doc: 'revert to the active scene · +Shift restore',
-      run: (e) => (e.shiftKey ? act(mixer.restore, mixer.prepareRestore) : act(mixer.revert, mixer.prepareRevert)),
+      run: (e) => (e.shiftKey ? actions.restore() : actions.revert()),
       queued() {
         const s = M.staged
         return s?.params && !s.scene ? (s.restore ? 'restore' : 'revert') : null
@@ -199,25 +159,16 @@ export function createKeyboard({
       },
     },
     Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
-    Escape: { label: 'Esc', doc: 'cancel queued changes', run: store.cancel },
+    Escape: { label: 'Esc', doc: 'cancel queued changes', run: actions.cancel },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
-      run: () => {
-        const k = selectedKnob()
-        if (k) mixer.set(k, savedVal(k))
-      },
+      run: actions.snapKnob,
     },
     Period: {
       label: '.',
       doc: 'mute everything',
-      run: (e) => {
-        if (M.mode === 'momentary') return mutes.hold(e.code, M.tracks, 'mute')
-        edit((s) => {
-          s.soloed.clear()
-          M.tracks.forEach((k) => s.muted.add(k))
-        })
-      },
+      run: (e) => actions.muteAll(e.code),
     },
     KeyB: {
       label: 'B',
@@ -248,7 +199,7 @@ export function createKeyboard({
     doc: 'nudge the selected knob · Ctrl = fine',
     repeat: true,
     run: (e) => {
-      const k = selectedKnob()
+      const k = knobs.selected()
       if (!k) return
       held = e.repeat ? held + 1 : 0
       const accel = 1 + Math.min(held / 8, 5)
@@ -285,15 +236,10 @@ export function createKeyboard({
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
 
-  // what the handlers do besides dispatching bindings: three small lifecycle lists
-  const ON_KEYUP = [(e: KeyboardEvent) => mutes.release(e.code)]
-  const ON_ALT_UP = [mutes.releaseAll, launch]
-  const ON_BLUR = [mutes.releaseAll, () => M.staged?.at === null && store.cancel()] // what waits for a boundary still lands
   const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
 
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
-    quantize.land() // a change the scheduler has passed is no longer waiting
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
       ARMS.forEach((a) => a.reset?.())
@@ -310,19 +256,19 @@ export function createKeyboard({
     shiftNow = e.shiftKey
     const arm = ARMS.find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
-    ON_KEYUP.forEach((fn) => fn(e))
+    actions.release(e.code)
     if (e.key === 'Alt') {
       armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
       down.clear()
       ARMS.forEach((a) => a.reset?.())
-      ON_ALT_UP.forEach((fn) => fn())
+      actions.finish()
     }
   }
   const onBlur = () => {
     down.clear()
     shiftNow = false
     ARMS.forEach((a) => a.reset?.())
-    ON_BLUR.forEach((fn) => fn())
+    actions.abandon()
   }
   const guard = (fn: (e: KeyboardEvent) => void) => (e: KeyboardEvent) => {
     try {

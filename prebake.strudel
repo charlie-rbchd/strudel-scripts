@@ -1197,9 +1197,8 @@
     evaluation.hookP(wrap);
   }
 
-  // src/mixer/keyboard.ts
-  function createKeyboard({
-    rt,
+  // src/mixer/actions.ts
+  function createActions({
     M,
     mixer,
     store,
@@ -1209,22 +1208,83 @@
     fills,
     quantize
   }) {
-    const { resolve, flip } = mutes;
     const { prepared, queueing, launch } = session;
-    const { order: knobOrder, selected: selectedKnob, saved: savedVal } = knobs;
+    const momentary = () => M.mode === "momentary";
+    const change = (now, queue) => {
+      quantize.land();
+      if (!queueing()) return now();
+      queue();
+      if (!prepared()) launch();
+    };
+    const edit = (fn) => change(
+      () => store.edit(fn),
+      () => store.queue(fn)
+    );
+    const goTo = (queue) => change(() => store.now(queue), queue);
+    return {
+      // mute or solo track n, 1 = first
+      track(n, kind, source) {
+        const key = mutes.resolve(n);
+        if (!key) return;
+        if (momentary()) mutes.hold(source, [key], kind === "soloed" ? "solo" : void 0);
+        else edit((s) => mutes.flip(s[kind], key));
+      },
+      clear(kind) {
+        if (!momentary()) edit((s) => s[kind].clear());
+      },
+      muteAll(source) {
+        if (momentary()) mutes.hold(source, M.tracks, "mute");
+        else
+          edit((s) => {
+            s.soloed.clear();
+            M.tracks.forEach((k) => s.muted.add(k));
+          });
+      },
+      recallScene: (n) => goTo(() => store.queueScene(n)),
+      revert: () => goTo(store.queueRevert),
+      restore: () => goTo(store.queueRestore),
+      cancel() {
+        quantize.land();
+        store.cancel();
+      },
+      fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
+      // the nth knob in display order, 1 = first
+      selectKnob(n) {
+        const name = knobs.order()[n - 1];
+        if (name) M.selected = name;
+      },
+      snapKnob() {
+        const name = knobs.selected();
+        if (name) mixer.set(name, knobs.saved(name));
+      },
+      // a key or pad was let go
+      release: mutes.release,
+      // the end of a gesture, such as letting go of alt: prepared changes are complete
+      finish() {
+        mutes.releaseAll();
+        launch();
+      },
+      // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
+      abandon() {
+        mutes.releaseAll();
+        if (M.staged?.at === null) store.cancel();
+      }
+    };
+  }
+
+  // src/mixer/keyboard.ts
+  function createKeyboard({
+    rt,
+    M,
+    mixer,
+    actions,
+    knobs,
+    quantize
+  }) {
     const down = /* @__PURE__ */ new Set();
     let held = 0;
     let shiftNow = false;
     let clearArm = false;
-    const act = (now, queued) => {
-      if (!queueing()) return now();
-      queued();
-      if (!prepared()) launch();
-    };
-    const edit = (change) => act(
-      () => store.edit(change),
-      () => store.queue(change)
-    );
     const chord = (b) => "alt+" + b.label.toLowerCase();
     const clearReset = () => {
       clearArm = false;
@@ -1235,20 +1295,11 @@
         mixer.clearScenes();
       } else clearArm = true;
     };
-    const digitDefault = (n, e) => {
-      if (M.mode === "momentary") {
-        const k2 = resolve(n);
-        return k2 && mutes.hold(e.code, [k2], e.shiftKey ? "solo" : void 0);
-      }
-      const kind = e.shiftKey ? "soloed" : "muted";
-      if (n === 0) return edit((s) => s[kind].clear());
-      const k = resolve(n);
-      if (k) edit((s) => flip(s[kind], k));
-    };
+    const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
     const DIGIT = {
       label: "1-9",
       doc: "mute a track · +Shift solo · 0 clears · momentary mode: hold the key",
-      run: digitDefault
+      run: (n, e) => n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)
     };
     const ARMS = [
       {
@@ -1263,11 +1314,7 @@
           }
           if (n === 0) return;
           if (e.shiftKey) mixer.storeScene(n);
-          else
-            act(
-              () => mixer.recallScene(n),
-              () => mixer.prepareScene(n)
-            );
+          else actions.recallScene(n);
         },
         keys: { Backspace: clearStep, Delete: clearStep },
         queued: () => M.staged?.scene ? "scene " + M.staged.scene : null,
@@ -1282,7 +1329,7 @@
         doc: "tracks 10-18: +1-9 mutes · +Shift solo · momentary mode: hold the key",
         hint: () => "<b>TRACKS 10-18</b> press 1-9",
         digit(n, e) {
-          if (n > 0) digitDefault(n + 9, e);
+          if (n > 0) actions.track(n + 9, kindOf(e), e.code);
         }
       },
       {
@@ -1290,19 +1337,16 @@
         label: "F",
         doc: "fill: tap = one-shot, hold = continuous",
         hint: () => "<b>FILL</b> tap = one-shot · hold = continuous",
-        down: () => fills.press(),
-        up: () => fills.release(),
-        reset: () => fills.cancel()
+        down: actions.fill.press,
+        up: actions.fill.release,
+        reset: actions.fill.cancel
       },
       {
         code: "KeyK",
         label: "K",
         doc: "knobs: +1-9 select",
         hint: () => "<b>KNOB</b> press 1-9",
-        digit(n) {
-          const name = knobOrder()[n - 1];
-          if (name) M.selected = name;
-        }
+        digit: (n) => actions.selectKnob(n)
       },
       { code: "Slash", label: "/", doc: "hold to show this help", hint: () => "<b>HELP</b>" }
     ];
@@ -1311,7 +1355,7 @@
       KeyR: {
         label: "R",
         doc: "revert to the active scene · +Shift restore",
-        run: (e) => e.shiftKey ? act(mixer.restore, mixer.prepareRestore) : act(mixer.revert, mixer.prepareRevert),
+        run: (e) => e.shiftKey ? actions.restore() : actions.revert(),
         queued() {
           const s = M.staged;
           return s?.params && !s.scene ? s.restore ? "restore" : "revert" : null;
@@ -1334,25 +1378,16 @@
         }
       },
       Tab: { label: "Tab", doc: "cycle mode", run: () => mixer.cycleMode() },
-      Escape: { label: "Esc", doc: "cancel queued changes", run: store.cancel },
+      Escape: { label: "Esc", doc: "cancel queued changes", run: actions.cancel },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
-        run: () => {
-          const k = selectedKnob();
-          if (k) mixer.set(k, savedVal(k));
-        }
+        run: actions.snapKnob
       },
       Period: {
         label: ".",
         doc: "mute everything",
-        run: (e) => {
-          if (M.mode === "momentary") return mutes.hold(e.code, M.tracks, "mute");
-          edit((s) => {
-            s.soloed.clear();
-            M.tracks.forEach((k) => s.muted.add(k));
-          });
-        }
+        run: (e) => actions.muteAll(e.code)
       },
       KeyB: {
         label: "B",
@@ -1383,7 +1418,7 @@
       doc: "nudge the selected knob · Ctrl = fine",
       repeat: true,
       run: (e) => {
-        const k = selectedKnob();
+        const k = knobs.selected();
         if (!k) return;
         held = e.repeat ? held + 1 : 0;
         const accel = 1 + Math.min(held / 8, 5);
@@ -1415,13 +1450,9 @@
       const k = KEYS[e.code];
       return k && { fn: () => k.run(e), repeat: k.repeat };
     };
-    const ON_KEYUP = [(e) => mutes.release(e.code)];
-    const ON_ALT_UP = [mutes.releaseAll, launch];
-    const ON_BLUR = [mutes.releaseAll, () => M.staged?.at === null && store.cancel()];
     const MODIFIERS = /* @__PURE__ */ new Set(["Alt", "Shift", "Control", "Meta"]);
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
-      quantize.land();
       if (!e.altKey) {
         down.clear();
         ARMS.forEach((a) => a.reset?.());
@@ -1438,19 +1469,19 @@
       shiftNow = e.shiftKey;
       const arm = ARMS.find((a) => a.code === e.code);
       if (arm && down.delete(e.code)) arm.up?.();
-      ON_KEYUP.forEach((fn) => fn(e));
+      actions.release(e.code);
       if (e.key === "Alt") {
         armedKeys().forEach((a) => a.up?.());
         down.clear();
         ARMS.forEach((a) => a.reset?.());
-        ON_ALT_UP.forEach((fn) => fn());
+        actions.finish();
       }
     };
     const onBlur = () => {
       down.clear();
       shiftNow = false;
       ARMS.forEach((a) => a.reset?.());
-      ON_BLUR.forEach((fn) => fn());
+      actions.abandon();
     };
     const guard = (fn) => (e) => {
       try {
@@ -2014,7 +2045,8 @@
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
     createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
-    const keyboard = createKeyboard({ rt, M, mixer, store, mutes, session, knobs, fills, quantize });
+    const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
+    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });
     createDiagnostics({ rt, M, audio, mixer });
   }

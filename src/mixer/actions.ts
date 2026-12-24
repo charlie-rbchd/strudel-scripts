@@ -1,0 +1,104 @@
+import type { State } from './state'
+import type { MixStore, MuteState } from './mix-store'
+import type { Mutes } from './mutes'
+import type { Session } from './session'
+import type { Knobs } from './knobs'
+import type { Mixer } from './types'
+import type { Fills } from './fills'
+import type { Quantize } from './quantize'
+
+// Actions: what a key does, and what a pad would do
+// These follow the mode and launch quantization, so a control only has to say what was pressed.
+// What doesn't depend on those, such as saving, is on `mixer`. `source` identifies the key or
+// pad, so that letting go of it ends what it holds.
+export function createActions({
+  M,
+  mixer,
+  store,
+  mutes,
+  session,
+  knobs,
+  fills,
+  quantize,
+}: {
+  M: State
+  mixer: Mixer
+  store: MixStore
+  mutes: Mutes
+  session: Session
+  knobs: Knobs
+  fills: Fills
+  quantize: Quantize
+}) {
+  const { prepared, queueing, launch } = session
+  const momentary = () => M.mode === 'momentary'
+
+  // a change applies now, or is queued: until the gesture ends in prepared mode, until a boundary when quantized
+  const change = (now: () => void, queue: () => void) => {
+    quantize.land() // a change the scheduler has passed is no longer waiting
+    if (!queueing()) return now()
+    queue()
+    if (!prepared()) launch()
+  }
+  const edit = (fn: (s: MuteState) => void) =>
+    change(
+      () => store.edit(fn),
+      () => store.queue(fn),
+    )
+  const goTo = (queue: () => void) => change(() => store.now(queue), queue)
+
+  return {
+    // mute or solo track n, 1 = first
+    track(n: number, kind: 'muted' | 'soloed', source: string) {
+      const key = mutes.resolve(n)
+      if (!key) return
+      if (momentary()) mutes.hold(source, [key], kind === 'soloed' ? 'solo' : undefined)
+      else edit((s) => mutes.flip(s[kind], key))
+    },
+    clear(kind: 'muted' | 'soloed') {
+      if (!momentary()) edit((s) => s[kind].clear())
+    },
+    muteAll(source: string) {
+      if (momentary()) mutes.hold(source, M.tracks, 'mute')
+      else
+        edit((s) => {
+          s.soloed.clear()
+          M.tracks.forEach((k) => s.muted.add(k))
+        })
+    },
+    recallScene: (n: number) => goTo(() => store.queueScene(n)),
+    revert: () => goTo(store.queueRevert),
+    restore: () => goTo(store.queueRestore),
+    cancel() {
+      quantize.land()
+      store.cancel()
+    },
+
+    fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
+
+    // the nth knob in display order, 1 = first
+    selectKnob(n: number) {
+      const name = knobs.order()[n - 1]
+      if (name) M.selected = name
+    },
+    snapKnob() {
+      const name = knobs.selected()
+      if (name) mixer.set(name, knobs.saved(name))
+    },
+
+    // a key or pad was let go
+    release: mutes.release,
+    // the end of a gesture, such as letting go of alt: prepared changes are complete
+    finish() {
+      mutes.releaseAll()
+      launch()
+    },
+    // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
+    abandon() {
+      mutes.releaseAll()
+      if (M.staged?.at === null) store.cancel()
+    },
+  }
+}
+
+export type Actions = ReturnType<typeof createActions>
