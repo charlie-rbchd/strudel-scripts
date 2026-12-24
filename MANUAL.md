@@ -13,7 +13,7 @@ The prebake installs four features. Each runs through `installFeature(name, setu
 | Vim system clipboard | Vim yanks go to the system clipboard, and a focus event syncs it back |
 | Theme overrides | Cursor and active-line styling |
 
-Two habits of the whole script: strings are single-quoted (Strudel’s transpiler rewrites double-quoted and backtick strings as mini-notation), and every feature cleans up after itself on re-evaluation.
+Every feature cleans up after itself on re-evaluation. The script is written in TypeScript under `src/` and bundled into `prebake.strudel` (see section 14 and the README).
 
 ## 2. Quick start
 
@@ -202,7 +202,7 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 
 ## 14. Architecture
 
-The mixer is one function made of factories, wired together at the bottom of the file:
+`src/main.ts` installs the features. The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, and the parts of Strudel the script uses are declared in `src/strudel.d.ts`.
 
 | Factory | Owns |
 | --- | --- |

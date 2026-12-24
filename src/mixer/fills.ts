@@ -1,0 +1,191 @@
+import type { FeatureContext } from '../feature'
+import type { State } from './state'
+import type { Mixer } from './types'
+import type { Prefs } from './prefs'
+import type { Evaluation } from './evaluation'
+
+// Fills: .fill() / .fillAdd() / .fillSet(), grid, one-shots
+export function createFills({
+  rt,
+  M,
+  mixer,
+  prefs,
+  evaluation,
+}: {
+  rt: FeatureContext
+  M: State
+  mixer: Mixer
+  prefs: Prefs
+  evaluation: Evaluation
+}) {
+  // shared with patterns evaluated earlier, so their fill filters keep seeing the live key state
+  const KS = (globalThis.__mixerFillKeys ??= { held: false, at: 0, shots: new Map() })
+  KS.held = false // a re-install cancels a fill that was being held
+  const TAP_MS = 200 // shorter than this = a tap (one-shot), longer = a hold
+  const SHOT_TTL_MS = 8000 // an unused one-shot expires, e.g. when playback is stopped
+  const FILL_HISTORY = 64
+
+  const fillSeen = (globalThis.__mixerFillSeen ??= new Set()) // tracks that declare a fill
+  const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
+  let pending = false // .fill() was called since the last .p()
+
+  const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS
+  const fireShot = () => {
+    const t = performance.now()
+    M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }))
+  }
+  // the keyboard reports the fill key: a tap fires a one-shot, a hold fills until release
+  const press = () => {
+    KS.held = true
+    KS.at = performance.now()
+  }
+  const release = () => {
+    if (KS.held && performance.now() - KS.at < TAP_MS) fireShot()
+    KS.held = false
+  }
+  const cancel = () => {
+    KS.held = false
+  }
+
+  // The fill state is decided once per slot, the first time the scheduler queries it,
+  // so a fill always starts and ends on a slot boundary.
+  const fillOn = (key: string, time) => {
+    const steps = M.fillQuant === 'step' ? M.fillSteps : 1
+    const slot = Math.floor(time.valueOf() * steps + 1e-9)
+    const now = performance.now()
+    let st = fillState.get(key)
+    if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
+    st.t = now
+    const known = st.hist.get(slot)
+    if (known !== undefined) return known
+    let want = wantsFill()
+    if (st.last !== null && slot < st.last) return want // older than the history we keep
+    const shot = KS.shots.get(key) // a one-shot starts at the first slot not yet decided
+    if (shot) {
+      if (now - shot.t < SHOT_TTL_MS) {
+        want = true
+        if (--shot.n <= 0) KS.shots.delete(key)
+      } else KS.shots.delete(key)
+    }
+    if (st.last !== null) {
+      // slots skipped since the last query keep the old state, so an out-of-order hap can't jump the gun
+      const prev = st.hist.get(st.last)!
+      for (let s = st.last + 1; s < slot && s < st.last + FILL_HISTORY; s++) st.hist.set(s, prev)
+    }
+    st.hist.set(slot, want)
+    st.last = slot
+    st.hist.forEach((_, s) => {
+      if (s < slot - FILL_HISTORY) st.hist.delete(s)
+    })
+    return want
+  }
+
+  // events carry a hidden marker so the track's gate can keep or drop them
+  const asPattern = (x) => (x && typeof x.queryArc === 'function' ? x : typeof reify === 'function' ? reify(x) : x)
+  const mark = (pat, m: 'main' | 'alt') =>
+    asPattern(pat).withValue((v) => (v && typeof v === 'object' ? { ...v, _fill: m } : v))
+  const strip = (v) => {
+    if (v && typeof v === 'object' && ('_fill' in v || '_fillSet' in v)) {
+      const { _fill, _fillSet, ...rest } = v
+      return rest
+    }
+    return v
+  }
+  const pass = (key: string, h) => {
+    const m = h.value?._fill
+    if (!m) return true
+    fillSeen.add(key)
+    const on = fillOn(key, h.whole?.begin ?? h.part.begin)
+    return m === 'alt' ? on : !on
+  }
+  // while the fill is on for this slot, the locked values replace the event's own
+  const locks = (key: string, h) => {
+    const l = h.value?._fillSet
+    if (!l || typeof l !== 'object') return h
+    if (!fillOn(key, h.whole?.begin ?? h.part.begin)) return h
+    return h.withValue((v) => ({ ...v, ...l }))
+  }
+
+  const defineMethod = (name: string, fn: (this: Pattern, arg: any) => Pattern) => {
+    const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
+    Pattern.prototype[name] = fn
+    rt.onCleanup(() => (prev ? Object.defineProperty(Pattern.prototype, name, prev) : delete Pattern.prototype[name]))
+  }
+  defineMethod('fill', function (this: Pattern, alt) {
+    pending = true
+    return stack(mark(this, 'main'), mark(alt, 'alt'))
+  })
+  defineMethod('fillAdd', function (this: Pattern, extra) {
+    pending = true
+    return stack(this, mark(extra, 'alt'))
+  })
+  defineMethod('fillSet', function (this: Pattern, l) {
+    pending = true // the track declares a fill, so the badge and one-shots work
+    return this.set(asPattern(l).withValue((v) => ({ _fillSet: v })))
+  })
+
+  const label = (k: string) => {
+    if (!fillSeen.has(k)) return '&nbsp;'
+    const st = fillState.get(k)
+    const on = !!st && st.last !== null && performance.now() - st.t < 1000 && !!st.hist.get(st.last)
+    const want = wantsFill() || KS.shots.has(k)
+    if (want && on) return '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>'
+    if (want) return '<span style="color:#e0b030">… fill</span>'
+    if (on) return '<span style="color:#e0b030">FILL …</span>'
+    return '<span style="opacity:.6">fill</span>'
+  }
+
+  evaluation.onStart(() => {
+    fillSeen.clear() // rebuilt by the declare() calls of this evaluation
+    pending = false
+  })
+  evaluation.onSettled(() => {
+    if (!M.tracks.length) return // evaluation threw or declared nothing: don't forget everything
+    fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
+  })
+
+  Object.assign(mixer, {
+    setFillQuant(mode, steps) {
+      M.fillQuant = mode === 'step' ? 'step' : 'cycle'
+      if (steps > 0) M.fillSteps = steps
+      prefs.save()
+    },
+    setShotLen(n) {
+      if (n > 0) M.shotLen = n
+      prefs.save()
+    },
+    cycleFillGrid() {
+      const grids: ['cycle' | 'step', number][] = [
+        ['cycle', 1],
+        ['step', 4],
+        ['step', 16],
+      ]
+      const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
+      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/8 starts again at cycle
+      M.fillQuant = q
+      if (q === 'step') M.fillSteps = n
+      prefs.save()
+    },
+  })
+
+  return {
+    press,
+    release,
+    cancel,
+    label,
+    pass,
+    locks,
+    strip,
+    fillSeen,
+    // called by the track hook as each track registers
+    declare(key: string) {
+      fillSeen.delete(key)
+      if (pending) {
+        fillSeen.add(key) // the badge shows from evaluation on, no query needed
+        pending = false
+      }
+    },
+  }
+}
+
+export type Fills = ReturnType<typeof createFills>

@@ -1,0 +1,88 @@
+import type { Mixes } from './mixes'
+import type { KnobSpec, Mix, Mode, Snapshot } from './types'
+
+export type Hold = 'mute' | 'solo' | 'open'
+
+export interface KnobLink extends KnobSpec {
+  leader: string
+  label: string
+}
+
+// Changes queued in prepared mode, applied when alt is released
+export interface Staged {
+  muted: Set<string>
+  soloed: Set<string>
+  params: Record<string, number> | null // set when a revert, restore or scene recall is queued
+  save: boolean // set when a save is queued
+  restore: boolean // set when a restore is queued
+  scene: number | null // set when a scene recall is queued
+}
+
+export interface State {
+  tracks: string[] // track keys in order of appearance (alt+1 = first)
+  knobs: Record<string, KnobSpec & { def: number }> // by name
+  links: KnobLink[] // declared by the last evaluation
+  marks: Record<string, 'mute' | 'solo' | null> // by track key: the marker the code declared last evaluation
+  hold: Record<string, Hold> // by track key: momentary override while a key is held
+  orbitOf: Record<string, number> // by track key
+  nextOrbit: number // first auto-assigned orbit
+  freeOrbits: number[] // auto orbits released by deleted tracks, reused before allocating new ones
+  live: Mix // what you're editing
+  saved: Mix // mirror of the active scene
+  prev: Mix | null // snapshot taken just before the last revert or restore
+  staged: Staged | null // changes prepared while alt is held
+  selected: string | null // name of the knob the keyboard controls
+  scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
+  scene: number // active slot
+  bankId: string | null // pattern id the loaded bank belongs to
+  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; what: string } | null // one level of undo for scene clears
+  clearedAt: number // when the last clear happened, for the toast
+  mode: Mode
+  fillQuant: 'cycle' | 'step'
+  fillSteps: number // slots per cycle in step mode
+  shotLen: number // slots a one-shot fill lasts
+  hidden: boolean // overlay hidden
+  prefsLoaded: boolean // prefs are read from localStorage once per page load
+}
+
+// State: survives re-evaluation
+// The one place that lists every field. Updated in place: patterns evaluated earlier keep a
+// reference to this object, so it must never be replaced.
+export function createState({ mixes }: { mixes: Mixes }): State {
+  const defaults = (): State => ({
+    tracks: [],
+    knobs: {},
+    links: [],
+    marks: {},
+    hold: {},
+    orbitOf: {},
+    nextOrbit: 20,
+    freeOrbits: [],
+    live: mixes.empty(),
+    saved: mixes.empty(),
+    prev: null,
+    staged: null,
+    selected: null,
+    scenes: {},
+    scene: 1,
+    bankId: null,
+    sceneUndo: null,
+    clearedAt: 0,
+    mode: 'immediate',
+    fillQuant: 'cycle',
+    fillSteps: 16,
+    shotLen: 1,
+    hidden: false,
+    prefsLoaded: false,
+  })
+
+  const M = (globalThis.__mixerState ??= {})
+  const d = defaults()
+  for (const k in d) M[k] ??= d[k] // fill in whatever is missing
+  for (const k in M) if (!(k in d)) delete M[k] // drop fields that no longer exist
+  M.live = { ...mixes.empty(), ...M.live } // the nested mixes get the same treatment
+  M.saved = { ...mixes.empty(), ...M.saved }
+  if (M.prev) M.prev = { ...mixes.empty(), ...M.prev }
+  M.hold = {} // holds belong to key handlers of the previous install
+  return M
+}

@@ -1,0 +1,142 @@
+import type { FeatureContext } from '../feature'
+import type { State } from './state'
+import type { Mutes } from './mutes'
+import type { Evaluation } from './evaluation'
+
+// Audio: per-track orbits, and gates on each orbit's dry and send inputs
+export function createAudio({
+  rt,
+  M,
+  mutes,
+  evaluation,
+}: {
+  rt: FeatureContext
+  M: State
+  mutes: Mutes
+  evaluation: Evaluation
+}) {
+  const { isMuted } = mutes
+  const RAMP = 0.005 // seconds, time constant for mute fades
+  const SOLO_RAMP = 0.03 // softer fade while a solo is active
+  const orbitsOf = (globalThis.__mixerOrbitsOf ??= new Map()) // track key -> orbits its events use
+  const users = (globalThis.__mixerUsers ??= new Map()) // orbit -> track keys seen on it
+  // destination node -> { orbit, dry, gate, g }. 'dry' = summingNode, sends = reverb/delay inputs.
+  const gates = (globalThis.__mixerGates ??= new Map()) // survives re-evaluation, so gates never pile up
+  const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect)
+
+  // lowest free number first, so the pool stays compact
+  const orbitFor = (key: string): number =>
+    (M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift()! : M.nextOrbit++)
+
+  const forget = (key: string) => {
+    orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
+    orbitsOf.delete(key)
+  }
+  const releaseOrbit = (key: string) => {
+    const o = M.orbitOf[key]
+    if (o === undefined) return
+    forget(key) // drop it from orbitsOf/users first
+    if (users.get(o)?.size) return // something else still uses it, so keep the mapping
+    delete M.orbitOf[key]
+    M.freeOrbits.push(o)
+    M.freeOrbits.sort((a, b) => a - b)
+  }
+  const note = (key: string, o: number) => {
+    if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
+    orbitsOf.get(key)!.add(o)
+    if (!users.has(o)) users.set(o, new Set())
+    users.get(o)!.add(key)
+  }
+
+  // auto-assign an orbit unless the pattern set one; record which orbits each track uses
+  const tag = (pat: Pattern, key: string): Pattern =>
+    pat.withValue((v) => {
+      if (!v || typeof v !== 'object') return v
+      const o = v.orbit ?? orbitFor(key)
+      note(key, o)
+      return v.orbit === undefined ? { ...v, orbit: o } : v
+    })
+
+  const refreshGates = () => {
+    const ctrl = globalThis.getSuperdoughAudioController?.()
+    if (!ctrl) return
+    for (const [o, n] of Object.entries<any>(ctrl.nodes)) {
+      for (const [node, dry] of [
+        [n.summingNode, true],
+        [n.reverbNode, false],
+        [n.delayNode, false],
+      ]) {
+        if (node && !gates.has(node)) {
+          const g = node.context.createGain()
+          nativeConnect.call(g, node)
+          gates.set(node, { orbit: +o, dry, gate: g, g: 1 })
+        }
+      }
+    }
+  }
+
+  // true once an orbit's dry gate exists, so its gain alone can silence the track
+  const dryReady = (o: number) => [...gates.values()].some((e) => e.orbit === o && e.dry && e.gate)
+  // true once every orbit this track uses has its gates in place
+  const covered = (key: string) => {
+    const os = orbitsOf.get(key)
+    return !!os && os.size > 0 && [...os].every(dryReady)
+  }
+
+  // reroute note -> orbit node connections through our own gain
+  AudioNode.prototype.connect = function (dest, ...rest) {
+    const e = gates.get(dest)
+    if (!e) return nativeConnect.call(this, dest, ...rest)
+    nativeConnect.call(this, e.gate, ...rest)
+    return dest
+  }
+
+  const syncOrbits = () => {
+    refreshGates()
+    const ctrl = globalThis.getSuperdoughAudioController?.()
+    const s = M.live
+    const tc = s.soloed.size > 0 ? SOLO_RAMP : RAMP
+    gates.forEach((e, node) => {
+      const live = ctrl?.nodes?.[e.orbit]
+      if (!live || (live.summingNode !== node && live.reverbNode !== node && live.delayNode !== node)) {
+        return gates.delete(node) // orbit was rebuilt
+      }
+      if (!e.gate) return
+      // an orbit is silent only when every track on it is muted
+      const keys = users.get(e.orbit)
+      // no known track (deleted, or re-evaluated and not queried yet): notes may still be ringing,
+      // so the gate stays as it is until a track uses the orbit again
+      if (!keys?.size) return
+      const silent = [...keys].every((k) => isMuted(k, s))
+      const g = silent ? 0 : 1
+      if (e.g !== g) {
+        e.gate.gain.setTargetAtTime(g, ctrl.audioContext.currentTime, tc)
+        e.g = g
+      }
+    })
+  }
+  const timer = setInterval(syncOrbits, 15)
+  mutes.onChange(syncOrbits) // a momentary hold applies at once, not on the next tick
+  rt.onCleanup(() => {
+    clearInterval(timer)
+    AudioNode.prototype.connect = nativeConnect
+    if (!rt.reinstalling) {
+      // a real teardown: leave nothing muted, and forget the gate nodes
+      gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime))
+      gates.clear()
+    }
+  })
+
+  // drop orbit bookkeeping for tracks that no longer exist
+  evaluation.onSettled(() => {
+    if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
+    ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
+    Object.keys(M.orbitOf)
+      .filter((k) => !M.tracks.includes(k))
+      .forEach(releaseOrbit)
+  })
+
+  return { gates, nativeConnect, tag, covered, forget }
+}
+
+export type Gating = ReturnType<typeof createAudio>

@@ -1,0 +1,142 @@
+import type { FeatureContext } from '../feature'
+import type { Mixer } from './types'
+import type { Gating } from './audio'
+
+interface Voice {
+  tap: GainNode
+  end: number
+  done: boolean
+  timer: ReturnType<typeof setTimeout> | undefined
+  onended?: () => void
+}
+
+// Live input: s("liveinput") plays the microphone / line input as a sound
+export function createLiveInput({ rt, mixer, audio }: { rt: FeatureContext; mixer: Mixer; audio: Gating }) {
+  const FADE = 0.005 // seconds: attack, release, and the cut when a new note takes over
+  // the stream outlives a prebake re-evaluation, so re-running it doesn't re-open the microphone
+  const L = (globalThis.__mixerLive ??= { stream: null, source: null, gain: null })
+  let starting: Promise<void> | null = null
+  let last: Voice | null = null // the most recent voice, so a new note can take over from it (mono)
+
+  const ctxOf = () => globalThis.getSuperdoughAudioController?.()?.audioContext
+  const running = () => !!L.stream?.active && L.gain?.context === ctxOf()
+
+  // a voice is one note: a gain node between the shared input and superdough's chain
+  const fade = (voice: Voice, when: number) => {
+    if (voice.done) return
+    const ctx = voice.tap.context
+    const end = Math.max(ctx.currentTime, Math.min(voice.end, when)) // a voice only ever ends earlier
+    voice.end = end
+    voice.tap.gain.cancelScheduledValues(end)
+    voice.tap.gain.setTargetAtTime(0, end, FADE)
+    clearTimeout(voice.timer)
+    voice.timer = setTimeout(
+      () => {
+        // the fade has finished: free everything, on both sides of the tap
+        voice.done = true
+        try {
+          L.gain?.disconnect(voice.tap)
+        } catch (_) {}
+        try {
+          voice.tap.disconnect()
+        } catch (_) {}
+        voice.onended?.()
+      },
+      (end - ctx.currentTime) * 1000 + 100,
+    )
+  }
+
+  // called by superdough for every event: (audio time the note starts, event value, onended callback)
+  const trigger = (time: number, _value: unknown, onended?: () => void) => {
+    const gain = L.gain
+    if (!gain) return // input not running: the note is silent
+    const ctx = gain.context
+    const tap = ctx.createGain()
+    tap.gain.value = 0
+    tap.gain.setValueAtTime(0, time)
+    tap.gain.linearRampToValueAtTime(1, time + FADE) // opens exactly when the note starts, without a click
+    audio.nativeConnect.call(gain, tap)
+    const voice: Voice = { tap, end: Infinity, done: false, timer: undefined, onended }
+    if (last && !last.done) fade(last, time) // mono: this note takes over from the previous one
+    last = voice
+    return {
+      node: tap,
+      nodes: { liveInput: tap },
+      stop: (when?: number) => fade(voice, when ?? ctx.currentTime),
+    }
+  }
+
+  const release = () => {
+    try {
+      L.source?.disconnect()
+    } catch (_) {}
+    try {
+      L.gain?.disconnect()
+    } catch (_) {}
+    L.stream?.getTracks().forEach((t) => t.stop())
+    L.stream = L.source = L.gain = null
+    last = null
+  }
+
+  // deviceId is optional, see mixer.liveInput.devices()
+  const start = (deviceId?: string): Promise<void> => {
+    if (starting) return starting
+    if (running() && !deviceId) return Promise.resolve()
+    starting = (async () => {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia is unavailable')
+      const ctx = ctxOf()
+      if (!ctx) throw new Error('the superdough audio controller is not ready')
+      release() // a new device, or a new audio context
+      if (ctx.state === 'suspended') await ctx.resume()
+      L.stream = await navigator.mediaDevices.getUserMedia({
+        audio: {
+          echoCancellation: false,
+          noiseSuppression: false,
+          autoGainControl: false,
+          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
+        },
+        video: false,
+      })
+      const source: MediaStreamAudioSourceNode = ctx.createMediaStreamSource(L.stream)
+      L.source = source
+      L.gain = ctx.createGain()
+      audio.nativeConnect.call(source, L.gain)
+    })()
+      .catch((err) => {
+        release()
+        throw err
+      })
+      .finally(() => {
+        starting = null
+      })
+    return starting
+  }
+
+  if (typeof globalThis.registerSound === 'function') {
+    globalThis.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
+  } else {
+    console.warn('live input: registerSound is unavailable')
+  }
+
+  mixer.liveInput = {
+    start,
+    stop: release,
+    toggle: () => (running() ? release() : start().catch((err) => console.warn('live input:', err))),
+    status: () => ({ running: running(), starting: !!starting }),
+    devices: async () =>
+      (await navigator.mediaDevices.enumerateDevices())
+        .filter((d) => d.kind === 'audioinput')
+        .map((d) => ({ id: d.deviceId, label: d.label })),
+  }
+
+  // a real teardown closes the microphone, a re-install keeps it open
+  rt.onCleanup(() => {
+    if (!rt.reinstalling) release()
+  })
+
+  // never prompt for the microphone on page load: start by itself only if permission was granted before
+  navigator.permissions
+    ?.query({ name: 'microphone' })
+    .then((p) => (p.state === 'granted' ? start() : undefined))
+    .catch(() => {})
+}
