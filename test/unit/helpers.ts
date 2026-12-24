@@ -59,12 +59,15 @@ export const tracks =
 
 // the ids the repl got, after the mixer removed its markers
 export const replIds = () => playing.map((t) => t.id)
-// the values the events of a track have in a cycle
-export const values = (id: string, cycle = 0): any[] =>
+const query = (id: string, cycle: number, controls?: object): any[] =>
   playing
     .find((t) => t.id === id)!
-    .pattern.queryArc(cycle, cycle + 1)
+    .pattern.queryArc(cycle, cycle + 1, controls)
     .map((h: any) => h.value)
+// the values the events of a track have in a cycle, as queried by the scheduler
+export const values = (id: string, cycle = 0) => query(id, cycle, { cyclist: 'cyclist' })
+// the same, as queried by Strudel's drawing code
+export const drawnValues = (id: string, cycle = 0) => query(id, cycle)
 
 // what the scheduler and superdough do for a cycle: query every track, and create the orbits they use
 export function play(cycle = 0) {

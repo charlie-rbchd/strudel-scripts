@@ -97,6 +97,15 @@ test('holding the fill key plays the fill', async ({ strudel }) => {
   await strudel.expectSilent('a')
 })
 
+test('a fill can start in the first cycles', async ({ strudel }) => {
+  await strudel.evaluate('a: s("sine*8").gain(0).fill(s("sine*8"))')
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyF')
+  await strudel.expectAudible('a', 4000) // cycle 1 starts after 2 seconds
+  await strudel.page.keyboard.up('KeyF')
+  await strudel.page.keyboard.up('Alt')
+})
+
 test('dragging a knob changes the sound', async ({ strudel }) => {
   await strudel.evaluate(`a: s("sine*8").gain(knob('a.gain', 0, 0, 1))`)
   await strudel.expectSilent('a')
@@ -132,14 +141,4 @@ test('scenes survive a page reload', async ({ strudel }) => {
   await strudel.alt('KeyQ', 'Digit3')
   await strudel.expectSilent('b')
   expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
-})
-
-// Known bugs. These tests are expected to fail, and Playwright reports it once they no longer do.
-
-// Strudel's drawing code queries 2 cycles ahead when playback starts, which decides their fills too early
-test.fail('a fill can start in the first cycles', async ({ strudel }) => {
-  await strudel.evaluate('a: s("sine*8").gain(0).fill(s("sine*8"))')
-  await strudel.page.keyboard.down('Alt')
-  await strudel.page.keyboard.down('KeyF')
-  await strudel.expectAudible('a', 4000) // cycle 1 starts after 2 seconds
 })

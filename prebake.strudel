@@ -617,9 +617,10 @@
     const cancel = () => {
       KS.held = false;
     };
-    const fillOn = (key, time) => {
+    const fillOn = (key, time, scheduling) => {
       const steps = M.fillQuant === "step" ? M.fillSteps : 1;
       const slot = Math.floor(time.valueOf() * steps + 1e-9);
+      if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill();
       const now = performance.now();
       let st = fillState.get(key);
       if (!st || now - st.t > 1e3) fillState.set(key, st = { last: null, hist: /* @__PURE__ */ new Map(), t: now });
@@ -655,19 +656,23 @@
       }
       return v;
     };
-    const pass = (key, h) => {
+    const pass = (key, h, scheduling) => {
       const m = h.value?._fill;
       if (!m) return true;
       fillSeen.add(key);
-      const on = fillOn(key, h.whole?.begin ?? h.part.begin);
+      const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling);
       return m === "alt" ? on : !on;
     };
-    const locks = (key, h) => {
+    const locks = (key, h, scheduling) => {
       const l = h.value?._fillSet;
       if (!l || typeof l !== "object") return h;
-      if (!fillOn(key, h.whole?.begin ?? h.part.begin)) return h;
+      if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h;
       return h.withValue((v) => ({ ...v, ...l }));
     };
+    const apply = (pat, key) => pat.withHaps((haps, state) => {
+      const scheduling = !!state.controls?.cyclist;
+      return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
+    }).withValue(strip);
     const defineMethod = (name, fn) => {
       const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name);
       Pattern.prototype[name] = fn;
@@ -731,9 +736,7 @@
       release,
       cancel,
       label,
-      pass,
-      locks,
-      strip,
+      apply,
       fillSeen,
       // called by the track hook as each track registers
       declare(key) {
@@ -988,10 +991,7 @@
       M.tracks.length = 0;
     });
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
-    const gate = (pat, key) => audio.tag(
-      pat.filterHaps((h) => fills.pass(key, h)).withHap((h) => fills.locks(key, h)).withValue(fills.strip),
-      key
-    ).withHap((h) => {
+    const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value;
       if (!v || typeof v !== "object") return h;
       if (!isMuted(key, M.live)) return h;

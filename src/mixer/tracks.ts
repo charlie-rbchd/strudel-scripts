@@ -33,25 +33,17 @@ export function createTracks({
 
   // a track's pattern, in order: fills, orbit tag, then mute handling
   const gate = (pat, key) =>
-    audio
-      .tag(
-        pat
-          .filterHaps((h) => fills.pass(key, h))
-          .withHap((h) => fills.locks(key, h))
-          .withValue(fills.strip),
-        key,
-      )
-      .withHap((h) => {
-        const v = h.value
-        if (!v || typeof v !== 'object') return h
-        if (!isMuted(key, M.live)) return h
-        const rest = { ...v }
-        // a muted ducker keeps playing but stops ducking
-        if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
-        // no gates yet: let the event through silently so the orbit gets created
-        if (!audio.covered(key)) rest.gain = 0
-        return h.withValue(() => rest)
-      })
+    audio.tag(fills.apply(pat, key), key).withHap((h) => {
+      const v = h.value
+      if (!v || typeof v !== 'object') return h
+      if (!isMuted(key, M.live)) return h
+      const rest = { ...v }
+      // a muted ducker keeps playing but stops ducking
+      if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
+      // no gates yet: let the event through silently so the orbit gets created
+      if (!audio.covered(key)) rest.gain = 0
+      return h.withValue(() => rest)
+    })
 
   // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
   // so a track called Snare: isn't mistaken for a solo)

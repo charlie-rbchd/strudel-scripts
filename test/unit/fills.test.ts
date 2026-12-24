@@ -1,6 +1,6 @@
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
-import { evaluate, key, state, useMixer, values, wait } from './helpers'
+import { drawnValues, evaluate, key, state, useMixer, values, wait } from './helpers'
 
 useMixer()
 
@@ -52,6 +52,15 @@ describe('fills', () => {
     notes(0)
     tap()
     expect(notes(0)).toEqual(['main'])
+  })
+
+  it('are not decided by drawing code that looks ahead', () => {
+    withFill()
+    ;[0, 1, 2].forEach((cycle) => drawnValues('a', cycle))
+    tap()
+    drawnValues('a', 0)
+    expect([0, 1].map(notes)).toEqual([['alt'], ['main']])
+    expect(drawnValues('a', 0)[0].note).toBe('alt') // drawn the way it was played
   })
 
   it('an unused tap expires', () => {

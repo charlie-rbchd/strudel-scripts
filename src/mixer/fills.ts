@@ -49,9 +49,11 @@ export function createFills({
 
   // The fill state is decided once per slot, the first time the scheduler queries it,
   // so a fill always starts and ends on a slot boundary.
-  const fillOn = (key: string, time) => {
+  const fillOn = (key: string, time, scheduling: boolean) => {
     const steps = M.fillQuant === 'step' ? M.fillSteps : 1
     const slot = Math.floor(time.valueOf() * steps + 1e-9)
+    // Strudel's drawing code also queries, up to a few cycles ahead: it must not decide anything
+    if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill()
     const now = performance.now()
     let st = fillState.get(key)
     if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
@@ -91,20 +93,28 @@ export function createFills({
     }
     return v
   }
-  const pass = (key: string, h) => {
+  const pass = (key: string, h, scheduling: boolean) => {
     const m = h.value?._fill
     if (!m) return true
     fillSeen.add(key)
-    const on = fillOn(key, h.whole?.begin ?? h.part.begin)
+    const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)
     return m === 'alt' ? on : !on
   }
   // while the fill is on for this slot, the locked values replace the event's own
-  const locks = (key: string, h) => {
+  const locks = (key: string, h, scheduling: boolean) => {
     const l = h.value?._fillSet
     if (!l || typeof l !== 'object') return h
-    if (!fillOn(key, h.whole?.begin ?? h.part.begin)) return h
+    if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h
     return h.withValue((v) => ({ ...v, ...l }))
   }
+  // the events of a track, with its fills applied
+  const apply = (pat: Pattern, key: string): Pattern =>
+    pat
+      .withHaps((haps, state) => {
+        const scheduling = !!state.controls?.cyclist // only the scheduler's queries carry this
+        return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling))
+      })
+      .withValue(strip)
 
   const defineMethod = (name: string, fn: (this: Pattern, arg: any) => Pattern) => {
     const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
@@ -173,9 +183,7 @@ export function createFills({
     release,
     cancel,
     label,
-    pass,
-    locks,
-    strip,
+    apply,
     fillSeen,
     // called by the track hook as each track registers
     declare(key: string) {
