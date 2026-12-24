@@ -7,36 +7,59 @@ setGainCurve((x) => Math.pow(x, 2))
 // todo(cha): realtime auto-tune effect
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
-// vim settings
-function installVimSystemClipboard() {
-  globalThis.__vimSystemClipboardCleanup?.()
-  globalThis.__vimSystemClipboardCleanup = null
+// feature helper
+// Run a prebake feature once per evaluation: re-running it first undoes the previous run.
+// setup(ctx) gets { onCleanup, listen, reinstalling } and may also return its own cleanup function.
+function installFeature(name, setup) {
+  const key = '__' + name + 'Cleanup'
+  const cleanups = []
+  const ctx = {
+    reinstalling: false, // true while a re-evaluation is replacing this run, so features can keep what should survive it
+    onCleanup: (fn) => cleanups.push(fn),
+    listen: (type, fn, capture) => {
+      window.addEventListener(type, fn, capture)
+      cleanups.push(() => window.removeEventListener(type, fn, capture))
+    },
+  }
+  globalThis[key]?.(true) // undo the previous run, telling it this is a re-install
+  globalThis[key] = (reinstall) => {
+    ctx.reinstalling = !!reinstall
+    // one failing cleanup must not stop the others
+    cleanups.splice(0).reverse().forEach((fn) => {
+      try { fn() } catch (err) { console.warn(name + ' cleanup:', err) }
+    })
+  }
+  const own = setup(ctx) // registered before setup runs, so a setup that throws can still be undone
+  if (typeof own === 'function') cleanups.push(own)
+}
 
+// *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
+// vim system clipboard
+installFeature('vimSystemClipboard', ({ listen }) => {
   const vim = window.Vim
-  if (!vim || typeof vim.getRegisterController !== 'function') return
+  if (!vim || typeof vim.getRegisterController !== 'function') {
+    console.warn('vim clipboard: window.Vim not found, nothing installed')
+    return
+  }
 
-  const controller = vim.getRegisterController()
-  const unnamed = controller.unnamedRegister
+  const unnamed = vim.getRegisterController().unnamedRegister
   const previousSetText = unnamed.setText
   const origSetText = previousSetText.bind(unnamed)
 
   unnamed.setText = function (text, linewise, blockwise) {
     origSetText(text, linewise, blockwise)
-    // write to system clipboard (append newline for linewise yanks if missing)
-    if (text) {
-      const clipText = linewise && !text.endsWith('\n') ? text + '\n' : text
-      if (navigator.clipboard?.writeText) {
-        navigator.clipboard.writeText(clipText).catch(() => {})
-      }
-    }
+    if (!text) return
+    // write to the system clipboard (linewise yanks get their trailing newline)
+    const clipText = linewise && !text.endsWith('\n') ? text + '\n' : text
+    navigator.clipboard?.writeText?.(clipText)?.catch(() => {})
   }
 
-  // sync system clipboard back into Vim only when external clipboard changes
+  // sync the system clipboard back into Vim only when it changed outside
   const onFocus = async () => {
     try {
       if (!navigator.clipboard?.readText) return
       const clipText = await navigator.clipboard.readText()
-      // avoid overwriting internal register if it already matches what we just yanked
+      // don't overwrite the register if it already matches what we just yanked
       const current = unnamed.toString()
       const normalizedCurrent = unnamed.linewise && !current.endsWith('\n') ? current + '\n' : current
       if (clipText && clipText !== normalizedCurrent) {
@@ -44,79 +67,33 @@ function installVimSystemClipboard() {
       }
     } catch (_) {}
   }
-  window.addEventListener('focus', onFocus)
-
-  globalThis.__vimSystemClipboardCleanup = () => {
-    window.removeEventListener('focus', onFocus)
-    unnamed.setText = previousSetText
-  }
-}
-
-installVimSystemClipboard()
+  listen('focus', onFocus)
+  return () => { unnamed.setText = previousSetText }
+})
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // theme overrides
-function installThemeOverrides() {
-  globalThis.__themeOverridesCleanup?.()
-  globalThis.__themeOverridesCleanup = null
-
-  const id = 'strudel-theme-overrides'
+installFeature('themeOverrides', () => {
   const style = document.createElement('style')
-  style.id = id
+  style.id = 'strudel-theme-overrides'
   style.textContent =
-    ':root {' +
-      '--cursor: rgba(250, 0, 0, 0.8);' +
-    '}' +
-    '.ͼq:not(.cm-focused) .cm-fat-cursor {' +
-      'outline: solid 1px var(--cursor);' +
-    '}' +
-    '.ͼq .cm-fat-cursor {' +
-      'background: var(--cursor);' +
-    '}' +
-    '.code-container .cm-cursor {' +
-      'border-left: 2px solid var(--cursor) !important;' +
-    '}' +
-    '.cm-activeLine {' +
-      'background-color: var(--selection) !important;' +
-    '}'
+    ':root { --cursor: rgba(250, 0, 0, 0.8); }' +
+    '.cm-editor:not(.cm-focused) .cm-fat-cursor { outline: solid 1px var(--cursor) !important; }' +
+    '.cm-editor .cm-fat-cursor { background: var(--cursor) !important; }' +
+    '.code-container .cm-cursor { border-left: 2px solid var(--cursor) !important; }' +
+    '.cm-activeLine { background-color: var(--selection, transparent) !important; }'
   document.head.appendChild(style)
-
-  globalThis.__themeOverridesCleanup = () => style.remove()
-}
-
-installThemeOverrides()
+  return () => style.remove()
+})
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
-// todo(cha): review live input implementation
 // todo(cha): break down overlay into smaller components
 // todo(cha): better handling of tracks past 9
 // todo(cha): documentation with examples for knob, knobLink, fill, fillAdd, fillSet
 // liveinput, and mixer api
-function installPerformanceMixer() {
-  // ---------- runtime: teardown and listeners ----------
-  // re-running this code first undoes the previous run (listeners, overlay, p hook, timers)
-  function createRuntime() {
-    let reinstalling = false
-    globalThis.__mixerTeardown?.(true) // true = this is a re-install, keep the audio graph as it is
-    const cleanups = []
-    globalThis.__mixerTeardown = (reinstall) => {
-      reinstalling = !!reinstall
-      cleanups.splice(0).forEach((fn) => fn())
-    }
-    const onCleanup = (fn) => cleanups.push(fn)
-    const listen = (type, fn, capture) => {
-      window.addEventListener(type, fn, capture)
-      onCleanup(() => window.removeEventListener(type, fn, capture))
-    }
-    return {
-      onCleanup,
-      listen,
-      get reinstalling() { return reinstalling },
-    }
-  }
-
+function installPerformanceMixer(rt) {
   // ---------- mixes: the data type behind live / saved / prev / scenes ----------
   // A mix is { muted: Set, soloed: Set, params: {} }. A snapshot is the same with arrays,
   // so it can go into localStorage.
@@ -906,118 +883,119 @@ function installPerformanceMixer() {
     return { gates, nativeConnect, tag, covered, forget }
   }
 
-  // ---------- live input ----------
+  // ---------- live input: s("liveinput") plays the microphone / line input as a sound ----------
   function createLiveInput({ rt, mixer, audio }) {
-    let stream = null
-    let source = null
-    let inputGain = null
+    const FADE = 0.005 // seconds: attack, release, and the cut when a new note takes over
+    // the stream outlives a prebake re-evaluation, so re-running it doesn't re-open the microphone
+    const L = (globalThis.__mixerLive ??= { stream: null, source: null, gain: null })
     let starting = null
-    let active = false
-    let activeTap = null
+    let last = null // the most recent voice, so a new note can take over from it (mono)
 
-    const register = () => {
-      if (typeof globalThis.registerSound !== 'function') return false
-      globalThis.registerSound('liveinput', (_time, _hap, _onEnd) => {
-        if (!active || !inputGain) return
-        const ctx = inputGain.context
+    const ctxOf = () => globalThis.getSuperdoughAudioController?.()?.audioContext
+    const running = () => !!L.stream?.active && L.gain?.context === ctxOf()
 
-        if (activeTap) {
-          activeTap.stop(ctx.currentTime)
-          activeTap = null
-        }
-
-        const tap = ctx.createGain()
-        tap.gain.value = 1
-        audio.nativeConnect.call(inputGain, tap)
-        let stopped = false
-        const trigger = {
-          node: tap,
-          nodes: { liveInput: tap },
-          stop(time) {
-            if (stopped) return
-            stopped = true
-            if (activeTap === trigger) activeTap = null
-            const when = time ?? ctx.currentTime
-            tap.gain.cancelScheduledValues(when)
-            tap.gain.setTargetAtTime(0, when, 0.005)
-            setTimeout(() => {
-              try { tap.disconnect() } catch (_) {}
-            }, 50)
-          },
-        }
-        activeTap = trigger
-        return trigger
-      }, { type: 'synth', prebake: true })
-      return true
+    // a voice is one note: a gain node between the shared input and superdough's chain
+    const fade = (voice, when) => {
+      if (voice.done) return
+      const ctx = voice.tap.context
+      const end = Math.max(ctx.currentTime, Math.min(voice.end, when)) // a voice only ever ends earlier
+      voice.end = end
+      voice.tap.gain.cancelScheduledValues(end)
+      voice.tap.gain.setTargetAtTime(0, end, FADE)
+      clearTimeout(voice.timer)
+      voice.timer = setTimeout(() => {
+        // the fade has finished: free everything, on both sides of the tap
+        voice.done = true
+        try { L.gain?.disconnect(voice.tap) } catch (_) {}
+        try { voice.tap.disconnect() } catch (_) {}
+        voice.onended?.()
+      }, (end - ctx.currentTime) * 1000 + 100)
     }
 
-    const stop = () => {
-      try { source?.disconnect() } catch (_) {}
-      try { inputGain?.disconnect() } catch (_) {}
-
-      stream?.getTracks().forEach((track) => track.stop())
-
-      stream = null
-      source = null
-      inputGain = null
-      active = false
-      activeTap = null
+    // called by superdough for every event: (audio time the note starts, event value, onended callback)
+    const trigger = (time, _value, onended) => {
+      const gain = L.gain
+      if (!gain) return // input not running: the note is silent
+      const ctx = gain.context
+      const tap = ctx.createGain()
+      tap.gain.value = 0
+      tap.gain.setValueAtTime(0, time)
+      tap.gain.linearRampToValueAtTime(1, time + FADE) // opens exactly when the note starts, without a click
+      audio.nativeConnect.call(gain, tap)
+      const voice = { tap, end: Infinity, done: false, timer: 0, onended }
+      if (last && !last.done) fade(last, time) // mono: this note takes over from the previous one
+      last = voice
+      return {
+        node: tap,
+        nodes: { liveInput: tap },
+        stop: (when) => fade(voice, when ?? ctx.currentTime),
+      }
     }
 
-    const start = () => {
+    const release = () => {
+      try { L.source?.disconnect() } catch (_) {}
+      try { L.gain?.disconnect() } catch (_) {}
+      L.stream?.getTracks().forEach((t) => t.stop())
+      L.stream = L.source = L.gain = null
+      last = null
+    }
+
+    // deviceId is optional, see mixer.liveInput.devices()
+    const start = (deviceId) => {
       if (starting) return starting
-      if (stream) return Promise.resolve()
-
+      if (running() && !deviceId) return Promise.resolve()
       starting = (async () => {
-        if (!navigator.mediaDevices?.getUserMedia) {
-          throw new Error('live input: getUserMedia is unavailable')
-        }
-
-        const ctrl = globalThis.getSuperdoughAudioController?.()
-        const ctx = ctrl?.audioContext
-        if (!ctrl || !ctx) throw new Error('live input: Superdough controller is unavailable')
-
+        if (!navigator.mediaDevices?.getUserMedia) throw new Error('getUserMedia is unavailable')
+        const ctx = ctxOf()
+        if (!ctx) throw new Error('the superdough audio controller is not ready')
+        release() // a new device, or a new audio context
         if (ctx.state === 'suspended') await ctx.resume()
-
-        stream = await navigator.mediaDevices.getUserMedia({
+        L.stream = await navigator.mediaDevices.getUserMedia({
           audio: {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
+            ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
           },
           video: false,
         })
-
-        source = ctx.createMediaStreamSource(stream)
-        inputGain = ctx.createGain()
-        inputGain.gain.value = 1
-        audio.nativeConnect.call(source, inputGain)
-        active = true
-      })().catch((err) => {
-        stop()
-        throw err
-      }).finally(() => {
-        starting = null
-      })
-
+        L.source = ctx.createMediaStreamSource(L.stream)
+        L.gain = ctx.createGain()
+        audio.nativeConnect.call(L.source, L.gain)
+      })()
+        .catch((err) => {
+          release()
+          throw err
+        })
+        .finally(() => { starting = null })
       return starting
     }
 
-    if (!register()) {
+    if (typeof globalThis.registerSound === 'function') {
+      globalThis.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
+    } else {
       console.warn('live input: registerSound is unavailable')
     }
+
     mixer.liveInput = {
       start,
-      stop,
-      status: () => ({
-        active: !!stream,
-        ready: active,
-      }),
+      stop: release,
+      toggle: () => (running() ? release() : start().catch((err) => console.warn('live input:', err))),
+      status: () => ({ running: running(), starting: !!starting }),
+      devices: async () =>
+        (await navigator.mediaDevices.enumerateDevices())
+          .filter((d) => d.kind === 'audioinput')
+          .map((d) => ({ id: d.deviceId, label: d.label })),
     }
-    rt.onCleanup(stop)
 
-    // permission / user gesture policy is intentionally not imposed here
-    start().catch((err) => console.warn('live input:', err))
+    // a real teardown closes the microphone, a re-install keeps it open
+    rt.onCleanup(() => { if (!rt.reinstalling) release() })
+
+    // never prompt for the microphone on page load: start by itself only if permission was granted before
+    navigator.permissions
+      ?.query({ name: 'microphone' })
+      .then((p) => p.state === 'granted' && start())
+      .catch(() => {})
   }
 
   // ---------- tracks: every $: / name: block becomes a gated track ----------
@@ -1219,6 +1197,7 @@ function installPerformanceMixer() {
           M.tracks.forEach((k) => t.muted.add(k))
         },
       },
+      KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => mixer.liveInput.toggle() },
       KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
     }
     const modeKey = { label: 'I P M', doc: 'immediate / prepared / momentary mode', run: (e) => mixer.setMode(MODE_KEYS[e.code]) }
@@ -1495,6 +1474,7 @@ function installPerformanceMixer() {
       const html =
         (h ? '<span style="color:var(--mx-fg)">' + h + '</span>' : '') +
         '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
+          '<span style="width:5ch;color:#e74c3c">' + (mixer.liveInput?.status().running ? '● mic' : '') + '</span>' +
           '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
           '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
           '<span style="min-width:16ch;text-align:right;' +
@@ -1742,10 +1722,10 @@ function installPerformanceMixer() {
     }
 
     mixer.hardReset = () => {
-      globalThis.__mixerTeardown?.() // a real teardown: opens all gates
+      globalThis.__mixerCleanup?.()
       ;[
         '__mixerState', '__mixerOrbitsOf', '__mixerUsers', '__mixerGates',
-        '__mixerFillSeen', '__mixerFillState', '__mixerFillKeys',
+        '__mixerFillSeen', '__mixerFillState', '__mixerFillKeys', '__mixerLive',
       ].forEach((k) => delete globalThis[k])
       console.log('mixer reset: re-evaluate the pattern, then the prebake')
     }
@@ -1770,7 +1750,6 @@ function installPerformanceMixer() {
   // ---------- wiring: the only place that knows how the pieces connect ----------
   // Order matters only where a factory needs another's result at creation time.
   // Features reach each other at runtime through `mixer`, so there are no cycles.
-  const rt = createRuntime()
   const mixes = createMixes()
   const M = createState({ mixes })
   const mixer = (globalThis.mixer = {})
@@ -1789,4 +1768,4 @@ function installPerformanceMixer() {
   createDiagnostics({ rt, M, audio, mixer })
 }
 
-installPerformanceMixer()
+installFeature('mixer', installPerformanceMixer)
