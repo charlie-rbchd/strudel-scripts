@@ -4,7 +4,6 @@ setGainCurve((x) => Math.pow(x, 2))
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // pattern extensions
-// todo(cha): implement live auto-tune effect
 
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // vim settings
