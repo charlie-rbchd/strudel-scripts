@@ -1,5 +1,7 @@
 {
   "name": "strudel-scripts",
+  "version": "1.0.0",
+  "license": "AGPL-3.0-or-later",
   "private": true,
   "type": "module",
   "packageManager": "pnpm@12.30.1",
