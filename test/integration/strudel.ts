@@ -11,7 +11,10 @@ export class Strudel {
     page.on('pageerror', (err) => this.problems.push(err.message))
     page.on('console', (msg) => {
       if (msg.text().endsWith('dependencies: activePattern')) return // a new browser has no pattern yet
-      if (/mixer|prebake|cleanup|live input/.test(msg.text()) && ['warning', 'error'].includes(msg.type()))
+      if (
+        /mixer|prebake|cleanup|live input|vim clipboard/.test(msg.text()) &&
+        ['warning', 'error'].includes(msg.type())
+      )
         this.problems.push(msg.text())
     })
   }
@@ -105,9 +108,13 @@ export class Strudel {
 export const AUDIBLE = 0.01
 export const SILENT = 0.0001
 
-export const test = base.extend<{ strudel: Strudel }>({
-  strudel: async ({ page }, use) => {
+export const test = base.extend<{ settings: Record<string, string>; strudel: Strudel }>({
+  settings: [{}, { option: true }], // Strudel settings that differ from the defaults
+  strudel: async ({ page, settings }, use) => {
     const strudel = new Strudel(page)
+    await page.addInitScript((settings) => {
+      for (const [name, value] of Object.entries(settings)) localStorage.setItem('strudel-settings' + name, value)
+    }, settings)
     await strudel.open()
     await use(strudel)
     expect(strudel.problems).toEqual([])

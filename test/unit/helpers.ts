@@ -16,16 +16,22 @@ class FakeAudioNode {
     value: 1,
     setTargetAtTime: (v: number) => (this.gain.value = v),
     setValueAtTime: (v: number) => (this.gain.value = v),
+    linearRampToValueAtTime: (v: number) => (this.gain.value = v),
+    cancelScheduledValues: () => {},
   }
   constructor(readonly context: FakeContext) {}
   connect(dest: FakeAudioNode) {
     this.outputs.push(dest)
     return dest
   }
+  disconnect(dest?: FakeAudioNode) {
+    this.outputs = dest ? this.outputs.filter((node) => node !== dest) : []
+  }
 }
 class FakeContext {
   currentTime = 0
   createGain = () => new FakeAudioNode(this)
+  createMediaStreamSource = (_stream: MediaStream) => new FakeAudioNode(this)
 }
 
 let audioContext: FakeContext
