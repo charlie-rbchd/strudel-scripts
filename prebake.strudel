@@ -90,7 +90,6 @@ installFeature('themeOverrides', () => {
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
 // todo(cha): break down overlay into smaller components
-// todo(cha): better handling of tracks past 9
 function installPerformanceMixer(rt) {
   // ---------- mixes: the data type behind live / saved / prev / scenes ----------
   // A mix is { muted: Set, soloed: Set, params: {} }. A snapshot is the same with arrays,
@@ -1131,6 +1130,14 @@ function installPerformanceMixer(rt) {
         up: clearReset, reset: clearReset, stray: clearReset, // any other key cancels a pending clear
       },
       {
+        code: 'KeyT', label: 'T',
+        doc: 'tracks 10-18: +1-9 mutes · +Shift solo · momentary mode: hold the key',
+        hint: () => '<b>TRACKS 10-18</b> press 1-9',
+        digit(n, e) {
+          if (n > 0) digitDefault(n + 9, e)
+        },
+      },
+      {
         code: 'KeyF', label: 'F',
         doc: 'fill: tap = one-shot, hold = continuous',
         hint: () => '<b>FILL</b> tap = one-shot · hold = continuous',
@@ -1395,9 +1402,11 @@ function installPerformanceMixer(rt) {
 
     // ---- track cells ----
     const cellStyle = (c, pending) =>
-      'min-width:52px;padding:4px 6px;border-radius:4px;text-align:center;' +
+      'width:72px;box-sizing:border-box;padding:4px;border-radius:4px;text-align:center;overflow:hidden;' +
       'background:' + c.bg + ';color:' + c.fg + ';' +
       'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
+    const CLIP = 'overflow:hidden;white-space:nowrap;text-overflow:ellipsis;'
+    const trackLabel = (i) => (i < 9 ? String(i + 1) : i < 18 ? 'T' + (i - 8) : '·')
 
     let lastTracksHtml = ''
     const renderTracks = () => {
@@ -1411,14 +1420,16 @@ function installPerformanceMixer(rt) {
         const line2 = pending ? esc(heard) + ' → ' + esc(queued) : fills.fillSeen.has(k) ? fills.label(k) : '&nbsp;'
         return (
           '<div style="' + cellStyle(COLORS[heard], pending) + '">' +
-            '<div style="font-weight:bold">' + (i + 1) + ' ' + esc(k) +
+            '<div style="' + CLIP + 'font-weight:bold">' + (trackLabel(i)) + ' ' + esc(k) +
               (dirty ? ' <span style="color:#e0b030">•</span>' : '') + '</div>' +
-            '<div style="font-size:10px">' + line2 + '</div>' +
+            '<div style="' + CLIP + 'font-size:10px">' + line2 + '</div>' +
           '</div>'
         )
       })
+      const cols = Math.max(1, Math.min(9, M.tracks.length))
       const html =
-        '<div style="display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end">' + cells.join('') + '</div>'
+        '<div style="display:grid;grid-template-columns:repeat(' + cols + ',72px);gap:6px">' +
+        cells.join('') + '</div>'
       if (html !== lastTracksHtml) {
         trackRow.innerHTML = html
         lastTracksHtml = html
@@ -1653,7 +1664,7 @@ function installPerformanceMixer(rt) {
         const ge = (groupEls[keyOf(g)] ??= makeGroup())
         const tk = trackOf(g)
         const st = tk ? status(tk, M.live) : null
-        const head = g === null ? 'global' : tk ? M.tracks.indexOf(tk) + 1 + ' ' + g : g
+        const head = g === null ? 'global' : tk ? trackLabel(M.tracks.indexOf(tk)) + ' ' + g : g
         if (ge.head.textContent !== head) ge.head.textContent = head
         ge.head.style.background = st ? COLORS[st].bg : 'transparent'
         ge.head.style.color = st ? COLORS[st].fg : 'var(--mx-dim)'
