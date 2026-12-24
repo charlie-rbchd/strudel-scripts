@@ -1,4 +1,4 @@
-// Bundles src/ into files that Strudel can load: one per feature in dist/, and prebake.strudel with all of them.
+// Bundles src/ into files that Strudel can load: one per feature in dist/, and prebake.strudel, a prebake with all of them.
 //   node scripts/build.mjs           build
 //   node scripts/build.mjs --watch   rebuild on every change
 //   node scripts/build.mjs --check   fail if a built file is out of date
@@ -13,7 +13,7 @@ const { license } = JSON.parse(await readFile(root + 'package.json', 'utf8'))
 
 // built file -> its source. Every file in src/entries/ is a feature people can load on its own.
 const FILES = {
-  'prebake.strudel': 'src/main.ts',
+  'prebake.strudel': 'src/prebake.ts',
   ...Object.fromEntries(
     (await readdir(root + 'src/entries')).map((f) => [`dist/${basename(f, '.ts')}.js`, 'src/entries/' + f]),
   ),

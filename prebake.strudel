@@ -2076,7 +2076,7 @@
   // src/entries/mixer.ts
   installFeature("mixer", installPerformanceMixer);
 
-  // src/main.ts
+  // src/prebake.ts
   setGainCurve((x) => Math.pow(x, 2));
 })();
 // mini-on

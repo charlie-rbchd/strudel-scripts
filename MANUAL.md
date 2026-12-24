@@ -1,19 +1,19 @@
 # Performance mixer
 
-Elektron-style mute, solo, scenes, fills and knobs for Strudel, installed from the prebake. This document covers every feature, its API, and everything the script adds to or changes in Strudel and the browser.
+Elektron-style mute, solo, scenes, fills and knobs for Strudel, installed from the prebake. See the [README](README.md) for how to install it. This document covers every feature, its API, and everything the script adds to or changes in Strudel and the browser.
 
 ## 1. Overview
 
-The prebake installs four features. Each runs through `installFeature(name, setup)`, so re-evaluating the prebake first undoes the previous run.
+There are four features, in three files that can be loaded separately. Each runs through `installFeature(name, setup)`, so re-evaluating the prebake first undoes the previous run.
 
-| Feature | What it does |
-| --- | --- |
-| Performance mixer | Mute, solo, momentary holds, scenes, fills, knobs, on-screen overlay, keyboard control |
-| Live input | `s('liveinput')` plays the microphone or line input as a sound |
-| Vim system clipboard | Vim yanks go to the system clipboard, and a focus event syncs it back |
-| Theme overrides | Cursor and active-line styling |
+| Feature | File | What it does |
+| --- | --- | --- |
+| Performance mixer | `mixer.js` | Mute, solo, momentary holds, scenes, fills, knobs, on-screen overlay, keyboard control |
+| Live input | `mixer.js` | `s('liveinput')` plays the microphone or line input as a sound |
+| Vim system clipboard | `vim-clipboard.js` | Vim yanks go to the system clipboard, and a focus event syncs it back |
+| Theme overrides | `theme.js` | Cursor and active-line styling |
 
-Every feature cleans up after itself on re-evaluation. The script is written in TypeScript under `src/` and bundled into `prebake.strudel` (see section 14 and the README).
+Every feature cleans up after itself on re-evaluation. The scripts are written in TypeScript under `src/`, and built into one file per feature in `dist/` (see section 14 and [CONTRIBUTING.md](CONTRIBUTING.md)). `prebake.strudel` contains all of them, and also sets a gain curve of its own.
 
 ## 2. Quick start
 
@@ -195,7 +195,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Live input | `liveInput.start`, `.stop`, `.toggle`, `.status`, `.devices` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
-`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake.
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
 ## 13. What the script changes
 
@@ -216,7 +216,7 @@ For audio, each orbit’s dry input and its reverb and delay inputs get a gain n
 
 ## 14. Architecture
 
-`src/main.ts` installs the features. The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `controls.ts`, and the parts of Strudel the script uses are declared in `src/strudel.d.ts`.
+Each file in `src/entries/` installs one feature, and is built into a file of `dist/`. `src/prebake.ts` combines them into `prebake.strudel`. The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `controls.ts`, and the parts of Strudel the script uses are declared in `src/strudel.d.ts`.
 
 | Factory | Owns |
 | --- | --- |
