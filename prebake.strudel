@@ -28,7 +28,6 @@ const flood = register('flood', (amt, pat) => {
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
 function installPerformanceMixer() {
-  const STATE_VERSION = 8 // bump whenever the shape of the state changes
   const SWEEP_DELAY_MS = 100 // how long after an evaluation starts we wait before pruning what it didn't declare
   const emptyMix = () => ({ muted: new Set(), soloed: new Set(), params: {} })
   const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } })
@@ -56,35 +55,44 @@ function installPerformanceMixer() {
   }
 
   // ---------- state: survives re-evaluation ----------
+  // The one place that lists every field. Updated in place: patterns evaluated earlier keep a
+  // reference to this object, so it must never be replaced.
+  const defaults = () => ({
+    tracks: [],          // track keys in order of appearance (alt+1 = first)
+    knobs: {},           // name -> { def, min, max, curve }
+    links: [],           // { leader, label, min, max, curve } declared by the last evaluation
+    marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
+    hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
+    orbitOf: {},         // track key -> orbit number
+    nextOrbit: 20,       // first auto-assigned orbit
+    freeOrbits: [],      // auto orbits released by deleted tracks, reused before allocating new ones
+    live: emptyMix(),    // what you're editing
+    saved: emptyMix(),   // mirror of the active scene
+    prev: null,          // snapshot taken just before the last revert or restore
+    staged: null,        // changes prepared while alt is held
+    selected: null,      // name of the knob the keyboard controls
+    scenes: {},          // slot -> snapshot, the current bank (mirrored in localStorage)
+    scene: 1,            // active slot
+    bankId: null,        // pattern id the loaded bank belongs to
+    sceneUndo: null,     // { bank, scenes, what }: one level of undo for scene clears
+    clearedAt: 0,        // when the last clear happened, for the toast
+    mode: 'immediate',   // 'immediate' | 'prepared' | 'momentary'
+    fillQuant: 'cycle',  // 'cycle' | 'step'
+    fillSteps: 16,       // slots per cycle in step mode
+    shotLen: 1,          // slots a one-shot fill lasts
+    hidden: false,       // overlay hidden
+    prefsLoaded: false,  // prefs are read from localStorage once per page load
+  })
+
   function createState() {
-    if (globalThis.__mixerState?.version !== STATE_VERSION) {
-      globalThis.__mixerState = {
-        version: STATE_VERSION,
-        tracks: [],          // track keys in order of appearance (alt+1 = first)
-        knobs: {},           // name -> { def, min, max, curve }
-        links: [],           // { leader, label, min, max, curve } declared by the last evaluation
-        marks: {},           // track key -> 'mute' | 'solo' | null, the marker the code declared last evaluation
-        hold: {},            // track key -> 'mute' | 'solo' | 'open', momentary override while a key is held
-        orbitOf: {},         // track key -> orbit number
-        nextOrbit: 20,       // first auto-assigned orbit
-        live: emptyMix(),    // what you're editing
-        saved: emptyMix(),   // mirror of the active scene
-        staged: null,        // changes prepared while alt is held
-        selected: null,      // name of the knob the keyboard controls
-      }
-    }
-    const M = globalThis.__mixerState
-    M.hold = {}                 // holds belong to key handlers of the previous install
-    M.freeOrbits ??= []         // auto orbits released by deleted tracks, reused before allocating new ones
-    M.prev ??= null             // snapshot taken just before the last revert or restore
-    M.scenes ??= {}             // slot -> snapshot, the current bank (mirrored in localStorage)
-    M.scene ??= 1               // active slot
-    M.bankId ??= null           // pattern id the loaded bank belongs to
-    M.hidden ??= false          // overlay hidden
-    M.mode ??= M.prepared ? 'prepared' : 'immediate' // 'immediate' | 'prepared' | 'momentary'
-    M.fillQuant ??= 'cycle'     // 'cycle' | 'step'
-    M.fillSteps ??= 16          // slots per cycle in step mode
-    M.shotLen ??= 1             // slots a one-shot fill lasts
+    const M = (globalThis.__mixerState ??= {})
+    const d = defaults()
+    for (const k in d) M[k] ??= d[k]                 // fill in whatever is missing
+    for (const k in M) if (!(k in d)) delete M[k]    // drop fields that no longer exist
+    M.live = { ...emptyMix(), ...M.live }            // the nested mixes get the same treatment
+    M.saved = { ...emptyMix(), ...M.saved }
+    if (M.prev) M.prev = { ...emptyMix(), ...M.prev }
+    M.hold = {} // holds belong to key handlers of the previous install
     return M
   }
 
@@ -1515,7 +1523,7 @@ function installPerformanceMixer() {
 
     mixer.hardReset = () => {
       globalThis.__mixerTeardown?.() // a real teardown: opens all gates
-      ;['__mixerOrbitsOf', '__mixerUsers', '__mixerGates', '__mixerFillSeen', '__mixerFillState', '__mixerKeys']
+      ;['__mixerOrbitsOf', '__mixerUsers', '__mixerGates', '__mixerFillSeen', '__mixerFillState', '__mixerKeys', '__mixerState']
         .forEach((k) => delete globalThis[k])
       M.hold = {}
       M.staged = null
