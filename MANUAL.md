@@ -142,7 +142,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 
 1. Help panel (only while `/` is held).
 2. Knob groups.
-3. Track cells.
+3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
 5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, the fill grid, and the mode.
 
@@ -218,10 +218,21 @@ The mixer is one function made of factories, wired together at the bottom of the
 | `createLiveInput` | The `liveinput` sound |
 | `createTracks` | Turns each block into a gated track |
 | `createKeyboard` | The keymap tables, handlers and hints |
-| `createOverlay` | All of the UI |
+| `createUi` | Helpers, colors and styling shared by the UI components |
+| `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
+| `createTrackGrid` | Track cells, and the empty cells that complete the last row |
+| `createSceneSlots` | Scene slots |
+| `createModeLine` | The mode line |
+| `createHelpPanel` | The help panel |
+| `createDials` | Knob and follower dials, including dragging |
+| `createKnobGroup` | One titled group of dials |
+| `createKnobPanel` | Which groups and dials exist, and their order |
+| `createOverlay` | Mounts the UI components and redraws them every frame |
 | `createDiagnostics` | `diag`, `check`, `hardReset` |
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
+
+A UI component is a factory returning `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__mixerLive`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 

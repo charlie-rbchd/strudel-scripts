@@ -89,7 +89,6 @@ installFeature('themeOverrides', () => {
 // *ੈ✩‧₊˚༺☆༻*ੈ✩‧₊˚
 // elektron-style performance mixer
 // todo(cha): live knobs change in superdough
-// todo(cha): break down overlay into smaller components
 function installPerformanceMixer(rt) {
   // ---------- mixes: the data type behind live / saved / prev / scenes ----------
   // A mix is { muted: Set, soloed: Set, params: {} }. A snapshot is the same with arrays,
@@ -1306,13 +1305,10 @@ function installPerformanceMixer(rt) {
     return { BINDINGS, DIGIT, hint, helpShown: () => down.has('Slash') }
   }
 
-  // ---------- overlay: theme, tracks, scenes, mode line, knobs, help ----------
-  function createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills }) {
-    const { status } = mutes
-    const {
-      trackOf, groups: knobGroups, short: knobShort, def: knobDef, live: liveVal, saved: savedVal,
-      selected: selectedKnob, toPos, fromPos, valIn, clamp01,
-    } = knobs
+  // ---------- ui: helpers and styling shared by the overlay components ----------
+  // A component is a factory returning { el, render }: it owns its element, and render() brings
+  // that element up to date with the mixer state. Components never touch each other's DOM.
+  function createUi() {
     const ESC = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ESC[c])
     const box = (css) => {
@@ -1320,30 +1316,392 @@ function installPerformanceMixer(rt) {
       n.style.cssText = css
       return n
     }
+    // both only touch the DOM when the content changed
+    const setText = (el, text) => {
+      if (el.textContent !== text) el.textContent = text
+    }
+    const htmlSetter = (el) => {
+      let last = ''
+      return (html) => {
+        if (html === last) return
+        el.innerHTML = html
+        last = html
+      }
+    }
+    // the elements marked data-r='name' inside el, by name
+    const refs = (el) => Object.fromEntries([...el.querySelectorAll('[data-r]')].map((n) => [n.dataset.r, n]))
 
-    // ---- elements ----
-    const overlay = box(
+    const mix = (hue, pct) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
+    const CHANGED = '#e0b030' // amber: differs from the active scene
+    const STATUS = {
+      on:   { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },
+      mute: { bg: mix('#e74c3c', 45), fg: 'var(--mx-fg)' },
+      solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
+      off:  { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
+    }
+
+    return { esc, box, setText, htmlSetter, refs, mix, CHANGED, STATUS }
+  }
+
+  // ---------- ui: theme sync, copies the editor's theme into --mx-* variables on el ----------
+  function createThemeSync(el) {
+    const readTheme = () => {
+      const root = getComputedStyle(document.documentElement)
+      const ed = document.querySelector('.cm-editor')
+      const edStyle = ed && getComputedStyle(ed)
+      const opaque = (c) => c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'
+      const pick = (v, fallback) => root.getPropertyValue(v).trim() || fallback
+      return {
+        bg: pick('--background', opaque(edStyle?.backgroundColor) ? edStyle.backgroundColor : '#222'),
+        fg: pick('--foreground', edStyle?.color || '#ddd'),
+        dim: pick('--gutterForeground', '#888'),
+        accent: pick('--selection', '#555'),
+        font: getComputedStyle(document.querySelector('.cm-content') || ed || document.body).fontFamily || 'monospace',
+      }
+    }
+    let last = ''
+    return () => {
+      const t = readTheme()
+      const sig = Object.values(t).join('|')
+      if (sig === last) return
+      last = sig
+      for (const k in t) el.style.setProperty('--mx-' + k, t[k])
+    }
+  }
+
+  // ---------- ui: track grid ----------
+  function createTrackGrid({ ui, M, mutes, fills }) {
+    const { esc, mix, STATUS, CHANGED } = ui
+    const COLS = 9
+    const CELL = 'box-sizing:border-box;border-radius:4px;'
+    const CLIP = 'overflow:hidden;white-space:nowrap;text-overflow:ellipsis;'
+    const el = ui.box('')
+    const setHtml = ui.htmlSetter(el)
+
+    // the digit that addresses a track: 1-9, then T1-T9
+    const trackLabel = (i) => (i < 9 ? String(i + 1) : i < 18 ? 'T' + (i - 8) : '·')
+
+    const trackCell = (k, i) => {
+      const target = M.staged ?? M.live
+      const heard = mutes.status(k, M.live)
+      const queued = mutes.status(k, target)
+      const pending = heard !== queued
+      const dirty =
+        target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
+      const line2 = pending ? esc(heard) + ' → ' + esc(queued) : fills.fillSeen.has(k) ? fills.label(k) : '&nbsp;'
+      const css =
+        CELL + 'padding:4px;text-align:center;overflow:hidden;' +
+        'background:' + STATUS[heard].bg + ';color:' + STATUS[heard].fg + ';' +
+        'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
+      return (
+        '<div style="' + css + '">' +
+          '<div style="' + CLIP + 'font-weight:bold">' + trackLabel(i) + ' ' + esc(k) +
+            (dirty ? ' <span style="color:' + CHANGED + '">•</span>' : '') + '</div>' +
+          '<div style="' + CLIP + 'font-size:10px">' + line2 + '</div>' +
+        '</div>'
+      )
+    }
+    // a slot without a track, showing the number the next track there would get
+    const emptyCell = (i) =>
+      '<div style="' + CELL + 'padding:3px;text-align:center;font-weight:bold;color:var(--mx-dim);' + // 3px + border = a track's 4px
+        'background:' + mix('var(--mx-fg)', 8) + ';border:1px solid ' + mix('var(--mx-fg)', 22) + '">' + trackLabel(i) + '</div>'
+
+    const render = () => {
+      const n = M.tracks.length
+      const cols = Math.max(1, Math.min(COLS, n))
+      const empty = (cols - (n % cols)) % cols // completes the last row, always 0 while there is only one
+      setHtml(
+        '<div style="display:grid;grid-template-columns:repeat(' + cols + ',72px);gap:6px">' +
+          M.tracks.map(trackCell).join('') + Array.from({ length: empty }, (_, j) => emptyCell(n + j)).join('') + '</div>'
+      )
+    }
+    return { el, render, trackLabel }
+  }
+
+  // ---------- ui: scene slots, filled = solid, active = solid outline, queued recall = dashed outline ----------
+  function createSceneSlots({ ui, M }) {
+    const el = ui.box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
+    const setHtml = ui.htmlSetter(el)
+
+    const slot = (i) => {
+      const filled = !!M.scenes[i]
+      const outline =
+        M.staged?.scene === i ? '2px dashed var(--mx-fg)' : i === M.scene ? '2px solid var(--mx-fg)' : '2px solid transparent'
+      const css =
+        'width:18px;padding:2px 0;border-radius:3px;text-align:center;' +
+        'background:' + (filled ? ui.mix('var(--mx-fg)', 30) : 'transparent') + ';' +
+        'color:' + (filled ? 'var(--mx-fg)' : 'var(--mx-dim)') + ';' +
+        'outline:' + outline + ';'
+      return '<span style="' + css + '">' + i + '</span>'
+    }
+
+    const render = () => {
+      const used = Object.keys(M.scenes).map(Number)
+      const n = Math.min(9, Math.max(4, M.scene, ...used))
+      setHtml('scene ' + Array.from({ length: n }, (_, i) => slot(i + 1)).join(''))
+    }
+    return { el, render }
+  }
+
+  // ---------- ui: mode line, one fixed-height row like vim's ----------
+  function createModeLine({ ui, M, mixer, fills, keyboard }) {
+    const el = ui.box(
+      'display:flex;justify-content:flex-end;align-items:center;gap:12px;' +
+        'height:22px;white-space:nowrap;color:var(--mx-dim);'
+    )
+    const setHtml = ui.htmlSetter(el)
+
+    const render = () => {
+      const fill = M.tracks.some((k) => fills.fillSeen.has(k))
+        ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
+        : ''
+      const hint = keyboard.hint()
+      setHtml(
+        (hint ? '<span style="color:var(--mx-fg)">' + hint + '</span>' : '') +
+        '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
+          '<span style="width:5ch;color:#e74c3c">' + (mixer.liveInput?.status().running ? '● mic' : '') + '</span>' +
+          '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
+          '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
+          '<span style="min-width:16ch;text-align:right;' +
+            (M.mode === 'immediate' ? '' : 'color:var(--mx-fg);font-weight:500') + '">-- ' + M.mode.toUpperCase() + ' --</span>' +
+        '</span>'
+      )
+    }
+    return { el, render }
+  }
+
+  // ---------- ui: help panel, generated from the keymap ----------
+  function createHelpPanel({ ui, keyboard }) {
+    const { esc, mix } = ui
+    const el = ui.box(
+      'display:none;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left;padding:8px 12px;' +
+        'border-radius:8px;color:var(--mx-fg);' +
+        'background:' + mix('var(--mx-fg)', 12) + ';border:1px solid ' + mix('var(--mx-fg)', 22) + ';'
+    )
+    el.innerHTML =
+      '<div style="grid-column:1/3;color:var(--mx-dim)">every shortcut is alt + …</div>' +
+      [keyboard.DIGIT, ...keyboard.BINDINGS]
+        .map((b) => '<b style="font-weight:500">' + esc(b.label) + '</b><span>' + esc(b.doc) + '</span>')
+        .join('')
+
+    let shown = false
+    const render = () => {
+      const on = keyboard.helpShown()
+      if (on === shown) return
+      shown = on
+      el.style.display = on ? 'grid' : 'none'
+    }
+    return { el, render }
+  }
+
+  // ---------- ui: dials, one per knob or knobLink ----------
+  // Built once and updated in place, so a drag survives redraws.
+  function createDials({ ui, M, mixer, knobs }) {
+    const { short, def, live, saved, toPos, fromPos, valIn, clamp01 } = knobs
+    const { box, refs, setText, esc, mix, CHANGED } = ui
+    const CELL = 'display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;'
+    const LABEL = 'font-size:10px;max-width:58px;overflow:hidden;text-overflow:ellipsis;'
+    const DIAL = 'position:relative;width:36px;height:36px;border-radius:50%;box-sizing:border-box;'
+    const NEEDLE =
+      'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
+      'transform-origin:1px 15px;border-radius:1px;'
+    const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
+    const point = (needle, pos) => { needle.style.transform = 'rotate(' + (pos * 2 - 1) * 135 + 'deg)' }
+
+    const makeDraggable = (dial, name) => {
+      let drag = null
+      const end = () => { drag = null }
+      dial.addEventListener('pointerdown', (e) => {
+        dial.setPointerCapture(e.pointerId)
+        M.selected = name
+        drag = { y: e.clientY, p: toPos(name, live(name)) }
+      })
+      dial.addEventListener('pointermove', (e) => {
+        if (!drag || !M.knobs[name]) return
+        const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
+        mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))
+      })
+      dial.addEventListener('pointerup', end)
+      dial.addEventListener('pointercancel', end)
+      dial.addEventListener('dblclick', () => mixer.set(name, saved(name))) // snap back to saved
+    }
+
+    // render({ index, selected }): index is the knob's place in display order
+    const knob = (name) => {
+      const el = box(CELL + 'color:var(--mx-fg);border-radius:4px;')
+      el.innerHTML =
+        '<div data-r="label" style="' + LABEL + 'color:var(--mx-dim)">' + esc(name) + '</div>' +
+        '<div data-r="dial" style="' + DIAL + 'background:' + mix('var(--mx-fg)', 8) + ';' +
+          'border:2px solid var(--mx-dim);cursor:ns-resize;touch-action:none">' +
+          '<div data-r="ghost" style="' + NEEDLE + 'background:var(--mx-dim);opacity:0"></div>' +
+          '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-fg)"></div>' +
+        '</div>' +
+        '<div data-r="val" style="font-weight:bold"></div>' +
+        '<div data-r="was" style="font-size:10px;color:' + CHANGED + ';height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>'
+      const r = refs(el)
+      makeDraggable(r.dial, name)
+
+      const render = ({ index, selected }) => {
+        const now = live(name)
+        const was = saved(name)
+        const target = M.staged?.params ? (M.staged.params[name] ?? def(name)) : now
+        const pending = target !== now
+        const dirty = now !== was
+        el.style.outline = selected ? '1px solid var(--mx-fg)' : '1px solid transparent'
+        point(r.needle, toPos(name, now))
+        point(r.ghost, toPos(name, pending ? target : was))
+        r.ghost.style.opacity = dirty || pending ? '0.9' : '0'
+        r.dial.style.borderColor = dirty || pending ? CHANGED : 'var(--mx-dim)'
+        r.dial.style.borderStyle = pending ? 'dashed' : 'solid'
+        setText(r.label, (index < 9 ? index + 1 + ' ' : '') + short(name))
+        setText(r.val, fmt(now))
+        setText(r.was, pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(was) : '')
+      }
+      return { el, render }
+    }
+
+    // render({ link }): the knobLink declaration this dial shows
+    const follower = () => {
+      const el = box(CELL + 'color:var(--mx-dim);opacity:.55;pointer-events:none;') // looks and acts disabled
+      el.innerHTML =
+        '<div data-r="label" style="' + LABEL + 'white-space:nowrap"></div>' +
+        '<div style="' + DIAL + 'border:2px dashed var(--mx-dim)">' +
+          '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-dim)"></div>' +
+        '</div>' +
+        '<div data-r="val" style="font-weight:bold"></div>' +
+        '<div style="height:12px"></div>' // matches the 'was' line so rows stay aligned
+      const r = refs(el)
+
+      const render = ({ link }) => {
+        const hasLeader = !!M.knobs[link.leader]
+        const pos = hasLeader ? toPos(link.leader, live(link.leader)) : 0
+        point(r.needle, pos)
+        setText(r.label, '↳ ' + link.label)
+        setText(r.val, hasLeader ? fmt(valIn(link, pos)) : '?') // '?' = leader knob doesn't exist
+      }
+      return { el, render }
+    }
+
+    return { knob, follower }
+  }
+
+  // ---------- ui: knob group, a titled frame that takes the state of its track ----------
+  function createKnobGroup({ ui, M, mutes, knobs, trackLabel, group }) {
+    const { box, mix, setText, STATUS } = ui
+    const el = box(
+      'background:' + mix('var(--mx-fg)', 12) + ';border:1px solid ' + mix('var(--mx-fg)', 22) +
+        ';border-radius:8px;padding:4px 4px 6px;'
+    )
+    const head = box(
+      'font-size:11px;font-weight:bold;text-align:center;padding:2px 6px;border-radius:4px;' +
+        'margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
+    )
+    const inner = box('display:flex;gap:2px;')
+    el.append(head, inner)
+
+    const render = () => {
+      const track = knobs.trackOf(group)
+      const st = track ? mutes.status(track, M.live) : null
+      setText(head, group === null ? 'global' : track ? trackLabel(M.tracks.indexOf(track)) + ' ' + group : group)
+      head.style.background = st ? STATUS[st].bg : 'transparent'
+      head.style.color = st ? STATUS[st].fg : 'var(--mx-dim)'
+      el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'
+    }
+    return { el, render, place: (els) => els.forEach((n) => inner.appendChild(n)) }
+  }
+
+  // ---------- ui: knob panel, keeps the groups and dials in step with the declared knobs ----------
+  function createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel }) {
+    const dials = createDials({ ui, M, mixer, knobs })
+    const el = ui.box(
+      'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' +
+        'pointer-events:auto;user-select:none;' // only the knobs take clicks
+    )
+    const dialOf = new Map()  // item key -> dial
+    const groupOf = new Map() // group name (null = global) -> knob group
+
+    // what should be on screen, in display order: [{ group, items: [{ key, make, props }] }]
+    const layoutNow = () => {
+      const byLeader = new Map()
+      M.links.forEach((l) => byLeader.set(l.leader, [...(byLeader.get(l.leader) ?? []), l]))
+      const followers = (leader) =>
+        (byLeader.get(leader) ?? []).map((link, i) => ({
+          key: 'f:' + leader + '#' + i, make: () => dials.follower(), props: { link },
+        }))
+
+      const selected = knobs.selected()
+      let index = 0
+      const layout = knobs.groups().map(({ group, names }) => ({
+        group,
+        items: names.flatMap((name) => [
+          { key: 'k:' + name, make: () => dials.knob(name), props: { index: index++, selected: name === selected } },
+          ...followers(name),
+        ]),
+      }))
+
+      // followers whose leader knob doesn't exist go to the global group, showing '?'
+      const orphans = [...byLeader.keys()].filter((n) => !M.knobs[n]).flatMap(followers)
+      if (orphans.length) {
+        const global = layout.find((x) => x.group === null)
+        if (global) global.items.push(...orphans)
+        else layout.push({ group: null, items: orphans })
+      }
+      return layout
+    }
+
+    const ensure = (map, key, make) => {
+      if (!map.has(key)) map.set(key, make())
+      return map.get(key)
+    }
+    const prune = (map, keep) =>
+      map.forEach((c, key) => {
+        if (keep.has(key)) return
+        c.el.remove()
+        map.delete(key)
+      })
+
+    let lastSig = ''
+    const render = () => {
+      const layout = layoutNow()
+      const items = layout.flatMap((x) => x.items)
+      prune(dialOf, new Set(items.map((it) => it.key)))
+      prune(groupOf, new Set(layout.map((x) => x.group)))
+      items.forEach((it) => ensure(dialOf, it.key, it.make).render(it.props))
+      layout.forEach(({ group }) =>
+        ensure(groupOf, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group })).render()
+      )
+
+      // only move elements when the structure changed, so an active drag isn't disturbed
+      const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]))
+      if (sig === lastSig) return
+      lastSig = sig
+      layout.forEach((x) => {
+        const g = groupOf.get(x.group)
+        g.place(x.items.map((it) => dialOf.get(it.key).el))
+        el.appendChild(g.el)
+      })
+    }
+    return { el, render }
+  }
+
+  // ---------- overlay: mounts the components and redraws them every frame ----------
+  function createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills }) {
+    const ui = createUi()
+    const tracks = createTrackGrid({ ui, M, mutes, fills })
+    // top to bottom
+    const components = {
+      help: createHelpPanel({ ui, keyboard }),
+      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }), // group headers show track numbers
+      tracks,
+      scenes: createSceneSlots({ ui, M }),
+      mode: createModeLine({ ui, M, mixer, fills, keyboard }),
+    }
+    const overlay = ui.box(
       'position:absolute;z-index:11;right:12px;bottom:12px;max-width:calc(100% - 24px);display:flex;flex-direction:column;' +
         'gap:6px;align-items:flex-end;pointer-events:none;font-size:12px;line-height:1.2;font-family:var(--mx-font,monospace);'
     )
     overlay.id = 'mixer-overlay'
-    const trackRow = box('')
-    const knobRow = box(
-      'display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end;' +
-        'pointer-events:auto;user-select:none;' // only the knobs take clicks
-    )
-    const modeRow = box(
-      'display:flex;justify-content:flex-end;align-items:center;gap:12px;' +
-        'height:22px;white-space:nowrap;color:var(--mx-dim);'
-    )
-    const sceneRow = box('display:flex;gap:4px;justify-content:flex-end;align-items:center;color:var(--mx-dim);')
-    const helpRow = box(
-      'display:none;grid-template-columns:auto 1fr;gap:3px 14px;text-align:left;padding:8px 12px;' +
-        'border-radius:8px;color:var(--mx-fg);' +
-        'background:color-mix(in srgb, var(--mx-fg) 12%, var(--mx-bg));' +
-        'border:1px solid color-mix(in srgb, var(--mx-fg) 22%, var(--mx-bg));'
-    )
-    overlay.append(helpRow, knobRow, trackRow, sceneRow, modeRow)
+    overlay.append(...Object.values(components).map((c) => c.el))
 
     // mounted inside the code pane, so it can never cover the settings panel
     const host = document.querySelector('.code-container') ?? document.body
@@ -1362,344 +1720,23 @@ function installPerformanceMixer(rt) {
       prefs.save()
     }
 
-    // ---- theme sync ----
-    const readTheme = () => {
-      const root = getComputedStyle(document.documentElement)
-      const ed = document.querySelector('.cm-editor')
-      const edStyle = ed && getComputedStyle(ed)
-      const opaque = (c) => c && c !== 'transparent' && c !== 'rgba(0, 0, 0, 0)'
-      const pick = (v, fallback) => root.getPropertyValue(v).trim() || fallback
-      return {
-        bg: pick('--background', opaque(edStyle?.backgroundColor) ? edStyle.backgroundColor : '#222'),
-        fg: pick('--foreground', edStyle?.color || '#ddd'),
-        dim: pick('--gutterForeground', '#888'),
-        accent: pick('--selection', '#555'),
-        font: getComputedStyle(document.querySelector('.cm-content') || ed || document.body).fontFamily || 'monospace',
-      }
-    }
-    let lastTheme = ''
-    const syncTheme = () => {
-      const t = readTheme()
-      const sig = t.bg + '|' + t.fg + '|' + t.dim + '|' + t.accent + '|' + t.font
-      if (sig === lastTheme) return
-      lastTheme = sig
-      overlay.style.setProperty('--mx-bg', t.bg)
-      overlay.style.setProperty('--mx-fg', t.fg)
-      overlay.style.setProperty('--mx-dim', t.dim)
-      overlay.style.setProperty('--mx-accent', t.accent)
-      overlay.style.setProperty('--mx-font', t.font)
-    }
-    syncTheme()
-
-    // ---- shared styling ----
-    const mix = (hue, pct) => 'color-mix(in srgb, ' + hue + ' ' + pct + '%, var(--mx-bg))'
-    const COLORS = {
-      on:   { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },
-      mute: { bg: mix('#e74c3c', 45), fg: 'var(--mx-fg)' },
-      solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
-      off:  { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
-    }
-
-    // ---- track cells ----
-    const cellStyle = (c, pending) =>
-      'width:72px;box-sizing:border-box;padding:4px;border-radius:4px;text-align:center;overflow:hidden;' +
-      'background:' + c.bg + ';color:' + c.fg + ';' +
-      'outline:' + (pending ? '2px dashed var(--mx-fg)' : '2px solid transparent') + ';'
-    const CLIP = 'overflow:hidden;white-space:nowrap;text-overflow:ellipsis;'
-    const trackLabel = (i) => (i < 9 ? String(i + 1) : i < 18 ? 'T' + (i - 8) : '·')
-
-    let lastTracksHtml = ''
-    const renderTracks = () => {
-      const target = M.staged ?? M.live
-      const cells = M.tracks.map((k, i) => {
-        const heard = status(k, M.live)
-        const queued = status(k, target)
-        const pending = heard !== queued
-        const dirty =
-          target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
-        const line2 = pending ? esc(heard) + ' → ' + esc(queued) : fills.fillSeen.has(k) ? fills.label(k) : '&nbsp;'
-        return (
-          '<div style="' + cellStyle(COLORS[heard], pending) + '">' +
-            '<div style="' + CLIP + 'font-weight:bold">' + (trackLabel(i)) + ' ' + esc(k) +
-              (dirty ? ' <span style="color:#e0b030">•</span>' : '') + '</div>' +
-            '<div style="' + CLIP + 'font-size:10px">' + line2 + '</div>' +
-          '</div>'
-        )
-      })
-      const cols = Math.max(1, Math.min(9, M.tracks.length))
-      const html =
-        '<div style="display:grid;grid-template-columns:repeat(' + cols + ',72px);gap:6px">' +
-        cells.join('') + '</div>'
-      if (html !== lastTracksHtml) {
-        trackRow.innerHTML = html
-        lastTracksHtml = html
+    // one failing component must not stop the others, and only warns once
+    const warned = new Set()
+    const attempt = (name, fn) => {
+      try { fn() } catch (err) {
+        if (!warned.has(name)) console.warn('mixer overlay, ' + name + ':', err)
+        warned.add(name)
       }
     }
 
-    // ---- scene slots: filled = solid, active = solid outline, queued recall = dashed outline ----
-    const slotStyle = (filled, active, queued) =>
-      'width:18px;padding:2px 0;border-radius:3px;text-align:center;' +
-      'background:' + (filled ? mix('var(--mx-fg)', 30) : 'transparent') + ';' +
-      'color:' + (filled ? 'var(--mx-fg)' : 'var(--mx-dim)') + ';' +
-      'outline:' + (queued ? '2px dashed var(--mx-fg)' : active ? '2px solid var(--mx-fg)' : '2px solid transparent') + ';'
-
-    let lastSceneHtml = ''
-    const renderScenes = () => {
-      const used = Object.keys(M.scenes).map(Number)
-      const n = Math.min(9, Math.max(4, M.scene, ...used))
-      let html = 'scene '
-      for (let i = 1; i <= n; i++) {
-        html += '<span style="' + slotStyle(!!M.scenes[i], i === M.scene, M.staged?.scene === i) + '">' + i + '</span>'
-      }
-      if (html !== lastSceneHtml) {
-        sceneRow.innerHTML = html
-        lastSceneHtml = html
-      }
-    }
-
-    // ---- help panel: generated from the keymap ----
-    const HELP_HTML =
-      '<div style="grid-column:1/3;color:var(--mx-dim)">every shortcut is alt + …</div>' +
-      [keyboard.DIGIT, ...keyboard.BINDINGS]
-        .map((b) => '<b style="font-weight:500">' + esc(b.label) + '</b><span>' + esc(b.doc) + '</span>')
-        .join('')
-    let helpOn = false
-    const renderHelp = () => {
-      const on = keyboard.helpShown()
-      if (on === helpOn) return
-      helpOn = on
-      helpRow.style.display = on ? 'grid' : 'none'
-      if (on) helpRow.innerHTML = HELP_HTML
-    }
-
-    // ---- mode line: one fixed-height row, like vim's ----
-    let lastModeHtml = ''
-    const renderMode = () => {
-      const fill = M.tracks.some((k) => fills.fillSeen.has(k))
-        ? 'fill ' + (M.fillQuant === 'step' ? '1/' + M.fillSteps : 'cycle')
-        : ''
-      const label = '-- ' + (M.mode === 'prepared' ? 'PREPARED' : M.mode === 'momentary' ? 'MOMENTARY' : 'IMMEDIATE') + ' --'
-      const h = keyboard.hint()
-      const html =
-        (h ? '<span style="color:var(--mx-fg)">' + h + '</span>' : '') +
-        '<span style="display:flex;gap:10px;align-items:center;flex:none">' +
-          '<span style="width:5ch;color:#e74c3c">' + (mixer.liveInput?.status().running ? '● mic' : '') + '</span>' +
-          '<span style="width:2ch;text-align:center" title="Alt+Shift+R restores">' + (M.prev ? '⟲' : '') + '</span>' +
-          '<span style="min-width:10ch;text-align:right">' + fill + '</span>' +
-          '<span style="min-width:16ch;text-align:right;' +
-            (M.mode === 'immediate' ? '' : 'color:var(--mx-fg);font-weight:500') + '">' + label + '</span>' +
-        '</span>'
-      if (html !== lastModeHtml) {
-        modeRow.innerHTML = html
-        lastModeHtml = html
-      }
-    }
-
-    // ---- knob dials (built once, updated in place so drags survive redraws) ----
-    const ANG = 135
-    const NEEDLE =
-      'position:absolute;left:calc(50% - 1px);top:3px;width:2px;height:15px;' +
-      'transform-origin:1px 15px;border-radius:1px;'
-    const fmt = (v) => (Math.abs(v) >= 100 ? String(Math.round(v)) : String(Math.round(v * 100) / 100))
-    const angleOf = (n, v) => (toPos(n, v) * 2 - 1) * ANG
-
-    const makeKnob = (name) => {
-      const cell = box('display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;color:var(--mx-fg);')
-      cell.innerHTML =
-        '<div data-r="label" style="font-size:10px;color:var(--mx-dim);max-width:58px;overflow:hidden;text-overflow:ellipsis">' + esc(name) + '</div>' +
-        '<div data-r="dial" style="position:relative;width:36px;height:36px;border-radius:50%;' +
-          'background:' + mix('var(--mx-fg)', 8) + ';border:2px solid var(--mx-dim);' +
-          'cursor:ns-resize;touch-action:none;box-sizing:border-box">' +
-          '<div data-r="ghost" style="' + NEEDLE + 'background:var(--mx-dim);opacity:0"></div>' +
-          '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-fg)"></div>' +
-        '</div>' +
-        '<div data-r="val" style="font-weight:bold"></div>' +
-        '<div data-r="was" style="font-size:10px;color:#e0b030;height:12px;white-space:nowrap;max-width:100%;overflow:hidden;text-overflow:ellipsis"></div>'
-
-      const ref = (k) => cell.querySelector('[data-r=' + k + ']')
-      const el = { cell, label: ref('label'), dial: ref('dial'), ghost: ref('ghost'), needle: ref('needle'), val: ref('val'), was: ref('was') }
-
-      let drag = null
-      const end = () => { drag = null }
-      el.dial.addEventListener('pointerdown', (e) => {
-        el.dial.setPointerCapture(e.pointerId)
-        M.selected = name
-        drag = { y: e.clientY, p: toPos(name, liveVal(name)) }
-      })
-      el.dial.addEventListener('pointermove', (e) => {
-        if (!drag || !M.knobs[name]) return
-        const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
-        mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))
-      })
-      el.dial.addEventListener('pointerup', end)
-      el.dial.addEventListener('pointercancel', end)
-      el.dial.addEventListener('dblclick', () => mixer.set(name, savedVal(name))) // snap back to saved
-
-      knobRow.appendChild(cell)
-      return el
-    }
-
-    const makeFollower = () => {
-      const cell = box(
-        'display:flex;flex-direction:column;align-items:center;gap:2px;padding:4px 2px;width:58px;' +
-          'color:var(--mx-dim);opacity:.55;pointer-events:none;' // looks and acts disabled
-      )
-      cell.innerHTML =
-        '<div data-r="label" style="font-size:10px;max-width:58px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div>' +
-        '<div style="position:relative;width:36px;height:36px;border-radius:50%;box-sizing:border-box;' +
-          'border:2px dashed var(--mx-dim)">' +
-          '<div data-r="needle" style="' + NEEDLE + 'background:var(--mx-dim)"></div>' +
-        '</div>' +
-        '<div data-r="val" style="font-weight:bold"></div>' +
-        '<div style="height:12px"></div>' // matches the "was" line so rows stay aligned
-      const ref = (k) => cell.querySelector('[data-r=' + k + ']')
-      return { cell, label: ref('label'), needle: ref('needle'), val: ref('val') }
-    }
-
-    const renderFollower = (el, link) => {
-      const lead = M.knobs[link.leader]
-      const p = lead ? toPos(link.leader, liveVal(link.leader)) : 0
-      el.needle.style.transform = 'rotate(' + (p * 2 - 1) * ANG + 'deg)'
-      const label = '↳ ' + link.label
-      if (el.label.textContent !== label) el.label.textContent = label
-      const v = lead ? fmt(valIn(link, p)) : '?' // '?' = leader knob doesn't exist
-      if (el.val.textContent !== v) el.val.textContent = v
-    }
-
-    const groupEls = {}
-    const keyOf = (g) => (g === null ? '\0global' : g)
-    const makeGroup = () => {
-      const el = box(
-        'background:' + mix('var(--mx-fg)', 12) + ';border:1px solid ' + mix('var(--mx-fg)', 22) +
-          ';border-radius:8px;padding:4px 4px 6px;'
-      )
-      const head = box(
-        'font-size:11px;font-weight:bold;text-align:center;padding:2px 6px;border-radius:4px;' +
-          'margin-bottom:4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;'
-      )
-      const inner = box('display:flex;gap:2px;')
-      el.append(head, inner)
-      return { el, head, inner }
-    }
-
-    const knobEls = {}
-    const followerEls = {}
-    let lastOrder = ''
-    const renderKnobs = () => {
-      const byLeader = {}
-      M.links.forEach((l) => (byLeader[l.leader] ??= []).push(l))
-
-      Object.keys(knobEls)
-        .filter((n) => !M.knobs[n])
-        .forEach((n) => {
-          knobEls[n].cell.remove()
-          delete knobEls[n]
-        })
-
-      const used = new Set()
-      const layout = [] // [group, [[childKey, cell], ...]] in display order
-      const addFollowers = (leader, kids) =>
-        (byLeader[leader] ?? []).forEach((l, i) => {
-          const key = 'f:' + leader + '#' + i
-          const el = (followerEls[key] ??= makeFollower())
-          renderFollower(el, l)
-          used.add(key)
-          kids.push([key, el.cell])
-        })
-
-      let idx = 0
-      knobGroups().forEach(({ group, names }) => {
-        const kids = []
-        names.forEach((name) => {
-          const el = (knobEls[name] ??= makeKnob(name))
-          const live = liveVal(name)
-          const saved = savedVal(name)
-          const target = M.staged?.params ? (M.staged.params[name] ?? knobDef(name)) : live
-          const pending = target !== live
-          const dirty = live !== saved
-          const sel = name === selectedKnob()
-          el.cell.style.outline = sel ? '1px solid var(--mx-fg)' : '1px solid transparent'
-          el.cell.style.borderRadius = '4px'
-          el.needle.style.transform = 'rotate(' + angleOf(name, live) + 'deg)'
-          el.ghost.style.transform = 'rotate(' + angleOf(name, pending ? target : saved) + 'deg)'
-          el.ghost.style.opacity = dirty || pending ? '0.9' : '0'
-          el.dial.style.borderColor = dirty || pending ? '#e0b030' : 'var(--mx-dim)'
-          el.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-          const label = (idx < 9 ? idx + 1 + ' ' : '') + knobShort(name)
-          idx++
-          if (el.label.textContent !== label) el.label.textContent = label
-          const v = fmt(live)
-          if (el.val.textContent !== v) el.val.textContent = v
-          const w = pending ? '→ ' + fmt(target) : dirty ? 'was ' + fmt(saved) : ''
-          if (el.was.textContent !== w) el.was.textContent = w
-          kids.push(['k:' + name, el.cell])
-          addFollowers(name, kids)
-        })
-        layout.push([group, kids])
-      })
-
-      // followers whose leader knob doesn't exist go to the global group, showing '?'
-      const orphans = []
-      Object.keys(byLeader).filter((n) => !M.knobs[n]).forEach((n) => addFollowers(n, orphans))
-      if (orphans.length) {
-        const g = layout.find((x) => x[0] === null)
-        if (g) g[1].push(...orphans)
-        else layout.push([null, orphans])
-      }
-
-      Object.keys(followerEls)
-        .filter((k) => !used.has(k))
-        .forEach((k) => {
-          followerEls[k].cell.remove()
-          delete followerEls[k]
-        })
-      Object.keys(groupEls)
-        .filter((k) => !layout.some((x) => keyOf(x[0]) === k))
-        .forEach((k) => {
-          groupEls[k].el.remove()
-          delete groupEls[k]
-        })
-
-      layout.forEach(([g]) => {
-        const ge = (groupEls[keyOf(g)] ??= makeGroup())
-        const tk = trackOf(g)
-        const st = tk ? status(tk, M.live) : null
-        const head = g === null ? 'global' : tk ? trackLabel(M.tracks.indexOf(tk)) + ' ' + g : g
-        if (ge.head.textContent !== head) ge.head.textContent = head
-        ge.head.style.background = st ? COLORS[st].bg : 'transparent'
-        ge.head.style.color = st ? COLORS[st].fg : 'var(--mx-dim)'
-        ge.el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'
-      })
-
-      // only touch the DOM when the structure changed, so an active drag isn't disturbed
-      const sig = layout.map(([g, kids]) => keyOf(g) + ':' + kids.map((k) => k[0]).join(',')).join('|')
-      if (sig !== lastOrder) {
-        layout.forEach(([g, kids]) => {
-          const ge = groupEls[keyOf(g)]
-          kids.forEach((k) => ge.inner.appendChild(k[1]))
-          knobRow.appendChild(ge.el)
-        })
-        lastOrder = sig
-      }
-    }
-
-    // ---- loop ----
+    const syncTheme = createThemeSync(overlay)
     let raf
     let frame = 0
     const draw = () => {
-      raf = requestAnimationFrame(draw) // schedule first, so one exception can't stop the loop
+      raf = requestAnimationFrame(draw)
       if (M.hidden) return
-      try {
-        if (frame++ % 30 === 0) syncTheme() // about twice a second
-        renderTracks()
-        renderScenes()
-        renderMode()
-        renderKnobs()
-        renderHelp()
-      } catch (err) {
-        if (!draw.warned) console.warn('mixer overlay:', err)
-        draw.warned = true
-      }
+      if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
+      for (const name in components) attempt(name, components[name].render)
     }
     rt.onCleanup(() => cancelAnimationFrame(raf))
     draw()
