@@ -36,6 +36,9 @@ const CASES: [string, number, number, string][] = [
   ['decay', 0.5, 3, WT + '.k'],
   ['sustain', 0.1, 0.9, 's("tone").clip(1).decay(1).k'],
   ['sustain', 0.1, 0.9, 's("tone").end(.25).decay(1).k'], // held for as long as it lasts, 2 seconds
+  ['decay', 0.5, 3, 'note("c4").s("gm_flute").sustain(.1).k'],
+  ['release', 2.5, 1, 'note("c4").s("gm_flute").k'],
+  ['penv', 2, 12, 'note("c4").s("gm_flute").pdecay(2).k'],
   ['fmdecay', 0.5, 3, SAW + '.fm(2).k'],
   ['fmsustain', 0.1, 0.8, SAW + ".fm(2).fmdecay(1).fmenv('lin').k"],
   ['fmattack2', 0.01, 2.5, 'note("c3").s("supersaw").fm(2).fm2(1).k'],
@@ -45,7 +48,7 @@ const TIMES = [0.9, 1.4, 1.9, 2.6, 3.4] // seconds. The note is held for 2.
 const withKnob = (rest: string, control: string, name: string, value: number) =>
   rest.replace(/\.k$/, `.${control}(knob('${name}', ${value}, -100, 10000))`)
 const once = (code: string) =>
-  code.replace('note("c3")', 'note("c3 ~!7").slow(8)').replace('s("tone")', 's("tone ~!7").slow(8)') +
+  code.replace(/note\("(c\d)"\)/, 'note("$1 ~!7").slow(8)').replace('s("tone")', 's("tone ~!7").slow(8)') +
   (/release\(|end\(/.test(code.replace(/lprelease|wtrelease/g, '')) ? '' : '.release(3)')
 
 // Start notes until all of them play. Strudel drops a note whose sound is still loading, or that it is too

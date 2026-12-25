@@ -19,10 +19,17 @@ function wav(length: number) {
   return file
 }
 
-// Add a sample and a wavetable, and remember which parameter each knob is connected to
+// the same tone as a soundfont: the way the files of the gm_ sounds are written
+const font = () =>
+  `var _tone={zones:[{keyRangeLow:0,keyRangeHigh:127,originalPitch:6000,coarseTune:0,fineTune:0,sampleRate:44100,loopStart:0,loopEnd:0,file:'${wav(44100 * 8).toString('base64')}'}]};`
+
+// Add a sample, a wavetable and a soundfont, and remember which parameter each knob is connected to
 export async function prepare(strudel: Strudel) {
   await strudel.page.route('**/tone.wav', (route) => route.fulfill({ body: wav(44100 * 8), contentType: 'audio/wav' }))
   await strudel.page.route('**/table.wav', (route) => route.fulfill({ body: wav(2048 * 4), contentType: 'audio/wav' }))
+  await strudel.page.route('**/webaudiofontdata/**', (route) =>
+    route.fulfill({ body: font(), headers: { 'access-control-allow-origin': '*' } }),
+  )
   await strudel.page.evaluate(async () => {
     const g = globalThis as any
     await g.samples({ tone: ['tone.wav'] }, location.origin + '/')

@@ -73,10 +73,16 @@ const CASES: [string, number, number, string?][] = [
   ['note', 36, 43, 's("tone").k'],
   ['freq', 200, 330, 's("sine").k'],
   ['freq', 200, 330, 's("tone").k'],
+  ['note', 60, 67, 's("gm_flute").k'],
+  ['freq', 200, 330, 's("gm_flute").k'],
   ['octave', 0, 1.5, SAW + '.k'],
   ['speed', 0.5, 1.5, 's("tone").k'],
   ['vib', 2, 9],
   ['vib', 2, 9, 's("tone").k'],
+  ['vib', 0, 6, 's("gm_flute").k'],
+  ['vibmod', 0.5, 3, 's("gm_flute").vib(4).k'],
+  ['gain', 0.3, 0.9, 's("gm_flute").k'],
+  ['cutoff', 3000, 200, 's("gm_flute").k'],
   ['vibmod', 0.5, 3, SAW + '.vib(4).k'],
   ['detune', 0.1, 0.8, 'note("c3").s("supersaw").k'],
   ['spread', 0.1, 0.8, 'note("c3").s("supersaw").k'],
@@ -169,7 +175,7 @@ for (let g = 0; g < GROUPS; g++) {
       const fresh = await modulated(strudel, to)
       cases.forEach(([control, a, b, rest = ''], i) => {
         // a sample starts at the right speed, and is only detuned after that
-        const semitones = rest.includes('tone') && SEMITONES[control]?.(a, b)
+        const semitones = /tone|gm_/.test(rest) && SEMITONES[control]?.(a, b)
         const expected = semitones ? semitones * 100 : fresh[i]
         const what = `${control} ${rest}: ${before[i]} -> ${ringing[i]}, new note ${expected}`
         expect.soft(Math.abs(expected - before[i]), what).toBeGreaterThan(0)
