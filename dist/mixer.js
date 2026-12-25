@@ -1236,6 +1236,7 @@
     tunespeed: { scale: between(0, 10), param: () => liveTuner("speed"), ready: has("autotune") },
     tunehumanize: { scale: between(0, 1), param: () => liveTuner("humanize"), ready: has("autotune") },
     tuneflex: { scale: between(0, 1), param: () => liveTuner("flex"), ready: has("autotune") },
+    tunevibrato: { scale: between(0, 3), param: () => liveTuner("vibrato") },
     tunetranspose: { scale: between(-12, 12), param: () => liveTuner("transpose") },
     formant: { scale: between(-12, 12), param: () => liveTuner("formant") }
   };
@@ -1843,8 +1844,20 @@
     let sum = 0;
     let time = 0;
     let period = rate / 200;
+    const trail = new Float32Array(512);
+    let looks = 0;
+    let turns = [0, 0, 0];
+    let direction = 1;
+    let extreme = 0;
+    let extremeAt = 0;
+    let turnedAt = 0;
+    let swing = 0;
+    let swungBefore = 0;
+    let wobble = 0;
+    let sure = 0;
     let held = 0;
     let shift = 0;
+    let bent = 0;
     let transposed = 0;
     let ratio2 = 1;
     let quiet = 0;
@@ -1940,6 +1953,46 @@
       const off = start + Math.atan2(im, re) / (2 * Math.PI) * period - mark;
       mark += (off - Math.round(off / period) * period) * (atOnce ? 1 : 0.1 * clear);
     }
+    const similar = (a, b) => a < 2 * b && b < 2 * a;
+    function findVibrato(starts) {
+      const second = rate / HOP;
+      if (starts) {
+        extreme = turnedAt = pitch;
+        wobble = sure = swing = 0;
+        turns = [-second, -second, -second];
+        looks = extremeAt = 0;
+      }
+      trail[looks % trail.length] = pitch;
+      if ((pitch - extreme) * direction >= 0) {
+        extreme = pitch;
+        extremeAt = looks;
+      } else if (Math.abs(pitch - extreme) > 0.05) {
+        swungBefore = swing;
+        swing = Math.abs(extreme - turnedAt);
+        turnedAt = extreme;
+        turns = [turns[1], turns[2], extremeAt];
+        direction = -direction;
+        extreme = pitch;
+        extremeAt = looks;
+      }
+      const [a, b, c] = turns;
+      const [shortest, longest] = [second / 18, second / 7];
+      let regular = Math.min(b - a, c - b) >= shortest && Math.max(b - a, c - b, (looks - c) / 1.3) <= longest;
+      regular &&= similar(b - a, c - b) && similar(swing, swungBefore);
+      if (regular) {
+        let sum2 = 0;
+        for (let i = 0; i < c - a; i++) sum2 += trail[(looks - i + trail.length) % trail.length];
+        const off = pitch - sum2 / (c - a);
+        if (Math.abs(off) < swing * 0.75 + 0.1) wobble = off;
+        else {
+          regular = false;
+          turns = [-second, -second, -second];
+        }
+      }
+      looks++;
+      sure += ((regular ? 1 : 0) - sure) * (1 - Math.exp(-HOP / rate / 0.03));
+      return sure * wobble;
+    }
     function look(settings) {
       const smooth = 1 - Math.exp(-HOP / rate / 0.01);
       ratio2 += (2 ** (settings.formant / 12) - ratio2) * smooth;
@@ -1948,6 +2001,7 @@
         if (++quiet > 2) {
           pitch = goal = 0;
           shift *= 0.7;
+          bent *= 0.7;
           transposed *= 0.7;
         }
         return;
@@ -1958,11 +2012,14 @@
       follow(starts);
       transposed += (settings.transpose - transposed) * (starts ? 1 : smooth);
       pitch = 69 + 12 * Math.log2(rate / found / 440);
-      const note = noteFor(pitch, settings);
+      const vibrato = findVibrato(starts);
+      bent = settings.vibrato < 0 ? 0 : vibrato * (settings.vibrato - 1);
+      const middle = settings.vibrato < 0 ? pitch : pitch - vibrato;
+      const note = noteFor(middle, settings);
       held = note === goal ? held + HOP / rate : 0;
       goal = note;
-      const near = 1 / (1 + (Math.abs(goal - pitch) * settings.flex / 0.15) ** 4);
-      const wanted = (goal - pitch) * settings.amount * near;
+      const near = 1 / (1 + (Math.abs(goal - middle) * settings.flex / 0.15) ** 4);
+      const wanted = (goal - middle) * settings.amount * near;
       const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3));
       shift += (wanted - shift) * (speed > 0 ? 1 - Math.exp(-3 * HOP / rate / speed) : 1);
     }
@@ -1981,7 +2038,7 @@
         const half = period / ratio2;
         if (now - (next - half) > half * 0.05 + 1) next = now + half;
         const at = next - half;
-        const apart = period / 2 ** ((shift + transposed) / 12);
+        const apart = period / 2 ** ((shift + bent + transposed) / 12);
         const latest = at - 3 - 2 * Math.max(0, period - half) + period;
         mark += Math.floor((latest - mark) / period) * period;
         const grain = grains.find((g) => !g.on);
@@ -2011,9 +2068,28 @@
   }
 
   // src/mixer/live-tuner.ts
-  var CONTROLS = ["autotune", "tunescale", "tunespeed", "tunehumanize", "tuneflex", "tunetranspose", "formant"];
+  var CONTROLS = [
+    "autotune",
+    "tunescale",
+    "tunespeed",
+    "tunehumanize",
+    "tuneflex",
+    "tunevibrato",
+    "tunetranspose",
+    "formant"
+  ];
   var ANY_NOTE = 4095;
-  var NAMES = { amount: 0, speed: 0, humanize: 0, flex: 0, scale: ANY_NOTE, target: -1, transpose: 0, formant: 0 };
+  var NAMES = {
+    amount: 0,
+    speed: 0,
+    humanize: 0,
+    flex: 0,
+    vibrato: -1,
+    scale: ANY_NOTE,
+    target: -1,
+    transpose: 0,
+    formant: 0
+  };
   var CODE = `
 const createCorrector = ${createCorrector.toString()}
 registerProcessor(NAME, class extends AudioWorkletProcessor {
@@ -2094,12 +2170,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       // where a note takes the input from, set to what the note asks for
       inputFor(v, time) {
         const { tuner } = L;
-        if (!tuner || [v.autotune, v.tunetranspose, v.formant].every((c) => c === void 0)) return L.gain;
+        if (!tuner || [v.autotune, v.tunevibrato, v.tunetranspose, v.formant].every((c) => c === void 0)) return L.gain;
         const settings = {
           amount: share(v.autotune),
           speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
           humanize: share(v.tunehumanize),
           flex: share(v.tuneflex),
+          vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
           scale: notesOf(v.tunescale),
           target: targetOf(v),
           transpose: octave(v.tunetranspose),

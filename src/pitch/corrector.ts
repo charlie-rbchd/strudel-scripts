@@ -18,6 +18,7 @@ export interface Settings {
   speed: number // seconds until it is at the note, or 95% of the way. 0 is at once.
   humanize: number // how much slower it gets on held notes, from 0 to 1, so that their vibrato stays
   flex: number // how close to a note it has to be to get corrected, from 0 (anywhere) to 1 (very close)
+  vibrato: number // times the vibrato that was sung. Below 0 to correct it like the rest.
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   transpose: number // semitones on top of the correction
@@ -41,8 +42,21 @@ export function createCorrector(rate: number) {
   let sum = 0
   let time = 0 // samples since the start
   let period = rate / 200
+  const trail = new Float32Array(512) // the latest pitches, one for each look that found one
+  let looks = 0
+  let turns = [0, 0, 0] // at which look the pitch last changed direction
+  let direction = 1
+  let extreme = 0 // the furthest that the pitch went in this direction, and when
+  let extremeAt = 0
+  let turnedAt = 0 // the pitch at the last turn
+  let swing = 0 // semitones between the last two
+  let swungBefore = 0 // and between the two before those
+  let wobble = 0 // semitones from the middle of the vibrato
+  let sure = 0 // whether there is a vibrato, moving between 0 and 1
+
   let held = 0 // seconds on the same note
   let shift = 0 // semitones of correction that are applied now
+  let bent = 0 // the same for what is added to the vibrato, or taken from it
   let transposed = 0 // the same for the transposition
   let ratio = 1 // how fast grains are played, which moves the formants
   let quiet = 0 // looks in a row without a pitch
@@ -163,6 +177,52 @@ export function createCorrector(rate: number) {
     mark += (off - Math.round(off / period) * period) * (atOnce ? 1 : 0.1 * clear)
   }
 
+  const similar = (a: number, b: number) => a < 2 * b && b < 2 * a
+
+  // How far the pitch is from the middle of a vibrato now, or 0 without one. A vibrato is a pitch that goes up and
+  // down 3.5 to 9 times a second, so it takes about a cycle to recognize. A slide or another note isn't one.
+  function findVibrato(starts: boolean) {
+    const second = rate / HOP // in looks
+    if (starts) {
+      extreme = turnedAt = pitch
+      wobble = sure = swing = 0
+      turns = [-second, -second, -second]
+      looks = extremeAt = 0
+    }
+    trail[looks % trail.length] = pitch
+    if ((pitch - extreme) * direction >= 0) {
+      extreme = pitch
+      extremeAt = looks
+    } else if (Math.abs(pitch - extreme) > 0.05) {
+      swungBefore = swing
+      swing = Math.abs(extreme - turnedAt)
+      turnedAt = extreme
+      turns = [turns[1], turns[2], extremeAt]
+      direction = -direction
+      extreme = pitch
+      extremeAt = looks
+    }
+    const [a, b, c] = turns
+    const [shortest, longest] = [second / 18, second / 7] // half a cycle
+    let regular = Math.min(b - a, c - b) >= shortest && Math.max(b - a, c - b, (looks - c) / 1.3) <= longest
+    // both halves alike, or it could be the melody of speech
+    regular &&= similar(b - a, c - b) && similar(swing, swungBefore)
+    if (regular) {
+      // the average of a whole cycle is its middle
+      let sum = 0
+      for (let i = 0; i < c - a; i++) sum += trail[(looks - i + trail.length) % trail.length]
+      const off = pitch - sum / (c - a)
+      if (Math.abs(off) < swing * 0.75 + 0.1) wobble = off
+      else {
+        regular = false // on its way to another note
+        turns = [-second, -second, -second]
+      }
+    }
+    looks++
+    sure += ((regular ? 1 : 0) - sure) * (1 - Math.exp(-HOP / rate / 0.03))
+    return sure * wobble
+  }
+
   function look(settings: Settings) {
     const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
@@ -172,6 +232,7 @@ export function createCorrector(rate: number) {
       if (++quiet > 2) {
         pitch = goal = 0
         shift *= 0.7
+        bent *= 0.7
         transposed *= 0.7
       }
       return
@@ -182,13 +243,17 @@ export function createCorrector(rate: number) {
     follow(starts)
     transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
     pitch = 69 + 12 * Math.log2(rate / found / 440)
-    const note = noteFor(pitch, settings)
+    // the vibrato doesn't count for the correction, which then can't flatten it, or take it for other notes
+    const vibrato = findVibrato(starts)
+    bent = settings.vibrato < 0 ? 0 : vibrato * (settings.vibrato - 1)
+    const middle = settings.vibrato < 0 ? pitch : pitch - vibrato
+    const note = noteFor(middle, settings)
     held = note === goal ? held + HOP / rate : 0
     goal = note
     // Half of the correction is left at 0.15 semitones from the note with a flex of 1, at 0.3 with 0.5, and so on.
     // It fades instead of stopping there, so that a slide doesn't jump.
-    const near = 1 / (1 + ((Math.abs(goal - pitch) * settings.flex) / 0.15) ** 4)
-    const wanted = (goal - pitch) * settings.amount * near
+    const near = 1 / (1 + ((Math.abs(goal - middle) * settings.flex) / 0.15) ** 4)
+    const wanted = (goal - middle) * settings.amount * near
     // Up to 0.3 s on top, coming in between 0.1 and 0.4 s into the note. That is slow enough to leave a vibrato in,
     // and fast enough to follow a voice that drifts off.
     const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3))
@@ -216,7 +281,7 @@ export function createCorrector(rate: number) {
       // too late when the grains just became longer, and starting halfway would click
       if (now - (next - half) > half * 0.05 + 1) next = now + half
       const at = next - half
-      const apart = period / 2 ** ((shift + transposed) / 12)
+      const apart = period / 2 ** ((shift + bent + transposed) / 12)
       // The latest pulse that is a whole number of periods after the last one, and of which the grain is there in
       // time, with room to read between samples. Faster ones would overtake the input if they didn't start earlier.
       const latest = at - 3 - 2 * Math.max(0, period - half) + period

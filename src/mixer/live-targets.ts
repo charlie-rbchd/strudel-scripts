@@ -423,6 +423,7 @@ export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
   tunespeed: { scale: between(0, 10), param: () => liveTuner('speed'), ready: has('autotune') },
   tunehumanize: { scale: between(0, 1), param: () => liveTuner('humanize'), ready: has('autotune') },
   tuneflex: { scale: between(0, 1), param: () => liveTuner('flex'), ready: has('autotune') },
+  tunevibrato: { scale: between(0, 3), param: () => liveTuner('vibrato') },
   tunetranspose: { scale: between(-12, 12), param: () => liveTuner('transpose') },
   formant: { scale: between(-12, 12), param: () => liveTuner('formant') },
 }

@@ -10,6 +10,7 @@ const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: num
     speed: 0,
     humanize: 0,
     flex: 0,
+    vibrato: -1,
     scale: 0b111111111111,
     target: -1,
     transpose: 0,
@@ -107,6 +108,35 @@ describe('the corrector', () => {
     expect(farthest(1)).toBeLessThan(0.25)
   })
 
+  const vibrato = (width: number, hz = 5.5) => voice(1.6, (t) => 57.3 + (width / 2) * Math.sin(2 * Math.PI * hz * t))
+
+  it.each([0, 0.5, 1, 2, 3])('makes a vibrato %d times as wide', (times) => {
+    for (const hz of [4.5, 6.5])
+      for (const amount of [0, 1]) {
+        const { width, mean } = track(correct(vibrato(0.4, hz), { amount, vibrato: times }), 0.7, 1.4)
+        expect(Math.abs(width - 0.4 * times)).toBeLessThan(0.17)
+        expect(Math.abs(mean - (amount ? 57 : 57.3))).toBeLessThan(0.05)
+      }
+  })
+
+  it('keeps a wide vibrato on one note', () => {
+    const { width, mean } = track(correct(vibrato(1.4), { vibrato: 1 }), 0.7, 1.4)
+    expect(width).toBeGreaterThan(1.2)
+    expect(width).toBeLessThan(1.6)
+    expect(Math.abs(mean - 57)).toBeLessThan(0.07)
+  })
+
+  it('takes neither slides nor other notes for a vibrato', () => {
+    for (const sing of [
+      (t: number) => 50 + 6 * t,
+      (t: number) => [50.3, 52.2, 55.4, 53.3, 57.2, 50.1][Math.floor(t * 5) % 6],
+    ]) {
+      const sung = voice(1.6, sing)
+      const [plain, tripled] = [correct(sung, {}), correct(sung, { vibrato: 3 })]
+      expect(plain.reduce((most, v, i) => Math.max(most, Math.abs(v - tripled[i])), 0)).toBeLessThan(0.02)
+    }
+  })
+
   it('stays within a scale', () => {
     const scale = [0, 3, 5, 7, 10].reduce((bits, note) => bits | (1 << note), 0) // C minor pentatonic
     const corrected = correct(
@@ -152,7 +182,17 @@ describe('the corrector', () => {
 
   it('moves both at the same time, without a jump when they change', () => {
     const sung = voice(1.2, () => 45)
-    const all = { amount: 0, speed: 0, humanize: 0, flex: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
+    const all = {
+      amount: 0,
+      speed: 0,
+      humanize: 0,
+      flex: 0,
+      vibrato: -1,
+      scale: 4095,
+      target: -1,
+      transpose: 0,
+      formant: 0,
+    }
     const corrector = createCorrector(RATE)
     const output = new Float32Array(sung.length)
     for (let i = 0; i + BLOCK <= sung.length; i += BLOCK) {

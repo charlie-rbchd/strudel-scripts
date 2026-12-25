@@ -9,9 +9,28 @@ import type { Gating } from './audio'
 // There is one corrector for the whole input, which keeps listening between notes. A note only sets how it
 // corrects, at the time it starts. The input plays one note at a time, so they don't get in each other's way.
 
-const CONTROLS = ['autotune', 'tunescale', 'tunespeed', 'tunehumanize', 'tuneflex', 'tunetranspose', 'formant'] // `transpose` is Strudel's own
+const CONTROLS = [
+  'autotune',
+  'tunescale',
+  'tunespeed',
+  'tunehumanize',
+  'tuneflex',
+  'tunevibrato',
+  'tunetranspose',
+  'formant',
+] // `transpose` is Strudel's own
 const ANY_NOTE = 0b111111111111
-const NAMES = { amount: 0, speed: 0, humanize: 0, flex: 0, scale: ANY_NOTE, target: -1, transpose: 0, formant: 0 } // the parameters, with their defaults
+const NAMES = {
+  amount: 0,
+  speed: 0,
+  humanize: 0,
+  flex: 0,
+  vibrato: -1,
+  scale: ANY_NOTE,
+  target: -1,
+  transpose: 0,
+  formant: 0,
+} // the parameters, with their defaults
 
 const CODE = `
 const createCorrector = ${createCorrector.toString()}
@@ -101,12 +120,13 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
     // where a note takes the input from, set to what the note asks for
     inputFor(v: Controls, time: number): AudioNode | null {
       const { tuner } = L
-      if (!tuner || [v.autotune, v.tunetranspose, v.formant].every((c) => c === undefined)) return L.gain
+      if (!tuner || [v.autotune, v.tunevibrato, v.tunetranspose, v.formant].every((c) => c === undefined)) return L.gain
       const settings = {
         amount: share(v.autotune),
         speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
         humanize: share(v.tunehumanize),
         flex: share(v.tuneflex),
+        vibrato: v.tunevibrato === undefined ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
         scale: notesOf(v.tunescale),
         target: targetOf(v),
         transpose: octave(v.tunetranspose),
