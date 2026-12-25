@@ -205,7 +205,10 @@ Some controls are approximate until the next note:
 - **Modulators of modulators**, such as `fm2`, get the right amount, but the sound can differ a little from that of a new note, because the change shifts the phase of what they modulate.
 - **LFO speeds** are exact, but the LFO goes on from where it is, while a new note follows the cycle.
 
-Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top. Envelopes are drawn again for each ringing note while you drag: with 48 notes a second, that took about 8% more of a core, and nothing noticeable while the knob is still. A knob at 0 on `room` took about 3% of a core at that rate, and on `fm` nothing noticeable.
+Each live knob adds a few audio nodes to each note. On an Apple M4, with 48 notes a second and three knobs on each, the browser's audio thread went from about 3.5% to 6% of a processor core, and the main thread, which also draws the page, took 1 to 2% more. With twelve times as many notes, the audio thread reached 65% and the sound dropped out once. A few things cost more:
+
+- **Dragging a knob** took about 4% more of a core on the main thread. When the knob is on an envelope, it took about 10% more, because the envelope is drawn again for each ringing note.
+- **A knob at 0 on `room`** keeps a reverb running, which took about 4% of a core for each track, the same as a reverb you can hear.
 
 ### 8. Overlay
 

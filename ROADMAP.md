@@ -10,7 +10,6 @@ What may come next for the mixer, in a suggested order. Nothing here is built ye
 | 2   | [Scene morphing](#2-scene-morphing)                       | Medium | Launch quantization |
 | 3   | [MIDI controllers](#3-midi-controllers)                   | Large  |                     |
 | 4   | [Realtime pitch correction](#4-realtime-pitch-correction) | Large  | Live input          |
-| 5   | [More live knobs](#5-more-live-knobs)                     | Small  | Live knobs          |
 
 ## 1. Scene import and export
 
@@ -61,18 +60,6 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 
 **The hard part is latency.** Detecting a low voice takes at least two periods, about 25 ms at 80 Hz, on top of the latency of the input and output. An effect also starts again with every note, so it either has to keep listening between notes or run on the live input itself. Prototype this before designing the controls.
 
-## 5. More live knobs
-
-Ringing notes follow most knobs. [The rest](MANUAL.md#live-knobs) mostly can't, or isn't worth the risk. What is left:
-
-- **Measure the load on the audio thread** with many notes. So far only the main thread was measured, and only Chromium was tested. The `gm_` soundfonts are untested too.
-- **Propose to Strudel to name the nodes** of the level envelope and of FM, as it does for the others. The mixer finds them by how they are connected, so an update can break that. The integration tests would show it.
-
-**Left out:**
-
-- Sounds, samples, `unison` and other choices that a note is built from, and reverb settings such as `roomsize`, which need a new reverb for each value.
-- LFO shapes such as `lpshape`. The LFO stops with an error at the slightest value between two shapes, so one bad sample would silence it for the rest of the note.
-
 ## Bugs
 
 ### Unnamed and renamed tracks lose their place
@@ -83,6 +70,16 @@ Mutes, solos and scenes belong to a track's name. Unnamed `$:` tracks are number
 - Only when there is no doubt: one track went, and one with the same code came. Otherwise do what happens now.
 
 **To decide:** how much of the code may change along with the name, and whether to say in the overlay that something was carried over. Guessing wrong is worse than not guessing.
+
+## To propose to Strudel
+
+Small changes to Strudel itself. The mixer works around most of these, mainly for [live knobs](MANUAL.md#live-knobs), and the workarounds in `src/mixer/strudel.ts` could go once Strudel has them.
+
+- **Name the nodes** of the level envelope and of FM, as it does for the others, so that `bmod` and the like can reach them. The mixer finds them by how they are connected, so an update can break that. The integration tests would show it.
+- **Find worklet parameters by their own name.** The speed of filter LFOs and the resonance of the ladder filter are listed under names that the worklets don't have, so modulating them fails. The mixer adds the missing names.
+- **Fade modulators in.** They are connected a few milliseconds after the note starts, which clicks when they already have a value by then. The mixer fades in its own, but `bmod` in a pattern can still click.
+- **Let the LFO round its shape.** Any value between two shapes stops it with an error for the rest of the note. With that fixed, `lpshape` and the like could be live too.
+- **Limit modulated frequencies as intended.** `clampWithWaveShaper` builds the nodes that keep a frequency in range, but returns the signal from before them, so nothing is limited.
 
 ## Maybe
 
