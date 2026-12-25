@@ -117,3 +117,50 @@ test('the signals of single notes go when the notes do', async ({ strudel }) => 
   await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
   await expect.poll(count, { timeout: 8000 }).toBe(1) // that of the gain is shared
 })
+
+// how sharply the sound bends at most, around the starts of some notes. A click is a sharp bend.
+const sharpest = async (strudel: Strudel, move: boolean) =>
+  strudel.page.evaluate(
+    async ([orbit, move]) => {
+      const g = globalThis as any
+      const { nodes, audioContext } = g.getSuperdoughAudioController()
+      const { scheduler } = g.strudelMirror.repl
+      const recorder: ScriptProcessorNode = audioContext.createScriptProcessor(1024, 1, 1)
+      let [last, before, sharpest] = [0, 0, 0]
+      recorder.onaudioprocess = ({ inputBuffer }) => {
+        for (const x of inputBuffer.getChannelData(0)) {
+          sharpest = Math.max(sharpest, Math.abs(x - 2 * last + before))
+          ;[before, last] = [last, x]
+        }
+      }
+      nodes[orbit].output.connect(recorder)
+      recorder.connect(audioContext.destination)
+      await new Promise((resolve) => setTimeout(resolve, 100))
+      sharpest = 0
+      const { checkpoint, latency, cps } = scheduler
+      const now = () => (audioContext.currentTime - checkpoint.seconds - latency) * cps + checkpoint.cycles
+      for (let i = 0, cycle = Math.ceil(now() + 0.2); i < 4; i++, cycle++) {
+        while (now() < cycle - 0.05) await new Promise((resolve) => setTimeout(resolve, 1))
+        if (move) g.mixer.set('k', i % 2 ? 0.9 : 0.2) // the note is already planned
+      }
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      recorder.disconnect()
+      return sharpest
+    },
+    [await strudel.orbitOf('a'), move] as const,
+  )
+for (const [name, chain] of [
+  ['gain', ".gain(knob('k', .9, 0, 1))"],
+  ['cutoff', ".s('sawtooth').lpf(knob('k', .9, 0, 1).mul(3000)).lpq(5)"],
+  ['envelope', '.s("sine").sustain(knob(\'k\', .9, 0, 1))'],
+] as const)
+  test(`${name}: a note that starts right after its knob moved does not click`, async ({ strudel }) => {
+    // the other track keeps the signal of the knob going, or it would only start to move with the note
+    const other = name === 'cutoff' ? '' : `\nb: note("c2").s("sine").slow(64).clip(1)${chain}`
+    await strudel.evaluate(`setcps(1)\na: note("c3").s("sine").clip(.8).release(.05)${chain}${other}`)
+    await strudel.expectAudible('a')
+    const still = await sharpest(strudel, false)
+    const moved = await sharpest(strudel, true)
+    // a jump is 50 times as sharp as the note, or more
+    expect(moved).toBeLessThan(still * 3)
+  })

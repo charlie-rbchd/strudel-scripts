@@ -33,6 +33,7 @@ import { createDrawing } from './live-envelopes'
 
 const DRAG = 0.015 // seconds, time constant that smooths the steps of a drag
 const LAND = 0.005 // faster for a quantized change, which has to be there on the boundary
+const FADE_IN = 0.01 // seconds, for what a knob adds to a note
 const UNIT = 0.3 // bmod divides its depth by this
 
 export interface Source {
@@ -97,12 +98,25 @@ export function createLiveKnobs({
     return pat
   }
 
+  // Superdough connects a modulator a few milliseconds after the note has started. If the knob moved since
+  // the note was planned, that would be a step, and heard as a click. So fade in what it adds.
+  const arriving = new WeakSet<AudioNode>() // what our sources go into, until superdough connects it
+  audio.onParam((depth) => {
+    const shifted = audio.inputOf(depth)
+    if (!shifted || !arriving.delete(shifted) || !(depth instanceof GainNode)) return
+    const { currentTime } = depth.context
+    const { value } = depth.gain
+    depth.gain.setValueAtTime(0, currentTime)
+    depth.gain.linearRampToValueAtTime(value, currentTime + FADE_IN)
+  })
+
   // a source that lets go of a note when the note does: superdough only disconnects its own end
   const createSource = (context: BaseAudioContext, offset: number, onConnect?: () => void, onRelease?: () => void) => {
     const node = new ConstantSourceNode(context, { offset })
     const connect = globalThis.__nativeConnect
     const disconnect = AudioNode.prototype.disconnect as (this: AudioNode, ...args: unknown[]) => void
     node.connect = ((dest: AudioNode) => {
+      arriving.add(dest)
       connect.call(node, dest)
       onConnect?.()
       dest.disconnect = (...args: unknown[]) => {

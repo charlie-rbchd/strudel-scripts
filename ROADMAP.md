@@ -70,7 +70,6 @@ Ringing notes follow most knobs, but [some controls](MANUAL.md#live-knobs) still
 
 **Also worth checking:**
 
-- A knob that moves between the moment a note is planned and the moment it starts may make the note begin at the old value and jump. This could click, most likely on `gain`.
 - The load on the audio thread with many notes. So far only the main thread was measured, and only Chromium was tested.
 
 **In Strudel:** the envelopes of level and FM rely on how Strudel connects its nodes, so an update can break them. The integration tests would show it. The lasting fix is for Strudel to name those nodes, as it does for the others. It is a small change to propose there, and would replace the workaround.

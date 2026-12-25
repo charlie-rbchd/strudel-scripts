@@ -1169,6 +1169,7 @@
   // src/mixer/live-knobs.ts
   var DRAG = 0.015;
   var LAND = 5e-3;
+  var FADE_IN = 0.01;
   var UNIT = 0.3;
   var markOf = Object.fromEntries(
     [
@@ -1201,11 +1202,21 @@
       };
       return pat;
     };
+    const arriving = /* @__PURE__ */ new WeakSet();
+    audio.onParam((depth) => {
+      const shifted = audio.inputOf(depth);
+      if (!shifted || !arriving.delete(shifted) || !(depth instanceof GainNode)) return;
+      const { currentTime } = depth.context;
+      const { value } = depth.gain;
+      depth.gain.setValueAtTime(0, currentTime);
+      depth.gain.linearRampToValueAtTime(value, currentTime + FADE_IN);
+    });
     const createSource = (context, offset, onConnect, onRelease) => {
       const node = new ConstantSourceNode(context, { offset });
       const connect = globalThis.__nativeConnect;
       const disconnect = AudioNode.prototype.disconnect;
       node.connect = ((dest) => {
+        arriving.add(dest);
         connect.call(node, dest);
         onConnect?.();
         dest.disconnect = (...args) => {
@@ -1661,7 +1672,9 @@
     const isTail = (node, orbit) => node === orbit.reverbNode || node === orbit.delayNode?.delayGain;
     const inputs = /* @__PURE__ */ new WeakMap();
     const inputOf = (node) => node && inputs.get(node);
+    const paramFns = [];
     const connect = function(dest, ...rest) {
+      if (dest instanceof AudioParam) paramFns.forEach((fn) => fn(this));
       const node = dest;
       const orbit = orbitWith(node);
       if (orbit && !gates.has(node)) refreshGates();
@@ -1710,7 +1723,18 @@
       [...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget);
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit);
     });
-    return { gates, nativeConnect, inputOf, tag, trackOf, uses, tracksOn, covered, forget };
+    return {
+      gates,
+      nativeConnect,
+      inputOf,
+      onParam: (fn) => paramFns.push(fn),
+      tag,
+      trackOf,
+      uses,
+      tracksOn,
+      covered,
+      forget
+    };
   }
 
   // src/mixer/live-input.ts

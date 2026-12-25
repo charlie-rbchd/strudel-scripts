@@ -146,7 +146,15 @@ export function useMixer() {
     nodes = {}
     playing = []
     const { Pattern, signal, stack, reify } = core
-    Object.assign(g, { Pattern, signal, stack, reify, AudioNode: FakeAudioNode, registerSound: vi.fn() })
+    Object.assign(g, {
+      Pattern,
+      signal,
+      stack,
+      reify,
+      AudioNode: FakeAudioNode,
+      AudioParam: class {},
+      registerSound: vi.fn(),
+    })
     g.getSuperdoughAudioController = () => ({ nodes, audioContext })
     install()
     vi.spyOn(console, 'warn')
