@@ -69,6 +69,13 @@ export function hookRegister(wrap: (register: Strudel.Register) => Strudel.Regis
   }
 }
 
+// The audio time at which superdough starts a note, by the scheduler's own calculation. For use while the
+// scheduler asks for events. Undefined for schedulers that calculate it otherwise.
+export const startOf = (cycle: number) => {
+  const s = repl()?.scheduler
+  return s?.checkpoint && (cycle - s.checkpoint.cycles) / s.cps + s.checkpoint.seconds + s.latency
+}
+
 // Wrap the patterns the scheduler is given: the whole of what plays, with all() applied to it.
 export function hookScheduler(wrap: (pat: Pattern) => Pattern) {
   let undo = () => {}

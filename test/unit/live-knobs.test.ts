@@ -7,7 +7,14 @@ useMixer()
 const g = globalThis as any
 
 class FakeSource {
-  offset = { value: 0, cancelScheduledValues: () => {}, setTargetAtTime: (v: number) => (this.offset.value = v) }
+  ramps: number[][] = []
+  offset = {
+    value: 0,
+    cancelScheduledValues: () => (this.ramps = []),
+    setTargetAtTime: (v: number) => (this.offset.value = v),
+    setValueAtTime: () => {},
+    linearRampToValueAtTime: (v: number, t: number) => this.ramps.push([t, v]),
+  }
   constructor(
     readonly context: object,
     options: { offset: number },
@@ -148,6 +155,35 @@ describe('live knobs', () => {
       (pat) => pat.set((core as any).pure({ cutoff: 300 })).pan(knob('p', 0.5, 0, 1)),
     )
     expect([...values()[0].bmod.__ids]).toEqual(['knob_pan'])
+  })
+
+  describe('with an envelope', () => {
+    const held = { latency: 0.1, checkpoint: { cycles: 0, seconds: 1 } }
+    const bus = (v: any) => buses[v.bmod.knob_lpenv.bus]
+
+    it('draw the difference that the knob makes', () => {
+      Object.assign(scheduler, held)
+      const register = (core as any).register
+      register('acid', (x: any, pat: any) => pat.lpf(100).lpenv(x.mul(9)).lpattack(0.5).lpsustain(1), false)
+      const v = play(() => (note() as any).acid(knob('k', 0, 0, 1)))
+      expect(v.bmod.knob_lpenv).toMatchObject({ control: 'cutoff', dc: 0, depthabs: 0.3 })
+      expect(bus(v).ramps).toEqual([])
+      mixer.set('k', 1 / 3)
+      wait(15)
+      // three octaves above 100 Hz at the end of the attack, which is 1.6 s on the audio clock
+      const peak = bus(v).ramps.find(([t]) => Math.abs(t - 1.6) < 1e-6)
+      expect(peak?.[1]).toBeCloseTo(700)
+    })
+
+    it('move the cutoff as part of it', () => {
+      Object.assign(scheduler, held)
+      const { bmod } = play(() => note().lpf(k()).lpenv(2))
+      expect([...bmod.__ids]).toEqual(['knob_lpenv'])
+    })
+
+    it('leave it alone when there is no telling when the note starts', () => {
+      expect(play(() => note().lpf(100).lpenv(k())).bmod).toBeUndefined()
+    })
   })
 
   it('leave the scheduler as it was on teardown', () => {

@@ -20,6 +20,7 @@ declare namespace Strudel {
     value: unknown
     whole?: TimeSpan
     part: TimeSpan
+    duration: Time // with clip applied
     withValue(fn: (value: unknown) => unknown): Hap
   }
   interface QueryState {
@@ -34,6 +35,7 @@ declare namespace Strudel {
     latency: number // seconds between the time it plans an event for and the time it is heard
     lastEnd?: number // the cycle up to which it has asked for events
     clock?: { duration: number }
+    checkpoint?: { cycles: number; seconds: number } // where the tempo last changed
     now(): number // in cycles
     setPattern?(pat: Pattern, ...rest: unknown[]): unknown
     getTime(): number // in seconds, of the audio clock

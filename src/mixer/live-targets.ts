@@ -1,5 +1,6 @@
 import type { Controls } from './controls'
 import * as strudel from './strudel'
+import { filterCurve, pitchCurve, tableCurve, type Curve } from './live-envelopes'
 
 // Which controls a knob can change while a note is ringing, and how superdough turns each into the
 // value of an audio parameter. Checked against the version of Strudel in scripts/strudel.mjs.
@@ -19,6 +20,15 @@ export interface OrbitTarget {
   scale: Scale
   param: (orbit: Strudel.Orbit) => AudioParam | undefined
   ready?: (v: Controls) => boolean
+}
+
+// Controls that shape an envelope. They only make sense together: what changes is the envelope as a whole.
+export interface EnvelopeTarget {
+  controls: string[]
+  as: string
+  ready: (v: Controls) => boolean // whether the note has the envelope
+  curve: (v: Controls, seconds: number) => Curve // seconds is how long the note is held
+  add?: (now: number, before: number, v: Controls) => number // what turns one into the other, if not the difference
 }
 
 const same: Scale = (v) => v
@@ -180,6 +190,60 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   ...wavetableLfo('wt'),
   ...wavetableLfo('warp'),
   ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth)),
+}
+
+// --- envelopes
+
+const stages = (p: string) => ['attack', 'decay', 'sustain', 'release'].map((stage) => p + stage)
+const any =
+  (...controls: string[]) =>
+  (v: Controls) =>
+    controls.some((c) => v[c] != null)
+
+// the envelope starts from the cutoff, so that belongs to it too
+const filterEnvelope = (cutoff: string, p: string): EnvelopeTarget => {
+  const own = [p + 'env', ...stages(p)]
+  return {
+    controls: [cutoff, ...own, 'fanchor'],
+    as: cutoff,
+    ready: (v) => has(cutoff)(v) && any(...own)(v),
+    curve: (v, seconds) => filterCurve(v, cutoff, p, seconds),
+  }
+}
+// superdough applies clip to wavetables twice
+const heldTable = (v: Controls, seconds: number) => seconds * Math.min(1, num(v.clip, 1))
+const tableEnvelope = (p: string): EnvelopeTarget => {
+  const own = [p + 'env', ...stages(p)]
+  return {
+    controls: [p, ...own],
+    as: p,
+    ready: (v) => isWavetable(v) && any(...own)(v),
+    curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds)),
+  }
+}
+const pitchControls = ['penv', ...stages('p')]
+// without these, a sample is held for as long as it lasts, which isn't known here
+const isHeld = any('clip', 'loop', 'release')
+const pitchEnvelope: Omit<EnvelopeTarget, 'ready'> = {
+  controls: [...pitchControls, 'panchor'],
+  as: 'note',
+  curve: (v, seconds) =>
+    pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds),
+}
+
+export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
+  lpenv: filterEnvelope('cutoff', 'lp'),
+  hpenv: filterEnvelope('hcutoff', 'hp'),
+  bpenv: filterEnvelope('bandf', 'bp'),
+  wtenv: tableEnvelope('wt'),
+  warpenv: tableEnvelope('warp'),
+  // it is in cents, but of a synth only the frequency can be reached
+  penvHz: {
+    ...pitchEnvelope,
+    ready: (v) => hasHz(v) && !isSynth(v, ['sbd', 'goabd']) && baseHz(v) > 0 && any(...pitchControls)(v),
+    add: (now, before, v) => baseHz(v) * octaves(v) * (2 ** ((now - before) / 1200) - 1),
+  },
+  penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
 export const ORBIT_TARGETS: Record<string, OrbitTarget> = {

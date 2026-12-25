@@ -159,6 +159,9 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Sends | `room`, `delay` | the note started with more than 0 |
 | Filters | `lpf`, `hpf`, `bpf`, and `lpq`, `hpq`, `bpq` | the filter is set |
 | Filter LFOs | `lprate`, `lpsync`, `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO, and its depth didn't start at 0 |
+| Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
+| Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd` |
+| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
 | Pitch | `note`, `freq` | on synths without FM, wavetables, samples and the `gm_` soundfonts |
@@ -176,7 +179,7 @@ These can't be live. They change at the next note:
 | Not live | Why |
 | --- | --- |
 | `s`, `n`, `bank`, `begin`, `end`, `loop`, `cut`, `unison`, `partials`, `vowel`, `ftype`, `distorttype`, `warpmode` | They choose how the note is built, or what it plays. That is done once, when it starts. |
-| Envelopes: `attack`, `decay`, `sustain`, `release`, and those of filters, pitch, FM and wavetables, such as `lpenv` or `penv` | The whole envelope is scheduled when the note starts. |
+| The envelopes of level and FM: `attack`, `decay`, `sustain`, `release`, and `fmattack`, `fmdecay`, `fmsustain`, `fmrelease` | Strudel offers no way to reach them on a ringing note. |
 | `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
@@ -187,6 +190,8 @@ These can't be live. They change at the next note:
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
 | Settings inside `lfo()`, `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
 
+A ringing note continues with the envelope it would have had, had it started with the new value. So a change to `lpattack` is only heard while the note is still in its attack or decay, and a change to `lpenv` for as long as the filter is away from where it started. With `.lpsustain(0)`, that is until the decay is over.
+
 The code can do anything with a knob on its way to a live control. `.lpf(knob(...).mul(2))`, `.lpf(knob(...).mul(sine))`, `.lpf(knob(...)).add(lpf(100))` and knobs in `all(...)` are all live. When the value isn't simply that of the knob, the mixer asks your pattern for the same note again each time a knob moves. Two things then only change at the next note:
 
 - **Rhythm.** When a knob decides which notes there are, as in `.fast(knob(...))`, a ringing note may not be found again. It keeps its value.
@@ -194,11 +199,10 @@ The code can do anything with a knob on its way to a live control. `.lpf(knob(..
 
 Some controls are approximate until the next note:
 
-- **A filter with an envelope** (`lpenv`) moves by the same amount in Hz over its whole sweep, instead of in proportion.
 - **`gain` and `velocity`**, or `octave` with `note` or `freq`, when both come from knobs and both have moved since the note started.
 - **LFO speeds** are exact, but the LFO goes on from where it is, while a new note follows the cycle.
 
-Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top.
+Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top. Envelopes are drawn again for each ringing note while you drag: with 48 notes a second, that took about 8% more of a core, and nothing noticeable while the knob is still.
 
 ### 8. Overlay
 

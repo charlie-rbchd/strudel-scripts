@@ -5,7 +5,8 @@ import type { Quantize } from './quantize'
 import * as strudel from './strudel'
 import { isControls, type Controls } from './controls'
 import { createAskAgain, type Read } from './ask-again'
-import { NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
+import { ENVELOPE_TARGETS, NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
+import { createDrawing } from './live-envelopes'
 
 // Live knobs: a note that is already ringing follows the knobs it was started with.
 //
@@ -15,6 +16,9 @@ import { NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
 //
 // When the code does something else with the knob, such as lpf(knob(...).mul(2)), the value depends on
 // the note. Then the note gets a bus of its own, and the pattern is asked again when a knob moves.
+//
+// An envelope changes over time, so there the bus of a note plays the difference between the envelope it
+// started with and the one the knobs give now (see live-envelopes.ts).
 //
 // Some settings belong to the orbit instead, such as djf. Notes share those, so what they add would
 // pile up. There the parameter itself is moved, for as long as the last note took it from the knob.
@@ -28,6 +32,7 @@ export interface Source {
   scale: (v: number) => number
   node: ConstantSourceNode
   target: number // where its value is going
+  redraw?: (mix: Mix, at?: number) => void // for an envelope, instead of the target
   note?: { made: number; connected: boolean } // it is for a single note, and goes when the note does
 }
 interface From {
@@ -39,7 +44,11 @@ type Modulators = Record<string, object> & { __ids: Set<string> }
 
 // Which knob a control got its value from. Symbols, so that Strudel doesn't take them for controls.
 const markOf = Object.fromEntries(
-  [...Object.keys(NOTE_TARGETS), ...Object.keys(ORBIT_TARGETS)].map((c) => [c, Symbol(c)]),
+  [
+    ...Object.keys(NOTE_TARGETS),
+    ...Object.keys(ORBIT_TARGETS),
+    ...Object.values(ENVELOPE_TARGETS).flatMap(({ controls }) => controls),
+  ].map((c) => [c, Symbol(c)]),
 )
 // the knob behind a control of an event, unless something changed the control after the knob set it
 const knobOf = (v: Controls, control: string, mix: Mix) => {
@@ -116,11 +125,62 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
     return bus
   }
 
+  // the bus of an envelope of a note, silent for as long as no knob moves it
+  const envelopeBus = (name: string, v: Controls, reads: [string, Read][], note: Note) => {
+    const ctrl = strudel.audioController()
+    if (!ctrl?.buses || note.begin === undefined) return
+    const { curve, add = (now: number, before: number) => now - before } = ENVELOPE_TARGETS[name]
+    const context = ctrl.audioContext
+    const bus = 'knob:' + name + ':' + note.key
+    const one = { made: context.currentTime, connected: false }
+    const node = createSource(
+      context,
+      0,
+      () => (one.connected = true),
+      () => drop(bus),
+    )
+    const draw = createDrawing(node.offset, note.begin)
+    const before = curve(v, note.seconds)
+    let last = reads.map(([control]) => v[control])
+    const redraw = (mix: Mix, at?: number) => {
+      const values = reads.map(([, read]) => read(mix))
+      if (values.every((value, i) => value === last[i])) return
+      last = values
+      const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, note.seconds)
+      const difference = {
+        at: (t: number) => add(now.at(t), before.at(t), v),
+        corners: [...now.corners, ...before.corners],
+      }
+      draw(difference, context.currentTime, at)
+    }
+    sources.set(bus, { read: () => 0, scale: () => 0, target: 0, node, note: one, redraw })
+    ctrl.buses[bus] = node
+    redraw(M.live)
+    return bus
+  }
+
+  interface Note {
+    key: string
+    begin?: number // audio time
+    seconds: number // how long it is held
+  }
   type Find = (control: string) => (From & { value: number }) | null
-  const modulate = (v: Controls, find: Find) => {
+  const modulate = (v: Controls, find: Find, note: Note) => {
     const modulators: Record<string, object> = {}
+    const done = new Set<string>()
+    for (const [name, { controls, as, ready }] of Object.entries(ENVELOPE_TARGETS)) {
+      if (!ready(v)) continue
+      const reads = controls.flatMap((control): [string, Read][] => {
+        const from = find(control)
+        return from ? [[control, from.read]] : []
+      })
+      const bus = reads.length && envelopeBus(name, v, reads, note)
+      if (!bus) continue
+      modulators['knob_' + name] = { control: as, bus, dc: 0, depthabs: UNIT }
+      reads.forEach(([control]) => done.add(control))
+    }
     for (const [control, targets] of Object.entries(NOTE_TARGETS)) {
-      const from = find(control)
+      const from = done.has(control) ? null : find(control)
       if (!from) continue
       const variants = [targets].flat()
       const i = variants.findIndex(({ ready }) => ready?.(v) ?? true)
@@ -174,7 +234,14 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
           return read ? { key, read, value, note: true } : null
         }
         follow(v, find)
-        return h.withValue(() => modulate(v, find))
+        const early = v.stretch === undefined ? 0 : 0.04 // superdough makes up for the latency of stretch
+        const begin = strudel.startOf(h.whole.begin.valueOf())
+        const note = {
+          key,
+          begin: begin === undefined ? undefined : begin - early,
+          seconds: h.duration.valueOf() / strudel.cps(),
+        }
+        return h.withValue(() => modulate(v, find, note))
       })
     })
   }
@@ -190,6 +257,7 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
       // a note that was never played, such as one that came too late
       if (s.note && !s.note.connected && s.node.context.currentTime > s.note.made + 5) return drop(bus)
       if (ctrl?.buses && !ctrl.buses[bus]) ctrl.buses[bus] = s.node // superdough was reset
+      if (s.redraw) return s.redraw(M.live, at)
       const target = s.scale(s.read(M.live))
       if (target === s.target) return
       s.target = target
