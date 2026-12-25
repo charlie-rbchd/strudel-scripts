@@ -59,7 +59,11 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [
 **Next, most useful first:**
 
 - **Harmonies in the scale.** `tunetranspose(4)` is always a major third. Counting in steps of `tunescale` instead would give the third that fits each note, without writing chords.
-- **Show the pitch.** The note you sing and the one it goes to, in the overlay. It would help to sing in tune, and to see why a correction does something odd.
+- **Separate the live input from the mixer**, as a feature that also works without it, in a branch of its own. The mixer knows it in four places now: the mode line, Alt+L, the controls that follow knobs, and `diag()`.
+  - Features would add themselves to one shared list, with only those four things: a status text, keys, live controls and diagnostics. The mixer reads the list if it is there, so the order in which they load doesn't matter.
+  - Without the mixer, the live input is started from the console and shows nothing. It doesn't get an interface of its own. Knobs aren't live then, and tracks need their own orbits.
+  - This isn't meant to become a general plugin system. Something is added to the list only when a second feature needs it.
+- **Show the pitch** on the mode line, next to `● mic`: the note you sing and the one it goes to, as in `A4 → C5`. It would help to sing in tune, and to see why a correction does something odd. After the separation, it is just the status text of the live input.
 - **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
 - **Better starts.** The first 10 to 20 ms of a note are neither corrected nor transposed. Holding them back would fix that but add as much delay, so it would have to be a choice, for when nobody hears themselves through it.
 - **Ignore quiet sounds.** A threshold below which the input is silent, so that breath, noise and what leaks from headphones aren't tuned or multiplied by a chord.
