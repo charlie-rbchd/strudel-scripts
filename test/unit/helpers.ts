@@ -47,11 +47,27 @@ export const wait = (ms: number) => vi.advanceTimersByTime(ms)
 // what the repl does with a piece of code: it assigns Pattern.prototype.p, then runs the code
 export function startEvaluation(code: () => void) {
   playing = []
+  const s = fakeScheduler()
   core.Pattern.prototype.p = function (id: string) {
     playing.push({ id, pattern: this })
     return this
   }
   code()
+  if (!s) return
+  // each track the way the scheduler gets it, after the mixer's last step
+  playing = playing.map(({ id, pattern }) => {
+    s.setPattern(pattern)
+    return { id, pattern: s.pattern }
+  })
+}
+// a scheduler that keeps the pattern it is given, unless the test has its own
+function fakeScheduler() {
+  const { repl } = (g.strudelMirror ??= { repl: { state: { pending: false } } })
+  const s = (repl.scheduler ??= {})
+  if (s.setPattern && !s.fake) return
+  s.fake = true
+  s.setPattern ??= (pattern: unknown) => (s.pattern = pattern)
+  return s
 }
 export function evaluate(code: () => void) {
   startEvaluation(code)
@@ -69,6 +85,9 @@ export const tracks =
   () =>
     names.forEach((n) => core.note('c3').p(n))
 
+// the patterns of the tracks, as the repl gets them
+export { patterns as playing }
+const patterns = () => playing.map((t) => t.pattern)
 // the ids the repl got, after the mixer removed its markers
 export const replIds = () => playing.map((t) => t.id)
 const query = (id: string, cycle: number, controls?: object, end = cycle + 1): any[] =>
@@ -136,6 +155,7 @@ export function useMixer() {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     g.mixer.hardReset()
     delete core.Pattern.prototype.p
+    delete g.strudelMirror
     vi.restoreAllMocks()
     vi.useRealTimers()
   })

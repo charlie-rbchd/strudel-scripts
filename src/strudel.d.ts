@@ -20,6 +20,7 @@ declare namespace Strudel {
     value: unknown
     whole?: TimeSpan
     part: TimeSpan
+    duration: Time // with clip applied
     withValue(fn: (value: unknown) => unknown): Hap
   }
   interface QueryState {
@@ -34,7 +35,9 @@ declare namespace Strudel {
     latency: number // seconds between the time it plans an event for and the time it is heard
     lastEnd?: number // the cycle up to which it has asked for events
     clock?: { duration: number }
+    checkpoint?: { cycles: number; seconds: number } // where the tempo last changed
     now(): number // in cycles
+    setPattern?(pat: Pattern, ...rest: unknown[]): unknown
     getTime(): number // in seconds, of the audio clock
   }
   interface Editor {
@@ -47,10 +50,12 @@ declare namespace Strudel {
   interface Orbit {
     summingNode: AudioNode
     reverbNode?: AudioNode
-    delayNode?: AudioNode & { delayGain?: AudioNode }
+    delayNode?: AudioNode & { delayGain?: AudioNode; delayTime?: AudioParam; feedback?: AudioParam }
+    djfNode?: AudioWorkletNode
   }
   interface AudioController {
     nodes: Record<string, Orbit>
+    buses?: Record<string, AudioNode>
     audioContext: AudioContext & {
       playoutStats?: { underrunEvents: number; fallbackFramesDuration: number } // Chromium only
     }
@@ -67,7 +72,7 @@ declare class Pattern {
   constructor(query: (state: Strudel.QueryState) => Strudel.Hap[])
   query(state: Strudel.QueryState): Strudel.Hap[]
   p?: Strudel.Register
-  queryArc(begin: number, end: number, controls?: object): Strudel.Hap[]
+  queryArc(begin: number | Strudel.Time, end: number | Strudel.Time, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
   withHap(fn: (hap: Strudel.Hap) => Strudel.Hap): Pattern
   withHaps(fn: (haps: Strudel.Hap[], state: Strudel.QueryState) => Strudel.Hap[]): Pattern
@@ -85,6 +90,9 @@ declare function setGainCurve(fn: (gain: number) => number): void
 // these may be missing, depending on the Strudel version
 declare var getSuperdoughAudioController: (() => Strudel.AudioController | undefined) | undefined
 declare var strudelMirror: Strudel.Editor | undefined
+declare var getSound: ((name: string) => { data?: { type?: string; fonts?: unknown } } | undefined) | undefined
+declare var noteToMidi: ((note: string) => number) | undefined
+declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds
@@ -114,6 +122,7 @@ declare var __mixerOrbitsOf: Map<string, Set<number>>
 declare var __mixerUsers: Map<number, Set<string>>
 declare var __mixerGates: Map<AudioNode, import('./mixer/audio').Gate>
 declare var __mixerLive: import('./mixer/live-input').LiveInput
+declare var __mixerKnobSources: Map<string, import('./mixer/live-knobs').Source>
 declare var __nativeConnect: import('./mixer/audio').Connect
 
 interface VimRegister {

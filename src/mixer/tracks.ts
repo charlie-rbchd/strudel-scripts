@@ -41,18 +41,30 @@ export function createTracks({
 
   Object.defineProperty(mixer, 'tracks', { get: () => M.tracks, enumerable: true, configurable: true })
 
-  // a track's pattern, in order: fills, orbit tag, then mute handling
-  const gate = (pat: Pattern, key: string) =>
-    audio.tag(fills.apply(pat, key), key).withHap((h) => {
-      const v = h.value
-      if (!isControls(v)) return h
-      if (!isMuted(key, quantize.mixAt())) return h
-      const rest = { ...v }
-      // a muted ducker keeps playing but stops ducking
-      if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
-      // no gates yet: let the event through silently so the orbit gets created
-      if (!audio.covered(key)) rest.gain = 0
-      return h.withValue(() => rest)
+  // The last step for the events of all tracks, after all() is applied, so on the orbits they really use.
+  // A muted track keeps playing: the gates of its orbits silence it.
+  const mute = (pat: Pattern): Pattern =>
+    pat.withHaps((haps, { controls }) => {
+      // first all of them, to know which tracks share an orbit. Drawing code must not decide anything.
+      if (controls?.cyclist)
+        haps.forEach(({ value: v }) => {
+          const key = isControls(v) && audio.trackOf(v)
+          if (key) audio.uses(key, v.orbit!)
+        })
+      return haps.map((h) => {
+        const v = h.value
+        const key = isControls(v) && audio.trackOf(v)
+        if (!key) return h
+        const mix = quantize.mixAt(h.whole?.begin ?? h.part.begin, controls)
+        if (!isMuted(key, mix)) return h
+        const rest = { ...v }
+        // a muted ducker keeps playing but stops ducking
+        if (v.duckorbit !== undefined) DUCK_KEYS.forEach((d) => delete rest[d])
+        // no gates yet: let the event through silently so the orbit gets created
+        // and when another track keeps the gate open, silence is up to the note
+        if (!audio.covered(key) || audio.tracksOn(v.orbit!).some((k) => !isMuted(k, mix))) rest.gain = 0
+        return h.withValue(() => rest)
+      })
     })
 
   // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
@@ -85,8 +97,10 @@ export function createTracks({
       fills.declare(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
-      return register.call(quantize.track(gate(this, key)), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
+      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
     }
 
   evaluation.hookP(wrap)
+
+  return { mute }
 }

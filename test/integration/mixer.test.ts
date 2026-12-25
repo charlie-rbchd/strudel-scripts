@@ -159,3 +159,35 @@ test('scenes survive a page reload', async ({ strudel }) => {
   await strudel.expectSilent('b')
   expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
 })
+
+test('mutes a ringing note on the orbit all() gives it', async ({ strudel }) => {
+  await strudel.evaluate('a: note("c3").s("sine").clip(1).slow(8)\nall((x) => x.orbit(3))')
+  await expect.poll(() => strudel.peak(3, 200)).toBeGreaterThan(AUDIBLE)
+  await strudel.alt('Digit1')
+  await expect.poll(() => strudel.peak(3, 200)).toBeLessThan(SILENT)
+  await strudel.alt('Digit1') // the note is still there
+  await expect.poll(() => strudel.peak(3, 200)).toBeGreaterThan(AUDIBLE)
+})
+
+test('soloing a track that plays a bus keeps what feeds it', async ({ strudel }) => {
+  await strudel.evaluate('a: note("c3").s("sine").clip(1).bus(1).dry(0)\nb: s("bus").n(1).clip(1)')
+  await strudel.expectAudible('b')
+  await strudel.mixer((m) => m.solo('b'))
+  await strudel.page.waitForTimeout(300)
+  await strudel.expectAudible('b')
+  await strudel.mixer((m) => m.unsolo('b'))
+  await strudel.mixer((m) => m.mute('b'))
+  await strudel.expectSilent('b')
+})
+
+test('mutes a track that shares its orbit from its next note', async ({ strudel }) => {
+  await strudel.evaluate(
+    'a: note("c3*8").s("sawtooth").gain(.9)\nb: note("c5").s("sine").clip(1).gain(.4)\nall((x) => x.orbit(3))',
+  )
+  await expect.poll(() => strudel.peak(3, 300)).toBeGreaterThan(0.1)
+  await strudel.alt('Digit1')
+  await expect.poll(() => strudel.peak(3, 300)).toBeLessThan(0.06)
+  expect(await strudel.peak(3, 600)).toBeGreaterThan(AUDIBLE) // b goes on
+  await strudel.alt('Digit1')
+  await expect.poll(() => strudel.peak(3, 300)).toBeGreaterThan(0.1)
+})

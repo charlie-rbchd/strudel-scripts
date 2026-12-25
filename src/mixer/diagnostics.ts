@@ -50,6 +50,7 @@ export function createDiagnostics({
       '__mixerFillState',
       '__mixerFillKeys',
       '__mixerLive',
+      '__mixerKnobSources',
     ]
     shared.forEach((k) => Reflect.deleteProperty(globalThis, k))
     console.log('mixer reset: re-evaluate the pattern, then the prebake')

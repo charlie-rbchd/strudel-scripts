@@ -60,11 +60,12 @@ export function createQuantize({
     return { muted, soloed, params: params ?? M.live.params }
   }
   const read = <T>(mix: Mix, fn: () => T): T => {
+    const before = reading
     reading = mix
     try {
       return fn()
     } finally {
-      reading = null
+      reading = before
     }
   }
   // the mix an event should use. Outside of a track, such as in all(), only its own time can tell.
@@ -100,7 +101,7 @@ export function createQuantize({
     cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length]),
   } satisfies Partial<Mixer>)
 
-  return { active, next, land, remaining, mixAt, track, onLand: (fn: LandHook) => landFns.push(fn) }
+  return { active, next, land, remaining, mixAt, read, track, onLand: (fn: LandHook) => landFns.push(fn) }
 }
 
 export type Quantize = ReturnType<typeof createQuantize>

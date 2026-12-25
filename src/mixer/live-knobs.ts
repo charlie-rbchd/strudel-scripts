@@ -1,0 +1,284 @@
+import type { FeatureContext } from '../feature'
+import type { State } from './state'
+import type { Mix } from './types'
+import type { Quantize } from './quantize'
+import * as strudel from './strudel'
+import { isControls, type Controls } from './controls'
+import { createAskAgain, type Read } from './ask-again'
+import { ENVELOPE_TARGETS, NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
+import { createDrawing } from './live-envelopes'
+
+// Live knobs: a note that is already ringing follows the knobs it was started with.
+//
+// Superdough's bmod adds a bus to a parameter of a note. Each knob gets a bus that carries its
+// value, and each note adds (bus - the value it started with), so the parameter equals the knob
+// from start to end.
+//
+// When the code does something else with the knob, such as lpf(knob(...).mul(2)), the value depends on
+// the note. Then the note gets a bus of its own, and the pattern is asked again when a knob moves.
+//
+// An envelope changes over time, so there the bus of a note plays the difference between the envelope it
+// started with and the one the knobs give now (see live-envelopes.ts).
+//
+// Some settings belong to the orbit instead, such as djf. Notes share those, so what they add would
+// pile up. There the parameter itself is moved, for as long as the last note took it from the knob.
+
+const DRAG = 0.015 // seconds, time constant that smooths the steps of a drag
+const LAND = 0.005 // faster for a quantized change, which has to be there on the boundary
+const UNIT = 0.3 // bmod divides its depth by this
+
+export interface Source {
+  read: Read
+  scale: (v: number) => number
+  node: ConstantSourceNode
+  target: number // where its value is going
+  redraw?: (mix: Mix, at?: number) => void // for an envelope, instead of the target
+  note?: { made: number; connected: boolean } // it is for a single note, and goes when the note does
+}
+interface From {
+  key: string // of the knob
+  read: Read
+  note?: boolean // the value is only that of one note
+}
+type Modulators = Record<string, object> & { __ids: Set<string> }
+
+// Which knob a control got its value from. Symbols, so that Strudel doesn't take them for controls.
+const markOf = Object.fromEntries(
+  [
+    ...Object.keys(NOTE_TARGETS),
+    ...Object.keys(ORBIT_TARGETS),
+    ...Object.values(ENVELOPE_TARGETS).flatMap(({ controls }) => controls),
+  ].map((c) => [c, Symbol(c)]),
+)
+// the knob behind a control of an event, unless something changed the control after the knob set it
+const knobOf = (v: Controls, control: string, mix: Mix) => {
+  const from = (v as Record<symbol, From | undefined>)[markOf[control]]
+  const value = v[control]
+  return from && typeof value === 'number' && value === from.read(mix) ? { ...from, value } : null
+}
+
+export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: State; quantize: Quantize }) {
+  // survives re-evaluation, since notes that ring are still connected to it
+  const sources = (globalThis.__mixerKnobSources ??= new Map<string, Source>())
+
+  // Strudel's controls call withValue on the pattern they are given, to turn v into { cutoff: v }.
+  // That is where a knob finds out which control it is for. Anything else gives an ordinary pattern.
+  const mark = (pat: Pattern, key: string, read: Read): Pattern => {
+    const withValue = pat.withValue
+    pat.withValue = function (this: Pattern, fn: (v: unknown) => unknown) {
+      return withValue.call(this, (v) => {
+        const result = fn(v)
+        if (!isControls(result)) return result
+        const marks = Object.keys(result).filter((c) => markOf[c] && result[c] === v)
+        return Object.assign(result, Object.fromEntries(marks.map((c) => [markOf[c], { key, read }])))
+      })
+    }
+    return pat
+  }
+
+  // a source that lets go of a note when the note does: superdough only disconnects its own end
+  const createSource = (context: BaseAudioContext, offset: number, onConnect?: () => void, onRelease?: () => void) => {
+    const node = new ConstantSourceNode(context, { offset })
+    const connect = globalThis.__nativeConnect
+    const disconnect = AudioNode.prototype.disconnect as (this: AudioNode, ...args: unknown[]) => void
+    node.connect = ((dest: AudioNode) => {
+      connect.call(node, dest)
+      onConnect?.()
+      dest.disconnect = (...args: unknown[]) => {
+        delete (dest as Partial<AudioNode>).disconnect
+        disconnect.call(node, dest)
+        disconnect.apply(dest, args)
+        onRelease?.()
+      }
+      return dest
+    }) as AudioNode['connect']
+    node.start()
+    return node
+  }
+
+  const drop = (bus: string) => {
+    sources.get(bus)?.node.stop()
+    sources.delete(bus)
+    Reflect.deleteProperty(strudel.audioController()?.buses ?? {}, bus)
+  }
+
+  // the bus of a knob, for a control. Undefined without superdough's buses: then nothing is live.
+  const busFor = (name: string, scale: Source['scale'], { key, read, note }: From) => {
+    const ctrl = strudel.audioController()
+    if (!ctrl?.buses) return
+    const bus = 'knob:' + name + ':' + key
+    let source = sources.get(bus)
+    if (source?.node.context !== ctrl.audioContext) {
+      const target = scale(read(M.live))
+      const one = note ? { made: ctrl.audioContext.currentTime, connected: false } : undefined
+      const node = createSource(
+        ctrl.audioContext,
+        target,
+        one && (() => (one.connected = true)),
+        one && (() => drop(bus)),
+      )
+      sources.set(bus, (source = { read, scale, target, node, note: one }))
+    }
+    source.read = read // the code may have changed the range
+    source.scale = scale
+    ctrl.buses[bus] = source.node // again, because a reset of superdough drops them
+    return bus
+  }
+
+  // the bus of an envelope of a note, silent for as long as no knob moves it
+  const envelopeBus = (name: string, v: Controls, reads: [string, Read][], note: Note) => {
+    const ctrl = strudel.audioController()
+    if (!ctrl?.buses || note.begin === undefined) return
+    const { curve, add = (now: number, before: number) => now - before } = ENVELOPE_TARGETS[name]
+    const context = ctrl.audioContext
+    const bus = 'knob:' + name + ':' + note.key
+    const one = { made: context.currentTime, connected: false }
+    const node = createSource(
+      context,
+      0,
+      () => (one.connected = true),
+      () => drop(bus),
+    )
+    const draw = createDrawing(node.offset, note.begin)
+    const before = curve(v, note.seconds)
+    let last = reads.map(([control]) => v[control])
+    const redraw = (mix: Mix, at?: number) => {
+      const values = reads.map(([, read]) => read(mix))
+      if (values.every((value, i) => value === last[i])) return
+      last = values
+      const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, note.seconds)
+      const difference = {
+        at: (t: number) => add(now.at(t), before.at(t), v),
+        corners: [...now.corners, ...before.corners],
+      }
+      draw(difference, context.currentTime, at)
+    }
+    sources.set(bus, { read: () => 0, scale: () => 0, target: 0, node, note: one, redraw })
+    ctrl.buses[bus] = node
+    redraw(M.live)
+    return bus
+  }
+
+  interface Note {
+    key: string
+    begin?: number // audio time
+    seconds: number // how long it is held
+  }
+  type Find = (control: string) => (From & { value: number }) | null
+  const modulate = (v: Controls, find: Find, note: Note) => {
+    const modulators: Record<string, object> = {}
+    const done = new Set<string>()
+    for (const [name, { controls, as, ready }] of Object.entries(ENVELOPE_TARGETS)) {
+      if (!ready(v)) continue
+      const reads = controls.flatMap((control): [string, Read][] => {
+        const from = find(control)
+        return from ? [[control, from.read]] : []
+      })
+      const bus = reads.length && envelopeBus(name, v, reads, note)
+      if (!bus) continue
+      modulators['knob_' + name] = { control: as, bus, dc: 0, depthabs: UNIT }
+      reads.forEach(([control]) => done.add(control))
+    }
+    for (const [control, targets] of Object.entries(NOTE_TARGETS)) {
+      const from = done.has(control) ? null : find(control)
+      if (!from) continue
+      const variants = [targets].flat()
+      const i = variants.findIndex(({ ready }) => ready?.(v) ?? true)
+      if (i < 0) continue
+      const { scale, as = control, times } = variants[i]
+      const bus = busFor(control + (i || ''), scale, from)
+      if (!bus) return v
+      modulators['knob_' + control] = { control: as, bus, dc: -scale(from.value), depthabs: UNIT * (times?.(v) ?? 1) }
+    }
+    const added = Object.keys(modulators)
+    if (!added.length) return v
+    const own = v.bmod as Modulators | undefined // the code can use bmod too
+    return { ...v, bmod: { ...own, ...modulators, __ids: new Set([...(own?.__ids ?? []), ...added]) } }
+  }
+
+  // the settings of orbits that follow a knob. `last` is the value of the knob, as of the last sync.
+  const following = new Map<string, { orbit: number; control: string; read: Read; last: number }>()
+  const follow = (v: Controls, find: Find) => {
+    if (v.orbit === undefined) return
+    for (const [control, { ready }] of Object.entries(ORBIT_TARGETS)) {
+      const id = v.orbit + ':' + control
+      const from = ready?.(v) === false ? null : find(control)
+      if (from) {
+        const last = (from.note ? undefined : following.get(id)?.last) ?? from.read(M.live)
+        following.set(id, { orbit: v.orbit, control, read: from.read, last })
+      } else if (v[control] !== undefined || (control !== 'djf' && Number(v.delay) > 0)) {
+        following.delete(id) // another note set it, if only to the default
+      }
+    }
+  }
+
+  // For the pattern the scheduler plays, so that nothing can change a control after this
+  const askAgain = createAskAgain({ M, quantize })
+  let notes = 0
+  const apply = (pat: Pattern): Pattern => {
+    askAgain.start(pat)
+    return pat.withHaps((haps, state) => {
+      const { controls } = state
+      if (!controls?.cyclist) return haps
+      const again = askAgain.about(pat, haps, state)
+      return haps.map((h) => {
+        const v = h.value
+        if (!h.whole || !isControls(v)) return h
+        const mix = quantize.mixAt(h.whole.begin, controls)
+        const key = 'note' + notes++
+        const find: Find = (control) => {
+          const direct = knobOf(v, control, mix)
+          if (direct) return direct
+          const value = v[control]
+          const read = typeof value === 'number' && again(h, control)
+          return read ? { key, read, value, note: true } : null
+        }
+        follow(v, find)
+        const early = v.stretch === undefined ? 0 : 0.04 // superdough makes up for the latency of stretch
+        const begin = strudel.startOf(h.whole.begin.valueOf())
+        const note = {
+          key,
+          begin: begin === undefined ? undefined : begin - early,
+          seconds: h.duration.valueOf() / strudel.cps(),
+        }
+        return h.withValue(() => modulate(v, find, note))
+      })
+    })
+  }
+
+  const glide = (param: AudioParam, target: number, now: number, at?: number) => {
+    param.cancelScheduledValues(now)
+    param.setTargetAtTime(target, Math.max(now, at ?? 0), at === undefined ? DRAG : LAND)
+  }
+  // `at` is the audio time of a quantized change, which is still to come
+  const sync = (at?: number) => {
+    const ctrl = strudel.audioController()
+    sources.forEach((s, bus) => {
+      // a note that was never played, such as one that came too late
+      if (s.note && !s.note.connected && s.node.context.currentTime > s.note.made + 5) return drop(bus)
+      if (ctrl?.buses && !ctrl.buses[bus]) ctrl.buses[bus] = s.node // superdough was reset
+      if (s.redraw) return s.redraw(M.live, at)
+      const target = s.scale(s.read(M.live))
+      if (target === s.target) return
+      s.target = target
+      glide(s.node.offset, target, s.node.context.currentTime, at)
+    })
+    following.forEach((f) => {
+      const value = f.read(M.live)
+      if (value === f.last) return
+      f.last = value
+      const { param, scale } = ORBIT_TARGETS[f.control]
+      const orbit = ctrl?.nodes[f.orbit]
+      const target = orbit && param(orbit)
+      if (target) glide(target, scale(value), ctrl.audioContext.currentTime, at)
+    })
+  }
+  const timer = setInterval(() => sync(), 15)
+  quantize.onLand((time) => sync(time - 4 * LAND))
+  rt.onCleanup(strudel.nameWorkletParams())
+  rt.onCleanup(() => clearInterval(timer))
+
+  return { mark, apply }
+}
+
+export type LiveKnobs = ReturnType<typeof createLiveKnobs>

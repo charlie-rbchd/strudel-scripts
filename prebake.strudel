@@ -125,10 +125,10 @@
     const queueScene = (n) => {
       if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n });
     };
-    const same = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+    const same2 = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
     const queueChangesNothing = () => {
       const s = M.staged;
-      return !s || !s.params && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed);
+      return !s || !s.params && !s.scene && same2(s.muted, M.live.muted) && same2(s.soloed, M.live.soloed);
     };
     const landOn = (cycle) => {
       if (M.staged) M.staged.at = cycle;
@@ -253,6 +253,21 @@
   // src/mixer/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
+  var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q" };
+  function nameWorkletParams() {
+    const proto = globalThis.AudioWorkletNode?.prototype;
+    const missing = Object.entries(PARAM_NAMES).filter(([name]) => proto && !(name in proto));
+    missing.forEach(
+      ([name, actual]) => Object.defineProperty(proto, name, {
+        configurable: true,
+        get() {
+          return this.parameters.get(actual);
+        }
+      })
+    );
+    return () => missing.forEach(([name]) => Reflect.deleteProperty(proto, name));
+  }
+  var soundData = (name) => globalThis.getSound?.(name)?.data;
   var repl = () => globalThis.strudelMirror?.repl;
   var evaluationState = () => {
     const state = repl()?.state;
@@ -263,6 +278,7 @@
     const s = repl()?.scheduler;
     return s?.started ? s : void 0;
   };
+  var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
@@ -278,6 +294,32 @@
     });
     return () => {
       Object.defineProperty(Pattern.prototype, "p", { configurable: true, writable: true, value: raw });
+    };
+  }
+  var startOf = (cycle) => {
+    const s = repl()?.scheduler;
+    return s?.checkpoint && (cycle - s.checkpoint.cycles) / s.cps + s.checkpoint.seconds + s.latency;
+  };
+  function hookScheduler(wrap) {
+    let undo = () => {
+    };
+    let hooked;
+    return {
+      // the scheduler exists by the time code is evaluated, but not yet when the prebake runs
+      hook() {
+        const s = repl()?.scheduler;
+        if (!s?.setPattern || s === hooked) return;
+        undo();
+        hooked = s;
+        const own = Object.getOwnPropertyDescriptor(s, "setPattern");
+        const { setPattern } = s;
+        s.setPattern = (pat, ...rest) => setPattern.call(s, wrap(pat), ...rest);
+        undo = () => {
+          if (own) Object.defineProperty(s, "setPattern", own);
+          else Reflect.deleteProperty(s, "setPattern");
+        };
+      },
+      unhook: () => undo()
     };
   }
   var ACTIVE_PATTERN = "activePattern";
@@ -296,7 +338,7 @@
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
     getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",
     registerSound: typeof globalThis.registerSound === "function",
-    strudelMirror: !!repl()?.state && !!repl()?.scheduler,
+    strudelMirror: !!repl()?.state && !!repl()?.scheduler?.setPattern,
     ".code-container": !!codePane(),
     activePattern: !!activePatternId(),
     userPatterns: !!localStorage.getItem(USER_PATTERNS)
@@ -333,7 +375,13 @@
       onSettled: (fn) => settleFns.push(fn),
       onFailed: (fn) => failFns.push(fn),
       // wrap what `name: pattern` calls
-      hookP: (wrap) => rt.onCleanup(hookRegister(wrap, begin))
+      hookP: (wrap) => rt.onCleanup(hookRegister(wrap, begin)),
+      // the last step before the scheduler plays a pattern: nothing can change its events after this
+      hookPlaying(wrap) {
+        const { hook, unhook } = hookScheduler(wrap);
+        startFns.push(hook);
+        rt.onCleanup(unhook);
+      }
     };
   }
 
@@ -374,11 +422,12 @@
       return { muted, soloed, params: params ?? M.live.params };
     };
     const read = (mix, fn) => {
+      const before = reading;
       reading = mix;
       try {
         return fn();
       } finally {
-        reading = null;
+        reading = before;
       }
     };
     const mixAt = (time, controls) => {
@@ -408,7 +457,7 @@
       },
       cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length])
     });
-    return { active, next, land, remaining, mixAt, track, onLand: (fn) => landFns.push(fn) };
+    return { active, next, land, remaining, mixAt, read, track, onLand: (fn) => landFns.push(fn) };
   }
 
   // src/mixer/mutes.ts
@@ -635,20 +684,21 @@
   }
 
   // src/mixer/knobs.ts
+  var clamp01 = (x) => Math.min(1, Math.max(0, x));
+  var posIn = ({ min, max, curve }, v) => {
+    if (max === min) return 0;
+    if (curve === "log") return clamp01(Math.log(v / min) / Math.log(max / min));
+    return clamp01((v - min) / (max - min));
+  };
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
   function createKnobs({
     M,
     mixer,
     store,
     evaluation,
-    quantize
+    quantize,
+    liveKnobs
   }) {
-    const clamp01 = (x) => Math.min(1, Math.max(0, x));
-    const posIn = ({ min, max, curve }, v) => {
-      if (max === min) return 0;
-      if (curve === "log") return clamp01(Math.log(v / min) / Math.log(max / min));
-      return clamp01((v - min) / (max - min));
-    };
-    const valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
     const toPos = (n, v) => posIn(M.knobs[n], v);
     const fromPos = (n, p) => valIn(M.knobs[n], p);
     const def = (n) => M.knobs[n]?.def;
@@ -711,7 +761,12 @@
       }
       seen.add(name);
       M.knobs[name] = { def: defaultValue, min, max, curve };
-      return signal((time, controls) => quantize.mixAt(time, controls).params[name] ?? defaultValue);
+      const read = (mix) => mix.params[name] ?? defaultValue;
+      return liveKnobs.mark(
+        signal((time, controls) => read(quantize.mixAt(time, controls))),
+        name,
+        read
+      );
     };
     globalThis.knobLink = (leader, min, max, curve = "lin", label) => {
       if (curve !== "lin" && curve !== "log") curve = "lin";
@@ -722,11 +777,15 @@
       const spec = { min, max, curve };
       const n = M.links.filter((l) => l.leader === leader).length + 1;
       M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
-      return signal((time, controls) => {
+      const read = (mix) => {
         const lead = M.knobs[leader];
-        if (!lead) return min;
-        return valIn(spec, posIn(lead, quantize.mixAt(time, controls).params[leader] ?? lead.def));
-      });
+        return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min;
+      };
+      return liveKnobs.mark(
+        signal((time, controls) => read(quantize.mixAt(time, controls))),
+        leader + ">" + n,
+        read
+      );
     };
     Object.assign(mixer, {
       set: store.setParam,
@@ -751,6 +810,552 @@
 
   // src/mixer/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
+
+  // src/mixer/ask-again.ts
+  function createAskAgain({ M, quantize }) {
+    let playing;
+    const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
+    const nameOf = ({ value, whole }) => {
+      const { orbit, s, bank } = value;
+      return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
+    };
+    const starts = (h) => isControls(h.value) && h.whole?.begin.valueOf() === h.part.begin.valueOf();
+    const byName = (haps) => {
+      const names = /* @__PURE__ */ new Map();
+      haps.filter(starts).forEach((h) => {
+        const name = nameOf(h);
+        names.set(name, [...names.get(name) ?? [], h.value]);
+      });
+      return names;
+    };
+    const elsewhere = () => {
+      const params = { ...M.live.params };
+      for (const [name, spec] of Object.entries(M.knobs)) {
+        const pos = posIn(spec, params[name] ?? spec.def);
+        params[name] = valIn(spec, pos < 0.5 ? pos + 0.37 : pos - 0.37);
+      }
+      return { ...M.live, params };
+    };
+    const start = (pat) => {
+      playing = pat;
+    };
+    const about = (pat, haps, { span, controls = {} }) => {
+      if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
+      const now = byName(haps);
+      const moved = byName(ask(pat, span.begin, span.end, controls, elsewhere()));
+      const answers = /* @__PURE__ */ new Map();
+      const notesAt = (begin, mix) => {
+        const params = JSON.stringify(mix.params);
+        const known = answers.get(begin.valueOf());
+        if (known?.params === params) return known.notes;
+        const notes = byName(ask(pat, begin, begin.add(1e-4), controls, mix));
+        answers.set(begin.valueOf(), { params, notes });
+        return notes;
+      };
+      return (h, control) => {
+        if (!starts(h)) return;
+        const name = nameOf(h);
+        const same2 = now.get(name);
+        const i = same2.indexOf(h.value);
+        const pick = (notes) => {
+          const found = notes.get(name);
+          const value = found?.length === same2.length ? found[i][control] : void 0;
+          return typeof value === "number" ? value : void 0;
+        };
+        let last = same2[i][control];
+        const other = pick(moved);
+        if (other === void 0 || other === last) return;
+        return (mix) => {
+          if (pat === playing) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          return last;
+        };
+      };
+    };
+    return { start, about };
+  }
+
+  // src/mixer/live-envelopes.ts
+  var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
+  var FLOOR = 1e-3;
+  var adsrOf = (v, prefix, defaults) => {
+    const [a, d, s, r] = ["attack", "decay", "sustain", "release"].map((c) => v[prefix + c]);
+    if (a == null && d == null && s == null && r == null) return defaults;
+    const sustain = s != null ? num(s) : d == null ? 1 : FLOOR;
+    return [Math.max(num(a), FLOOR), Math.max(num(d), FLOOR), Math.min(sustain, 1), Math.max(num(r), 0.01)];
+  };
+  function adsrCurve([attack, decay, sustain, release], min, max, end, exp) {
+    if (exp) {
+      min ||= FLOOR;
+      max ||= FLOOR;
+    }
+    const held = min + sustain * (max - min);
+    const planned = (t) => {
+      const v = t < attack ? min + (max - min) * t / attack : max + (held - max) * (t - attack) / (decay || 1);
+      return exp ? v || FLOOR : v;
+    };
+    const points = [[0, min]];
+    if (attack <= end) points.push([attack, max]);
+    points.push(attack + decay <= end ? [attack + decay, held] : [end, planned(end)]);
+    if (end < Infinity) points.push([end, points.at(-1)[1]], [end + release, min]);
+    const at = (t) => {
+      const i = points.findIndex(([time]) => time > t);
+      if (i <= 0) return i ? points.at(-1)[1] : min;
+      const [[t0, v0], [t1, v1]] = [points[i - 1], points[i]];
+      const x = (t - t0) / (t1 - t0);
+      if (!exp) return v0 + (v1 - v0) * x;
+      return v0 * v1 > 0 ? v0 * (v1 / v0) ** x : v0;
+    };
+    return { at, corners: points.map(([time]) => time) };
+  }
+  var clampHz = (v) => Math.min(2e4, Math.max(0, v));
+  var filterCurve = (v, cutoff, prefix, end) => {
+    const env = num(v[prefix + "env"], 1);
+    const below = Math.abs(env) * num(v.fanchor);
+    const low = clampHz(2 ** -below * num(v[cutoff]));
+    const high = clampHz(2 ** (Math.abs(env) - below) * num(v[cutoff]));
+    const adsr = adsrOf(v, prefix, [5e-3, 0.14, 0, 0.1]);
+    return env < 0 ? adsrCurve(adsr, high, low, end, true) : adsrCurve(adsr, low, high, end, true);
+  };
+  var pitchCurve = (v, end) => {
+    const exp = num(v.pcurve) === 1;
+    const adsr = adsrOf(v, "p", [0.2, 1e-3, 1, 1e-3]);
+    const cents2 = 100 * num(v.penv, 1);
+    const low = -cents2 * num(v.panchor, adsr[2]);
+    return adsrCurve(adsr, low, low + cents2, end, exp);
+  };
+  var tableCurve = (v, control, end) => {
+    const low = num(v[control]);
+    const amount = num(v[control + "env"], 0.5);
+    return adsrCurve(adsrOf(v, control, [0, 0.5, 0, 0.1]), low, low + amount, end, false);
+  };
+  function trace({ at, corners }, from) {
+    const times = [.../* @__PURE__ */ new Set([from, ...corners.filter((t) => t > from)])].sort((a, b) => a - b);
+    const points = [[from, at(from)]];
+    const line = ([t0, v0], [t1, v1], depth) => {
+      const t = (t0 + t1) / 2;
+      const v = at(t);
+      const close = Math.abs(v - (v0 + v1) / 2) <= 2e-3 * Math.max(Math.abs(v), Math.abs(v0), Math.abs(v1));
+      if (depth > 5 || depth > 1 && close) return void points.push([t1, v1]);
+      line([t0, v0], [t, v], depth + 1);
+      line([t, v], [t1, v1], depth + 1);
+    };
+    times.slice(1).forEach((t, i) => line([times[i], at(times[i])], [t, at(t)], 0));
+    return points;
+  }
+  var valueAt = (points, time) => {
+    const i = points.findIndex(([t]) => t > time);
+    if (i <= 0) return i ? points.at(-1)?.[1] ?? 0 : points[0][1];
+    const [[t0, v0], [t1, v1]] = [points[i - 1], points[i]];
+    return v0 + (v1 - v0) * (time - t0) / (t1 - t0);
+  };
+  var GLIDE = 0.02;
+  function createDrawing(param, begin) {
+    let points = [];
+    return (curve, now, at = now) => {
+      const change = Math.max(now, at);
+      const heard = points.length ? points : [[now, 0]];
+      const before = heard.filter(([t]) => t > now && t < change);
+      const start = change <= begin ? begin : change + GLIDE;
+      points = [[now, valueAt(heard, now)], ...before];
+      if (change > now && change > begin) points.push([change, valueAt(heard, change)]);
+      points.push(...trace(curve, start - begin).map(([t, v]) => [begin + t, v]));
+      param.cancelScheduledValues(now);
+      param.setValueAtTime(points[0][1], now);
+      points.slice(1).forEach(([t, v]) => param.linearRampToValueAtTime(v, t));
+    };
+  }
+
+  // src/mixer/live-targets.ts
+  var same = (v) => v;
+  var curved = (v) => globalThis.applyGainCurve?.(v) ?? v;
+  var between = (min, max) => (v) => Math.min(max, Math.max(min, v));
+  var num2 = (v, otherwise) => v === void 0 ? otherwise : Number(v);
+  var has = (...controls) => (v) => controls.every((c) => v[c] !== void 0);
+  var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
+  var FM_SYNTHS = [...OSCILLATORS, "supersaw", "pulse"];
+  var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd"];
+  var soundOf = (v) => {
+    const name = String(v.s ?? "triangle").toLowerCase();
+    const full = v.bank ? String(v.bank).toLowerCase() + "_" + name : name;
+    return { name: full, ...soundData(full) };
+  };
+  var isSynth = (v, names) => {
+    const { name, type } = soundOf(v);
+    return type === "synth" && names.includes(name);
+  };
+  var isWavetable = (v) => soundOf(v).type === "wavetable";
+  var isSample = (v) => soundOf(v).type === "sample";
+  var isSoundfont = (v) => soundOf(v).type === "soundfont" && !!soundOf(v).fonts;
+  var toHz = (note) => 440 * 2 ** ((note - 69) / 12);
+  var octaves = (v) => 2 ** num2(v.octave, 0);
+  var baseHz = (v) => {
+    if (typeof v.freq === "number") return v.freq;
+    const note = typeof v.note === "string" ? globalThis.noteToMidi?.(v.note) : v.note;
+    return typeof note === "number" ? toHz(note) : NaN;
+  };
+  var cents = (ratio) => 1200 * Math.log2(Math.max(1e-3, Math.abs(ratio)));
+  var fmDepths = (v) => Object.keys(v).filter((c) => /^fmi\d*$/.test(c) && v[c]);
+  var hasHz = (v) => (isSynth(v, PITCHED_SYNTHS) || isWavetable(v)) && !fmDepths(v).length;
+  var hasCents = (v) => isSample(v) || isSoundfont(v);
+  var filter = (cutoff, q, p) => {
+    const hasLfo = (v) => has(cutoff)(v) && ["rate", "sync", "depth", "depthfrequency", "shape", "skew"].some((c) => v[p + c] !== void 0) && num2(v[p + "depthfrequency"] ?? v[p + "depth"], 1) !== 0;
+    return {
+      [cutoff]: { scale: same },
+      [q]: { scale: same, ready: has(cutoff) },
+      [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
+      [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
+      [p + "depth"]: {
+        scale: same,
+        times: (v) => Number(v[cutoff]),
+        ready: (v) => hasLfo(v) && v[p + "depthfrequency"] === void 0
+      },
+      [p + "depthfrequency"]: { scale: same, ready: hasLfo },
+      [p + "skew"]: { scale: same, ready: hasLfo },
+      [p + "dc"]: { scale: same, ready: hasLfo }
+    };
+  };
+  var wavetableLfo = (p) => {
+    const hasLfo = (v) => isWavetable(v) && num2(v[p + "depth"], 1) !== 0;
+    return {
+      [p]: { scale: same, ready: isWavetable },
+      [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
+      [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
+      [p + "skew"]: { scale: same, ready: hasLfo }
+    };
+  };
+  var fmDepth = (i) => {
+    const control = "fmi" + (i === 1 ? "" : i);
+    return {
+      [control]: {
+        scale: same,
+        // superdough keeps track of the last modulator only, and those of a matrix (fmi21) are lost too
+        ready: (v) => (isSynth(v, FM_SYNTHS) || isWavetable(v)) && !!v[control] && fmDepths(v).every((c) => Number(c.slice(3) || 1) <= i)
+      }
+    };
+  };
+  var hasTremolo = (v) => v.tremolo !== void 0 || v.tremolosync != null;
+  var hasPhaser = (v) => has("phaserrate")(v) && num2(v.phaserdepth, 0.75) > 0;
+  var hasVibrato = (v) => Number(v.vib) > 0 && (isSynth(v, FM_SYNTHS) || isWavetable(v) || isSample(v) || isSoundfont(v));
+  var hasDelay = (v) => Number(v.delay) > 0 && v.delaytime !== 0 && v.delayfeedback !== 0;
+  var NOTE_TARGETS = {
+    // level
+    gain: { scale: curved, times: (v) => curved(num2(v.velocity, 1)) },
+    velocity: { scale: curved, as: "gain", times: (v) => curved(num2(v.gain, 0.8)) },
+    postgain: { scale: curved },
+    pan: { scale: (v) => between(-1, 1)(2 * v - 1) },
+    room: { scale: same, ready: (v) => Number(v.room) > 0 },
+    // without any, the note has no send to change
+    delay: { scale: curved, ready: hasDelay },
+    // filters
+    ...filter("cutoff", "resonance", "lp"),
+    ...filter("hcutoff", "hresonance", "hp"),
+    ...filter("bandf", "bandq", "bp"),
+    // effects
+    stretch: { scale: same },
+    coarse: { scale: same },
+    crush: { scale: same },
+    shape: { scale: same },
+    distort: { scale: same },
+    distortvol: { scale: curved, ready: has("distort") },
+    compressor: { scale: between(-100, 0) },
+    compressorRatio: { scale: between(1, 20), ready: has("compressor") },
+    compressorKnee: { scale: between(0, 40), ready: has("compressor") },
+    compressorAttack: { scale: between(0, 1), ready: has("compressor") },
+    compressorRelease: { scale: between(0, 1), ready: has("compressor") },
+    tremolo: { scale: same, ready: (v) => v.tremolosync == null },
+    tremolosync: { scale: same, times: cps },
+    tremoloskew: { scale: same, ready: hasTremolo },
+    phaserrate: { scale: same, ready: hasPhaser },
+    phasercenter: { scale: same, ready: hasPhaser },
+    phaserdepth: { scale: (v) => 2 - between(0, 1.9)(v * 2), ready: hasPhaser },
+    // pitch
+    note: [
+      { scale: toHz, times: octaves, ready: (v) => hasHz(v) && !v.freq },
+      { scale: (v) => 100 * v, ready: (v) => hasCents(v) && v.freq === void 0 }
+    ],
+    freq: [
+      { scale: same, times: octaves, ready: hasHz },
+      { scale: cents, as: "note", ready: hasCents }
+    ],
+    octave: { scale: (v) => 2 ** v, as: "note", times: baseHz, ready: (v) => hasHz(v) && baseHz(v) > 0 },
+    speed: { scale: cents, as: "note", ready: (v) => isSample(v) && v.speed !== 0 },
+    vib: { scale: same, ready: hasVibrato },
+    vibmod: { scale: (v) => 100 * v, ready: hasVibrato },
+    // synths
+    detune: { scale: same, ready: (v) => isSynth(v, ["supersaw"]) || isWavetable(v) },
+    spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ["supersaw"]) || isWavetable(v)) && num2(v.unison, 5) > 1 },
+    pw: { scale: same, ready: (v) => isSynth(v, ["pulse"]) },
+    pwrate: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
+    ...wavetableLfo("wt"),
+    ...wavetableLfo("warp"),
+    ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth))
+  };
+  var stages = (p) => ["attack", "decay", "sustain", "release"].map((stage) => p + stage);
+  var any = (...controls) => (v) => controls.some((c) => v[c] != null);
+  var filterEnvelope = (cutoff, p) => {
+    const own = [p + "env", ...stages(p)];
+    return {
+      controls: [cutoff, ...own, "fanchor"],
+      as: cutoff,
+      ready: (v) => has(cutoff)(v) && any(...own)(v),
+      curve: (v, seconds) => filterCurve(v, cutoff, p, seconds)
+    };
+  };
+  var heldTable = (v, seconds) => seconds * Math.min(1, num2(v.clip, 1));
+  var tableEnvelope = (p) => {
+    const own = [p + "env", ...stages(p)];
+    return {
+      controls: [p, ...own],
+      as: p,
+      ready: (v) => isWavetable(v) && any(...own)(v),
+      curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds))
+    };
+  };
+  var pitchControls = ["penv", ...stages("p")];
+  var isHeld = any("clip", "loop", "release");
+  var pitchEnvelope = {
+    controls: [...pitchControls, "panchor"],
+    as: "note",
+    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds)
+  };
+  var ENVELOPE_TARGETS = {
+    lpenv: filterEnvelope("cutoff", "lp"),
+    hpenv: filterEnvelope("hcutoff", "hp"),
+    bpenv: filterEnvelope("bandf", "bp"),
+    wtenv: tableEnvelope("wt"),
+    warpenv: tableEnvelope("warp"),
+    // it is in cents, but of a synth only the frequency can be reached
+    penvHz: {
+      ...pitchEnvelope,
+      ready: (v) => hasHz(v) && !isSynth(v, ["sbd", "goabd"]) && baseHz(v) > 0 && any(...pitchControls)(v),
+      add: (now, before, v) => baseHz(v) * octaves(v) * (2 ** ((now - before) / 1200) - 1)
+    },
+    penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
+  };
+  var ORBIT_TARGETS = {
+    djf: { scale: same, param: (o) => o.djfNode?.parameters.get("value") },
+    delaytime: { scale: same, param: (o) => o.delayNode?.delayTime, ready: hasDelay },
+    delaysync: {
+      scale: (v) => v / cps(),
+      param: (o) => o.delayNode?.delayTime,
+      ready: (v) => hasDelay(v) && v.delaytime === void 0
+    },
+    delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay }
+  };
+
+  // src/mixer/live-knobs.ts
+  var DRAG = 0.015;
+  var LAND = 5e-3;
+  var UNIT = 0.3;
+  var markOf = Object.fromEntries(
+    [
+      ...Object.keys(NOTE_TARGETS),
+      ...Object.keys(ORBIT_TARGETS),
+      ...Object.values(ENVELOPE_TARGETS).flatMap(({ controls }) => controls)
+    ].map((c) => [c, Symbol(c)])
+  );
+  var knobOf = (v, control, mix) => {
+    const from = v[markOf[control]];
+    const value = v[control];
+    return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
+  };
+  function createLiveKnobs({ rt, M, quantize }) {
+    const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
+    const mark = (pat, key, read) => {
+      const withValue = pat.withValue;
+      pat.withValue = function(fn) {
+        return withValue.call(this, (v) => {
+          const result = fn(v);
+          if (!isControls(result)) return result;
+          const marks = Object.keys(result).filter((c) => markOf[c] && result[c] === v);
+          return Object.assign(result, Object.fromEntries(marks.map((c) => [markOf[c], { key, read }])));
+        });
+      };
+      return pat;
+    };
+    const createSource = (context, offset, onConnect, onRelease) => {
+      const node = new ConstantSourceNode(context, { offset });
+      const connect = globalThis.__nativeConnect;
+      const disconnect = AudioNode.prototype.disconnect;
+      node.connect = ((dest) => {
+        connect.call(node, dest);
+        onConnect?.();
+        dest.disconnect = (...args) => {
+          delete dest.disconnect;
+          disconnect.call(node, dest);
+          disconnect.apply(dest, args);
+          onRelease?.();
+        };
+        return dest;
+      });
+      node.start();
+      return node;
+    };
+    const drop = (bus) => {
+      sources.get(bus)?.node.stop();
+      sources.delete(bus);
+      Reflect.deleteProperty(audioController()?.buses ?? {}, bus);
+    };
+    const busFor = (name, scale, { key, read, note }) => {
+      const ctrl = audioController();
+      if (!ctrl?.buses) return;
+      const bus = "knob:" + name + ":" + key;
+      let source = sources.get(bus);
+      if (source?.node.context !== ctrl.audioContext) {
+        const target = scale(read(M.live));
+        const one = note ? { made: ctrl.audioContext.currentTime, connected: false } : void 0;
+        const node = createSource(
+          ctrl.audioContext,
+          target,
+          one && (() => one.connected = true),
+          one && (() => drop(bus))
+        );
+        sources.set(bus, source = { read, scale, target, node, note: one });
+      }
+      source.read = read;
+      source.scale = scale;
+      ctrl.buses[bus] = source.node;
+      return bus;
+    };
+    const envelopeBus = (name, v, reads, note) => {
+      const ctrl = audioController();
+      if (!ctrl?.buses || note.begin === void 0) return;
+      const { curve, add = (now, before2) => now - before2 } = ENVELOPE_TARGETS[name];
+      const context = ctrl.audioContext;
+      const bus = "knob:" + name + ":" + note.key;
+      const one = { made: context.currentTime, connected: false };
+      const node = createSource(
+        context,
+        0,
+        () => one.connected = true,
+        () => drop(bus)
+      );
+      const draw = createDrawing(node.offset, note.begin);
+      const before = curve(v, note.seconds);
+      let last = reads.map(([control]) => v[control]);
+      const redraw = (mix, at) => {
+        const values = reads.map(([, read]) => read(mix));
+        if (values.every((value, i) => value === last[i])) return;
+        last = values;
+        const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, note.seconds);
+        const difference = {
+          at: (t) => add(now.at(t), before.at(t), v),
+          corners: [...now.corners, ...before.corners]
+        };
+        draw(difference, context.currentTime, at);
+      };
+      sources.set(bus, { read: () => 0, scale: () => 0, target: 0, node, note: one, redraw });
+      ctrl.buses[bus] = node;
+      redraw(M.live);
+      return bus;
+    };
+    const modulate = (v, find, note) => {
+      const modulators = {};
+      const done = /* @__PURE__ */ new Set();
+      for (const [name, { controls, as, ready }] of Object.entries(ENVELOPE_TARGETS)) {
+        if (!ready(v)) continue;
+        const reads = controls.flatMap((control) => {
+          const from = find(control);
+          return from ? [[control, from.read]] : [];
+        });
+        const bus = reads.length && envelopeBus(name, v, reads, note);
+        if (!bus) continue;
+        modulators["knob_" + name] = { control: as, bus, dc: 0, depthabs: UNIT };
+        reads.forEach(([control]) => done.add(control));
+      }
+      for (const [control, targets] of Object.entries(NOTE_TARGETS)) {
+        const from = done.has(control) ? null : find(control);
+        if (!from) continue;
+        const variants = [targets].flat();
+        const i = variants.findIndex(({ ready }) => ready?.(v) ?? true);
+        if (i < 0) continue;
+        const { scale, as = control, times } = variants[i];
+        const bus = busFor(control + (i || ""), scale, from);
+        if (!bus) return v;
+        modulators["knob_" + control] = { control: as, bus, dc: -scale(from.value), depthabs: UNIT * (times?.(v) ?? 1) };
+      }
+      const added = Object.keys(modulators);
+      if (!added.length) return v;
+      const own = v.bmod;
+      return { ...v, bmod: { ...own, ...modulators, __ids: /* @__PURE__ */ new Set([...own?.__ids ?? [], ...added]) } };
+    };
+    const following = /* @__PURE__ */ new Map();
+    const follow = (v, find) => {
+      if (v.orbit === void 0) return;
+      for (const [control, { ready }] of Object.entries(ORBIT_TARGETS)) {
+        const id = v.orbit + ":" + control;
+        const from = ready?.(v) === false ? null : find(control);
+        if (from) {
+          const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
+          following.set(id, { orbit: v.orbit, control, read: from.read, last });
+        } else if (v[control] !== void 0 || control !== "djf" && Number(v.delay) > 0) {
+          following.delete(id);
+        }
+      }
+    };
+    const askAgain = createAskAgain({ M, quantize });
+    let notes = 0;
+    const apply = (pat) => {
+      askAgain.start(pat);
+      return pat.withHaps((haps, state) => {
+        const { controls } = state;
+        if (!controls?.cyclist) return haps;
+        const again = askAgain.about(pat, haps, state);
+        return haps.map((h) => {
+          const v = h.value;
+          if (!h.whole || !isControls(v)) return h;
+          const mix = quantize.mixAt(h.whole.begin, controls);
+          const key = "note" + notes++;
+          const find = (control) => {
+            const direct = knobOf(v, control, mix);
+            if (direct) return direct;
+            const value = v[control];
+            const read = typeof value === "number" && again(h, control);
+            return read ? { key, read, value, note: true } : null;
+          };
+          follow(v, find);
+          const early = v.stretch === void 0 ? 0 : 0.04;
+          const begin = startOf(h.whole.begin.valueOf());
+          const note = {
+            key,
+            begin: begin === void 0 ? void 0 : begin - early,
+            seconds: h.duration.valueOf() / cps()
+          };
+          return h.withValue(() => modulate(v, find, note));
+        });
+      });
+    };
+    const glide = (param, target, now, at) => {
+      param.cancelScheduledValues(now);
+      param.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
+    };
+    const sync = (at) => {
+      const ctrl = audioController();
+      sources.forEach((s, bus) => {
+        if (s.note && !s.note.connected && s.node.context.currentTime > s.note.made + 5) return drop(bus);
+        if (ctrl?.buses && !ctrl.buses[bus]) ctrl.buses[bus] = s.node;
+        if (s.redraw) return s.redraw(M.live, at);
+        const target = s.scale(s.read(M.live));
+        if (target === s.target) return;
+        s.target = target;
+        glide(s.node.offset, target, s.node.context.currentTime, at);
+      });
+      following.forEach((f) => {
+        const value = f.read(M.live);
+        if (value === f.last) return;
+        f.last = value;
+        const { param, scale } = ORBIT_TARGETS[f.control];
+        const orbit = ctrl?.nodes[f.orbit];
+        const target = orbit && param(orbit);
+        if (target) glide(target, scale(value), ctrl.audioContext.currentTime, at);
+      });
+    };
+    const timer = setInterval(() => sync(), 15);
+    quantize.onLand((time) => sync(time - 4 * LAND));
+    rt.onCleanup(nameWorkletParams());
+    rt.onCleanup(() => clearInterval(timer));
+    return { mark, apply };
+  }
 
   // src/mixer/fills.ts
   function createFills({
@@ -937,7 +1542,14 @@
     const users = globalThis.__mixerUsers ??= /* @__PURE__ */ new Map();
     const gates = globalThis.__mixerGates ??= /* @__PURE__ */ new Map();
     const nativeConnect = globalThis.__nativeConnect ??= AudioNode.prototype.connect;
-    const orbitFor = (key) => M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift() : M.nextOrbit++;
+    const tracksOn = (o) => [...users.get(o) ?? []];
+    const orbitFor = (key) => {
+      if (M.orbitOf[key] !== void 0) return M.orbitOf[key];
+      const free = M.freeOrbits.findIndex((o) => !tracksOn(o).length);
+      if (free >= 0) return M.orbitOf[key] = M.freeOrbits.splice(free, 1)[0];
+      while (tracksOn(M.nextOrbit).length) M.freeOrbits.push(M.nextOrbit++);
+      return M.orbitOf[key] = M.nextOrbit++;
+    };
     const forget = (key) => {
       orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key));
       orbitsOf.delete(key);
@@ -951,17 +1563,25 @@
       M.freeOrbits.push(o);
       M.freeOrbits.sort((a, b) => a - b);
     };
-    const note = (key, o) => {
+    const uses = (key, o) => {
+      if (o !== M.orbitOf[key]) {
+        const owner = Object.keys(M.orbitOf).find((k) => M.orbitOf[k] === o);
+        if (owner) {
+          delete M.orbitOf[owner];
+          M.freeOrbits.push(o);
+          M.freeOrbits.sort((a, b) => a - b);
+        }
+      }
       if (!orbitsOf.has(key)) orbitsOf.set(key, /* @__PURE__ */ new Set());
       orbitsOf.get(key).add(o);
       if (!users.has(o)) users.set(o, /* @__PURE__ */ new Set());
       users.get(o).add(key);
     };
+    const TRACK = /* @__PURE__ */ Symbol("track");
+    const trackOf = (v) => v[TRACK];
     const tag = (pat, key) => pat.withValue((v) => {
       if (!isControls(v)) return v;
-      const o = v.orbit ?? orbitFor(key);
-      note(key, o);
-      return v.orbit === void 0 ? { ...v, orbit: o } : v;
+      return { ...v, orbit: v.orbit ?? orbitFor(key), [TRACK]: key };
     });
     let ctrl;
     const refreshGates = () => {
@@ -1034,7 +1654,7 @@
       [...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget);
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit);
     });
-    return { gates, nativeConnect, tag, covered, forget };
+    return { gates, nativeConnect, tag, trackOf, uses, tracksOn, covered, forget };
   }
 
   // src/mixer/live-input.ts
@@ -1182,14 +1802,23 @@
     evaluation.onSettled(() => playing = [...M.tracks]);
     evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
-    const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
-      const v = h.value;
-      if (!isControls(v)) return h;
-      if (!isMuted(key, quantize.mixAt())) return h;
-      const rest = { ...v };
-      if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
-      if (!audio.covered(key)) rest.gain = 0;
-      return h.withValue(() => rest);
+    const mute = (pat) => pat.withHaps((haps, { controls }) => {
+      if (controls?.cyclist)
+        haps.forEach(({ value: v }) => {
+          const key = isControls(v) && audio.trackOf(v);
+          if (key) audio.uses(key, v.orbit);
+        });
+      return haps.map((h) => {
+        const v = h.value;
+        const key = isControls(v) && audio.trackOf(v);
+        if (!key) return h;
+        const mix = quantize.mixAt(h.whole?.begin ?? h.part.begin, controls);
+        if (!isMuted(key, mix)) return h;
+        const rest = { ...v };
+        if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
+        if (!audio.covered(key) || audio.tracksOn(v.orbit).some((k) => !isMuted(k, mix))) rest.gain = 0;
+        return h.withValue(() => rest);
+      });
     });
     const parseId = (id) => {
       if (typeof id !== "string") return { name: id, mark: null };
@@ -1214,9 +1843,10 @@
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
       applyMark(key, mark);
-      return register.call(quantize.track(gate(this, key)), anonymous ? "$" : name);
+      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? "$" : name);
     };
     evaluation.hookP(wrap);
+    return { mute };
   }
 
   // src/mixer/actions.ts
@@ -1719,7 +2349,7 @@
 
   // src/mixer/ui/dials.ts
   function createDials({ ui, M, mixer, knobs }) {
-    const { short, def, live, saved, toPos, fromPos, valIn, clamp01 } = knobs;
+    const { short, def, live, saved, toPos, fromPos, valIn: valIn2, clamp01: clamp012 } = knobs;
     const { box, refs, setText, esc, mix, CHANGED } = ui;
     const CELL = `
     display:flex; flex-direction:column; align-items:center; gap:2px;
@@ -1746,7 +2376,7 @@
       dial.addEventListener("pointermove", (e) => {
         if (!drag || !M.knobs[name]) return;
         const sens = e.shiftKey ? 1500 : 150;
-        mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)));
+        mixer.set(name, fromPos(name, clamp012(drag.p + (drag.y - e.clientY) / sens)));
       });
       dial.addEventListener("pointerup", end);
       dial.addEventListener("pointercancel", end);
@@ -1803,7 +2433,7 @@
         const pos = hasLeader ? toPos(link.leader, live(link.leader)) : 0;
         point(r.needle, pos);
         setText(r.label, `↳ ${link.label}`);
-        setText(r.val, hasLeader ? fmt(valIn(link, pos)) : "?");
+        setText(r.val, hasLeader ? fmt(valIn2(link, pos)) : "?");
       };
       return { el, render };
     };
@@ -2035,7 +2665,8 @@
         "__mixerFillSeen",
         "__mixerFillState",
         "__mixerFillKeys",
-        "__mixerLive"
+        "__mixerLive",
+        "__mixerKnobSources"
       ];
       shared.forEach((k) => Reflect.deleteProperty(globalThis, k));
       console.log("mixer reset: re-evaluate the pattern, then the prebake");
@@ -2062,11 +2693,13 @@
     const mutes = createMutes({ M, mixer, store, evaluation });
     const session = createSession({ M, mixer, store, mutes, prefs, quantize });
     createScenes({ M, mixer, mixes, store, evaluation });
-    const knobs = createKnobs({ M, mixer, store, evaluation, quantize });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize });
+    const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
-    createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
+    const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
+    evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });
