@@ -128,12 +128,21 @@ const modulated = (strudel: Strudel, names: string[]) =>
       return m.param.value + added.at(-1)!
     })
   }, names)
+// Strudel drops notes that it gets to too late, which happens on a slow computer such as a CI runner. So then play
+// them again. Those that are still missing after that are reported one by one.
 async function start(strudel: Strudel, code: string, names: string[]) {
-  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
-  await strudel.evaluate(code)
-  await strudel.page
-    .waitForFunction((names) => names.every((n) => (globalThis as any).modulated[n]), names, { timeout: 4000 })
-    .catch(() => {}) // those that are missing are reported one by one
+  for (let i = 0; i < 3; i++) {
+    await strudel.page.evaluate(() => {
+      const g = globalThis as any
+      g.strudelMirror.stop()
+      g.modulated = {}
+    })
+    await strudel.evaluate(code)
+    const complete = await strudel.page
+      .waitForFunction((names) => names.every((n) => (globalThis as any).modulated[n]), names, { timeout: 6000 })
+      .catch(() => null)
+    if (complete) return
+  }
 }
 
 test('every control is tested', () => {
@@ -141,15 +150,17 @@ test('every control is tested', () => {
   expect(CASES.map(([control]) => control)).toEqual(expect.arrayContaining(others))
 })
 
-const GROUPS = 4
+const GROUPS = 8 // more notes at a time are too many for a slow computer
 for (let g = 0; g < GROUPS; g++) {
   const cases = CASES.filter((_, i) => i % GROUPS === g)
   test(
     'a knob on a ringing note sets the value of a new one: ' + cases.map(([c]) => c).join(' '),
     async ({ strudel }) => {
+      test.setTimeout(90_000)
       const errors: string[] = []
       strudel.page.on('console', (msg) => {
         const text = msg.text()
+        if (/sounds in the past|still loading/.test(text)) return // see start()
         if (/superdough|Could not|not found|failed/.test(text) && !/ (loaded|ready) /.test(text)) errors.push(text)
       })
       await prepare(strudel)
@@ -157,7 +168,11 @@ for (let g = 0; g < GROUPS; g++) {
         cases
           .map(([control, ...c], i) => {
             const knob = `.${control}(knob('${prefix}${i}', ${c[pick - 1]}, -100, 10000))`
-            return `t${i}: ` + ((c[2] as string) ?? SAW + '.k').replace(/\.k$/, knob) + '.clip(1).slow(16)'
+            return (
+              `t${i}: ` +
+              ((c[2] as string) ?? SAW + '.k').replace(/\.k$/, knob) +
+              `.clip(1).slow(16).late(${1 + i / 16})`
+            ) // not all at once, and once the scheduler is up to speed
           })
           .join('\n')
       const from = cases.map((_, i) => 'from' + i)

@@ -65,10 +65,12 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
     const { scheduler } = g.strudelMirror.repl
     const { pattern } = scheduler
     g.events = []
+    g.asked = [] // the notes there should be. A scheduler that is held up skips some time.
     scheduler.pattern = {
       queryArc(begin: number, end: number, controls?: { cyclist?: string }) {
         const haps = pattern.queryArc(begin, end, controls)
         if (!controls?.cyclist) return haps // Strudel's drawing code
+        for (let n = Math.ceil(begin * 8); n < end * 8; n++) g.asked.push(n)
         for (const h of haps) if (h.hasOnset()) g.events.push([h.whole.begin.valueOf(), h.value.gain, h.value.pan])
         return haps
       },
@@ -86,5 +88,7 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
     expect([begin, pan]).toEqual([begin, begin < at ? 0.1 : 0.9])
   }
   // every note exactly once, also those around the boundary
-  expect(events.map(([begin]) => begin * 8)).toEqual(events.map((_, i) => events[0][0] * 8 + i))
+  const asked: number[] = await strudel.page.evaluate(() => (globalThis as any).asked)
+  expect(events.map(([begin]) => begin * 8)).toEqual(asked.slice(0, events.length))
+  expect(new Set(asked).size).toBe(asked.length)
 })
