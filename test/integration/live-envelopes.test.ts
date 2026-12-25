@@ -34,7 +34,22 @@ const withKnob = (rest: string, control: string, name: string, value: number) =>
   rest.replace(/\.k$/, `.${control}(knob('${name}', ${value}, -100, 10000))`)
 const once = (code: string) => code.replace('note("c3")', 'note("c3 ~!7").slow(8)') + '.release(3)'
 
-const GROUPS = 3
+// Start notes until all of them play. Strudel drops a note whose sound is still loading, or that it is too
+// late for. The next round of the pattern would then get mixed up with the rest of this one.
+async function startTogether(strudel: Strudel, code: string, count: number) {
+  await expect(async () => {
+    await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+    await strudel.page.waitForTimeout(400) // for notes that were already scheduled
+    await strudel.page.evaluate(() => ((globalThis as any).modulated = {}))
+    await strudel.evaluate(code)
+    await strudel.page.waitForFunction((count) => Object.keys((globalThis as any).modulated).length === count, count, {
+      timeout: 1500,
+      polling: 5,
+    })
+  }).toPass({ timeout: 20_000 })
+}
+
+const GROUPS = 6 // few notes at a time, since a slow computer drops those it can't start in time
 for (let g = 0; g < GROUPS; g++) {
   const cases = CASES.filter((_, i) => i % GROUPS === g)
   test('an envelope follows its knobs: ' + cases.map(([c]) => c).join(' '), async ({ strudel }) => {
@@ -44,17 +59,11 @@ for (let g = 0; g < GROUPS; g++) {
         [from, to, from].map((v, j) => `t${i}_${j}: ` + once(withKnob(rest, control, `k${i}_${j}`, v))),
       )
       .join('\n')
-    // the sample is loaded by the first note
-    await strudel.evaluate(code)
-    await strudel.page.waitForTimeout(700)
-    await strudel.reload()
-    await prepare(strudel)
-    await strudel.evaluate(code)
+    await startTogether(strudel, code, cases.length * 3)
     const seen = await strudel.page.evaluate(
-      async ({ count, times, moves }) => {
+      async ({ times, moves }) => {
         const g = globalThis as any
         const context = g.getSuperdoughAudioController().audioContext as AudioContext
-        while (Object.keys(g.modulated).length < count) await new Promise((r) => setTimeout(r, 5))
         const begin = context.currentTime
         const names = Object.keys(g.modulated).sort((a, b) => Number(a.slice(4)) - Number(b.slice(4)))
         const taps = names.map((name) => {
@@ -81,7 +90,7 @@ for (let g = 0; g < GROUPS; g++) {
         }
         return seen
       },
-      { count: cases.length * 3, times: TIMES, moves: cases.map(([, , to], i) => [`k${i}_0`, to] as const) },
+      { times: TIMES, moves: cases.map(([, , to], i) => [`k${i}_0`, to] as const) },
     )
     cases.forEach(([control, from, to, rest], i) => {
       const notes = seen.map((all) => all.slice(i * 3, i * 3 + 3))
@@ -122,9 +131,13 @@ test('a pitch envelope follows its knobs', async ({ strudel }) => {
       ),
     )
     .join('\n')
+  // load the sample, or its first note is dropped. On an orbit of its own, because it rings on for a bit.
+  await strudel.evaluate('warm: s("tone").clip(1).orbit(20)')
+  await expect.poll(() => strudel.peak(20, 200), { timeout: 8000 }).toBeGreaterThan(0.01)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
   await strudel.evaluate(code)
-  await strudel.expectAudible('t0_0')
-  await strudel.page.waitForTimeout(500)
+  for (const i of notes.keys()) for (const j of [0, 1]) await strudel.expectAudible(`t${i}_${j}`)
+  await strudel.page.waitForTimeout(300)
   const all = () => Promise.all(notes.flatMap((_, i) => [0, 1].map((j) => pitch(strudel, `t${i}_${j}`))))
   const before = await all()
   await strudel.page.evaluate(
