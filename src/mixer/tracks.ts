@@ -6,7 +6,6 @@ import type { Gating } from './audio'
 import type { Fills } from './fills'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
-import type { TrackKeys } from './track-keys'
 import { isControls } from './controls'
 
 // Tracks: every $: / name: block becomes a gated track
@@ -19,7 +18,6 @@ export function createTracks({
   fills,
   evaluation,
   quantize,
-  trackKeys,
 }: {
   M: State
   mixer: Mixer
@@ -29,11 +27,12 @@ export function createTracks({
   fills: Fills
   evaluation: Evaluation
   quantize: Quantize
-  trackKeys: TrackKeys
 }) {
   const { isMuted, flip } = mutes
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
+  let anon = 0
   evaluation.onStart(() => {
+    anon = 0
     M.tracks.length = 0
   })
   let playing = [...M.tracks] // the tracks of the last evaluation that worked
@@ -68,6 +67,16 @@ export function createTracks({
       })
     })
 
+  // '_name' / 'name_' -> muted, 'S$' -> solo ('S' only counts when followed by $,
+  // so a track called Snare: isn't mistaken for a solo)
+  const parseId = (id: unknown): { name: unknown; mark: Mark } => {
+    if (typeof id !== 'string') return { name: id, mark: null }
+    if (id.startsWith('_')) return { name: id.slice(1), mark: 'mute' }
+    if (id.endsWith('_')) return { name: id.slice(0, -1), mark: 'mute' }
+    if (id.startsWith('S$')) return { name: id.slice(1), mark: 'solo' }
+    return { name: id, mark: null }
+  }
+
   // the code's marker only takes effect when it changes (or first appears),
   // so alt toggles aren't overwritten on every re-evaluation
   const applyMark = (key: string, mark: Mark) => {
@@ -81,12 +90,14 @@ export function createTracks({
 
   const wrap = (register: Strudel.Register): Strudel.Register =>
     function (id) {
-      const { key, mark, name } = trackKeys.keyFor(id)
+      const { name, mark } = parseId(id)
+      const anonymous = name === undefined || name === '' || name === '$'
+      const key = anonymous ? '$' + anon++ : String(name)
       audio.forget(key) // rebuilt as its events are queried
       fills.declare(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
       applyMark(key, mark)
-      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), name) // stripped id, so the repl doesn't silence it
+      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
     }
 
   evaluation.hookP(wrap)

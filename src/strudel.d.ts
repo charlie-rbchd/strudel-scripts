@@ -41,7 +41,7 @@ declare namespace Strudel {
     getTime(): number // in seconds, of the audio clock
   }
   interface Editor {
-    repl?: { state?: { code?: string; pending: boolean; evalError?: unknown }; scheduler?: Scheduler }
+    repl?: { state?: { pending: boolean; evalError?: unknown }; scheduler?: Scheduler }
   }
   // Pattern.prototype.p, what `name: pattern` calls
   type Register = (this: Pattern, id?: unknown) => Pattern

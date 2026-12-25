@@ -14,7 +14,6 @@ import { createLiveKnobs } from './live-knobs'
 import { createFills } from './fills'
 import { createAudio } from './audio'
 import { createLiveInput } from './live-input'
-import { createTrackKeys } from './track-keys'
 import { createTracks } from './tracks'
 import { createActions } from './actions'
 import { createKeyboard } from './keyboard'
@@ -36,14 +35,13 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const quantize = createQuantize({ rt, M, mixer, store, prefs })
   const mutes = createMutes({ M, mixer, store, evaluation })
   const session = createSession({ M, mixer, store, mutes, prefs, quantize })
-  const scenes = createScenes({ M, mixer, mixes, store, evaluation })
+  createScenes({ M, mixer, mixes, store, evaluation })
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio })
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   createLiveInput({ rt, M, mixer, prefs, audio })
-  const trackKeys = createTrackKeys({ M, store, evaluation, persistScenes: scenes.persist })
-  const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize, trackKeys })
+  const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
   evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)))
   const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize })
   const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize })

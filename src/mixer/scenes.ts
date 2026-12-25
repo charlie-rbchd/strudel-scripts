@@ -117,6 +117,4 @@ export function createScenes({
       persist()
     },
   } satisfies Partial<Mixer>)
-
-  return { persist }
 }
