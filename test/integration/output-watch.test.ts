@@ -16,7 +16,10 @@ test('the output is opened again when the audio runs at half speed', async ({ st
     g.sinks = []
     ctx.setSinkId = async (sink: unknown) => {
       g.sinks.push(sink)
-      await (AudioContext.prototype as any).setSinkId.call(ctx, sink)
+      await (AudioContext.prototype as any).setSinkId.call(ctx, sink).catch((err: Error) => {
+        // there is no output to go back to on a machine without one, such as a CI runner. It plays on without.
+        if (sink !== '' || err.name !== 'NotFoundError') throw err
+      })
       if (sink === '') delete ctx.currentTime
     }
   })
