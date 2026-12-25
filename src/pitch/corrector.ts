@@ -17,6 +17,7 @@ export interface Settings {
   amount: number // how much of the correction is applied, from 0 to 1
   speed: number // seconds until it is at the note, or 95% of the way. 0 is at once.
   humanize: number // how much slower it gets on held notes, from 0 to 1, so that their vibrato stays
+  flex: number // how close to a note it has to be to get corrected, from 0 (anywhere) to 1 (very close)
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   transpose: number // semitones on top of the correction
@@ -184,7 +185,10 @@ export function createCorrector(rate: number) {
     const note = noteFor(pitch, settings)
     held = note === goal ? held + HOP / rate : 0
     goal = note
-    const wanted = (goal - pitch) * settings.amount
+    // Half of the correction is left at 0.15 semitones from the note with a flex of 1, at 0.3 with 0.5, and so on.
+    // It fades instead of stopping there, so that a slide doesn't jump.
+    const near = 1 / (1 + ((Math.abs(goal - pitch) * settings.flex) / 0.15) ** 4)
+    const wanted = (goal - pitch) * settings.amount * near
     // Up to 0.3 s on top, coming in between 0.1 and 0.4 s into the note. That is slow enough to leave a vibrato in,
     // and fast enough to follow a voice that drifts off.
     const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3))

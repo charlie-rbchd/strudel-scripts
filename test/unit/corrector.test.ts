@@ -9,6 +9,7 @@ const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: num
     amount: 1,
     speed: 0,
     humanize: 0,
+    flex: 0,
     scale: 0b111111111111,
     target: -1,
     transpose: 0,
@@ -76,6 +77,36 @@ describe('the corrector', () => {
     expect(half).toBeLessThan(track(human, 0.8, 1.4).width)
   })
 
+  it('only corrects close to a note with flex', () => {
+    const off = (sung: number, flex: number) =>
+      cents(
+        correct(
+          voice(0.9, () => sung),
+          { flex },
+        ),
+        57,
+      )
+    expect(Math.abs(off(57.1, 0.5))).toBeLessThan(1) // close: corrected
+    expect(off(57.4, 0.5)).toBeGreaterThan(25) // far: mostly left alone
+    expect(off(57.4, 1)).toBeGreaterThan(38)
+    expect(Math.abs(off(57.4, 0))).toBeLessThan(1)
+  })
+
+  it('lets slides through with flex, instead of stepping', () => {
+    const sing = (t: number) => 50 + 5 * t
+    // the largest distance from what was sung, once the pitch is known
+    const farthest = (flex: number) => {
+      let most = 0
+      const corrected = correct(voice(1.2, sing), { flex })
+      correct(corrected, { amount: 0 }, (t, c) => {
+        if (t > 0.2 && t < 1.1 && c.pitch()) most = Math.max(most, Math.abs(c.pitch() - sing(t - 0.01)))
+      })
+      return most
+    }
+    expect(farthest(0)).toBeGreaterThan(0.4)
+    expect(farthest(1)).toBeLessThan(0.25)
+  })
+
   it('stays within a scale', () => {
     const scale = [0, 3, 5, 7, 10].reduce((bits, note) => bits | (1 << note), 0) // C minor pentatonic
     const corrected = correct(
@@ -121,7 +152,7 @@ describe('the corrector', () => {
 
   it('moves both at the same time, without a jump when they change', () => {
     const sung = voice(1.2, () => 45)
-    const all = { amount: 0, speed: 0, humanize: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
+    const all = { amount: 0, speed: 0, humanize: 0, flex: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
     const corrector = createCorrector(RATE)
     const output = new Float32Array(sung.length)
     for (let i = 0; i + BLOCK <= sung.length; i += BLOCK) {

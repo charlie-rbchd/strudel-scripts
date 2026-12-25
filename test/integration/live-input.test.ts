@@ -161,6 +161,7 @@ test.describe('with permission for the microphone', () => {
       ['.autotune(1).tunescale("C:minor:pentatonic")', 466.16],
       [".autotune(1).tunescale('C minor pentatonic')", 466.16],
       ['.autotune(.5).tunescale("C:minor:pentatonic")', 452.89],
+      ['.autotune(1).tunescale("C:minor:pentatonic").tuneflex(1)', 440], // too far from a note
       ['.autotune(1).note("c3")', 523.25], // the closest C
       ['.autotune(1).note("g2")', 392],
       ['', 440],
@@ -207,13 +208,15 @@ test.describe('with permission for the microphone', () => {
   })
 
   test('passes the other knobs on while a note rings', async ({ strudel }) => {
-    await strudel.evaluate(LIVE + ".slow(16).autotune(1).tunehumanize(knob('h', 0, 0, 1))")
+    await strudel.evaluate(LIVE + ".slow(16).autotune(1).tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1))")
     await strudel.expectAudible('a')
     const value = (name: string) =>
       strudel.page.evaluate((n) => globalThis.__mixerLive!.tuner!.parameters.get(n)!.value, name)
     expect(await value('humanize')).toBe(0)
     await strudel.mixer((m) => m.set('h', 0.5))
     await expect.poll(() => value('humanize')).toBeCloseTo(0.5, 2)
+    await strudel.mixer((m) => m.set('f', 1))
+    await expect.poll(() => value('flex')).toBeCloseTo(1, 2)
   })
 
   test('keeps the microphone open when the prebake is evaluated again', async ({ strudel, micRequests }) => {
