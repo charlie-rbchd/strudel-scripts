@@ -16,6 +16,12 @@ export interface Gate {
 
 export type Connect = (this: AudioNode, dest: AudioNode | AudioParam, ...rest: number[]) => AudioNode | void
 
+// how the nodes of a note are connected
+export interface Links {
+  inputOf: (node?: AudioNode) => AudioNode | undefined
+  inputsOf: (param: AudioParam, count: number) => AudioNode[]
+}
+
 // Audio: per-track orbits, and gates on each orbit's dry and send inputs
 export function createAudio({
   rt,
@@ -126,6 +132,9 @@ export function createAudio({
   // what was last connected to a node, to find the parts of a note that superdough doesn't name
   const inputs = new WeakMap<AudioNode, AudioNode>()
   const inputOf = (node?: AudioNode) => node && inputs.get(node)
+  // and to a parameter, in order. Superdough uses some nodes again, so only the latest count.
+  const paramInputs = new WeakMap<AudioParam, AudioNode[]>()
+  const inputsOf = (param: AudioParam, count: number) => (count ? (paramInputs.get(param) ?? []).slice(-count) : [])
 
   // before a node is connected to another node or to a parameter
   const connectFns: ((node: AudioNode, dest: AudioNode | AudioParam) => void)[] = []
@@ -133,6 +142,7 @@ export function createAudio({
   // reroute note -> orbit node connections through our own gain
   const connect: Connect = function (dest, ...rest) {
     connectFns.forEach((fn) => fn(this, dest))
+    if (dest instanceof AudioParam) paramInputs.set(dest, [...(paramInputs.get(dest) ?? []).slice(-15), this])
     const node = dest as AudioNode // an AudioParam is never the input of an orbit
     const orbit = orbitWith(node)
     if (orbit && !gates.has(node)) refreshGates() // a new orbit: gate it before its first note gets in
@@ -195,7 +205,7 @@ export function createAudio({
   return {
     gates,
     nativeConnect,
-    inputOf,
+    links: { inputOf, inputsOf },
     onConnect: (fn: (typeof connectFns)[number]) => connectFns.push(fn),
     tag,
     trackOf,

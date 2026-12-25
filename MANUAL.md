@@ -161,19 +161,19 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Filter LFOs | `lprate`, `lpsync`, `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO |
 | Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
-| Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd` |
+| Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd`, and not with FM |
 | Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables |
 | FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
-| Pitch | `note`, `freq` | on synths without FM, wavetables, samples and the `gm_` soundfonts |
-| | `octave` | on synths without FM and wavetables, with a `note` or `freq` |
+| Pitch | `note`, `freq` | on synths, wavetables, samples and the `gm_` soundfonts |
+| | `octave` | on synths and wavetables, with a `note` or `freq` |
 | | `speed` | on samples. It can't change direction, and the sample still stops when it would have. |
 | Vibrato | `vib`, `vibmod` | on synths, wavetables, samples and the `gm_` soundfonts |
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate` | on `pulse` |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate` | on wavetables |
-| | `fm`, `fm2` to `fm8` | on synths and wavetables, only the highest one used. `fm2` and up can't start at 0, and neither can `fm` when a knob is also on the pitch. |
+| | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
 
 These can't be live. They change at the next note:
@@ -186,8 +186,7 @@ These can't be live. They change at the next note:
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
 | `phasersweep`, `pwsweep`, `wtdepth`, `warpdepth`, `wtdc`, `warpdc` | The LFO keeps the limits it started with, and would be cut off there. |
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
-| `tremolodepth`, `fmh`, and `note`, `freq` and `octave` with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
-| `fm` when `fm2` is also used, and FM matrices such as `fm21` | Strudel loses track of all but the last modulator. |
+| `tremolodepth`, and the pitch envelope with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
 | Settings inside `lfo()`, `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
 
@@ -202,7 +201,8 @@ A knob at 0 on `fm`, `vib`, `room`, `delay` or the depth of a filter LFO still s
 
 Some controls are approximate until the next note:
 
-- **`gain` and `velocity`**, or `octave` with `note` or `freq`, when both come from knobs and both have moved since the note started.
+- **`gain` and `velocity`**, `octave` with `note` or `freq`, or `fmh` with any of these three, when both come from knobs and both have moved since the note started.
+- **Modulators of modulators**, such as `fm2`, get the right amount, but the sound can differ a little from that of a new note, because the change shifts the phase of what they modulate.
 - **LFO speeds** are exact, but the LFO goes on from where it is, while a new note follows the cycle.
 
 Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top. Envelopes are drawn again for each ringing note while you drag: with 48 notes a second, that took about 8% more of a core, and nothing noticeable while the knob is still. A knob at 0 on `room` took about 3% of a core at that rate, and on `fm` nothing noticeable.

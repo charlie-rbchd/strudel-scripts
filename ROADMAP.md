@@ -10,7 +10,7 @@ What may come next for the mixer, in a suggested order. Nothing here is built ye
 | 2   | [Scene morphing](#2-scene-morphing)                       | Medium | Launch quantization |
 | 3   | [MIDI controllers](#3-midi-controllers)                   | Large  |                     |
 | 4   | [Realtime pitch correction](#4-realtime-pitch-correction) | Large  | Live input          |
-| 5   | [More live knobs](#5-more-live-knobs)                     | Medium | Live knobs          |
+| 5   | [More live knobs](#5-more-live-knobs)                     | Small  | Live knobs          |
 
 ## 1. Scene import and export
 
@@ -63,18 +63,15 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 
 ## 5. More live knobs
 
-Ringing notes follow most knobs, but [some controls](MANUAL.md#live-knobs) still wait for the next note. Each step below stands on its own, in a suggested order.
+Ringing notes follow most knobs. [The rest](MANUAL.md#live-knobs) mostly can't, or isn't worth the risk. What is left:
 
-1. **More of FM:** `fmh`, several modulators at once, and `note` with FM. These are on nodes that Strudel doesn't name, and some need two parameters to move together. The envelopes of FM already work, by giving such a node a name once the note is made (`watchSound` in `src/mixer/strudel.ts`).
-2. **LFO shapes:** `lpshape` and the like. They are whole numbers, so they would have to switch at once instead of gliding. Check first that the LFO accepts a switch in the middle of a note.
+- **Measure the load on the audio thread** with many notes. So far only the main thread was measured, and only Chromium was tested. The `gm_` soundfonts are untested too.
+- **Propose to Strudel to name the nodes** of the level envelope and of FM, as it does for the others. The mixer finds them by how they are connected, so an update can break that. The integration tests would show it.
 
-**Also worth checking:**
+**Left out:**
 
-- The load on the audio thread with many notes. So far only the main thread was measured, and only Chromium was tested.
-
-**In Strudel:** the envelopes of level and FM rely on how Strudel connects its nodes, so an update can break them. The integration tests would show it. The lasting fix is for Strudel to name those nodes, as it does for the others. It is a small change to propose there, and would replace the workaround.
-
-**Left out:** sounds, samples, `unison` and other choices that a note is built from, and reverb settings such as `roomsize`, which need a new reverb for each value.
+- Sounds, samples, `unison` and other choices that a note is built from, and reverb settings such as `roomsize`, which need a new reverb for each value.
+- LFO shapes such as `lpshape`. The LFO stops with an error at the slightest value between two shapes, so one bad sample would silence it for the rest of the note.
 
 ## Bugs
 

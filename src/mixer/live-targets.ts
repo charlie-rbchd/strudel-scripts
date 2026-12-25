@@ -1,4 +1,5 @@
 import type { Controls } from './controls'
+import type { Links } from './audio'
 import * as strudel from './strudel'
 import {
   filterCurve,
@@ -23,6 +24,12 @@ export interface NoteTarget {
   as?: string // the control bmod knows the parameter by, when it isn't the control itself
   times?: (v: Controls) => number // what else the note multiplies it with
   ready?: (v: Controls) => boolean // whether the note has the parameter. Without it, bmod logs errors or throws.
+  parts?: (v: Controls) => Part[] // when it isn't a single parameter that superdough names, instead of `as` and `times`
+}
+export interface Part {
+  as: string
+  times: number
+  find?: (handle: Strudel.SoundHandle, links: Links) => (AudioNode | undefined)[] // when superdough doesn't name it
 }
 // A control with one parameter for the whole orbit, that the last note sets
 export interface OrbitTarget {
@@ -38,11 +45,9 @@ export interface EnvelopeTarget {
   ready: (v: Controls) => boolean // whether the note has the envelope
   curve: (v: Controls, seconds: number, before: Controls) => Curve // seconds is how long the note is held
   // the part of the note it is on, when superdough doesn't name it. `as` is then the name it gets.
-  part?: (handle: Strudel.SoundHandle, v: Controls, inputOf: InputOf) => AudioNode | undefined
+  part?: (handle: Strudel.SoundHandle, v: Controls, links: Links) => AudioNode | undefined
   add?: (now: number, before: number, v: Controls) => number // what turns one into the other, if not the difference
 }
-
-type InputOf = (node?: AudioNode) => AudioNode | undefined
 
 const same: Scale = (v) => v
 const curved: Scale = (v) => globalThis.applyGainCurve?.(v) ?? v
@@ -86,9 +91,7 @@ const baseHz = (v: Controls) => {
   return typeof note === 'number' ? toHz(note) : NaN
 }
 const cents: Scale = (ratio) => 1200 * Math.log2(Math.max(0.001, Math.abs(ratio)))
-const fmDepths = (v: Controls) => Object.keys(v).filter((c) => /^fmi\d*$/.test(c) && v[c])
-// the modulators of FM take their pitch from the note when it starts, and wouldn't move along
-const hasHz = (v: Controls) => (isSynth(v, PITCHED_SYNTHS) || isWavetable(v)) && !fmDepths(v).length
+const hasHz = (v: Controls) => isSynth(v, PITCHED_SYNTHS) || isWavetable(v)
 const hasCents = (v: Controls) => isSample(v) || isSoundfont(v)
 
 // --- filters
@@ -126,18 +129,93 @@ const wavetableLfo = (p: string): Record<string, NoteTarget> => {
   }
 }
 
-// --- FM
+// --- FM: up to 8 modulators, of the note (0) or of each other. See applyFM in superdough's helpers.mjs.
 
-const fmDepth = (i: number): Record<string, NoteTarget> => {
-  const control = 'fmi' + (i === 1 ? '' : i)
+const MODULATORS = [1, 2, 3, 4, 5, 6, 7, 8]
+interface Edge {
+  control: string
+  from: number
+  to: number
+}
+const fmSuffix = (i: number) => (i === 1 ? '' : String(i))
+// the control of an amount: fmi3 is short for fmi32, and counts first
+const fmControl = (v: Controls, from: number, to: number) => {
+  const short = 'fmi' + fmSuffix(from)
+  return from === to + 1 && v[short] != null ? short : `fmi${from}${to}`
+}
+// in the order in which superdough connects them
+const fmEdges = (v: Controls): Edge[] =>
+  hasFm(v)
+    ? MODULATORS.flatMap((from) =>
+        [0, ...MODULATORS]
+          .map((to) => ({ control: fmControl(v, from, to), from, to }))
+          .filter(({ control }) => v[control]),
+      )
+    : []
+const hasFm = (v: Controls) => isSynth(v, FM_SYNTHS) || isWavetable(v)
+
+const first = (nodes?: AudioNode | (AudioNode | undefined)[]) => [nodes].flat()[0]
+const oscillator = ({ nodes }: Strudel.SoundHandle, i: number) => {
+  const node = first(nodes?.['fm_' + i])
+  return node instanceof OscillatorNode ? node : undefined // noise has no pitch
+}
+const pitchOf = (handle: Strudel.SoundHandle, i: number) => {
+  if (i) return oscillator(handle, i)?.frequency
+  const source = first(handle.nodes?.source)
+  if (source instanceof AudioWorkletNode) return source.parameters.get('frequency')
+  return source instanceof OscillatorNode ? source.frequency : undefined
+}
+// a modulator goes through its amount, and then through its own frequency
+const fmNodes = (handle: Strudel.SoundHandle, v: Controls, { from, to }: Edge, { inputOf, inputsOf }: Links) => {
+  const param = pitchOf(handle, to)
+  const others = fmEdges(v).filter((e) => e.to === to)
+  const frequency = param && inputsOf(param, others.length)[others.findIndex((e) => e.from === from)]
+  return { frequency, amount: inputOf(frequency) }
+}
+
+// what has to change with the frequency of a modulator, by `times` as much
+const modulatorPitch = (v: Controls, i: number, times: number): Part[] => {
+  const edges = fmEdges(v).filter(({ from }) => from === i)
+  if (!edges.length) return []
+  return [
+    { as: strudel.pitchPartName('fm' + i), times, find: (handle) => [oscillator(handle, i)] },
+    {
+      as: strudel.partName('fmfrequency' + i),
+      times,
+      find: (handle, links) => edges.map((edge) => fmNodes(handle, v, edge, links).frequency),
+    },
+  ]
+}
+const ratio = (v: Controls, i: number) => num(v['fmh' + fmSuffix(i)], 1)
+// the pitch of a note, and of its modulators, which follow it
+const notePitch = (v: Controls, times: number): Part[] => [
+  { as: 'note', times },
+  ...MODULATORS.flatMap((i) => modulatorPitch(v, i, times * ratio(v, i))),
+]
+const startHz = (v: Controls) => (baseHz(v) || toHz(36)) * octaves(v)
+
+const fmTargets = (i: number): Record<string, NoteTarget> => {
+  const amounts = ['fmi' + fmSuffix(i), ...[0, ...MODULATORS].map((to) => `fmi${i}${to}`)]
+  const amount = (control: string): NoteTarget => ({
+    scale: same,
+    ready: (v) => fmEdges(v).some((e) => e.control === control),
+    parts: (v) => [
+      {
+        as: strudel.partName(control),
+        times: 1,
+        find: (handle, links) =>
+          fmEdges(v)
+            .filter((e) => e.control === control)
+            .map((edge) => fmNodes(handle, v, edge, links).amount),
+      },
+    ],
+  })
   return {
-    [control]: {
+    ...Object.fromEntries(amounts.map((control) => [control, amount(control)])),
+    ['fmh' + fmSuffix(i)]: {
       scale: same,
-      // superdough keeps track of the last modulator only, and those of a matrix (fmi21) are lost too
-      ready: (v) =>
-        (isSynth(v, FM_SYNTHS) || isWavetable(v)) &&
-        !!v[control] &&
-        fmDepths(v).every((c) => Number(c.slice(3) || 1) <= i),
+      ready: (v) => fmEdges(v).some(({ from }) => from === i),
+      parts: (v) => modulatorPitch(v, i, startHz(v)),
     },
   }
 }
@@ -184,14 +262,18 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
 
   // pitch
   note: [
-    { scale: toHz, times: octaves, ready: (v) => hasHz(v) && !v.freq },
+    { scale: toHz, parts: (v) => notePitch(v, octaves(v)), ready: (v) => hasHz(v) && !v.freq },
     { scale: (v) => 100 * v, ready: (v) => hasCents(v) && v.freq === undefined },
   ],
   freq: [
-    { scale: same, times: octaves, ready: hasHz },
+    { scale: same, parts: (v) => notePitch(v, octaves(v)), ready: hasHz },
     { scale: cents, as: 'note', ready: hasCents },
   ],
-  octave: { scale: (v) => 2 ** v, as: 'note', times: baseHz, ready: (v) => hasHz(v) && baseHz(v) > 0 },
+  octave: {
+    scale: (v) => 2 ** v,
+    parts: (v) => notePitch(v, baseHz(v)),
+    ready: (v) => hasHz(v) && baseHz(v) > 0,
+  },
   speed: { scale: cents, as: 'note', ready: (v) => isSample(v) && v.speed !== 0 },
   vib: { scale: same, ready: hasVibrato },
   vibmod: { scale: (v) => 100 * v, ready: hasVibrato },
@@ -203,12 +285,11 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   pwrate: { scale: same, ready: (v) => isSynth(v, ['pulse']) && v.pwsweep !== 0 },
   ...wavetableLfo('wt'),
   ...wavetableLfo('warp'),
-  ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth)),
+  ...(Object.assign({}, ...MODULATORS.map(fmTargets)) as Record<string, NoteTarget>),
 }
 
 // --- effects that a note doesn't have at 0, so that there would be nothing to turn up
 
-const pitched = (v: Controls) => isSynth(v, FM_SYNTHS) || isWavetable(v)
 const lfoStarts = (cutoff: string, p: string) => ({
   [p + 'depth']: { ready: (v: Controls) => has(cutoff)(v) && v[p + 'depthfrequency'] === undefined },
   [p + 'depthfrequency']: { ready: has(cutoff) },
@@ -217,9 +298,13 @@ const lfoStarts = (cutoff: string, p: string) => ({
 // already takes a notch out of the sound.
 export const TOO_LITTLE_TO_HEAR = 1e-5
 export const STARTS: Record<string, { ready: (v: Controls) => boolean; unless?: string[] }> = {
-  // with FM, the pitch can't follow a knob anymore
-  fmi: { ready: (v) => pitched(v) && !fmDepths(v).length, unless: ['note', 'freq', 'octave', 'penv', ...stages('p')] },
-  vib: { ready: (v) => pitched(v) || isSample(v) || isSoundfont(v) },
+  // with FM, the pitch envelope can't follow a knob anymore
+  ...Object.fromEntries(
+    Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets)))
+      .filter((control) => control.startsWith('fmi'))
+      .map((control) => [control, { ready: hasFm, unless: ['penv', ...stages('p')] }]),
+  ),
+  vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
   room: { ready: () => true },
   delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
   ...lfoStarts('cutoff', 'lp'),
@@ -285,7 +370,7 @@ const levelEnvelope: EnvelopeTarget = {
   as: strudel.partName('level'),
   ready: (v) => !!levelOf(v) && any(...stages(''))(v),
   curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before)!, heldLevel(before, seconds)),
-  part: (handle, v, inputOf) => (isSample(v) ? inputOf(handle.node) : handle.node), // samples add a gain for cut
+  part: (handle, v, { inputOf }) => (isSample(v) ? inputOf(handle.node) : handle.node), // samples add a gain for cut
 }
 const heldLevel = (v: Controls, seconds: number) => (isWavetable(v) ? heldTable(v, seconds) : seconds)
 
@@ -295,9 +380,12 @@ const fmEnvelope = (i: number): EnvelopeTarget => {
   return {
     controls,
     as: strudel.partName('fm' + i),
-    ready: (v) => (isSynth(v, FM_SYNTHS) || isWavetable(v)) && any(...controls)(v),
+    ready: (v) => hasFm(v) && any(...controls)(v),
     curve: (v, seconds) => fmCurve(v, suffix, seconds),
-    part: ({ nodes }, _, inputOf) => inputOf([nodes?.[`fm_${i}_gain`]].flat()[0]),
+    part: (handle, v, links) => {
+      const edge = fmEdges(v).find(({ from }) => from === i)
+      return edge && links.inputOf(fmNodes(handle, v, edge, links).amount)
+    },
   }
 }
 
@@ -312,7 +400,9 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   // it is in cents, but of a synth only the frequency can be reached
   penvHz: {
     ...pitchEnvelope,
-    ready: (v) => hasHz(v) && !isSynth(v, ['sbd', 'goabd']) && baseHz(v) > 0 && any(...pitchControls)(v),
+    // it bends what FM makes of the note, but not the modulators, which one parameter can't do
+    ready: (v) =>
+      hasHz(v) && !fmEdges(v).length && !isSynth(v, ['sbd', 'goabd']) && baseHz(v) > 0 && any(...pitchControls)(v),
     add: (now, before, v) => baseHz(v) * octaves(v) * (2 ** ((now - before) / 1200) - 1),
   },
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },

@@ -241,6 +241,23 @@ describe('live knobs', () => {
     expect(value.setTargetAtTime).toHaveBeenCalledTimes(1)
   })
 
+  it('change every part of FM that belongs to a control', () => {
+    const parts = (pat: () => any) => {
+      const { __ids, ...modulators } = play(pat).bmod
+      return Object.values(modulators).map((m: any) => [m.control, +(m.depthabs / 0.3).toFixed(3)])
+    }
+    expect(parts(() => note().fm(1).fm2(2).fm(k()))).toEqual([['busgain_fmi', 1]])
+    expect(parts(() => note().freq(k()).fm(1).fmh(1.5))).toEqual([
+      ['note', 1],
+      ['lfo_fm1', 1.5],
+      ['busgain_fmfrequency1', 1.5],
+    ])
+    expect(parts(() => note().freq(200).fm(1).fmh(k()))).toEqual([
+      ['lfo_fm1', 200],
+      ['busgain_fmfrequency1', 200],
+    ])
+  })
+
   it('start effects that are at 0 with too little to hear', () => {
     const zero = () => knob('z', 0, 0, 1)
     const { room, bmod } = play(() => note().room(zero()))
@@ -249,14 +266,9 @@ describe('live knobs', () => {
     expect([...bmod.__ids]).toEqual(['knob_room'])
     expect(play(() => note().room(0).lpf(k())).room).toBe(0) // not without a knob
     expect(play(() => note().fm(zero())).fmi).toBeGreaterThan(0)
-    // FM would keep the pitch from following its knob
-    const both = play(() =>
-      note()
-        .note(knob('n', 48, 0, 99))
-        .fm(zero()),
-    )
-    expect(both.fmi).toBe(0)
-    expect([...both.bmod.__ids]).toEqual(['knob_note'])
+    // FM would keep the pitch envelope from following its knob
+    const bent = play(() => note().penv(k()).fm(zero()))
+    expect(bent.fmi).toBe(0)
   })
 
   it.each([
@@ -264,8 +276,6 @@ describe('live knobs', () => {
     ['the audio engine cannot change', () => note().phaser(1).phasersweep(k())],
     ['needs whole numbers', () => note().lpf(800).lpshape(k())],
     ['this kind of sound does not have', () => note().s('white').note(k())],
-    ['would only change half of', () => note().fm(2).note(k())],
-    ['another modulator hides', () => note().fm2(2).fm(k())],
     [
       'would be heard when it only starts',
       () =>

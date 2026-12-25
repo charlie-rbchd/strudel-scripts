@@ -29,6 +29,7 @@ export function nameWorkletParams() {
 // for one with the name of the control itself, up to and including what comes after a _. No note has a
 // node for busgain, which is a gain, so this reaches the gain of a node called busgain_...
 export const partName = (part: string) => 'busgain_' + part
+export const pitchPartName = (part: string) => 'lfo_' + part // the same, for a frequency
 
 type Sound = NonNullable<ReturnType<NonNullable<typeof globalThis.getSound>>>
 // Lets `see` look at each note of a sound right after it is made. Returns a function that undoes this.

@@ -12,6 +12,7 @@ import {
   sampleSeconds,
   STARTS,
   TOO_LITTLE_TO_HEAR,
+  type Part,
 } from './live-targets'
 import type { Gating } from './audio'
 import { createDrawing } from './live-envelopes'
@@ -165,6 +166,11 @@ export function createLiveKnobs({
     return bus
   }
 
+  // let bmod find some nodes of a note by a name of ours
+  const nameNodes = (handle: Strudel.SoundHandle, name: string, nodes: (AudioNode | undefined)[]) => {
+    handle.nodes = { ...handle.nodes, [name]: nodes.filter((node) => node) }
+  }
+
   // the bus of an envelope of a note, silent for as long as no knob moves it
   const envelopeBus = (name: string, v: Controls, reads: [string, Read][], note: Note) => {
     const ctrl = strudel.audioController()
@@ -200,8 +206,8 @@ export function createLiveKnobs({
     if (!part) return { bus }
     // once superdough has made the note: name the part that the envelope is on
     const see = (handle: Strudel.SoundHandle) => {
-      const node = part(handle, v, audio.inputOf)
-      handle.nodes = { ...handle.nodes, [ENVELOPE_TARGETS[name].as]: node instanceof GainNode ? [node] : [] }
+      const node = part(handle, v, audio.links)
+      nameNodes(handle, ENVELOPE_TARGETS[name].as, [node instanceof GainNode ? node : undefined])
       seconds = sampleSeconds(v, handle) ?? seconds
     }
     return { bus, see }
@@ -254,10 +260,16 @@ export function createLiveKnobs({
       const variants = [targets].flat()
       const i = variants.findIndex(({ ready }) => ready?.(v) ?? true)
       if (i < 0) continue
-      const { scale, as = control, times } = variants[i]
+      const { scale, as = control, times, parts } = variants[i]
       const bus = busFor(control + (i || ''), scale, from)
       if (!bus) return v
-      modulators['knob_' + control] = { control: as, bus, dc: -scale(from.value), depthabs: UNIT * (times?.(v) ?? 1) }
+      const all: Part[] = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }]
+      if (all.some(({ find }) => find)) watch(v)
+      all.forEach(({ as, times, find }, n) => {
+        const see = find && ((handle: Strudel.SoundHandle) => nameNodes(handle, as, find(handle, audio.links)))
+        const modulator = { control: as, bus, dc: -scale(from.value), depthabs: UNIT * times, ...(see && { see }) }
+        modulators['knob_' + control + (n || '')] = modulator
+      })
     }
     const added = Object.keys(modulators)
     if (!added.length) return v

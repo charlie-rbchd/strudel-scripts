@@ -46,6 +46,11 @@ const CASES: [string, number, number, string?][] = [
   ['lpdepth', 0, 0.8, SAW + '.lpf(800).lprate(2).k'],
   ['lpdepthfrequency', 0, 400, SAW + '.lpf(800).k'],
   ['hpdepth', 0, 0.8, SAW + '.hpf(800).hprate(2).k'],
+  // with more modulators after it, or in a matrix
+  ['fmi', 1, 6, SAW + '.fm2(1).k'],
+  ['fmi2', 1, 6, SAW + '.fm(1).fm3(2).fm20(3).k'],
+  ['fmi2', 0, 6, SAW + '.fm(1).k'],
+  ['fmi31', 1, 6, SAW + '.fm(1).fm2(2).fm3(3).k'],
   ['stretch', 0.5, 1.5],
   ['coarse', 2, 12],
   ['crush', 12, 3],
@@ -126,7 +131,8 @@ async function start(strudel: Strudel, code: string, names: string[]) {
 }
 
 test('every control is tested', () => {
-  expect(new Set(CASES.map(([control]) => control))).toEqual(new Set(Object.keys(NOTE_TARGETS)))
+  const others = Object.keys(NOTE_TARGETS).filter((control) => !/^fmh|^fmi\d\d/.test(control)) // see live-fm.test.ts
+  expect(CASES.map(([control]) => control)).toEqual(expect.arrayContaining(others))
 })
 
 const GROUPS = 4

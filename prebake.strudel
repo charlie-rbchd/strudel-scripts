@@ -268,6 +268,7 @@
     return () => missing.forEach(([name]) => Reflect.deleteProperty(proto, name));
   }
   var partName = (part) => "busgain_" + part;
+  var pitchPartName = (part) => "lfo_" + part;
   var watched = /* @__PURE__ */ new WeakSet();
   function watchSound(name, see) {
     const sound = globalThis.getSound?.(name);
@@ -645,11 +646,11 @@
     const sync = () => {
       const id = currentBankId();
       if (id === M.bankId) return;
-      const first = M.bankId === null;
+      const first2 = M.bankId === null;
       M.bankId = id;
       M.scenes = readBanks()[id] ?? {};
       M.scene = 1;
-      if (!first) store.forget();
+      if (!first2) store.forget();
       if (M.scenes[1]) store.setSaved(fromSnap(M.scenes[1]));
     };
     const prune = () => {
@@ -740,12 +741,12 @@
         if (!by.has(g)) by.set(g, []);
         by.get(g).push(n);
       });
-      const first = [...by.keys()];
+      const first2 = [...by.keys()];
       const rank = (g) => {
         const t = trackOf(g);
-        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1e3 + first.indexOf(g);
+        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1e3 + first2.indexOf(g);
       };
-      return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
+      return [...first2].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
     };
     const order = () => groups().flatMap((g) => g.names);
     const selected = () => M.selected !== null && M.knobs[M.selected] ? M.selected : order()[0] ?? null;
@@ -1022,9 +1023,8 @@
     const note = typeof v.note === "string" ? globalThis.noteToMidi?.(v.note) : v.note;
     return typeof note === "number" ? toHz(note) : NaN;
   };
-  var cents = (ratio) => 1200 * Math.log2(Math.max(1e-3, Math.abs(ratio)));
-  var fmDepths = (v) => Object.keys(v).filter((c) => /^fmi\d*$/.test(c) && v[c]);
-  var hasHz = (v) => (isSynth(v, PITCHED_SYNTHS) || isWavetable(v)) && !fmDepths(v).length;
+  var cents = (ratio2) => 1200 * Math.log2(Math.max(1e-3, Math.abs(ratio2)));
+  var hasHz = (v) => isSynth(v, PITCHED_SYNTHS) || isWavetable(v);
   var hasCents = (v) => isSample(v) || isSoundfont(v);
   var filter = (cutoff, q, p) => {
     const hasLfo = (v) => has(cutoff)(v) && ["rate", "sync", "depth", "depthfrequency", "shape", "skew"].some((c) => v[p + c] !== void 0) && num2(v[p + "depthfrequency"] ?? v[p + "depth"], 1) !== 0;
@@ -1052,13 +1052,70 @@
       [p + "skew"]: { scale: same, ready: hasLfo }
     };
   };
-  var fmDepth = (i) => {
-    const control = "fmi" + (i === 1 ? "" : i);
+  var MODULATORS = [1, 2, 3, 4, 5, 6, 7, 8];
+  var fmSuffix = (i) => i === 1 ? "" : String(i);
+  var fmControl = (v, from, to) => {
+    const short = "fmi" + fmSuffix(from);
+    return from === to + 1 && v[short] != null ? short : `fmi${from}${to}`;
+  };
+  var fmEdges = (v) => hasFm(v) ? MODULATORS.flatMap(
+    (from) => [0, ...MODULATORS].map((to) => ({ control: fmControl(v, from, to), from, to })).filter(({ control }) => v[control])
+  ) : [];
+  var hasFm = (v) => isSynth(v, FM_SYNTHS) || isWavetable(v);
+  var first = (nodes) => [nodes].flat()[0];
+  var oscillator = ({ nodes }, i) => {
+    const node = first(nodes?.["fm_" + i]);
+    return node instanceof OscillatorNode ? node : void 0;
+  };
+  var pitchOf = (handle, i) => {
+    if (i) return oscillator(handle, i)?.frequency;
+    const source = first(handle.nodes?.source);
+    if (source instanceof AudioWorkletNode) return source.parameters.get("frequency");
+    return source instanceof OscillatorNode ? source.frequency : void 0;
+  };
+  var fmNodes = (handle, v, { from, to }, { inputOf, inputsOf }) => {
+    const param = pitchOf(handle, to);
+    const others = fmEdges(v).filter((e) => e.to === to);
+    const frequency = param && inputsOf(param, others.length)[others.findIndex((e) => e.from === from)];
+    return { frequency, amount: inputOf(frequency) };
+  };
+  var modulatorPitch = (v, i, times) => {
+    const edges = fmEdges(v).filter(({ from }) => from === i);
+    if (!edges.length) return [];
+    return [
+      { as: pitchPartName("fm" + i), times, find: (handle) => [oscillator(handle, i)] },
+      {
+        as: partName("fmfrequency" + i),
+        times,
+        find: (handle, links) => edges.map((edge) => fmNodes(handle, v, edge, links).frequency)
+      }
+    ];
+  };
+  var ratio = (v, i) => num2(v["fmh" + fmSuffix(i)], 1);
+  var notePitch = (v, times) => [
+    { as: "note", times },
+    ...MODULATORS.flatMap((i) => modulatorPitch(v, i, times * ratio(v, i)))
+  ];
+  var startHz = (v) => (baseHz(v) || toHz(36)) * octaves(v);
+  var fmTargets = (i) => {
+    const amounts = ["fmi" + fmSuffix(i), ...[0, ...MODULATORS].map((to) => `fmi${i}${to}`)];
+    const amount = (control) => ({
+      scale: same,
+      ready: (v) => fmEdges(v).some((e) => e.control === control),
+      parts: (v) => [
+        {
+          as: partName(control),
+          times: 1,
+          find: (handle, links) => fmEdges(v).filter((e) => e.control === control).map((edge) => fmNodes(handle, v, edge, links).amount)
+        }
+      ]
+    });
     return {
-      [control]: {
+      ...Object.fromEntries(amounts.map((control) => [control, amount(control)])),
+      ["fmh" + fmSuffix(i)]: {
         scale: same,
-        // superdough keeps track of the last modulator only, and those of a matrix (fmi21) are lost too
-        ready: (v) => (isSynth(v, FM_SYNTHS) || isWavetable(v)) && !!v[control] && fmDepths(v).every((c) => Number(c.slice(3) || 1) <= i)
+        ready: (v) => fmEdges(v).some(({ from }) => from === i),
+        parts: (v) => modulatorPitch(v, i, startHz(v))
       }
     };
   };
@@ -1099,14 +1156,18 @@
     phaserdepth: { scale: (v) => 2 - between(0, 1.9)(v * 2), ready: hasPhaser },
     // pitch
     note: [
-      { scale: toHz, times: octaves, ready: (v) => hasHz(v) && !v.freq },
+      { scale: toHz, parts: (v) => notePitch(v, octaves(v)), ready: (v) => hasHz(v) && !v.freq },
       { scale: (v) => 100 * v, ready: (v) => hasCents(v) && v.freq === void 0 }
     ],
     freq: [
-      { scale: same, times: octaves, ready: hasHz },
+      { scale: same, parts: (v) => notePitch(v, octaves(v)), ready: hasHz },
       { scale: cents, as: "note", ready: hasCents }
     ],
-    octave: { scale: (v) => 2 ** v, as: "note", times: baseHz, ready: (v) => hasHz(v) && baseHz(v) > 0 },
+    octave: {
+      scale: (v) => 2 ** v,
+      parts: (v) => notePitch(v, baseHz(v)),
+      ready: (v) => hasHz(v) && baseHz(v) > 0
+    },
     speed: { scale: cents, as: "note", ready: (v) => isSample(v) && v.speed !== 0 },
     vib: { scale: same, ready: hasVibrato },
     vibmod: { scale: (v) => 100 * v, ready: hasVibrato },
@@ -1117,18 +1178,19 @@
     pwrate: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
     ...wavetableLfo("wt"),
     ...wavetableLfo("warp"),
-    ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth))
+    ...Object.assign({}, ...MODULATORS.map(fmTargets))
   };
-  var pitched = (v) => isSynth(v, FM_SYNTHS) || isWavetable(v);
   var lfoStarts = (cutoff, p) => ({
     [p + "depth"]: { ready: (v) => has(cutoff)(v) && v[p + "depthfrequency"] === void 0 },
     [p + "depthfrequency"]: { ready: has(cutoff) }
   });
   var TOO_LITTLE_TO_HEAR = 1e-5;
   var STARTS = {
-    // with FM, the pitch can't follow a knob anymore
-    fmi: { ready: (v) => pitched(v) && !fmDepths(v).length, unless: ["note", "freq", "octave", "penv", ...stages("p")] },
-    vib: { ready: (v) => pitched(v) || isSample(v) || isSoundfont(v) },
+    // with FM, the pitch envelope can't follow a knob anymore
+    ...Object.fromEntries(
+      Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets))).filter((control) => control.startsWith("fmi")).map((control) => [control, { ready: hasFm, unless: ["penv", ...stages("p")] }])
+    ),
+    vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
     room: { ready: () => true },
     delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
     ...lfoStarts("cutoff", "lp"),
@@ -1180,7 +1242,7 @@
     as: partName("level"),
     ready: (v) => !!levelOf(v) && any(...stages(""))(v),
     curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldLevel(before, seconds)),
-    part: (handle, v, inputOf) => isSample(v) ? inputOf(handle.node) : handle.node
+    part: (handle, v, { inputOf }) => isSample(v) ? inputOf(handle.node) : handle.node
     // samples add a gain for cut
   };
   var heldLevel = (v, seconds) => isWavetable(v) ? heldTable(v, seconds) : seconds;
@@ -1190,9 +1252,12 @@
     return {
       controls,
       as: partName("fm" + i),
-      ready: (v) => (isSynth(v, FM_SYNTHS) || isWavetable(v)) && any(...controls)(v),
+      ready: (v) => hasFm(v) && any(...controls)(v),
       curve: (v, seconds) => fmCurve(v, suffix, seconds),
-      part: ({ nodes }, _, inputOf) => inputOf([nodes?.[`fm_${i}_gain`]].flat()[0])
+      part: (handle, v, links) => {
+        const edge = fmEdges(v).find(({ from }) => from === i);
+        return edge && links.inputOf(fmNodes(handle, v, edge, links).amount);
+      }
     };
   };
   var ENVELOPE_TARGETS = {
@@ -1206,7 +1271,8 @@
     // it is in cents, but of a synth only the frequency can be reached
     penvHz: {
       ...pitchEnvelope,
-      ready: (v) => hasHz(v) && !isSynth(v, ["sbd", "goabd"]) && baseHz(v) > 0 && any(...pitchControls)(v),
+      // it bends what FM makes of the note, but not the modulators, which one parameter can't do
+      ready: (v) => hasHz(v) && !fmEdges(v).length && !isSynth(v, ["sbd", "goabd"]) && baseHz(v) > 0 && any(...pitchControls)(v),
       add: (now, before, v) => baseHz(v) * octaves(v) * (2 ** ((now - before) / 1200) - 1)
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
@@ -1316,6 +1382,9 @@
       ctrl.buses[bus] = source.node;
       return bus;
     };
+    const nameNodes = (handle, name, nodes) => {
+      handle.nodes = { ...handle.nodes, [name]: nodes.filter((node) => node) };
+    };
     const envelopeBus = (name, v, reads, note) => {
       const ctrl = audioController();
       if (!ctrl?.buses || note.begin === void 0) return;
@@ -1349,8 +1418,8 @@
       redraw(M.live);
       if (!part) return { bus };
       const see = (handle) => {
-        const node2 = part(handle, v, audio.inputOf);
-        handle.nodes = { ...handle.nodes, [ENVELOPE_TARGETS[name].as]: node2 instanceof GainNode ? [node2] : [] };
+        const node2 = part(handle, v, audio.links);
+        nameNodes(handle, ENVELOPE_TARGETS[name].as, [node2 instanceof GainNode ? node2 : void 0]);
         seconds = sampleSeconds(v, handle) ?? seconds;
       };
       return { bus, see };
@@ -1392,10 +1461,16 @@
         const variants = [targets].flat();
         const i = variants.findIndex(({ ready }) => ready?.(v) ?? true);
         if (i < 0) continue;
-        const { scale, as = control, times } = variants[i];
+        const { scale, as = control, times, parts } = variants[i];
         const bus = busFor(control + (i || ""), scale, from);
         if (!bus) return v;
-        modulators["knob_" + control] = { control: as, bus, dc: -scale(from.value), depthabs: UNIT * (times?.(v) ?? 1) };
+        const all = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }];
+        if (all.some(({ find: find2 }) => find2)) watch(v);
+        all.forEach(({ as: as2, times: times2, find: find2 }, n) => {
+          const see = find2 && ((handle) => nameNodes(handle, as2, find2(handle, audio.links)));
+          const modulator = { control: as2, bus, dc: -scale(from.value), depthabs: UNIT * times2, ...see && { see } };
+          modulators["knob_" + control + (n || "")] = modulator;
+        });
       }
       const added = Object.keys(modulators);
       if (!added.length) return v;
@@ -1732,9 +1807,12 @@
     const isTail = (node, orbit) => node === orbit.reverbNode || node === orbit.delayNode?.delayGain;
     const inputs = /* @__PURE__ */ new WeakMap();
     const inputOf = (node) => node && inputs.get(node);
+    const paramInputs = /* @__PURE__ */ new WeakMap();
+    const inputsOf = (param, count) => count ? (paramInputs.get(param) ?? []).slice(-count) : [];
     const connectFns = [];
     const connect = function(dest, ...rest) {
       connectFns.forEach((fn) => fn(this, dest));
+      if (dest instanceof AudioParam) paramInputs.set(dest, [...(paramInputs.get(dest) ?? []).slice(-15), this]);
       const node = dest;
       const orbit = orbitWith(node);
       if (orbit && !gates.has(node)) refreshGates();
@@ -1786,7 +1864,7 @@
     return {
       gates,
       nativeConnect,
-      inputOf,
+      links: { inputOf, inputsOf },
       onConnect: (fn) => connectFns.push(fn),
       tag,
       trackOf,
