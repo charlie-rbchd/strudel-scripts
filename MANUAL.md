@@ -156,9 +156,9 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Live | Controls | Only when |
 | --- | --- | --- |
 | Level | `gain`, `velocity`, `postgain`, `pan` | |
-| Sends | `room`, `delay` | the note started with more than 0 |
+| Sends | `room`, `delay` | |
 | Filters | `lpf`, `hpf`, `bpf`, and `lpq`, `hpq`, `bpq` | the filter is set |
-| Filter LFOs | `lprate`, `lpsync`, `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO, and its depth didn't start at 0 |
+| Filter LFOs | `lprate`, `lpsync`, `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO |
 | Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
 | Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd` |
@@ -169,11 +169,11 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Pitch | `note`, `freq` | on synths without FM, wavetables, samples and the `gm_` soundfonts |
 | | `octave` | on synths without FM and wavetables, with a `note` or `freq` |
 | | `speed` | on samples. It can't change direction, and the sample still stops when it would have. |
-| Vibrato | `vib`, `vibmod` | `vib` started above 0, on synths, wavetables, samples and the `gm_` soundfonts |
+| Vibrato | `vib`, `vibmod` | on synths, wavetables, samples and the `gm_` soundfonts |
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate` | on `pulse` |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate` | on wavetables |
-| | `fm`, `fm2` to `fm8` | on synths and wavetables, only the highest one used, and it didn't start at 0 |
+| | `fm`, `fm2` to `fm8` | on synths and wavetables, only the highest one used. `fm2` and up can't start at 0, and neither can `fm` when a knob is also on the pitch. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
 
 These can't be live. They change at the next note:
@@ -198,12 +198,14 @@ The code can do anything with a knob on its way to a live control. `.lpf(knob(..
 - **Rhythm.** When a knob decides which notes there are, as in `.fast(knob(...))`, a ringing note may not be found again. It keeps its value.
 - **New code.** After you evaluate the pattern again, notes that still ring from before keep a calculated value. Plain knobs go on.
 
+A knob at 0 on `fm`, `vib`, `room`, `delay` or the depth of a filter LFO still starts the effect, too quiet to hear, so that there is something to turn up. For `room` and `delay`, that also means the track's reverb or delay is running.
+
 Some controls are approximate until the next note:
 
 - **`gain` and `velocity`**, or `octave` with `note` or `freq`, when both come from knobs and both have moved since the note started.
 - **LFO speeds** are exact, but the LFO goes on from where it is, while a new note follows the cycle.
 
-Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top. Envelopes are drawn again for each ringing note while you drag: with 48 notes a second, that took about 8% more of a core, and nothing noticeable while the knob is still.
+Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top. Envelopes are drawn again for each ringing note while you drag: with 48 notes a second, that took about 8% more of a core, and nothing noticeable while the knob is still. A knob at 0 on `room` took about 3% of a core at that rate, and on `fm` nothing noticeable.
 
 ### 8. Overlay
 

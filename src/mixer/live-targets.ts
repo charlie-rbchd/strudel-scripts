@@ -206,6 +206,27 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth)),
 }
 
+// --- effects that a note doesn't have at 0, so that there would be nothing to turn up
+
+const pitched = (v: Controls) => isSynth(v, FM_SYNTHS) || isWavetable(v)
+const lfoStarts = (cutoff: string, p: string) => ({
+  [p + 'depth']: { ready: (v: Controls) => has(cutoff)(v) && v[p + 'depthfrequency'] === undefined },
+  [p + 'depthfrequency']: { ready: has(cutoff) },
+})
+// Behind a knob, these start with too little to hear instead. Not phaserdepth: there, the smallest depth
+// already takes a notch out of the sound.
+export const TOO_LITTLE_TO_HEAR = 1e-5
+export const STARTS: Record<string, { ready: (v: Controls) => boolean; unless?: string[] }> = {
+  // with FM, the pitch can't follow a knob anymore
+  fmi: { ready: (v) => pitched(v) && !fmDepths(v).length, unless: ['note', 'freq', 'octave', 'penv', ...stages('p')] },
+  vib: { ready: (v) => pitched(v) || isSample(v) || isSoundfont(v) },
+  room: { ready: () => true },
+  delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
+  ...lfoStarts('cutoff', 'lp'),
+  ...lfoStarts('hcutoff', 'hp'),
+  ...lfoStarts('bandf', 'bp'),
+}
+
 // --- envelopes
 
 const any =

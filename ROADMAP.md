@@ -65,9 +65,8 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 
 Ringing notes follow most knobs, but [some controls](MANUAL.md#live-knobs) still wait for the next note. Each step below stands on its own, in a suggested order.
 
-1. **Controls that start at 0:** `fm`, `room`, `delay`, `vib`, `phaserdepth` and LFO depths. Strudel leaves the effect out of such a note, so there is nothing to turn up. When a knob is behind the control, the note could start with an amount too small to hear. The effect then runs on every one of those notes, so measure what that costs.
-2. **More of FM:** `fmh`, several modulators at once, and `note` with FM. These are on nodes that Strudel doesn't name, and some need two parameters to move together. The envelopes of FM already work, by giving such a node a name once the note is made (`watchSound` in `src/mixer/strudel.ts`).
-3. **LFO shapes:** `lpshape` and the like. They are whole numbers, so they would have to switch at once instead of gliding. Check first that the LFO accepts a switch in the middle of a note.
+1. **More of FM:** `fmh`, several modulators at once, and `note` with FM. These are on nodes that Strudel doesn't name, and some need two parameters to move together. The envelopes of FM already work, by giving such a node a name once the note is made (`watchSound` in `src/mixer/strudel.ts`).
+2. **LFO shapes:** `lpshape` and the like. They are whole numbers, so they would have to switch at once instead of gliding. Check first that the LFO accepts a switch in the middle of a note.
 
 **Also worth checking:**
 

@@ -1063,6 +1063,22 @@
     ...wavetableLfo("warp"),
     ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth))
   };
+  var pitched = (v) => isSynth(v, FM_SYNTHS) || isWavetable(v);
+  var lfoStarts = (cutoff, p) => ({
+    [p + "depth"]: { ready: (v) => has(cutoff)(v) && v[p + "depthfrequency"] === void 0 },
+    [p + "depthfrequency"]: { ready: has(cutoff) }
+  });
+  var TOO_LITTLE_TO_HEAR = 1e-5;
+  var STARTS = {
+    // with FM, the pitch can't follow a knob anymore
+    fmi: { ready: (v) => pitched(v) && !fmDepths(v).length, unless: ["note", "freq", "octave", "penv", ...stages("p")] },
+    vib: { ready: (v) => pitched(v) || isSample(v) || isSoundfont(v) },
+    room: { ready: () => true },
+    delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
+    ...lfoStarts("cutoff", "lp"),
+    ...lfoStarts("hcutoff", "hp"),
+    ...lfoStarts("bandf", "bp")
+  };
   var any = (...controls) => (v) => controls.some((c) => v[c] != null);
   var filterEnvelope = (cutoff, p) => {
     const own = [p + "env", ...stages(p)];
@@ -1278,6 +1294,12 @@
       if (undo) unwatch.push(undo);
     };
     rt.onCleanup(() => unwatch.forEach((undo) => undo()));
+    const start = (v, find) => {
+      const starts = Object.entries(STARTS).filter(
+        ([control, { ready, unless }]) => v[control] === 0 && ready(v) && find(control) && !unless?.some(find)
+      );
+      return starts.length ? { ...v, ...Object.fromEntries(starts.map(([c]) => [c, TOO_LITTLE_TO_HEAR])) } : v;
+    };
     const modulate = (v, find, note) => {
       const modulators = {};
       const done = /* @__PURE__ */ new Set();
@@ -1343,7 +1365,8 @@
             const read = typeof value === "number" && again(h, control);
             return read ? { key, read, value, note: true } : null;
           };
-          follow(v, find);
+          const started = start(v, find);
+          follow(started, find);
           const early = v.stretch === void 0 ? 0 : 0.04;
           const begin = startOf(h.whole.begin.valueOf());
           const note = {
@@ -1351,7 +1374,7 @@
             begin: begin === void 0 ? void 0 : begin - early,
             seconds: h.duration.valueOf() / cps()
           };
-          return h.withValue(() => modulate(v, find, note));
+          return h.withValue(() => modulate(started, find, note));
         });
       });
     };

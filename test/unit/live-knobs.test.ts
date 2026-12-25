@@ -241,6 +241,24 @@ describe('live knobs', () => {
     expect(value.setTargetAtTime).toHaveBeenCalledTimes(1)
   })
 
+  it('start effects that are at 0 with too little to hear', () => {
+    const zero = () => knob('z', 0, 0, 1)
+    const { room, bmod } = play(() => note().room(zero()))
+    expect(room).toBeGreaterThan(0)
+    expect(room).toBeLessThan(0.0001)
+    expect([...bmod.__ids]).toEqual(['knob_room'])
+    expect(play(() => note().room(0).lpf(k())).room).toBe(0) // not without a knob
+    expect(play(() => note().fm(zero())).fmi).toBeGreaterThan(0)
+    // FM would keep the pitch from following its knob
+    const both = play(() =>
+      note()
+        .note(knob('n', 48, 0, 99))
+        .fm(zero()),
+    )
+    expect(both.fmi).toBe(0)
+    expect([...both.bmod.__ids]).toEqual(['knob_note'])
+  })
+
   it.each([
     ['was set again', () => note().lpf(k()).lpf(300)],
     ['the audio engine cannot change', () => note().phaser(1).phasersweep(k())],

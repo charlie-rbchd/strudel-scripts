@@ -5,7 +5,14 @@ import type { Quantize } from './quantize'
 import * as strudel from './strudel'
 import { isControls, type Controls } from './controls'
 import { createAskAgain, type Read } from './ask-again'
-import { ENVELOPE_TARGETS, NOTE_TARGETS, ORBIT_TARGETS, sampleSeconds } from './live-targets'
+import {
+  ENVELOPE_TARGETS,
+  NOTE_TARGETS,
+  ORBIT_TARGETS,
+  sampleSeconds,
+  STARTS,
+  TOO_LITTLE_TO_HEAR,
+} from './live-targets'
 import type { Gating } from './audio'
 import { createDrawing } from './live-envelopes'
 
@@ -193,6 +200,14 @@ export function createLiveKnobs({
   }
   rt.onCleanup(() => unwatch.forEach((undo) => undo()))
 
+  // an effect that is behind a knob is there from the start, also when the knob is at 0
+  const start = (v: Controls, find: Find): Controls => {
+    const starts = Object.entries(STARTS).filter(
+      ([control, { ready, unless }]) => v[control] === 0 && ready(v) && find(control) && !unless?.some(find),
+    )
+    return starts.length ? { ...v, ...Object.fromEntries(starts.map(([c]) => [c, TOO_LITTLE_TO_HEAR])) } : v
+  }
+
   interface Note {
     key: string
     begin?: number // audio time
@@ -268,7 +283,8 @@ export function createLiveKnobs({
           const read = typeof value === 'number' && again(h, control)
           return read ? { key, read, value, note: true } : null
         }
-        follow(v, find)
+        const started = start(v, find)
+        follow(started, find)
         const early = v.stretch === undefined ? 0 : 0.04 // superdough makes up for the latency of stretch
         const begin = strudel.startOf(h.whole.begin.valueOf())
         const note = {
@@ -276,7 +292,7 @@ export function createLiveKnobs({
           begin: begin === undefined ? undefined : begin - early,
           seconds: h.duration.valueOf() / strudel.cps(),
         }
-        return h.withValue(() => modulate(v, find, note))
+        return h.withValue(() => modulate(started, find, note))
       })
     })
   }
