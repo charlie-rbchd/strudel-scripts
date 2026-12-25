@@ -3,11 +3,12 @@ import { createCorrector } from '../pitch/corrector'
 import type { Controls } from './controls'
 import type { LiveInput } from './live-input'
 import type { Gating } from './audio'
+import { isTuned } from './live-targets'
 
 // Pitch and formants of the live input: s("liveinput").autotune(1).tunescale("C:minor").formant(-3)
 //
-// There is one corrector for the whole input, which keeps listening between notes. A note only sets how it
-// corrects, at the time it starts. The input plays one note at a time, so they don't get in each other's way.
+// Each orbit has its own correctors: one for each note of a chord. They keep listening between notes. A note only
+// sets how its corrector works, at the time it starts, so a chord can't use the same one twice.
 
 const CONTROLS = [
   'autotune',
@@ -52,43 +53,54 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
 })`
 // another name for other code, since a processor can't be replaced
 const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
+const IDLE = 10 // seconds without a note after which a corrector is removed
 
 export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveInput; audio: Gating }) {
   if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl!(name))
   rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)))
 
-  const release = () => {
+  const remove = (key: string) => {
+    const node = L.tuners?.get(key)?.node
     try {
-      if (L.tuner) L.gain?.disconnect(L.tuner)
+      if (node) L.gain?.disconnect(node)
     } catch (_) {}
-    L.tuner?.port.postMessage('stop')
-    L.tuner?.disconnect()
-    L.tuner = null
+    node?.port.postMessage('stop')
+    node?.disconnect()
+    L.tuners?.delete(key)
+  }
+  const release = () => {
+    L.tuners?.forEach((_, key) => remove(key))
+    L.tuners = null
   }
 
-  // put a corrector behind the input
+  // get ready to put correctors behind the input
   const attach = async () => {
     const { gain } = L
     if (!gain?.context.audioWorklet) return
-    const create = () =>
-      new AudioWorkletNode(gain.context, NAME, {
-        outputChannelCount: [1],
-        channelCount: 1,
-        channelCountMode: 'explicit',
-      })
-    let node: AudioWorkletNode
     try {
-      node = create()
+      new AudioWorkletNode(gain.context, NAME).port.postMessage('stop')
     } catch (_) {
       const code = `const NAME = '${NAME}'` + CODE
       const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
       await gain.context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
       if (L.gain !== gain) return // stopped or started again in the meantime
-      node = create()
     }
     release()
-    audio.nativeConnect.call(gain, node)
-    L.tuner = node
+    L.tuners = new Map()
+  }
+
+  const tunerFor = (key: string, { context }: GainNode) => {
+    const tuners = L.tuners!
+    if (!tuners.has(key)) {
+      const node = new AudioWorkletNode(context, NAME, {
+        outputChannelCount: [1],
+        channelCount: 1,
+        channelCountMode: 'explicit',
+      })
+      audio.nativeConnect.call(L.gain!, node)
+      tuners.set(key, { node, until: 0 })
+    }
+    return tuners.get(key)!
   }
 
   // the notes of a scale, as a bit for each. Strudel knows the scales, so ask it for the first twelve steps.
@@ -117,10 +129,14 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
   return {
     attach,
     release,
-    // where a note takes the input from, set to what the note asks for
-    inputFor(v: Controls, time: number): AudioNode | null {
-      const { tuner } = L
-      if (!tuner || [v.autotune, v.tunevibrato, v.tunetranspose, v.formant].every((c) => c === undefined)) return L.gain
+    // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
+    inputFor(v: Controls, n: number, time: number): AudioNode | null {
+      const { gain, tuners } = L
+      if (!gain || !tuners || !isTuned(v)) return gain
+      const { currentTime } = gain.context
+      tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key))
+      const tuner = tunerFor(`${v.orbit}:${n}`, gain)
+      tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity))
       const settings = {
         amount: share(v.autotune),
         speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
@@ -132,8 +148,8 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
         transpose: octave(v.tunetranspose),
         formant: octave(v.formant),
       }
-      Object.entries(settings).forEach(([name, value]) => tuner.parameters.get(name)!.setValueAtTime(value, time))
-      return tuner
+      Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name)!.setValueAtTime(value, time))
+      return tuner.node
     },
   }
 }

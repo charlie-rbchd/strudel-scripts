@@ -1277,24 +1277,26 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
-  var liveTuner = (name) => globalThis.__mixerLive?.tuner?.parameters.get(name);
+  var TUNING = ["autotune", "tunevibrato", "tunetranspose", "formant"];
+  var isTuned = (v) => TUNING.some((control) => v[control] !== void 0);
+  var liveTuners = (name) => (_, id) => [...globalThis.__mixerLive?.tuners ?? []].filter(([key]) => key.startsWith(id + ":")).map(([, { node }]) => node.parameters.get(name));
   var ORBIT_TARGETS = {
-    djf: { scale: same, param: (o) => o.djfNode?.parameters.get("value") },
-    delaytime: { scale: same, param: (o) => o.delayNode?.delayTime, ready: hasDelay },
+    djf: { scale: same, params: (o) => [o.djfNode?.parameters.get("value")] },
+    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
     delaysync: {
       scale: (v) => v / cps(),
-      param: (o) => o.delayNode?.delayTime,
+      params: (o) => [o.delayNode?.delayTime],
       ready: (v) => hasDelay(v) && v.delaytime === void 0
     },
-    delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay },
-    // of the live input, which all orbits share
-    autotune: { scale: between(0, 1), param: () => liveTuner("amount") },
-    tunespeed: { scale: between(0, 10), param: () => liveTuner("speed"), ready: has("autotune") },
-    tunehumanize: { scale: between(0, 1), param: () => liveTuner("humanize"), ready: has("autotune") },
-    tuneflex: { scale: between(0, 1), param: () => liveTuner("flex"), ready: has("autotune") },
-    tunevibrato: { scale: between(0, 3), param: () => liveTuner("vibrato") },
-    tunetranspose: { scale: between(-12, 12), param: () => liveTuner("transpose") },
-    formant: { scale: between(-12, 12), param: () => liveTuner("formant") }
+    delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
+    // of the live input, for all notes of a chord
+    autotune: { scale: between(0, 1), each: true, params: liveTuners("amount") },
+    tunespeed: { scale: between(0, 10), each: true, params: liveTuners("speed"), ready: has("autotune") },
+    tunehumanize: { scale: between(0, 1), each: true, params: liveTuners("humanize"), ready: has("autotune") },
+    tuneflex: { scale: between(0, 1), each: true, params: liveTuners("flex"), ready: has("autotune") },
+    tunevibrato: { scale: between(0, 3), each: true, params: liveTuners("vibrato") },
+    tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners("transpose") },
+    formant: { scale: between(-12, 12), each: true, params: liveTuners("formant") }
   };
 
   // src/mixer/live-knobs.ts
@@ -1487,10 +1489,22 @@
       return { ...v, bmod: { ...own, ...modulators, __ids: /* @__PURE__ */ new Set([...own?.__ids ?? [], ...added]) } };
     };
     const following = /* @__PURE__ */ new Map();
-    const follow = (v, find) => {
+    const chords = /* @__PURE__ */ new Map();
+    const differs = (id, begin, value, starts) => {
+      const chord = chords.get(id);
+      if (!starts) return !!chord?.differ;
+      if (chord?.begin !== begin) chords.set(id, { begin, value, differ: false });
+      else if (chord.value !== value) chord.differ = true;
+      return chords.get(id).differ;
+    };
+    const follow = (v, find, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready }] of Object.entries(ORBIT_TARGETS)) {
+      for (const [control, { ready, each }] of Object.entries(ORBIT_TARGETS)) {
         const id = v.orbit + ":" + control;
+        if (each && isTuned(v) && differs(id, begin, v[control], starts)) {
+          following.delete(id);
+          continue;
+        }
         const from = ready?.(v) === false ? null : find(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
@@ -1521,7 +1535,7 @@
             return read ? { key, read, value, note: true } : null;
           };
           const started = start(v, find);
-          follow(started, find);
+          follow(started, find, h.whole.begin.valueOf(), +h.part.begin === +h.whole.begin);
           const early = v.stretch === void 0 ? 0 : 0.04;
           const begin = startOf(h.whole.begin.valueOf());
           const note = {
@@ -1552,10 +1566,10 @@
         const value = f.read(M.live);
         if (value === f.last) return;
         f.last = value;
-        const { param, scale } = ORBIT_TARGETS[f.control];
+        const { params, scale } = ORBIT_TARGETS[f.control];
         const orbit = ctrl?.nodes[f.orbit];
-        const target = orbit && param(orbit);
-        if (target) glide(target, scale(value), ctrl.audioContext.currentTime, at);
+        if (!orbit) return;
+        params(orbit, f.orbit).forEach((param) => param && glide(param, scale(value), ctrl.audioContext.currentTime, at));
       });
     };
     const timer = setInterval(() => sync(), 15);
@@ -2165,39 +2179,50 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 })`;
   var NAME = "live-tuner-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var IDLE = 10;
   function createLiveTuner({ rt, L, audio }) {
     if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
     rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)));
-    const release = () => {
+    const remove = (key) => {
+      const node = L.tuners?.get(key)?.node;
       try {
-        if (L.tuner) L.gain?.disconnect(L.tuner);
+        if (node) L.gain?.disconnect(node);
       } catch (_) {
       }
-      L.tuner?.port.postMessage("stop");
-      L.tuner?.disconnect();
-      L.tuner = null;
+      node?.port.postMessage("stop");
+      node?.disconnect();
+      L.tuners?.delete(key);
+    };
+    const release = () => {
+      L.tuners?.forEach((_, key) => remove(key));
+      L.tuners = null;
     };
     const attach = async () => {
       const { gain } = L;
       if (!gain?.context.audioWorklet) return;
-      const create = () => new AudioWorkletNode(gain.context, NAME, {
-        outputChannelCount: [1],
-        channelCount: 1,
-        channelCountMode: "explicit"
-      });
-      let node;
       try {
-        node = create();
+        new AudioWorkletNode(gain.context, NAME).port.postMessage("stop");
       } catch (_) {
         const code = `const NAME = '${NAME}'` + CODE;
         const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
         await gain.context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
         if (L.gain !== gain) return;
-        node = create();
       }
       release();
-      audio.nativeConnect.call(gain, node);
-      L.tuner = node;
+      L.tuners = /* @__PURE__ */ new Map();
+    };
+    const tunerFor = (key, { context }) => {
+      const tuners = L.tuners;
+      if (!tuners.has(key)) {
+        const node = new AudioWorkletNode(context, NAME, {
+          outputChannelCount: [1],
+          channelCount: 1,
+          channelCountMode: "explicit"
+        });
+        audio.nativeConnect.call(L.gain, node);
+        tuners.set(key, { node, until: 0 });
+      }
+      return tuners.get(key);
     };
     const scales = /* @__PURE__ */ new Map();
     const notesOf = (scale) => {
@@ -2223,10 +2248,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return {
       attach,
       release,
-      // where a note takes the input from, set to what the note asks for
-      inputFor(v, time) {
-        const { tuner } = L;
-        if (!tuner || [v.autotune, v.tunevibrato, v.tunetranspose, v.formant].every((c) => c === void 0)) return L.gain;
+      // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
+      inputFor(v, n, time) {
+        const { gain, tuners } = L;
+        if (!gain || !tuners || !isTuned(v)) return gain;
+        const { currentTime } = gain.context;
+        tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key));
+        const tuner = tunerFor(`${v.orbit}:${n}`, gain);
+        tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
         const settings = {
           amount: share(v.autotune),
           speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
@@ -2238,8 +2267,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           transpose: octave(v.tunetranspose),
           formant: octave(v.formant)
         };
-        Object.entries(settings).forEach(([name, value]) => tuner.parameters.get(name).setValueAtTime(value, time));
-        return tuner;
+        Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name).setValueAtTime(value, time));
+        return tuner.node;
       }
     };
   }
@@ -2257,7 +2286,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const tuner = createLiveTuner({ rt, L, audio });
     const addTuner = () => tuner.attach().catch((err) => console.warn("live input: no pitch correction:", err));
     let starting = null;
-    let last = null;
+    const latest = /* @__PURE__ */ new Map();
     const ctxOf = () => audioController()?.audioContext;
     const running = () => !!L.stream?.active && L.gain?.context === ctxOf();
     const fade = (voice, when) => {
@@ -2285,7 +2314,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       );
     };
     const trigger = (time, value, onended) => {
-      const from = tuner.inputFor(isControls(value) ? value : {}, time);
+      const v = isControls(value) ? value : {};
+      let chord = latest.get(v.orbit);
+      const before = chord;
+      if (!chord || Math.abs(chord.time - time) > 1e-3) chord = { time, voices: [] };
+      const from = tuner.inputFor(v, chord.voices.length, time);
       if (!from) return;
       const ctx = from.context;
       const tap = ctx.createGain();
@@ -2294,9 +2327,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       tap.gain.linearRampToValueAtTime(1, time + FADE);
       audio.nativeConnect.call(from, tap);
       const voice = { tap, from, end: Infinity, done: false, timer: void 0, onended };
-      if (last && !last.done) fade(last, time);
-      last = voice;
-      if (isControls(value) && typeof value.duration === "number") fade(voice, time + value.duration);
+      if (before !== chord) before?.voices.forEach((other) => fade(other, time));
+      chord.voices.push(voice);
+      latest.set(v.orbit, chord);
+      if (typeof v.duration === "number") fade(voice, time + v.duration);
       return {
         node: tap,
         nodes: { liveInput: tap },
@@ -2315,7 +2349,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       L.stream?.getTracks().forEach((t) => t.stop());
       L.stream = L.source = L.gain = null;
-      last = null;
+      latest.clear();
     };
     const start = (deviceId) => {
       if (starting) return starting;
@@ -2331,6 +2365,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
             echoCancellation: false,
             noiseSuppression: false,
             autoGainControl: false,
+            latency: 0,
+            // the shortest that the device can do
             ...deviceId ? { deviceId: { exact: deviceId } } : {}
           },
           video: false
@@ -3298,6 +3334,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         scenes: Object.keys(M.scenes),
         sampleRate: ctx?.sampleRate,
         state: ctx?.state,
+        inputLatency: globalThis.__mixerLive?.stream?.getAudioTracks?.()[0]?.getSettings().latency,
         baseLatency: ctx?.baseLatency,
         outputLatency: ctx?.outputLatency,
         speed: output.speed(),

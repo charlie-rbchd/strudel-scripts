@@ -147,3 +147,11 @@ interface VimRegister {
 interface Window {
   Vim?: { getRegisterController?(): { unnamedRegister: VimRegister } }
 }
+
+// in browsers based on Chromium, in seconds
+interface MediaTrackConstraintSet {
+  latency?: ConstrainDouble
+}
+interface MediaTrackSettings {
+  latency?: number
+}

@@ -12,7 +12,8 @@ export interface LiveInput {
   stream: MediaStream | null
   source: MediaStreamAudioSourceNode | null
   gain: GainNode | null
-  tuner?: AudioWorkletNode | null // behind the gain, for the notes that want their pitch corrected
+  // behind the gain, for the notes that want their pitch corrected, and until when each has notes
+  tuners?: Map<string, { node: AudioWorkletNode; until: number }> | null
 }
 
 // one note
@@ -45,7 +46,8 @@ export function createLiveInput({
   const tuner = createLiveTuner({ rt, L, audio })
   const addTuner = () => tuner.attach().catch((err) => console.warn('live input: no pitch correction:', err))
   let starting: Promise<void> | null = null
-  let last: Voice | null = null // the most recent voice, so a new note can take over from it (mono)
+  // the most recent note of each orbit, or notes in case of a chord, so that the next one can take over from it
+  const latest = new Map<unknown, { time: number; voices: Voice[] }>()
 
   const ctxOf = () => strudel.audioController()?.audioContext
   const running = () => !!L.stream?.active && L.gain?.context === ctxOf()
@@ -77,7 +79,11 @@ export function createLiveInput({
 
   // called by superdough for every event: (audio time the note starts, event value, onended callback)
   const trigger: Strudel.SoundTrigger = (time, value, onended) => {
-    const from = tuner.inputFor(isControls(value) ? value : {}, time)
+    const v = isControls(value) ? value : {}
+    let chord = latest.get(v.orbit)
+    const before = chord
+    if (!chord || Math.abs(chord.time - time) > 0.001) chord = { time, voices: [] }
+    const from = tuner.inputFor(v, chord.voices.length, time)
     if (!from) return // input not running: the note is silent
     const ctx = from.context
     const tap = ctx.createGain()
@@ -86,10 +92,11 @@ export function createLiveInput({
     tap.gain.linearRampToValueAtTime(1, time + FADE) // opens exactly when the note starts, without a click
     audio.nativeConnect.call(from, tap)
     const voice: Voice = { tap, from, end: Infinity, done: false, timer: undefined, onended }
-    if (last && !last.done) fade(last, time) // mono: this note takes over from the previous one
-    last = voice
+    if (before !== chord) before?.voices.forEach((other) => fade(other, time)) // this note takes over from them
+    chord.voices.push(voice)
+    latest.set(v.orbit, chord)
     // superdough leaves it to the sound to end by itself
-    if (isControls(value) && typeof value.duration === 'number') fade(voice, time + value.duration)
+    if (typeof v.duration === 'number') fade(voice, time + v.duration)
     return {
       node: tap,
       nodes: { liveInput: tap },
@@ -107,7 +114,7 @@ export function createLiveInput({
     } catch (_) {}
     L.stream?.getTracks().forEach((t) => t.stop())
     L.stream = L.source = L.gain = null
-    last = null
+    latest.clear()
   }
 
   // deviceId is optional, see mixer.liveInput.devices()
@@ -125,6 +132,7 @@ export function createLiveInput({
           echoCancellation: false,
           noiseSuppression: false,
           autoGainControl: false,
+          latency: 0, // the shortest that the device can do
           ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
         },
         video: false,
