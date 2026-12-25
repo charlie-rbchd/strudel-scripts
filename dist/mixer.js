@@ -69,10 +69,10 @@
     const queueScene = (n) => {
       if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n });
     };
-    const same = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+    const same2 = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
     const queueChangesNothing = () => {
       const s = M.staged;
-      return !s || !s.params && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed);
+      return !s || !s.params && !s.scene && same2(s.muted, M.live.muted) && same2(s.soloed, M.live.soloed);
     };
     const landOn = (cycle) => {
       if (M.staged) M.staged.at = cycle;
@@ -584,7 +584,8 @@
     mixer,
     store,
     evaluation,
-    quantize
+    quantize,
+    liveKnobs
   }) {
     const clamp01 = (x) => Math.min(1, Math.max(0, x));
     const posIn = ({ min, max, curve }, v) => {
@@ -655,7 +656,12 @@
       }
       seen.add(name);
       M.knobs[name] = { def: defaultValue, min, max, curve };
-      return signal((time, controls) => quantize.mixAt(time, controls).params[name] ?? defaultValue);
+      const read = (mix) => mix.params[name] ?? defaultValue;
+      return liveKnobs.mark(
+        signal((time, controls) => read(quantize.mixAt(time, controls))),
+        name,
+        read
+      );
     };
     globalThis.knobLink = (leader, min, max, curve = "lin", label) => {
       if (curve !== "lin" && curve !== "log") curve = "lin";
@@ -666,11 +672,15 @@
       const spec = { min, max, curve };
       const n = M.links.filter((l) => l.leader === leader).length + 1;
       M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
-      return signal((time, controls) => {
+      const read = (mix) => {
         const lead = M.knobs[leader];
-        if (!lead) return min;
-        return valIn(spec, posIn(lead, quantize.mixAt(time, controls).params[leader] ?? lead.def));
-      });
+        return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min;
+      };
+      return liveKnobs.mark(
+        signal((time, controls) => read(quantize.mixAt(time, controls))),
+        leader + ">" + n,
+        read
+      );
     };
     Object.assign(mixer, {
       set: store.setParam,
@@ -695,6 +705,109 @@
 
   // src/mixer/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
+
+  // src/mixer/live-knobs.ts
+  var DRAG = 0.015;
+  var LAND = 5e-3;
+  var UNIT = 0.3;
+  var same = (v) => v;
+  var curved = (v) => globalThis.applyGainCurve?.(v) ?? v;
+  var TARGETS = {
+    cutoff: { scale: same },
+    resonance: { scale: same, ready: (v) => v.cutoff !== void 0 && !isLadder(v.ftype) },
+    hcutoff: { scale: same },
+    hresonance: { scale: same, ready: (v) => v.hcutoff !== void 0 },
+    bandf: { scale: same },
+    bandq: { scale: same, ready: (v) => v.bandf !== void 0 },
+    gain: { scale: curved },
+    postgain: { scale: curved },
+    pan: { scale: (v) => 2 * v - 1 },
+    // without any, the note has no send to change
+    room: { scale: same, ready: (v) => Number(v.room) > 0 },
+    delay: { scale: curved, ready: (v) => Number(v.delay) > 0 && v.delaytime !== 0 && v.delayfeedback !== 0 }
+  };
+  var isLadder = (ftype) => ftype === "ladder" || typeof ftype === "number" && Math.floor(ftype) % 3 === 1;
+  var markOf = Object.fromEntries(Object.keys(TARGETS).map((c) => [c, Symbol(c)]));
+  function createLiveKnobs({ rt, M, quantize }) {
+    const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
+    const mark = (pat, key, read) => {
+      const withValue = pat.withValue;
+      pat.withValue = function(fn) {
+        return withValue.call(this, (v) => {
+          const result = fn(v);
+          if (!isControls(result)) return result;
+          const marks = Object.keys(result).filter((c) => markOf[c] && result[c] === v);
+          return Object.assign(result, Object.fromEntries(marks.map((c) => [markOf[c], { key, read }])));
+        });
+      };
+      return pat;
+    };
+    const createSource = (context, offset) => {
+      const node = new ConstantSourceNode(context, { offset });
+      const connect = globalThis.__nativeConnect;
+      const disconnect = AudioNode.prototype.disconnect;
+      node.connect = ((dest) => {
+        connect.call(node, dest);
+        dest.disconnect = (...args) => {
+          delete dest.disconnect;
+          disconnect.call(node, dest);
+          disconnect.apply(dest, args);
+        };
+        return dest;
+      });
+      node.start();
+      return node;
+    };
+    const busFor = (control, key, read) => {
+      const ctrl = audioController();
+      if (!ctrl?.buses) return;
+      const bus = "knob:" + control + ":" + key;
+      const { scale } = TARGETS[control];
+      let source = sources.get(bus);
+      if (source?.node.context !== ctrl.audioContext) {
+        const target = scale(read(M.live));
+        sources.set(bus, source = { read, scale, target, node: createSource(ctrl.audioContext, target) });
+      }
+      source.read = read;
+      source.scale = scale;
+      ctrl.buses[bus] = source.node;
+      return bus;
+    };
+    const apply = (pat) => pat.withValue((v) => {
+      if (!isControls(v)) return v;
+      const mix = quantize.mixAt();
+      const modulators = {};
+      for (const [control, { scale, ready }] of Object.entries(TARGETS)) {
+        const from = v[markOf[control]];
+        const value = v[control];
+        if (!from || typeof value !== "number" || value !== from.read(mix) || ready?.(v) === false) continue;
+        const bus = busFor(control, from.key, from.read);
+        if (!bus) continue;
+        const velocity = control === "gain" ? curved(Number(v.velocity ?? 1)) : 1;
+        modulators["knob_" + control] = { control, bus, dc: -scale(value), depthabs: UNIT * velocity };
+      }
+      const added = Object.keys(modulators);
+      if (!added.length) return v;
+      const own = v.bmod;
+      return { ...v, bmod: { ...own, ...modulators, __ids: /* @__PURE__ */ new Set([...own?.__ids ?? [], ...added]) } };
+    });
+    const sync = (at) => {
+      const buses = audioController()?.buses;
+      sources.forEach((s, bus) => {
+        if (buses && !buses[bus]) buses[bus] = s.node;
+        const target = s.scale(s.read(M.live));
+        if (target === s.target) return;
+        s.target = target;
+        const now = s.node.context.currentTime;
+        s.node.offset.cancelScheduledValues(now);
+        s.node.offset.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
+      });
+    };
+    const timer = setInterval(sync, 15);
+    quantize.onLand((time) => sync(time - 4 * LAND));
+    rt.onCleanup(() => clearInterval(timer));
+    return { mark, apply };
+  }
 
   // src/mixer/fills.ts
   function createFills({
@@ -1113,7 +1226,8 @@
     audio,
     fills,
     evaluation,
-    quantize
+    quantize,
+    liveKnobs
   }) {
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
@@ -1126,7 +1240,8 @@
     evaluation.onSettled(() => playing = [...M.tracks]);
     evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
-    const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
+    const gate = (pat, key) => liveKnobs.apply(muting(pat, key));
+    const muting = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value;
       if (!isControls(v)) return h;
       if (!isMuted(key, quantize.mixAt())) return h;
@@ -1979,7 +2094,8 @@
         "__mixerFillSeen",
         "__mixerFillState",
         "__mixerFillKeys",
-        "__mixerLive"
+        "__mixerLive",
+        "__mixerKnobSources"
       ];
       shared.forEach((k) => Reflect.deleteProperty(globalThis, k));
       console.log("mixer reset: re-evaluate the pattern, then the prebake");
@@ -2006,11 +2122,12 @@
     const mutes = createMutes({ M, mixer, store, evaluation });
     const session = createSession({ M, mixer, store, mutes, prefs, quantize });
     createScenes({ M, mixer, mixes, store, evaluation });
-    const knobs = createKnobs({ M, mixer, store, evaluation, quantize });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize });
+    const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
-    createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
+    createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize, liveKnobs });
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });

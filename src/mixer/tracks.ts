@@ -6,6 +6,7 @@ import type { Gating } from './audio'
 import type { Fills } from './fills'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
+import type { LiveKnobs } from './live-knobs'
 import { isControls } from './controls'
 
 // Tracks: every $: / name: block becomes a gated track
@@ -18,6 +19,7 @@ export function createTracks({
   fills,
   evaluation,
   quantize,
+  liveKnobs,
 }: {
   M: State
   mixer: Mixer
@@ -27,6 +29,7 @@ export function createTracks({
   fills: Fills
   evaluation: Evaluation
   quantize: Quantize
+  liveKnobs: LiveKnobs
 }) {
   const { isMuted, flip } = mutes
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
@@ -41,8 +44,9 @@ export function createTracks({
 
   Object.defineProperty(mixer, 'tracks', { get: () => M.tracks, enumerable: true, configurable: true })
 
-  // a track's pattern, in order: fills, orbit tag, then mute handling
-  const gate = (pat: Pattern, key: string) =>
+  // a track's pattern, in order: fills, orbit tag, mute handling, then live knobs
+  const gate = (pat: Pattern, key: string) => liveKnobs.apply(muting(pat, key))
+  const muting = (pat: Pattern, key: string) =>
     audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value
       if (!isControls(v)) return h

@@ -13,7 +13,7 @@ const knobs = () => {
   const M = state()
   const quantize = { mixAt: () => M.live } as unknown as Quantize
   const store = createMixStore({ M, mixes: createMixes() })
-  return createKnobs({ M, mixer: { ...mixer }, store, evaluation, quantize })
+  return createKnobs({ M, mixer: { ...mixer }, store, evaluation, quantize, liveKnobs: { mark: (pat) => pat } })
 }
 
 describe('knob', () => {

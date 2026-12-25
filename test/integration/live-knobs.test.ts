@@ -1,0 +1,88 @@
+import { expect, type Strudel, test } from './strudel'
+
+// one note that rings for 32 cycles, so only a live knob can change it
+const held = (rest: string) => `a: note("c3").s("sawtooth").slow(32)${rest}`
+const level = async (strudel: Strudel) => strudel.peak(await strudel.orbitOf('a'), 300)
+const set = async (strudel: Strudel, name: string, value: number) => {
+  await strudel.page.evaluate(([name, value]) => (globalThis as any).mixer.set(name, value), [name, value] as const)
+  await strudel.page.waitForTimeout(150)
+}
+
+test('a ringing note follows its gain, along the gain curve', async ({ strudel }) => {
+  await strudel.evaluate(held(".gain(knob('a.gain', 0.4, 0, 1))"))
+  await strudel.expectAudible('a')
+  const start = await level(strudel)
+  await set(strudel, 'a.gain', 0.8)
+  expect((await level(strudel)) / start).toBeCloseTo(4, 1) // the prebake squares gains
+  await set(strudel, 'a.gain', 0)
+  expect(await level(strudel)).toBeLessThan(0.0001)
+  await set(strudel, 'a.gain', 0.4)
+  expect((await level(strudel)) / start).toBeCloseTo(1, 1)
+})
+
+for (const [name, chain, from, to] of [
+  ['cutoff', ".lpf(knob('k', 3000, 60, 8000, 'log'))", 3000, 100],
+  ['24db cutoff', ".lpf(knob('k', 3000, 60, 8000, 'log')).ftype('24db')", 3000, 200],
+  ['ladder cutoff', ".lpf(knob('k', 3000, 60, 8000, 'log')).ftype('ladder')", 3000, 200],
+  ['resonance', ".lpf(400).lpq(knob('k', 1, 0, 20))", 1, 18],
+  ['high-pass', ".hpf(knob('k', 50, 20, 12000, 'log'))", 50, 12000],
+  ['postgain', ".postgain(knob('k', 1, 0, 1))", 1, 0.3],
+  ['a linked knob', ".gain(.5)\nknob('k', 0, 0, 1)", 0, 1],
+  ['velocity and gain', ".velocity(.5).gain(knob('k', 0.7, 0, 1))", 0.7, 1],
+] as const) {
+  test(`${name}: a ringing note sounds like one started with the new value`, async ({ strudel }) => {
+    const code =
+      name === 'a linked knob' ? "knob('k', 0, 0, 1)\n" + held(".lpf(knobLink('k', 100, 4000, 'log'))") : held(chain)
+    await strudel.evaluate(code)
+    await strudel.expectAudible('a')
+    await strudel.page.waitForTimeout(200)
+    const before = await level(strudel)
+    await set(strudel, 'k', to)
+    const ringing = await level(strudel)
+    // the same note, started with that value. On a new page, because stopping doesn't end a ringing note.
+    await strudel.reload()
+    await strudel.evaluate(code.replace(`knob('k', ${from},`, `knob('k', ${to},`))
+    await strudel.expectAudible('a')
+    await strudel.page.waitForTimeout(200)
+    const fresh = await level(strudel)
+    expect(Math.abs(ringing / before - 1)).toBeGreaterThan(0.1)
+    expect(Math.abs(ringing / fresh - 1)).toBeLessThan(0.03)
+  })
+}
+
+test('a scene changes a ringing note on the launch boundary', async ({ strudel }) => {
+  await strudel.evaluate('setcps(1)\n' + held(".gain(knob('k', 0.9, 0, 1))"))
+  await strudel.mixer((m) => {
+    m.set('k', 0)
+    m.storeScene(2)
+    m.set('k', 0.9)
+    m.setLaunchQuant(2)
+  })
+  await strudel.expectAudible('a')
+  await strudel.waitForCycle(0.2, 0.6, 2)
+  const silent = strudel.page.evaluate(
+    async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const { scheduler } = (globalThis as any).strudelMirror.repl
+      const analyser: AnalyserNode = audioContext.createAnalyser()
+      analyser.fftSize = 512
+      nodes[orbit].output.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 100)) // until it has samples
+      const samples = new Float32Array(analyser.fftSize)
+      for (const end = performance.now() + 5000; performance.now() < end;) {
+        analyser.getFloatTimeDomainData(samples)
+        if (Math.max(...samples.map(Math.abs)) < 0.005) {
+          const { lastBegin, lastTick, latency, cps } = scheduler
+          return lastBegin + (audioContext.currentTime - lastTick - latency) * cps
+        }
+        await new Promise((resolve) => setTimeout(resolve, 2))
+      }
+      return NaN
+    },
+    await strudel.orbitOf('a'),
+  )
+  await strudel.alt('KeyQ', 'Digit2')
+  const cycle = await silent
+  expect(Math.abs(cycle - 2 * Math.round(cycle / 2))).toBeLessThan(0.06) // 60 ms
+  expect(cycle).toBeGreaterThan(1)
+})

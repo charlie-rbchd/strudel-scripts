@@ -1,8 +1,9 @@
 import type { State } from './state'
-import type { KnobSpec, Mixer } from './types'
+import type { KnobSpec, Mix, Mixer } from './types'
 import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
+import type { LiveKnobs } from './live-knobs'
 
 // Knobs: knob(), knobLink(), dial math, grouping, selection
 export function createKnobs({
@@ -11,12 +12,14 @@ export function createKnobs({
   store,
   evaluation,
   quantize,
+  liveKnobs,
 }: {
   M: State
   mixer: Mixer
   store: MixStore
   evaluation: Evaluation
   quantize: Quantize
+  liveKnobs: Pick<LiveKnobs, 'mark'>
 }) {
   // dial position (0..1) <-> value, per curve
   const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
@@ -99,7 +102,12 @@ export function createKnobs({
     }
     seen.add(name)
     M.knobs[name] = { def: defaultValue, min, max, curve }
-    return signal((time, controls) => quantize.mixAt(time, controls).params[name] ?? defaultValue)
+    const read = (mix: Mix) => mix.params[name] ?? defaultValue
+    return liveKnobs.mark(
+      signal((time, controls) => read(quantize.mixAt(time, controls))),
+      name,
+      read,
+    )
   }
 
   globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
@@ -111,11 +119,15 @@ export function createKnobs({
     const spec = { min, max, curve }
     const n = M.links.filter((l) => l.leader === leader).length + 1
     M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
-    return signal((time, controls) => {
+    const read = (mix: Mix) => {
       const lead = M.knobs[leader]
-      if (!lead) return min
-      return valIn(spec, posIn(lead, quantize.mixAt(time, controls).params[leader] ?? lead.def))
-    })
+      return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min
+    }
+    return liveKnobs.mark(
+      signal((time, controls) => read(quantize.mixAt(time, controls))),
+      leader + '>' + n,
+      read,
+    )
   }
 
   Object.assign(mixer, {

@@ -51,6 +51,7 @@ declare namespace Strudel {
   }
   interface AudioController {
     nodes: Record<string, Orbit>
+    buses?: Record<string, AudioNode>
     audioContext: AudioContext & {
       playoutStats?: { underrunEvents: number; fallbackFramesDuration: number } // Chromium only
     }
@@ -85,6 +86,7 @@ declare function setGainCurve(fn: (gain: number) => number): void
 // these may be missing, depending on the Strudel version
 declare var getSuperdoughAudioController: (() => Strudel.AudioController | undefined) | undefined
 declare var strudelMirror: Strudel.Editor | undefined
+declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds
@@ -114,6 +116,7 @@ declare var __mixerOrbitsOf: Map<string, Set<number>>
 declare var __mixerUsers: Map<number, Set<string>>
 declare var __mixerGates: Map<AudioNode, import('./mixer/audio').Gate>
 declare var __mixerLive: import('./mixer/live-input').LiveInput
+declare var __mixerKnobSources: Map<string, import('./mixer/live-knobs').Source>
 declare var __nativeConnect: import('./mixer/audio').Connect
 
 interface VimRegister {

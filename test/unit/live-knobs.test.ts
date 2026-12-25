@@ -1,0 +1,74 @@
+import * as core from '@strudel/core'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { evaluate, useMixer, values, wait } from './helpers'
+
+useMixer()
+
+const g = globalThis as any
+
+class FakeSource {
+  offset = { value: 0, cancelScheduledValues: () => {}, setTargetAtTime: (v: number) => (this.offset.value = v) }
+  constructor(
+    readonly context: object,
+    options: { offset: number },
+  ) {
+    this.offset.value = options.offset
+  }
+  start() {}
+}
+let buses: Record<string, FakeSource>
+beforeEach(() => {
+  buses = {}
+  const controller = { ...g.getSuperdoughAudioController(), buses }
+  g.getSuperdoughAudioController = () => controller
+  vi.stubGlobal('ConstantSourceNode', FakeSource)
+})
+
+const note = () => core.note('c3') as any
+const k = () => knob('k', 800, 100, 5000) as any
+const play = (pat: () => any) => {
+  evaluate(() => pat().p('a'))
+  return values('a')[0]
+}
+
+describe('live knobs', () => {
+  it('add the bus of the knob, minus the value the note starts with', () => {
+    const { cutoff, bmod } = play(() => note().lpf(k()))
+    expect(cutoff).toBe(800)
+    expect(bmod.knob_cutoff).toEqual({ control: 'cutoff', bus: 'knob:cutoff:k', dc: -800, depthabs: 0.3 })
+    expect(buses['knob:cutoff:k'].offset.value).toBe(800)
+    mixer.set('k', 2000)
+    wait(15)
+    expect(buses['knob:cutoff:k'].offset.value).toBe(2000)
+    expect(values('a')[0].bmod.knob_cutoff.dc).toBe(-2000)
+  })
+
+  it('come back after superdough is reset', () => {
+    play(() => note().lpf(k()))
+    delete buses['knob:cutoff:k']
+    wait(15)
+    expect(buses['knob:cutoff:k']).toBeDefined()
+  })
+
+  it('leave the bus modulation of the code alone', () => {
+    const { bmod } = play(() => note().gain(0.5).bmod({ b: 1 }).lpf(k()))
+    expect([...bmod.__ids]).toEqual([0, 'knob_cutoff'])
+    expect(bmod[0]).toMatchObject({ bus: 1, control: 'gain' })
+  })
+
+  it.each([
+    ['was calculated with', () => note().lpf(k().mul(2))],
+    [
+      'was changed after the knob',
+      () =>
+        note()
+          .lpf(k())
+          .mul((core as any).lpf(2)),
+    ],
+    ['was set again', () => note().lpf(k()).lpf(300)],
+    ['the audio engine cannot change', () => note().attack(k())],
+    ['has no reverb to change', () => note().room(knob('r', 0, 0, 1))],
+  ])('stay out of a value that %s', (_, pat) => {
+    expect(play(pat).bmod).toBeUndefined()
+  })
+})
