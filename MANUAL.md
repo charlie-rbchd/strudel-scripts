@@ -1,21 +1,20 @@
-# Performance mixer
+# Manual
 
-Elektron-style mute, solo, scenes, fills and knobs for Strudel, installed from the prebake. See the [README](README.md) for how to install it. This document covers every feature, its API, and everything the script adds to or changes in Strudel and the browser.
-
-## 1. Overview
-
-There are four features, in three files that can be loaded separately. Each runs through `installFeature(name, setup)`, so re-evaluating the prebake first undoes the previous run.
+Each feature works on its own. See the [README](README.md) for how to install them.
 
 | Feature | File | What it does |
 | --- | --- | --- |
-| Performance mixer | `mixer.js` | Mute, solo, momentary holds, scenes, fills, knobs, on-screen overlay, keyboard control |
-| Live input | `mixer.js` | `s('liveinput')` plays the microphone or line input as a sound |
-| Vim system clipboard | `vim-clipboard.js` | Vim yanks go to the system clipboard, and a focus event syncs it back |
-| Theme overrides | `theme.js` | Cursor and active-line styling |
+| [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen, and live input |
+| [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
+| [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
 
-Every feature cleans up after itself on re-evaluation. The scripts are written in TypeScript under `src/`, and built into one file per feature in `dist/` (see section 14 and [CONTRIBUTING.md](CONTRIBUTING.md)). `prebake.strudel` contains all of them, and also sets a gain curve of its own.
+Evaluating the prebake again first undoes what the previous run of a feature did, so nothing piles up.
 
-## 2. Quick start
+## Performance mixer
+
+Elektron-style mute, solo, scenes, fills and knobs for Strudel, played from the keyboard and shown on screen. It also adds `s('liveinput')`, which plays the microphone or line input as a sound. This part covers what it does, its API, and everything it adds to or changes in Strudel and the browser.
+
+### 1. Quick start
 
 ```js
 bass: note("c2 eb2 g2").s("sawtooth")
@@ -27,7 +26,7 @@ hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 
 Evaluate it, hold Alt and press 1 to mute `bass`, hold Alt and tap F to play the fills for one grid unit. Hold Alt and `/` at any time to list every shortcut. The help panel is generated from the keymap, so it is always current.
 
-## 3. Tracks
+### 2. Tracks
 
 Every `$:` or `name:` block is a track. The mixer wraps each one when it is evaluated.
 
@@ -47,16 +46,16 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
 - **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
 
-## 4. What the mixer adds to Strudel
+### 3. What the mixer adds to Strudel
 
-### Functions
+#### Functions
 
 | Function | Description |
 | --- | --- |
 | `knob(name, def, min, max, curve)` | A live control. Returns a signal. `min` defaults to 0, `max` to twice `def` (or 1), `curve` to `'lin'`. `'log'` needs `min > 0`. |
 | `knobLink(leader, min, max, curve, label)` | A follower of the `leader` knob, mapped onto its own range and curve. A reversed range (min above max) inverts it. Shown as a dimmed dial. |
 
-### Pattern methods
+#### Pattern methods
 
 | Method | Description |
 | --- | --- |
@@ -66,11 +65,11 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 
 Put `.fill(...)` before any chain that should apply to both versions. Do not set the same parameter inside `alt` and in a shared chain after it.
 
-### Sound
+#### Sound
 
-`s('liveinput')` plays the microphone. See section 10.
+`s('liveinput')` plays the microphone. See section 9.
 
-## 5. Keyboard
+### 4. Keyboard
 
 Every shortcut is Alt plus a key. Keys are read by physical key code, so they work the same on macOS.
 
@@ -98,7 +97,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | L | Toggle live input |
 | / (hold) | Show the help panel |
 
-### Modes
+#### Modes
 
 - **Immediate.** Every change applies at once.
 - **Prepared.** Mute, solo, revert, restore and scene recall queue while Alt is held and land together when Alt is released. Queued changes show dashed outlines and a `RELEASE to apply` hint. Esc cancels.
@@ -106,7 +105,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 
 The mode is saved and restored across page reloads.
 
-### Launch quantization
+#### Launch quantization
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
@@ -117,7 +116,7 @@ With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of 
 - **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
 - **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
 
-## 6. Scenes
+### 5. Scenes
 
 A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the overlay compares against, that Alt+R reverts to, and that Alt+S writes to.
 
@@ -128,7 +127,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **Clearing** keeps one level of undo (Alt+Z) for the current bank until you store or save again.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
 
-## 7. Fills
+### 6. Fills
 
 Fills are decided per grid slot, so they start and end on the grid.
 
@@ -141,7 +140,7 @@ Fills are decided per grid slot, so they start and end on the grid.
 
 Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`.
 
-## 8. Knobs
+### 7. Knobs
 
 - **Groups.** The part of the name before the first dot is the group, and it must equal a track key exactly (`bass.lpf` for `bass`, `$bass.lpf` for `$bass`). The group header takes the track’s color and number, and the group dims while the track is muted. A prefix that matches no track gets a plain header, and names without a dot go in `global`.
 - **Dial.** Drag up or down. Hold Shift for fine control. Double-click snaps to the saved value. A grey needle marks the saved value, and an amber ring with `was X` marks a difference from it.
@@ -151,7 +150,7 @@ Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillA
 - **Revert and scenes** include knob values. Dragging a knob during a queued revert wins for that knob.
 - **Limit.** A knob is read when an event is scheduled, so a held note keeps the value it started with and a change is heard at the next event.
 
-## 9. Overlay
+### 8. Overlay
 
 The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. From top to bottom:
 
@@ -163,7 +162,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
-## 10. Live input
+### 9. Live input
 
 `s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one (mono).
 
@@ -173,13 +172,7 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 - **Indicator.** `● mic` shows on the mode line while it is running.
 - **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. Latency is the input plus output latency and cannot be scheduled ahead. This section describes the reviewed version of the feature.
 
-## 11. Other prebake features
-
-**Vim system clipboard.** Replaces `setText` on Vim’s unnamed register so every yank (and every delete) is also written to the system clipboard, and reads the system clipboard back into Vim when the window gains focus. It does nothing and warns if `window.Vim` is missing.
-
-**Theme overrides.** Adds a `<style id='strudel-theme-overrides'>` element with a red cursor (`--cursor`), a cursor outline when the editor is unfocused, and an active line color taken from `--selection`.
-
-## 12. Console API
+### 10. Console API
 
 All methods are on `mixer`. Track arguments are a track number or a track key.
 
@@ -197,7 +190,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 
 `mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
-## 13. What the script changes
+### 11. What the mixer changes
 
 | Where | What |
 | --- | --- |
@@ -206,7 +199,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
 | Globals | `mixer`, `knob`, `knobLink` |
-| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none), and `#strudel-theme-overrides` in the head |
+| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, a 15 ms check for quantized changes that land, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
@@ -214,9 +207,9 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
-## 14. Architecture
+### 12. Architecture
 
-Each file in `src/entries/` installs one feature, and is built into a file of `dist/`. `src/prebake.ts` combines them into `prebake.strudel`. The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `controls.ts`, and the parts of Strudel the script uses are declared in `src/strudel.d.ts`.
+The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `controls.ts`, and the parts of Strudel it uses are declared in `src/strudel.d.ts`.
 
 | Factory | Owns |
 | --- | --- |
@@ -255,7 +248,7 @@ A UI component is a factory returning a `Component`: `{ el, render }`. It owns i
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__mixerLive`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
-## 15. Limits and troubleshooting
+### 13. Limits and troubleshooting
 
 - **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/mixer/strudel.ts`.
 - **Held notes and knobs.** Parameters are sampled per event, so a knob reaches a sustained note at its next event.
@@ -266,3 +259,20 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
 - **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
 - **Stored scenes of a renamed track** are ignored until you store them again.
+
+## Vim clipboard
+
+For Strudel's Vim mode. Without `window.Vim`, it does nothing and shows a warning in the console.
+
+- **Out.** Every yank, and every delete, also goes to the system clipboard. Yanked lines end with a newline.
+- **In.** When the window gains focus, what you copied elsewhere goes into Vim's unnamed register, so `p` pastes it. The register stays as it is when the clipboard is empty or still has your last yank.
+- **Permission.** The browser may ask before it lets the page read the clipboard. If you refuse, yanks still go out.
+
+**What it changes:** `setText` of Vim's unnamed register is replaced, and a `focus` listener is added to the window. Both are undone on teardown.
+
+## Theme
+
+- **Cursor.** Red, as a line or as Vim's block. The block gets an outline when the editor isn't focused.
+- **Active line.** Its background is the selection color of the current Strudel theme.
+
+**What it changes:** a `<style id='strudel-theme-overrides'>` element in the head, which also sets the `--cursor` variable. It is removed on teardown.

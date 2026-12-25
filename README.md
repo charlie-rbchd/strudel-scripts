@@ -34,19 +34,19 @@ hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 
 Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. It also adds `s('liveinput')`, which plays your microphone or line input as a sound.
 
-File: `mixer.js`. The [manual](MANUAL.md) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
+File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
 
 ### Vim clipboard
 
 Yank in Strudel and paste anywhere, and the other way around. For Strudel's Vim mode, which you turn on in its settings.
 
-File: `vim-clipboard.js`.
+File: `vim-clipboard.js`. More in the [manual](MANUAL.md#vim-clipboard).
 
 ### Theme
 
 A red cursor that is easy to find on stage, also in Vim mode, and an active line in the color of your theme's selection.
 
-File: `theme.js`.
+File: `theme.js`. More in the [manual](MANUAL.md#theme).
 
 ## An example
 
