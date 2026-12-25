@@ -1293,7 +1293,14 @@
     const users = globalThis.__mixerUsers ??= /* @__PURE__ */ new Map();
     const gates = globalThis.__mixerGates ??= /* @__PURE__ */ new Map();
     const nativeConnect = globalThis.__nativeConnect ??= AudioNode.prototype.connect;
-    const orbitFor = (key) => M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift() : M.nextOrbit++;
+    const tracksOn = (o) => [...users.get(o) ?? []];
+    const orbitFor = (key) => {
+      if (M.orbitOf[key] !== void 0) return M.orbitOf[key];
+      const free = M.freeOrbits.findIndex((o) => !tracksOn(o).length);
+      if (free >= 0) return M.orbitOf[key] = M.freeOrbits.splice(free, 1)[0];
+      while (tracksOn(M.nextOrbit).length) M.freeOrbits.push(M.nextOrbit++);
+      return M.orbitOf[key] = M.nextOrbit++;
+    };
     const forget = (key) => {
       orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key));
       orbitsOf.delete(key);
@@ -1308,6 +1315,14 @@
       M.freeOrbits.sort((a, b) => a - b);
     };
     const uses = (key, o) => {
+      if (o !== M.orbitOf[key]) {
+        const owner = Object.keys(M.orbitOf).find((k) => M.orbitOf[k] === o);
+        if (owner) {
+          delete M.orbitOf[owner];
+          M.freeOrbits.push(o);
+          M.freeOrbits.sort((a, b) => a - b);
+        }
+      }
       if (!orbitsOf.has(key)) orbitsOf.set(key, /* @__PURE__ */ new Set());
       orbitsOf.get(key).add(o);
       if (!users.has(o)) users.set(o, /* @__PURE__ */ new Set());
@@ -1315,7 +1330,6 @@
     };
     const TRACK = /* @__PURE__ */ Symbol("track");
     const trackOf = (v) => v[TRACK];
-    const tracksOn = (o) => [...users.get(o) ?? []];
     const tag = (pat, key) => pat.withValue((v) => {
       if (!isControls(v)) return v;
       return { ...v, orbit: v.orbit ?? orbitFor(key), [TRACK]: key };

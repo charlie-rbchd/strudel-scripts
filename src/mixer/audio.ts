@@ -39,9 +39,16 @@ export function createAudio({
   const gates = (globalThis.__mixerGates ??= new Map()) // by the input they are in front of. survives re-evaluation, so gates never pile up
   const nativeConnect = (globalThis.__nativeConnect ??= AudioNode.prototype.connect as Connect)
 
-  // lowest free number first, so the pool stays compact
-  const orbitFor = (key: string): number =>
-    (M.orbitOf[key] ??= M.freeOrbits.length ? M.freeOrbits.shift()! : M.nextOrbit++)
+  const tracksOn = (o: number) => [...(users.get(o) ?? [])]
+
+  // lowest free number first, so the pool stays compact. Not one that the code uses itself.
+  const orbitFor = (key: string): number => {
+    if (M.orbitOf[key] !== undefined) return M.orbitOf[key]
+    const free = M.freeOrbits.findIndex((o) => !tracksOn(o).length)
+    if (free >= 0) return (M.orbitOf[key] = M.freeOrbits.splice(free, 1)[0])
+    while (tracksOn(M.nextOrbit).length) M.freeOrbits.push(M.nextOrbit++) // for when the code no longer does
+    return (M.orbitOf[key] = M.nextOrbit++)
+  }
 
   const forget = (key: string) => {
     orbitsOf.get(key)?.forEach((o) => users.get(o)?.delete(key))
@@ -56,7 +63,17 @@ export function createAudio({
     M.freeOrbits.push(o)
     M.freeOrbits.sort((a, b) => a - b)
   }
+  // a track was heard on an orbit
   const uses = (key: string, o: number) => {
+    if (o !== M.orbitOf[key]) {
+      // the code chose it: a track that got it automatically makes room, from its next note
+      const owner = Object.keys(M.orbitOf).find((k) => M.orbitOf[k] === o)
+      if (owner) {
+        delete M.orbitOf[owner]
+        M.freeOrbits.push(o)
+        M.freeOrbits.sort((a, b) => a - b)
+      }
+    }
     if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
     orbitsOf.get(key)!.add(o)
     if (!users.has(o)) users.set(o, new Set())
@@ -66,8 +83,6 @@ export function createAudio({
   // which track an event is from. A symbol, so that Strudel doesn't take it for a control.
   const TRACK = Symbol('track')
   const trackOf = (v: Controls) => (v as Record<symbol, string | undefined>)[TRACK]
-
-  const tracksOn = (o: number) => [...(users.get(o) ?? [])]
 
   // auto-assign an orbit unless the pattern set one
   const tag = (pat: Pattern, key: string): Pattern =>

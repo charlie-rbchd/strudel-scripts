@@ -30,6 +30,32 @@ describe('orbits', () => {
     expect(values('a')[0].orbit).toBe(3)
   })
 
+  it('makes room for an orbit that the code uses', () => {
+    const own = () => note('c3').set({ orbit: 20 }).p('own')
+    const orbits = () => ['a', 'b'].map((n) => values(n)[0].orbit)
+    evaluate(tracks('a', 'b'))
+    play()
+    expect(orbits()).toEqual([20, 21])
+    evaluate(() => {
+      tracks('a', 'b')()
+      own()
+    })
+    play()
+    expect(orbits()).toEqual([22, 21])
+    expect(values('own')[0].orbit).toBe(20)
+    mixer.mute('own')
+    wait(SYNC)
+    evaluate(() => {
+      tracks('a', 'b')()
+      own()
+    })
+    play()
+    expect([isOpen(20), isOpen(22)]).toEqual([false, true])
+    evaluate(tracks('a', 'b', 'c')) // the code no longer uses it
+    play()
+    expect(values('c')[0].orbit).toBe(20)
+  })
+
   it('reuses the orbit of a deleted track', () => {
     evaluate(tracks('a', 'b'))
     play()

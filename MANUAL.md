@@ -38,11 +38,11 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 | `_bass:` or `bass_:` | `bass` | Starts muted |
 | `S$bass:` | `$bass` | Starts soloed |
 
-- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
+- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers. Give tracks a name to keep their mutes and scenes: adding a `$:` block above others shifts the numbers of theirs.
 - **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
 - **Errors.** When your code has an error, the previous code keeps playing, and its tracks and knob values stay as they were.
 - **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
-- **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 13.
+- **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. Numbers that your code uses itself are skipped: a track that already had one moves to another from its next note. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 13.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
 - **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
 
@@ -310,7 +310,6 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
 - **Shared orbits.** When you mute a track on an orbit that an audible track also uses, a note that is already ringing plays to its end, and the next ones are silent. After unmuting, you hear the track again from its next note. Give each track its own orbit to mute at once. An orbit set in `all()`, as in `all(x => x.orbit(3))`, is shared by every track.
 - **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.
-- **Explicit orbits at 20 or above** can collide with the automatic ones.
 - **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
 - **Audio sounds broken** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
 - **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
