@@ -56,6 +56,10 @@ File: `theme.js`. More in the [manual](MANUAL.md#theme).
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test this, and how to add a feature.
 
+## AI use
+
+Much of the code, tests and documentation here was written with Claude, Anthropic's AI model. I decide what gets built and how it should work, and I try the features in Strudel myself. Automated tests run on every push. Commits made with Claude usually name it as co-author.
+
 ## License
 
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
