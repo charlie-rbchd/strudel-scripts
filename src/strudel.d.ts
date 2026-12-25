@@ -56,9 +56,13 @@ declare namespace Strudel {
   interface AudioController {
     nodes: Record<string, Orbit>
     buses?: Record<string, AudioNode>
-    audioContext: AudioContext & {
-      playoutStats?: { underrunEvents: number; fallbackFramesDuration: number } // Chromium only
-    }
+    audioContext: AudioContext
+  }
+  // with what only some browsers have
+  type AudioContext = globalThis.AudioContext & {
+    playbackStats?: { underrunEvents: number; underrunDuration: number }
+    sinkId?: string | object
+    setSinkId?(sink: string | { type: 'none' }): Promise<void>
   }
   // plays one event of a registered sound
   type SoundTrigger = (

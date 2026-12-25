@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Gating } from './audio'
+import type { OutputWatch } from './output-watch'
 import type { Mixer } from './types'
 import * as strudel from './strudel'
 
@@ -9,11 +10,13 @@ export function createDiagnostics({
   rt,
   M,
   audio,
+  output,
   mixer,
 }: {
   rt: FeatureContext
   M: State
   audio: Gating
+  output: OutputWatch
   mixer: Mixer
 }) {
   mixer.diag = () => {
@@ -33,8 +36,9 @@ export function createDiagnostics({
       state: ctx?.state,
       baseLatency: ctx?.baseLatency,
       outputLatency: ctx?.outputLatency,
-      underruns: ctx?.playoutStats?.underrunEvents,
-      underrunSeconds: ctx?.playoutStats?.fallbackFramesDuration,
+      speed: output.speed(), // of the audio clock, normally 1
+      underruns: ctx?.playbackStats?.underrunEvents,
+      underrunSeconds: ctx?.playbackStats?.underrunDuration,
       connectPatched: AudioNode.prototype.connect !== audio.nativeConnect,
     }
   }

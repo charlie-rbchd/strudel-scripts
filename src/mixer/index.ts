@@ -18,6 +18,7 @@ import { createTracks } from './tracks'
 import { createActions } from './actions'
 import { createKeyboard } from './keyboard'
 import { createOverlay } from './ui/overlay'
+import { createOutputWatch } from './output-watch'
 import { createDiagnostics } from './diagnostics'
 
 // Elektron-style performance mixer.
@@ -45,5 +46,6 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize })
   const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize })
   createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
-  createDiagnostics({ rt, M, audio, mixer })
+  const output = createOutputWatch({ rt })
+  createDiagnostics({ rt, M, audio, output, mixer })
 }

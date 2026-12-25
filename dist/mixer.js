@@ -2788,11 +2788,68 @@
     draw();
   }
 
+  // src/mixer/output-watch.ts
+  var CHECK = 1e3;
+  var TIMES = 3;
+  var OFF = 0.1;
+  var STEADY = 0.05;
+  var CLOSED = 300;
+  var PAUSE = 6e4;
+  function createOutputWatch({ rt }) {
+    let last;
+    let speeds = [];
+    let tried = false;
+    let warned = false;
+    let next = 0;
+    let busy = false;
+    const reopen = async (ctx) => {
+      const sink = ctx.sinkId;
+      await ctx.setSinkId({ type: "none" });
+      await new Promise((resolve) => setTimeout(resolve, CLOSED));
+      await ctx.setSinkId(typeof sink === "string" ? sink : "").catch(() => ctx.setSinkId(""));
+    };
+    const repair = async (ctx, speed) => {
+      const problem = `mixer: the audio runs at ${speed.toFixed(2)} times its normal speed`;
+      if (tried || performance.now() < next || !ctx.setSinkId || typeof ctx.sinkId === "object") {
+        if (!warned) console.warn(problem + ". Reload the page if it sounds broken.");
+        warned = true;
+        return;
+      }
+      tried = busy = true;
+      next = performance.now() + PAUSE;
+      console.log(problem + ", so its output is opened again");
+      try {
+        await reopen(ctx);
+      } catch (err) {
+        console.warn("mixer: could not open the audio output again:", err);
+      }
+      busy = false;
+    };
+    const check = () => {
+      const ctx = audioController()?.audioContext;
+      const before = last;
+      last = ctx?.state === "running" && !busy ? { ctx, audio: ctx.currentTime, real: performance.now() } : void 0;
+      const elapsed = last && before?.ctx === ctx ? last.real - before.real : 0;
+      if (!elapsed || elapsed > 2 * CHECK) return void (speeds = []);
+      speeds = [...speeds, (last.audio - before.audio) * 1e3 / elapsed].slice(-TIMES);
+      if (speeds.length < TIMES) return;
+      const off = speeds.filter((speed) => Math.abs(speed - 1) > OFF).length;
+      if (!off) tried = warned = false;
+      if (off < TIMES || Math.max(...speeds) - Math.min(...speeds) > STEADY) return;
+      repair(ctx, speeds[TIMES - 1]);
+      speeds = [];
+    };
+    const timer = setInterval(check, CHECK);
+    rt.onCleanup(() => clearInterval(timer));
+    return { speed: () => speeds.at(-1) };
+  }
+
   // src/mixer/diagnostics.ts
   function createDiagnostics({
     rt,
     M,
     audio,
+    output,
     mixer
   }) {
     mixer.diag = () => {
@@ -2812,8 +2869,10 @@
         state: ctx?.state,
         baseLatency: ctx?.baseLatency,
         outputLatency: ctx?.outputLatency,
-        underruns: ctx?.playoutStats?.underrunEvents,
-        underrunSeconds: ctx?.playoutStats?.fallbackFramesDuration,
+        speed: output.speed(),
+        // of the audio clock, normally 1
+        underruns: ctx?.playbackStats?.underrunEvents,
+        underrunSeconds: ctx?.playbackStats?.underrunDuration,
         connectPatched: AudioNode.prototype.connect !== audio.nativeConnect
       };
     };
@@ -2865,7 +2924,8 @@
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });
-    createDiagnostics({ rt, M, audio, mixer });
+    const output = createOutputWatch({ rt });
+    createDiagnostics({ rt, M, audio, output, mixer });
   }
 
   // src/entries/mixer.ts

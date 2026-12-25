@@ -245,7 +245,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Live input | `liveInput.start`, `.stop`, `.toggle`, `.status`, `.devices` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
-`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
 ### 11. What the mixer changes
 
@@ -262,7 +262,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, and a 100 ms wait after each evaluation starts |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
 | Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden, live input on or off) |
 
@@ -303,6 +303,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createKnobGroup` | One titled group of dials |
 | `createKnobPanel` | Which groups and dials exist, and their order |
 | `createOverlay` | Mounts the UI components and redraws them every frame |
+| `createOutputWatch` | Notices when the audio runs at the wrong speed, and opens its output again |
 | `createDiagnostics` | `diag`, `check`, `hardReset` |
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
@@ -318,7 +319,8 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **Shared orbits.** When you mute a track on an orbit that an audible track also uses, a note that is already ringing plays to its end, and the next ones are silent. After unmuting, you hear the track again from its next note. Give each track its own orbit to mute at once. An orbit set in `all()`, as in `all(x => x.orbit(3))`, is shared by every track.
 - **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.
 - **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
-- **Audio sounds broken** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
+- **Audio sounds broken after sleep.** The browser can come back from sleep making only half of the sound it should. The mixer notices within a few seconds and opens the audio output again, while everything keeps playing. The console says when it did. In a browser that can’t switch outputs, or when it doesn’t help, a warning in the console says to reload the page.
+- **Audio sounds broken otherwise** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `speed` (normally 1), `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
 - **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
 - **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
 - **Stored scenes of a renamed track** are ignored until you store them again.

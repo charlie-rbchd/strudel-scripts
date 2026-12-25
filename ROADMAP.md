@@ -84,13 +84,6 @@ Mutes, solos and scenes belong to a track's name. Unnamed `$:` tracks are number
 
 **To decide:** how much of the code may change along with the name, and whether to say in the overlay that something was carried over. Guessing wrong is worse than not guessing.
 
-### Broken audio after sleep
-
-After the computer sleeps, the audio can come back corrupted, and only a page reload helps.
-
-- Find the cause first. It hasn't been reproduced yet: run `mixer.diag()` when it happens, before reloading, and note the audio device and whether it is on Bluetooth.
-- Then detect it, and restart the audio without losing the pattern or the mix.
-
 ## Maybe
 
 - **Fills that lead into a launch.** While a change waits for its boundary, tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
