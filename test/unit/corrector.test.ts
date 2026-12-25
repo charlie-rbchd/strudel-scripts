@@ -36,6 +36,15 @@ describe('the corrector', () => {
     expect(cents(corrected, 57)).toBeCloseTo(20, 0)
   })
 
+  it('arrives at the note in the time that the speed says', () => {
+    const sung = voice(1.2, () => 57.4)
+    const corrected = correct(sung, { speed: 0.6 })
+    const off = (from: number) => (pitchOf(corrected, from, from + 0.06, 57.2) - 57) * 100
+    expect(off(0.17)).toBeGreaterThan(10) // 40 cents to go, a third of the time
+    expect(off(0.17)).toBeLessThan(20)
+    expect(Math.abs(off(0.6))).toBeLessThan(3)
+  })
+
   it('stays within a scale', () => {
     const scale = [0, 3, 5, 7, 10].reduce((bits, note) => bits | (1 << note), 0) // C minor pentatonic
     const corrected = correct(

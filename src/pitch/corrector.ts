@@ -15,7 +15,7 @@
 
 export interface Settings {
   amount: number // how much of the correction is applied, from 0 to 1
-  speed: number // seconds, time constant with which it moves to the note. 0 is at once.
+  speed: number // seconds until it is at the note, or 95% of the way. 0 is at once.
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   transpose: number // semitones on top of the correction
@@ -182,7 +182,7 @@ export function createCorrector(rate: number) {
     goal = noteFor(pitch, settings)
     const wanted = (goal - pitch) * settings.amount
     const seconds = HOP / rate
-    shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp(-seconds / settings.speed) : 1)
+    shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp((-3 * seconds) / settings.speed) : 1)
   }
 
   // --- the sound

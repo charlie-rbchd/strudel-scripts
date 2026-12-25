@@ -2014,7 +2014,7 @@
       goal = noteFor(pitch, settings);
       const wanted = (goal - pitch) * settings.amount;
       const seconds = HOP / rate;
-      shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp(-seconds / settings.speed) : 1);
+      shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp(-3 * seconds / settings.speed) : 1);
     }
     function read(at) {
       const i = Math.floor(at);

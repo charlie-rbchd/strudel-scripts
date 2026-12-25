@@ -238,7 +238,7 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 #### Pitch and formants (prototype)
 
 ```js
-voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.05)
+voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.15)
 voice: s("liveinput").autotune(1).note("<c3 eb3 g3>") // follows a melody
 voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger throat
 ```
@@ -247,7 +247,7 @@ voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger 
 | --- | --- |
 | `autotune` | How much of the correction is applied, from 0 to 1. Without it, the input is left as it is. |
 | `tunescale` | The notes it can go to, by the names that `scale` uses. All twelve by default. |
-| `tunespeed` | How fast it moves to the note, as a time constant in seconds. 0, the default, is the hard, robotic effect. From about 0.05, vibrato and slides start to come through. |
+| `tunespeed` | How long it takes to get to the note, in seconds (to 95% of the way). 0, the default, is the hard, robotic effect. From about 0.15, vibrato and slides start to come through. Above 1, little is corrected but long notes. |
 | `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
 | `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
 | `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
