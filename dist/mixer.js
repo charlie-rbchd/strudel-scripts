@@ -1203,13 +1203,17 @@
       return pat;
     };
     const arriving = /* @__PURE__ */ new WeakSet();
-    audio.onParam((depth) => {
-      const shifted = audio.inputOf(depth);
-      if (!shifted || !arriving.delete(shifted) || !(depth instanceof GainNode)) return;
-      const { currentTime } = depth.context;
-      const { value } = depth.gain;
-      depth.gain.setValueAtTime(0, currentTime);
-      depth.gain.linearRampToValueAtTime(value, currentTime + FADE_IN);
+    const held = /* @__PURE__ */ new WeakMap();
+    audio.onConnect((node, dest) => {
+      if (arriving.delete(node) && dest instanceof GainNode) {
+        held.set(dest, dest.gain.value);
+        dest.gain.value = 0;
+      } else if (held.has(node) && node instanceof GainNode && dest instanceof AudioParam) {
+        const { currentTime } = node.context;
+        node.gain.setValueAtTime(0, currentTime);
+        node.gain.linearRampToValueAtTime(held.get(node), currentTime + FADE_IN);
+        held.delete(node);
+      }
     });
     const createSource = (context, offset, onConnect, onRelease) => {
       const node = new ConstantSourceNode(context, { offset });
@@ -1672,9 +1676,9 @@
     const isTail = (node, orbit) => node === orbit.reverbNode || node === orbit.delayNode?.delayGain;
     const inputs = /* @__PURE__ */ new WeakMap();
     const inputOf = (node) => node && inputs.get(node);
-    const paramFns = [];
+    const connectFns = [];
     const connect = function(dest, ...rest) {
-      if (dest instanceof AudioParam) paramFns.forEach((fn) => fn(this));
+      connectFns.forEach((fn) => fn(this, dest));
       const node = dest;
       const orbit = orbitWith(node);
       if (orbit && !gates.has(node)) refreshGates();
@@ -1727,7 +1731,7 @@
       gates,
       nativeConnect,
       inputOf,
-      onParam: (fn) => paramFns.push(fn),
+      onConnect: (fn) => connectFns.push(fn),
       tag,
       trackOf,
       uses,

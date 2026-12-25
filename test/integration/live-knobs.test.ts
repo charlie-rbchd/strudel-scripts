@@ -125,18 +125,34 @@ const sharpest = async (strudel: Strudel, move: boolean) =>
       const g = globalThis as any
       const { nodes, audioContext } = g.getSuperdoughAudioController()
       const { scheduler } = g.strudelMirror.repl
-      const recorder: ScriptProcessorNode = audioContext.createScriptProcessor(1024, 1, 1)
-      let [last, before, sharpest] = [0, 0, 0]
-      recorder.onaudioprocess = ({ inputBuffer }) => {
-        for (const x of inputBuffer.getChannelData(0)) {
-          sharpest = Math.max(sharpest, Math.abs(x - 2 * last + before))
-          ;[before, last] = [last, x]
+      // on the audio thread, since the main thread can miss samples
+      const code = `registerProcessor('sharpest', class extends AudioWorkletProcessor {
+        constructor() {
+          super()
+          this.last = this.before = this.most = 0
+          this.port.onmessage = () => { this.port.postMessage(this.most); this.most = 0 }
         }
-      }
-      nodes[orbit].output.connect(recorder)
-      recorder.connect(audioContext.destination)
+        process([[samples = []]]) {
+          for (const x of samples) {
+            this.most = Math.max(this.most, Math.abs(x - 2 * this.last + this.before))
+            this.before = this.last
+            this.last = x
+          }
+          return true
+        }
+      })`
+      if (!g.sharpestLoaded)
+        await audioContext.audioWorklet.addModule('data:text/javascript,' + encodeURIComponent(code))
+      g.sharpestLoaded = true
+      const meter = new AudioWorkletNode(audioContext, 'sharpest')
+      const read = () =>
+        new Promise<number>((resolve) => {
+          meter.port.onmessage = ({ data }) => resolve(data)
+          meter.port.postMessage('')
+        })
+      nodes[orbit].output.connect(meter)
       await new Promise((resolve) => setTimeout(resolve, 100))
-      sharpest = 0
+      await read()
       const { checkpoint, latency, cps } = scheduler
       const now = () => (audioContext.currentTime - checkpoint.seconds - latency) * cps + checkpoint.cycles
       for (let i = 0, cycle = Math.ceil(now() + 0.2); i < 4; i++, cycle++) {
@@ -144,8 +160,8 @@ const sharpest = async (strudel: Strudel, move: boolean) =>
         if (move) g.mixer.set('k', i % 2 ? 0.9 : 0.2) // the note is already planned
       }
       await new Promise((resolve) => setTimeout(resolve, 300))
-      recorder.disconnect()
-      return sharpest
+      nodes[orbit].output.disconnect(meter)
+      return read()
     },
     [await strudel.orbitOf('a'), move] as const,
   )

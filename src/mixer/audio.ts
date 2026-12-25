@@ -127,12 +127,12 @@ export function createAudio({
   const inputs = new WeakMap<AudioNode, AudioNode>()
   const inputOf = (node?: AudioNode) => node && inputs.get(node)
 
-  // before a node is connected to a parameter
-  const paramFns: ((node: AudioNode) => void)[] = []
+  // before a node is connected to another node or to a parameter
+  const connectFns: ((node: AudioNode, dest: AudioNode | AudioParam) => void)[] = []
 
   // reroute note -> orbit node connections through our own gain
   const connect: Connect = function (dest, ...rest) {
-    if (dest instanceof AudioParam) paramFns.forEach((fn) => fn(this))
+    connectFns.forEach((fn) => fn(this, dest))
     const node = dest as AudioNode // an AudioParam is never the input of an orbit
     const orbit = orbitWith(node)
     if (orbit && !gates.has(node)) refreshGates() // a new orbit: gate it before its first note gets in
@@ -196,7 +196,7 @@ export function createAudio({
     gates,
     nativeConnect,
     inputOf,
-    onParam: (fn: (node: AudioNode) => void) => paramFns.push(fn),
+    onConnect: (fn: (typeof connectFns)[number]) => connectFns.push(fn),
     tag,
     trackOf,
     uses,

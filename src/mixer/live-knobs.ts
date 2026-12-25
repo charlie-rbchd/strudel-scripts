@@ -99,15 +99,20 @@ export function createLiveKnobs({
   }
 
   // Superdough connects a modulator a few milliseconds after the note has started. If the knob moved since
-  // the note was planned, that would be a step, and heard as a click. So fade in what it adds.
-  const arriving = new WeakSet<AudioNode>() // what our sources go into, until superdough connects it
-  audio.onParam((depth) => {
-    const shifted = audio.inputOf(depth)
-    if (!shifted || !arriving.delete(shifted) || !(depth instanceof GainNode)) return
-    const { currentTime } = depth.context
-    const { value } = depth.gain
-    depth.gain.setValueAtTime(0, currentTime)
-    depth.gain.linearRampToValueAtTime(value, currentTime + FADE_IN)
+  // the note was planned, that would be a step, and heard as a click. So fade in what it adds. Its depth is
+  // held at 0 from when the note is planned, because at the connection itself a sample can still get through.
+  const arriving = new WeakSet<AudioNode>() // what our sources go into, until superdough adds the depth
+  const held = new WeakMap<AudioNode, number>() // depths that are still at 0, and what they were
+  audio.onConnect((node, dest) => {
+    if (arriving.delete(node) && dest instanceof GainNode) {
+      held.set(dest, dest.gain.value)
+      dest.gain.value = 0
+    } else if (held.has(node) && node instanceof GainNode && dest instanceof AudioParam) {
+      const { currentTime } = node.context
+      node.gain.setValueAtTime(0, currentTime)
+      node.gain.linearRampToValueAtTime(held.get(node)!, currentTime + FADE_IN)
+      held.delete(node)
+    }
   })
 
   // a source that lets go of a note when the note does: superdough only disconnects its own end
