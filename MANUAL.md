@@ -34,14 +34,16 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 | --- | --- | --- |
 | `bass:` | `bass` |  |
 | `$bass:` | `$bass` | A different track from `bass` |
-| `$:` | `$0`, `$1`, ... | Anonymous blocks, numbered in order |
+| `$:` | `$0`, `$1`, ... | Unnamed blocks. The number stays with the block. |
 | `_bass:` or `bass_:` | `bass` | Starts muted |
 | `S$bass:` | `$bass` | Starts soloed |
 
-- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers. Give tracks a name to keep their mutes and scenes: adding a `$:` block above others shifts the numbers of theirs.
+- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
+- **Unnamed tracks** keep their key, and with it their mutes, solos and scenes, when you add, remove or move blocks around them. So the first track can be `$2`. The mixer recognizes a block by its code, whatever its comments and spacing. When you edit a block, it is recognized by its place between the others. If you edit several next to each other and also add or remove one there, they can get mixed up. A name avoids that.
+- **Renamed tracks** take their mutes, solos and scenes along when only the name changed, also from `$:` to a name and back. Knobs come along when their names changed with it, such as `bass.cutoff` to `lead.cutoff`. If the rest of the code changed too, if several blocks have the same code, or if something is already stored under the new name, nothing moves.
 - **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
 - **Errors.** When your code has an error, the previous code keeps playing, and its tracks and knob values stay as they were.
-- **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
+- **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back. For an unnamed track, that takes the same code.
 - **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. Numbers that your code uses itself are skipped: a track that already had one moves to another from its next note. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 13.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
 - **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
@@ -146,7 +148,7 @@ Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillA
 - **Dial.** Drag up or down. Hold Shift for fine control. Double-click snaps to the saved value. A grey needle marks the saved value, and an amber ring with `was X` marks a difference from it.
 - **Curves.** `'lin'` or `'log'`. Position-based steps (keyboard and drag) follow the curve.
 - **Selection.** Click a dial, use \[ \], or Alt+K then a digit. Numbers 1-9 are shown on the dials in display order.
-- **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default. Code with an error removes nothing.
+- **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default, unless it was [renamed with its track](#2-tracks). Code with an error removes nothing.
 - **Revert and scenes** include knob values. Dragging a knob during a queued revert wins for that knob.
 
 #### Live knobs
@@ -266,8 +268,8 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
-| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden, live input on or off) |
+| Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` (also for the code) and `.scheduler` |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-tracks']` (a short stand-in for the code of each track, to recognize it by) and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden, live input on or off) |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -293,6 +295,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createFills` | Fill methods, the slot grid, one-shots |
 | `createAudio` | Orbits and the gates |
 | `createLiveInput` | The `liveinput` sound |
+| `createTrackKeys` | Recognizes tracks by their code, so that they keep what is stored for them. `source.ts` finds the blocks in the code. |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
@@ -326,7 +329,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **Audio sounds broken otherwise** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `speed` (normally 1), `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
 - **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
 - **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
-- **Stored scenes of a renamed track** are ignored until you store them again.
+- **A renamed track lost its scenes:** its code changed at the same time. Go back to the old name and code, evaluate, then change only the name and evaluate again. See [tracks](#2-tracks) for when a track is recognized.
 
 ## Vim clipboard
 

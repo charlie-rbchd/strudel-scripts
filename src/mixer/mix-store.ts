@@ -24,6 +24,43 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[name]
   }
 
+  // --- a track that goes by another key, in everything that is stored
+
+  interface Stored {
+    muted: Set<string> | string[]
+    soloed: Set<string> | string[]
+    params: Record<string, number> | null
+  }
+  const everything = (): Stored[] => {
+    const undo = M.sceneUndo?.bank === M.bankId ? Object.values(M.sceneUndo.scenes) : []
+    return [M.live, M.saved, M.prev, M.staged, ...Object.values(M.scenes), ...undo].filter((s) => s !== null)
+  }
+  const has = (keys: Set<string> | string[], k: string) => [...keys].includes(k)
+  const paramsOf = (s: Stored, key: string) => Object.keys(s.params ?? {}).filter((n) => n.startsWith(key + '.'))
+
+  const mentions = (key: string) => everything().some((s) => has(s.muted, key) || has(s.soloed, key))
+  const copyTrack = (from: string, to: string, knobs: boolean) =>
+    everything().forEach((s) => {
+      for (const keys of [s.muted, s.soloed]) {
+        if (!has(keys, from)) continue
+        if (Array.isArray(keys)) keys.push(to)
+        else keys.add(to)
+      }
+      if (knobs) paramsOf(s, from).forEach((n) => (s.params![to + n.slice(from.length)] ??= s.params![n]))
+    })
+  const dropTrack = (key: string, knobs: boolean) =>
+    everything().forEach((s) => {
+      for (const keys of [s.muted, s.soloed]) {
+        if (!Array.isArray(keys)) keys.delete(key)
+        else if (keys.includes(key)) keys.splice(keys.indexOf(key), 1)
+      }
+      // not the knobs that another track still uses
+      if (knobs)
+        paramsOf(s, key)
+          .filter((n) => !M.knobs[n])
+          .forEach((n) => delete s.params![n])
+    })
+
   // --- the queue
 
   const queue = (change: (s: Staged) => void) => {
@@ -94,6 +131,9 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     declare,
     setParam,
     dropParam,
+    mentions,
+    copyTrack,
+    dropTrack,
     queue,
     queueRevert,
     queueRestore,

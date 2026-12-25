@@ -60,17 +60,6 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 
 **The hard part is latency.** Detecting a low voice takes at least two periods, about 25 ms at 80 Hz, on top of the latency of the input and output. An effect also starts again with every note, so it either has to keep listening between notes or run on the live input itself. Prototype this before designing the controls.
 
-## Bugs
-
-### Unnamed and renamed tracks lose their place
-
-Mutes, solos and scenes belong to a track's name. Unnamed `$:` tracks are numbered in order, so adding one above the others shifts what is stored onto the wrong tracks. A renamed track loses its place in scenes.
-
-- Recognize a track by its code when its number or name changes, and carry over its mutes, solos, scenes and the knobs in its group.
-- Only when there is no doubt: one track went, and one with the same code came. Otherwise do what happens now.
-
-**To decide:** how much of the code may change along with the name, and whether to say in the overlay that something was carried over. Guessing wrong is worse than not guessing.
-
 ## To propose to Strudel
 
 Small changes to Strudel itself. The mixer works around most of these, mainly for [live knobs](MANUAL.md#live-knobs), and the workarounds in `src/mixer/strudel.ts` could go once Strudel has them.

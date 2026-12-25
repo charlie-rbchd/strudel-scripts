@@ -112,6 +112,29 @@
     const dropParam = (name) => {
       for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[name];
     };
+    const everything = () => {
+      const undo = M.sceneUndo?.bank === M.bankId ? Object.values(M.sceneUndo.scenes) : [];
+      return [M.live, M.saved, M.prev, M.staged, ...Object.values(M.scenes), ...undo].filter((s) => s !== null);
+    };
+    const has2 = (keys, k) => [...keys].includes(k);
+    const paramsOf = (s, key) => Object.keys(s.params ?? {}).filter((n) => n.startsWith(key + "."));
+    const mentions = (key) => everything().some((s) => has2(s.muted, key) || has2(s.soloed, key));
+    const copyTrack = (from, to, knobs) => everything().forEach((s) => {
+      for (const keys of [s.muted, s.soloed]) {
+        if (!has2(keys, from)) continue;
+        if (Array.isArray(keys)) keys.push(to);
+        else keys.add(to);
+      }
+      if (knobs) paramsOf(s, from).forEach((n) => s.params[to + n.slice(from.length)] ??= s.params[n]);
+    });
+    const dropTrack = (key, knobs) => everything().forEach((s) => {
+      for (const keys of [s.muted, s.soloed]) {
+        if (!Array.isArray(keys)) keys.delete(key);
+        else if (keys.includes(key)) keys.splice(keys.indexOf(key), 1);
+      }
+      if (knobs)
+        paramsOf(s, key).filter((n) => !M.knobs[n]).forEach((n) => delete s.params[n]);
+    });
     const queue = (change) => {
       M.staged ??= { ...clone(M.live), params: null, restore: false, scene: null, at: null };
       if (M.mode === "prepared") M.staged.at = null;
@@ -169,6 +192,9 @@
       declare,
       setParam,
       dropParam,
+      mentions,
+      copyTrack,
+      dropTrack,
       queue,
       queueRevert,
       queueRestore,
@@ -345,6 +371,15 @@
   }
   var ACTIVE_PATTERN = "activePattern";
   var activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN);
+  var openPatternId = () => {
+    try {
+      const open = JSON.parse(sessionStorage.getItem("viewingPatternData") || "null");
+      return open?.id || activePatternId();
+    } catch (e) {
+      return activePatternId();
+    }
+  };
+  var code = () => repl()?.state?.code ?? "";
   var USER_PATTERNS = "strudel-settingsuserPatterns";
   var userPatternIds = () => {
     try {
@@ -516,7 +551,7 @@
     let chordForce = null;
     const listeners = [];
     const notify = () => listeners.forEach((fn) => fn());
-    const hold = (code, keys, force) => {
+    const hold = (code2, keys, force) => {
       const s = M.live;
       const mine = [];
       keys.forEach((k) => {
@@ -526,12 +561,12 @@
         M.hold[k] = dir;
         mine.push(k);
       });
-      if (mine.length) holds.set(code, mine);
+      if (mine.length) holds.set(code2, mine);
       notify();
     };
-    const release = (code) => {
-      holds.get(code)?.forEach((k) => delete M.hold[k]);
-      holds.delete(code);
+    const release = (code2) => {
+      holds.get(code2)?.forEach((k) => delete M.hold[k]);
+      holds.delete(code2);
       if (!holds.size) chordForce = null;
       notify();
     };
@@ -702,6 +737,7 @@
         persist();
       }
     });
+    return { persist };
   }
 
   // src/mixer/knobs.ts
@@ -836,7 +872,7 @@
   function createAskAgain({ M, quantize }) {
     let playing;
     const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
-    const nameOf = ({ value, whole }) => {
+    const nameOf2 = ({ value, whole }) => {
       const { orbit, s, bank } = value;
       return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
     };
@@ -844,7 +880,7 @@
     const byName = (haps) => {
       const names = /* @__PURE__ */ new Map();
       haps.filter(starts).forEach((h) => {
-        const name = nameOf(h);
+        const name = nameOf2(h);
         names.set(name, [...names.get(name) ?? [], h.value]);
       });
       return names;
@@ -875,7 +911,7 @@
       };
       return (h, control) => {
         if (!starts(h)) return;
-        const name = nameOf(h);
+        const name = nameOf2(h);
         const same2 = now.get(name);
         const i = same2.indexOf(h.value);
         const pick = (notes) => {
@@ -1998,6 +2034,242 @@
     });
   }
 
+  // src/mixer/source.ts
+  var WORD = /[\p{ID_Start}$_][\p{ID_Continue}$]*/uy;
+  var NUMBER = /\d[\w.]*/y;
+  var STRING = /'(?:\\[^]|[^\\'])*'|"(?:\\[^]|[^\\"])*"/y;
+  var SKIP = /\s+|\/\/.*|\/\*[^]*?\*\//y;
+  var REGEX = /\/(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\n[])+\/[a-z]*/y;
+  function templateEnd(source, from) {
+    let depth = 0;
+    for (let i = from + 1; i < source.length; i++) {
+      const c = source[i];
+      if (c === "\\") i++;
+      else if (depth === 0) {
+        if (c === "`") return i + 1;
+        if (c === "$" && source[i + 1] === "{") {
+          depth = 1;
+          i++;
+        }
+      } else if (c === "`") i = templateEnd(source, i) - 1;
+      else if (c === "{") depth++;
+      else if (c === "}") depth--;
+    }
+    return source.length;
+  }
+  var isWord = (text) => !!text && /^[\p{ID_Start}$_]/u.test(text);
+  var endsExpression = (text) => !!text && /[\p{ID_Continue}$)\]}'"`/]$/u.test(text);
+  function tokenize(source) {
+    const tokens = [];
+    let newline = true;
+    let i = 0;
+    const read = (pattern) => {
+      pattern.lastIndex = i;
+      return pattern.exec(source)?.[0];
+    };
+    while (i < source.length) {
+      const skipped = read(SKIP);
+      if (skipped) {
+        newline ||= skipped.includes("\n");
+        i += skipped.length;
+        continue;
+      }
+      const text = read(WORD) ?? read(NUMBER) ?? read(STRING) ?? (source[i] === "`" ? source.slice(i, templateEnd(source, i)) : void 0) ?? (endsExpression(tokens.at(-1)?.text) ? void 0 : read(REGEX)) ?? // or else it divides
+      source[i];
+      tokens.push({ text, newline });
+      newline = false;
+      i += text.length;
+    }
+    return tokens;
+  }
+  function hash(text) {
+    let [a, b] = [2166136261, 16777619];
+    for (let i = 0; i < text.length; i++) {
+      a = Math.imul(a ^ text.charCodeAt(i), 16777619);
+      b = Math.imul(b ^ text.charCodeAt(i), 2246822507) ^ b >>> 13;
+    }
+    return (a >>> 0).toString(36) + (b >>> 0).toString(36);
+  }
+  function blocksOf(source, nameOf2) {
+    const tokens = tokenize(source);
+    const blocks = [];
+    let open = null;
+    let depth = 0;
+    tokens.forEach(({ text, newline }, i) => {
+      const before = tokens[i - 1]?.text;
+      if (depth === 0) {
+        const starts = !before || before === ";" || newline && isWord(text) && endsExpression(before);
+        if (starts || text === ";") open = null;
+        if (starts && isWord(text) && tokens[i + 1]?.text === ":")
+          return void blocks.push({ id: text, tokens: open = [] });
+      }
+      if ("([{".includes(text)) depth++;
+      if (")]}".includes(text)) depth--;
+      open?.push(text);
+    });
+    return blocks.map(({ id, tokens: [, ...code2] }) => {
+      const own = nameOf2(id) + ".";
+      const body = code2.map((t) => /^['"`]/.test(t) && t.startsWith(own, 1) ? t[0] + "." + t.slice(own.length + 1) : t);
+      return { id, code: hash(code2.join(" ")), body: hash(body.join(" ")) };
+    });
+  }
+
+  // src/mixer/track-keys.ts
+  var parseId = (id) => {
+    if (typeof id !== "string") return { name: id, mark: null };
+    if (id.startsWith("_")) return { name: id.slice(1), mark: "mute" };
+    if (id.endsWith("_")) return { name: id.slice(0, -1), mark: "mute" };
+    if (id.startsWith("S$")) return { name: id.slice(1), mark: "solo" };
+    return { name: id, mark: null };
+  };
+  var nameOf = (id) => String(parseId(id).name);
+  var isUnnamed = (name) => name === void 0 || name === "" || name === "$";
+  var isNumbered = (key) => /^\$\d+$/.test(key);
+  var freeKey = (taken) => {
+    let n = 0;
+    while (taken.has("$" + n)) n++;
+    taken.add("$" + n);
+    return "$" + n;
+  };
+  function inOrder(as, bs, same2) {
+    const best = Array.from({ length: as.length + 1 }, () => Array(bs.length + 1).fill(0));
+    for (let a = as.length - 1; a >= 0; a--)
+      for (let b = bs.length - 1; b >= 0; b--)
+        best[a][b] = same2(as[a], bs[b]) ? best[a + 1][b + 1] + 1 : Math.max(best[a + 1][b], best[a][b + 1]);
+    const pairs = [];
+    for (let a = 0, b = 0; a < as.length && b < bs.length; ) {
+      if (same2(as[a], bs[b])) pairs.push([a++, b++]);
+      else if (best[a + 1][b] >= best[a][b + 1]) a++;
+      else b++;
+    }
+    return pairs;
+  }
+  function matchTracks(known, blocks) {
+    const before = known.filter((k) => !k.gone);
+    const keys = blocks.map(({ id }) => isUnnamed(nameOf(id)) ? void 0 : nameOf(id));
+    const named = keys.map((key) => key !== void 0);
+    const left = new Set(known.filter((k) => !keys.includes(k.key)));
+    const take = (i, k) => {
+      keys[i] = k.key;
+      left.delete(k);
+    };
+    const pairs = inOrder(
+      before,
+      blocks,
+      (k, b) => isUnnamed(nameOf(b.id)) ? isNumbered(k.key) && k.code === b.code : k.key === nameOf(b.id)
+    );
+    pairs.forEach(([k, b]) => named[b] || take(b, before[k]));
+    blocks.forEach((b, i) => {
+      const same2 = keys[i] === void 0 && [...left].find((k) => isNumbered(k.key) && k.code === b.code);
+      if (same2) take(i, same2);
+    });
+    const moves = [];
+    const isNew = (i) => keys[i] === void 0 || named[i] && !known.some((k) => k.key === keys[i]);
+    const alike = (k, b) => k.code === b.code || k.body === b.body;
+    const came = blocks.map((_, i) => i).filter(isNew);
+    came.forEach((i) => {
+      const from = [...left].filter((k) => alike(k, blocks[i]));
+      if (from.length !== 1 || came.filter((j) => alike(from[0], blocks[j])).length !== 1) return;
+      moves.push({ from: from[0].key, i, knobs: from[0].code !== blocks[i].code });
+    });
+    moves.forEach(({ from }) => left.forEach((k) => k.key === from && left.delete(k)));
+    const moved = new Set(moves.map(({ i }) => i));
+    blocks.forEach((_, i) => {
+      if (keys[i] !== void 0 || moved.has(i)) return;
+      const after = pairs.filter(([, b]) => b < i).at(-1)?.[0] ?? -1;
+      const until = pairs.find(([, b]) => b > i)?.[0] ?? before.length;
+      const at = before.findIndex((k, j) => j > after && j < until && isNumbered(k.key) && left.has(k));
+      if (at < 0) return;
+      take(i, before[at]);
+      pairs.push([at, i]);
+      pairs.sort((x, y) => x[1] - y[1]);
+    });
+    const taken = /* @__PURE__ */ new Set([...known.map((k) => k.key), ...keys.filter((k) => k !== void 0)]);
+    const found = blocks.map((b, i) => ({ ...b, key: keys[i] ?? freeKey(taken) }));
+    return { found, moves: moves.map(({ i, ...move }) => ({ ...move, to: found[i].key })) };
+  }
+  function createTrackKeys({
+    M,
+    store,
+    evaluation,
+    persistScenes
+  }) {
+    const STORAGE_KEY = "mixer-tracks";
+    const read = () => {
+      try {
+        return JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}") || {};
+      } catch (e) {
+        return {};
+      }
+    };
+    const write = (known2) => {
+      const all = { ...read(), [M.bankId ?? "default"]: known2 };
+      const patterns = userPatternIds();
+      const exists = (id) => id === "default" || id === M.bankId || !patterns.length || patterns.includes(id);
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(Object.fromEntries(Object.entries(all).filter(([id]) => exists(id))))
+        );
+      } catch (e) {
+        console.warn("mixer: could not save the tracks", e);
+      }
+    };
+    let known = [];
+    let found = [];
+    let used = /* @__PURE__ */ new Set();
+    let taken = /* @__PURE__ */ new Set();
+    let moves = [];
+    const undo = () => {
+      moves.forEach(({ to, knobs }) => {
+        store.dropTrack(to, knobs);
+        delete M.marks[to];
+      });
+      moves = [];
+    };
+    evaluation.onStart(() => {
+      undo();
+      const id = openPatternId() || "default";
+      known = read()[id] ?? [];
+      const result = matchTracks(known, blocksOf(code(), nameOf));
+      found = result.found;
+      used = /* @__PURE__ */ new Set();
+      taken = new Set([...known, ...found].map((k) => k.key));
+      if (id !== M.bankId) return;
+      moves = result.moves.filter(({ to }) => !store.mentions(to));
+      moves.forEach(({ from, to, knobs }) => {
+        store.copyTrack(from, to, knobs);
+        if (M.marks[from] !== void 0) M.marks[to] = M.marks[from];
+      });
+    });
+    evaluation.onFailed(undo);
+    evaluation.onSettled(() => {
+      if (!M.tracks.length) return undo();
+      moves.forEach(({ from, knobs }) => {
+        store.dropTrack(from, knobs);
+        delete M.marks[from];
+      });
+      if (moves.length) persistScenes();
+      moves = [];
+      const now = [...used].map(({ key, code: code2, body }) => ({ key, code: code2, body }));
+      const gone = known.filter((k) => !M.tracks.includes(k.key));
+      gone.forEach(({ key }) => {
+        if (isNumbered(key) && !store.mentions(key)) delete M.marks[key];
+      });
+      write([...now, ...gone.filter((k) => store.mentions(k.key)).map((k) => ({ ...k, gone: true }))]);
+    });
+    return {
+      // the key of a track that is being registered
+      keyFor(id) {
+        const { name, mark } = parseId(id);
+        const unnamed = isUnnamed(name);
+        const block = found.find((b) => b.id === id && !used.has(b));
+        if (block) used.add(block);
+        return { key: block?.key ?? (unnamed ? freeKey(taken) : String(name)), mark, name: unnamed ? "$" : name };
+      }
+    };
+  }
+
   // src/mixer/tracks.ts
   function createTracks({
     M,
@@ -2007,13 +2279,12 @@
     audio,
     fills,
     evaluation,
-    quantize
+    quantize,
+    trackKeys
   }) {
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
-    let anon = 0;
     evaluation.onStart(() => {
-      anon = 0;
       M.tracks.length = 0;
     });
     let playing = [...M.tracks];
@@ -2038,13 +2309,6 @@
         return h.withValue(() => rest);
       });
     });
-    const parseId = (id) => {
-      if (typeof id !== "string") return { name: id, mark: null };
-      if (id.startsWith("_")) return { name: id.slice(1), mark: "mute" };
-      if (id.endsWith("_")) return { name: id.slice(0, -1), mark: "mute" };
-      if (id.startsWith("S$")) return { name: id.slice(1), mark: "solo" };
-      return { name: id, mark: null };
-    };
     const applyMark = (key, mark) => {
       if ((M.marks[key] ?? null) === mark) return;
       M.marks[key] = mark;
@@ -2054,14 +2318,12 @@
       });
     };
     const wrap = (register) => function(id) {
-      const { name, mark } = parseId(id);
-      const anonymous = name === void 0 || name === "" || name === "$";
-      const key = anonymous ? "$" + anon++ : String(name);
+      const { key, mark, name } = trackKeys.keyFor(id);
       audio.forget(key);
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
       applyMark(key, mark);
-      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? "$" : name);
+      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), name);
     };
     evaluation.hookP(wrap);
     return { mute };
@@ -2969,13 +3231,14 @@
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
     const session = createSession({ M, mixer, store, mutes, prefs, quantize });
-    createScenes({ M, mixer, mixes, store, evaluation });
+    const scenes = createScenes({ M, mixer, mixes, store, evaluation });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     createLiveInput({ rt, M, mixer, prefs, audio });
-    const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
+    const trackKeys = createTrackKeys({ M, store, evaluation, persistScenes: scenes.persist });
+    const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize, trackKeys });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });

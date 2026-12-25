@@ -131,6 +131,19 @@ export function hookScheduler(wrap: (pat: Pattern) => Pattern) {
 const ACTIVE_PATTERN = 'activePattern'
 export const activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN)
 
+// the same, but known before its code runs
+export const openPatternId = (): string | null => {
+  try {
+    const open: { id?: string } | null = JSON.parse(sessionStorage.getItem('viewingPatternData') || 'null')
+    return open?.id || activePatternId()
+  } catch (e) {
+    return activePatternId()
+  }
+}
+
+// the code of the evaluation that is running
+export const code = () => repl()?.state?.code ?? ''
+
 // the patterns saved in the repl. Empty when there are none, or when they can't be read.
 const USER_PATTERNS = 'strudel-settingsuserPatterns'
 export const userPatternIds = (): string[] => {
