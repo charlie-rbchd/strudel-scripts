@@ -213,7 +213,7 @@ test.describe('with permission for the microphone', () => {
     await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
     await strudel.mixer((m) => m.set('f', 3))
     await expect.poll(async () => (await tuners(strudel, 'a', 'formant'))[0]).toBeCloseTo(3, 1)
-    expect(await pitch(strudel)).toBeCloseTo(329.6, 0)
+    await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
   })
 
   test('passes the other knobs on while a note rings', async ({ strudel }) => {
