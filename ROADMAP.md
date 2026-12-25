@@ -50,7 +50,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 ## 4. Realtime pitch correction
 
-An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-correction-prototype): it corrects to a scale or to a melody, from subtle to robotic. It has only been measured on synthetic voices so far.
+An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-and-formants-prototype): it corrects to a scale or to a melody, from subtle to robotic, and moves the pitch and the formants by up to an octave. It has only been measured on synthetic voices so far.
 
 **What it showed:** the delay is not the problem it seemed. Finding the pitch takes 10 to 20 ms, but the sound itself doesn't have to wait for it, and is behind by less than one period of the voice.
 

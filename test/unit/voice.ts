@@ -54,3 +54,42 @@ export function pitchOf(x: Float32Array, from: number, to: number, guess: number
   }
   return 69 + 12 * Math.log2(RATE / lag / 440)
 }
+
+// How loud each harmonic of a note is: [height in semitones, dB]
+type Envelope = [number, number][]
+export function envelope(x: Float32Array, note: number): Envelope {
+  const hz = 440 * 2 ** ((note - 69) / 12)
+  const [from, length] = [0.4 * RATE, 0.4 * RATE]
+  return Array.from({ length: Math.floor(6500 / hz) }, (_, k) => {
+    let [re, im] = [0, 0]
+    for (let i = 0; i < length; i++) {
+      const v = x[from + i] * (1 - Math.cos((2 * Math.PI * i) / length))
+      re += v * Math.cos((2 * Math.PI * hz * (k + 1) * i) / RATE)
+      im += v * Math.sin((2 * Math.PI * hz * (k + 1) * i) / RATE)
+    }
+    return [note + 12 * Math.log2(k + 1), 20 * Math.log10(Math.hypot(re, im) / length)]
+  })
+}
+
+// By how many semitones the first envelope has to move to look most like the second, whatever their levels
+export function envelopeShift(a: Envelope, b: Envelope) {
+  const at = (envelope: Envelope, height: number) => {
+    const i = envelope.findIndex(([h]) => h >= height)
+    if (i < 1) return NaN
+    const [[h0, v0], [h1, v1]] = [envelope[i - 1], envelope[i]]
+    return v0 + ((v1 - v0) * (height - h0)) / (h1 - h0)
+  }
+  let [best, least] = [0, Infinity]
+  for (let shift = -16; shift <= 16; shift += 0.25) {
+    const apart: number[] = []
+    for (let h = 59; h < 105; h += 0.5) {
+      const d = at(b, h) - at(a, h - shift)
+      if (!isNaN(d)) apart.push(d)
+    }
+    if (apart.length < 40) continue
+    const mean = apart.reduce((s, d) => s + d, 0) / apart.length
+    const spread = apart.reduce((s, d) => s + (d - mean) ** 2, 0) / apart.length
+    if (spread < least) [best, least] = [shift, spread]
+  }
+  return best
+}

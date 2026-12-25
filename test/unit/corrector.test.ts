@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import { createCorrector, type Settings } from '../../src/pitch/corrector'
-import { pitchOf, RATE, voice } from './voice'
+import { envelope, envelopeShift, pitchOf, RATE, voice } from './voice'
 
 const BLOCK = 128
 type Corrector = ReturnType<typeof createCorrector>
 const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: number, c: Corrector) => void) => {
-  const all = { amount: 1, speed: 0, scale: 0b111111111111, target: -1, ...settings }
+  const all = { amount: 1, speed: 0, scale: 0b111111111111, target: -1, transpose: 0, formant: 0, ...settings }
   const corrector = createCorrector(RATE)
   const output = new Float32Array(input.length)
   for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
@@ -53,24 +53,45 @@ describe('the corrector', () => {
     expect(Math.abs(cents(corrected, 56))).toBeLessThan(1)
   })
 
-  it('keeps the vowel when it shifts far', () => {
-    // how much of a sound is around a frequency
-    const around = (x: Float32Array, hz: number) => {
-      let sum = 0
-      for (let f = hz - 150; f <= hz + 150; f += 10) {
-        let [re, im] = [0, 0]
-        for (let i = 0.4 * RATE; i < 0.7 * RATE; i++) {
-          re += x[i] * Math.cos((2 * Math.PI * f * i) / RATE)
-          im += x[i] * Math.sin((2 * Math.PI * f * i) / RATE)
-        }
-        sum += re * re + im * im
-      }
-      return sum
+  it.each([-7, -4, 4, 7])('keeps the vowel when it moves by %d semitones', (transpose) => {
+    const sung = voice(0.9, () => 50)
+    const moved = correct(sung, { transpose })
+    expect(Math.abs(envelopeShift(envelope(sung, 50), envelope(moved, 50 + transpose)))).toBeLessThanOrEqual(0.5)
+  })
+
+  it.each([-12, -5, 5, 12])('transposes by %d semitones, also without correction', (transpose) => {
+    for (const amount of [0, 1]) {
+      const sung = voice(0.9, () => 50.3)
+      const moved = correct(sung, { amount, transpose })
+      expect(Math.abs(cents(moved, (amount ? 50 : 50.3) + transpose))).toBeLessThan(1)
+      expect(Math.abs(level(moved) - level(sung))).toBeLessThan(3)
     }
-    const sung = voice(0.9, () => 48)
-    const corrected = correct(sung, { target: 53 })
-    const balance = (x: Float32Array) => 10 * Math.log10(around(x, 700) / around(x, 1800))
-    expect(Math.abs(balance(corrected) - balance(sung))).toBeLessThan(4)
+  })
+
+  it.each([-12, -7, -3, 4, 7, 12])('moves the formants by %d semitones, and not the pitch', (formant) => {
+    for (const note of [40.2, 50.3]) {
+      const sung = voice(0.9, () => note)
+      const moved = correct(sung, { amount: 0, formant })
+      expect(Math.abs(cents(moved, note))).toBeLessThan(1)
+      expect(Math.abs(level(moved) - level(sung))).toBeLessThan(3)
+      const found = envelopeShift(envelope(sung, note), envelope(moved, note))
+      expect(Math.abs(found - formant)).toBeLessThanOrEqual(0.5)
+    }
+  })
+
+  it('moves both at the same time, without a jump when they change', () => {
+    const sung = voice(1.2, () => 45)
+    const all = { amount: 0, speed: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
+    const corrector = createCorrector(RATE)
+    const output = new Float32Array(sung.length)
+    for (let i = 0; i + BLOCK <= sung.length; i += BLOCK) {
+      const t = i / RATE
+      all.transpose = all.formant = t < 0.2 ? 0 : 12 * Math.sin((t - 0.2) * 40)
+      corrector.process(sung.subarray(i, i + BLOCK), output.subarray(i, i + BLOCK), all)
+    }
+    const steepest = (x: Float32Array) => x.reduce((most, v, i) => Math.max(most, Math.abs(v - (x[i - 1] ?? 0))), 0)
+    // an octave up, everything is twice as steep
+    expect(steepest(output)).toBeLessThan(steepest(correct(sung, { amount: 0, transpose: 12, formant: 12 })) * 1.5)
   })
 
   it('finds the pitch soon, and in the right octave', () => {

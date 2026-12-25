@@ -1289,7 +1289,9 @@
     delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay },
     // of the live input, which all orbits share
     autotune: { scale: between(0, 1), param: () => liveTuner("amount") },
-    tunespeed: { scale: between(0, 10), param: () => liveTuner("speed"), ready: has("autotune") }
+    tunespeed: { scale: between(0, 10), param: () => liveTuner("speed"), ready: has("autotune") },
+    tunetranspose: { scale: between(-12, 12), param: () => liveTuner("transpose") },
+    formant: { scale: between(-12, 12), param: () => liveTuner("formant") }
   };
 
   // src/mixer/live-knobs.ts
@@ -1896,10 +1898,12 @@
     let time = 0;
     let period = rate / 200;
     let shift = 0;
+    let transposed = 0;
+    let ratio2 = 1;
     let quiet = 0;
     let mark = 0;
     let next = 0;
-    const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, period: 1, gain: 0, on: false }));
+    const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }));
     function process(input, output, settings) {
       for (let i = 0; i < output.length; i++) {
         const x = input ? input[i] : 0;
@@ -1975,17 +1979,37 @@
       }
       return closest || pitch2;
     }
+    function follow(atOnce) {
+      let [re, im, energy] = [0, 0, 1e-9];
+      const start = time - Math.round(period);
+      for (let i = start; i < time; i++) {
+        const e = recent[i & MASK] ** 2;
+        re += e * Math.cos(2 * Math.PI * (i - start) / period);
+        im += e * Math.sin(2 * Math.PI * (i - start) / period);
+        energy += e;
+      }
+      const clear = Math.hypot(re, im) / energy;
+      if (clear < 0.05) return;
+      const off = start + Math.atan2(im, re) / (2 * Math.PI) * period - mark;
+      mark += (off - Math.round(off / period) * period) * (atOnce ? 1 : 0.1 * clear);
+    }
     function look(settings) {
+      const smooth = 1 - Math.exp(-HOP / rate / 0.01);
+      ratio2 += (2 ** (settings.formant / 12) - ratio2) * smooth;
       const found = findPeriod();
       if (!found) {
         if (++quiet > 2) {
           pitch = goal = 0;
           shift *= 0.7;
+          transposed *= 0.7;
         }
         return;
       }
+      const starts = !pitch;
       quiet = 0;
       period = found;
+      follow(starts);
+      transposed += (settings.transpose - transposed) * (starts ? 1 : smooth);
       pitch = 69 + 12 * Math.log2(rate / found / 440);
       goal = noteFor(pitch, settings);
       const wanted = (goal - pitch) * settings.amount;
@@ -2003,16 +2027,21 @@
     }
     function play() {
       const now = time - 1;
-      while (next <= now) {
-        const apart = period / 2 ** (shift / 12);
-        mark += Math.floor((next - 3 - mark) / period) * period;
+      while (next - period / ratio2 <= now) {
+        const half = period / ratio2;
+        if (now - (next - half) > half * 0.05 + 1) next = now + half;
+        const at = next - half;
+        const apart = period / 2 ** ((shift + transposed) / 12);
+        const latest = at - 3 - 2 * Math.max(0, period - half) + period;
+        mark += Math.floor((latest - mark) / period) * period;
         const grain = grains.find((g) => !g.on);
         if (grain) {
           grain.on = true;
-          grain.from = mark;
-          grain.at = next;
-          grain.period = period;
-          grain.gain = apart / period;
+          grain.from = mark - period;
+          grain.at = at;
+          grain.half = half;
+          grain.ratio = ratio2;
+          grain.gain = Math.sqrt(apart / half);
         }
         next += apart;
       }
@@ -2020,11 +2049,11 @@
       for (const grain of grains) {
         if (!grain.on) continue;
         const t = now - grain.at;
-        if (t >= 2 * grain.period) {
+        if (t >= 2 * grain.half) {
           grain.on = false;
           continue;
         }
-        sum2 += grain.gain * 0.5 * (1 - Math.cos(Math.PI * t / grain.period)) * read(grain.from + t);
+        sum2 += grain.gain * 0.5 * (1 - Math.cos(Math.PI * t / grain.half)) * read(grain.from + t * grain.ratio);
       }
       return sum2;
     }
@@ -2032,9 +2061,9 @@
   }
 
   // src/mixer/live-tuner.ts
-  var CONTROLS = ["autotune", "tunescale", "tunespeed"];
+  var CONTROLS = ["autotune", "tunescale", "tunespeed", "tunetranspose", "formant"];
   var ANY_NOTE = 4095;
-  var NAMES = { amount: 0, speed: 0, scale: ANY_NOTE, target: -1 };
+  var NAMES = { amount: 0, speed: 0, scale: ANY_NOTE, target: -1, transpose: 0, formant: 0 };
   var CODE = `
 const createCorrector = ${createCorrector.toString()}
 registerProcessor(NAME, class extends AudioWorkletProcessor {
@@ -2102,6 +2131,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       return scales.get(name) || ANY_NOTE;
     };
+    const octave = (v) => Math.min(12, Math.max(-12, Number(v ?? 0)));
     const targetOf = ({ note, freq }) => {
       if (typeof freq === "number") return 69 + 12 * Math.log2(freq / 440);
       const midi = typeof note === "string" ? globalThis.noteToMidi?.(note) : note;
@@ -2113,12 +2143,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       // where a note takes the input from, set to what the note asks for
       inputFor(v, time) {
         const { tuner } = L;
-        if (v.autotune === void 0 || !tuner) return L.gain;
+        if (!tuner || [v.autotune, v.tunetranspose, v.formant].every((c) => c === void 0)) return L.gain;
         const settings = {
-          amount: Math.min(1, Math.max(0, Number(v.autotune))),
+          amount: Math.min(1, Math.max(0, Number(v.autotune ?? 0))),
           speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
           scale: notesOf(v.tunescale),
-          target: targetOf(v)
+          target: targetOf(v),
+          transpose: octave(v.tunetranspose),
+          formant: octave(v.formant)
         };
         Object.entries(settings).forEach(([name, value]) => tuner.parameters.get(name).setValueAtTime(value, time));
         return tuner;

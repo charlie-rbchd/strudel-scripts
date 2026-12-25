@@ -2,10 +2,13 @@
 //
 // It finds the period of the voice, and plays it again as short grains of two periods each, a period apart in
 // the input. Closer together in the output they sound higher, further apart lower. What is inside a grain
-// doesn't change, so the vowels stay what they are.
+// doesn't change, so the vowels stay what they are. Playing the grains themselves faster or slower does the
+// opposite: it moves the vowels (the formants), as a smaller or larger throat would, and keeps the pitch.
 //
-// A grain is played while it is still coming in. It only has to start at the same point of a period as the one
-// before it, so the output is behind by less than one period: 5 ms on average for a low voice.
+// Each grain has one pulse of the voice in its middle. With parts of two, they would cancel some of the harmonics.
+//
+// A grain is played while it is still coming in, so the output is behind by less than one period: 5 ms on average
+// for a low voice. Played faster, a grain has to wait for its end: up to one more period, an octave up.
 //
 // This runs in an audio worklet, which gets it as text (see live-tuner.ts). So it can't use anything from outside
 // the function, and it isn't a class: Strudel can't read the fields of one. It allocates nothing once it runs.
@@ -15,6 +18,8 @@ export interface Settings {
   speed: number // seconds, time constant with which it moves to the note. 0 is at once.
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
+  transpose: number // semitones on top of the correction
+  formant: number // semitones by which the formants move. Up sounds smaller, down larger.
 }
 
 export function createCorrector(rate: number) {
@@ -34,12 +39,14 @@ export function createCorrector(rate: number) {
   let sum = 0
   let time = 0 // samples since the start
   let period = rate / 200
-  let shift = 0 // semitones that are applied now
+  let shift = 0 // semitones of correction that are applied now
+  let transposed = 0 // the same for the transposition
+  let ratio = 1 // how fast grains are played, which moves the formants
   let quiet = 0 // looks in a row without a pitch
 
-  let mark = 0 // where the last grain started in the input
-  let next = 0 // when the next one is due
-  const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, period: 1, gain: 0, on: false }))
+  let mark = 0 // where the pulse of the last grain is in the input
+  let next = 0 // when the pulse of the next one is due
+  const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }))
 
   function process(input: Float32Array | undefined, output: Float32Array, settings: Settings) {
     for (let i = 0; i < output.length; i++) {
@@ -136,18 +143,41 @@ export function createCorrector(rate: number) {
     return closest || pitch
   }
 
+  // Bring the mark to where the energy of the latest period is, which is at its pulse. A little at a time, since
+  // every move is heard as a change of pitch, and less so for a sound without clear pulses.
+  function follow(atOnce: boolean) {
+    let [re, im, energy] = [0, 0, 1e-9]
+    const start = time - Math.round(period)
+    for (let i = start; i < time; i++) {
+      const e = recent[i & MASK] ** 2
+      re += e * Math.cos((2 * Math.PI * (i - start)) / period)
+      im += e * Math.sin((2 * Math.PI * (i - start)) / period)
+      energy += e
+    }
+    const clear = Math.hypot(re, im) / energy
+    if (clear < 0.05) return
+    const off = start + (Math.atan2(im, re) / (2 * Math.PI)) * period - mark
+    mark += (off - Math.round(off / period) * period) * (atOnce ? 1 : 0.1 * clear)
+  }
+
   function look(settings: Settings) {
+    const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
+    ratio += (2 ** (settings.formant / 12) - ratio) * smooth
     const found = findPeriod()
     if (!found) {
       // consonants and breaths have no pitch: leave them as they are
       if (++quiet > 2) {
         pitch = goal = 0
         shift *= 0.7
+        transposed *= 0.7
       }
       return
     }
+    const starts = !pitch
     quiet = 0
     period = found
+    follow(starts)
+    transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
     pitch = 69 + 12 * Math.log2(rate / found / 440)
     goal = noteFor(pitch, settings)
     const wanted = (goal - pitch) * settings.amount
@@ -170,17 +200,25 @@ export function createCorrector(rate: number) {
 
   function play() {
     const now = time - 1 // the latest sample of the input
-    while (next <= now) {
-      const apart = period / 2 ** (shift / 12)
-      // the latest start that is a whole number of periods after the last one, with room to read between samples
-      mark += Math.floor((next - 3 - mark) / period) * period
+    // half a grain before its pulse
+    while (next - period / ratio <= now) {
+      const half = period / ratio
+      // too late when the grains just became longer, and starting halfway would click
+      if (now - (next - half) > half * 0.05 + 1) next = now + half
+      const at = next - half
+      const apart = period / 2 ** ((shift + transposed) / 12)
+      // The latest pulse that is a whole number of periods after the last one, and of which the grain is there in
+      // time, with room to read between samples. Faster ones would overtake the input if they didn't start earlier.
+      const latest = at - 3 - 2 * Math.max(0, period - half) + period
+      mark += Math.floor((latest - mark) / period) * period
       const grain = grains.find((g) => !g.on)
       if (grain) {
         grain.on = true
-        grain.from = mark
-        grain.at = next
-        grain.period = period
-        grain.gain = apart / period // more grains at a time would be louder
+        grain.from = mark - period
+        grain.at = at
+        grain.half = half
+        grain.ratio = ratio
+        grain.gain = Math.sqrt(apart / half) // more grains at a time would be louder
       }
       next += apart
     }
@@ -188,11 +226,11 @@ export function createCorrector(rate: number) {
     for (const grain of grains) {
       if (!grain.on) continue
       const t = now - grain.at
-      if (t >= 2 * grain.period) {
+      if (t >= 2 * grain.half) {
         grain.on = false
         continue
       }
-      sum += grain.gain * 0.5 * (1 - Math.cos((Math.PI * t) / grain.period)) * read(grain.from + t)
+      sum += grain.gain * 0.5 * (1 - Math.cos((Math.PI * t) / grain.half)) * read(grain.from + t * grain.ratio)
     }
     return sum
   }

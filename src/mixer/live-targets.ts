@@ -421,4 +421,6 @@ export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
   // of the live input, which all orbits share
   autotune: { scale: between(0, 1), param: () => liveTuner('amount') },
   tunespeed: { scale: between(0, 10), param: () => liveTuner('speed'), ready: has('autotune') },
+  tunetranspose: { scale: between(-12, 12), param: () => liveTuner('transpose') },
+  formant: { scale: between(-12, 12), param: () => liveTuner('formant') },
 }
