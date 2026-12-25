@@ -26,6 +26,9 @@ for (const [name, chain, from, to] of [
   ['ladder cutoff', ".lpf(knob('k', 3000, 60, 8000, 'log')).ftype('ladder')", 3000, 200],
   ['resonance', ".lpf(400).lpq(knob('k', 1, 0, 20))", 1, 18],
   ['high-pass', ".hpf(knob('k', 50, 20, 12000, 'log'))", 50, 12000],
+  ['a calculation', ".lpf(knob('k', 3000, 60, 8000, 'log').mul(.5))", 3000, 200],
+  ['a calculation with a pattern', ".lpf(knob('k', 3000, 60, 8000, 'log').mul(sine.range(.2, .6)))", 3000, 300],
+  ['a later change', ".gain(knob('k', 0.3, 0, 1)).mul(gain(.9))", 0.3, 0.8],
   ['postgain', ".postgain(knob('k', 1, 0, 1))", 1, 0.3],
   ['a linked knob', ".gain(.5)\nknob('k', 0, 0, 1)", 0, 1],
   ['velocity and gain', ".velocity(.5).gain(knob('k', 0.7, 0, 1))", 0.7, 1],
@@ -101,4 +104,16 @@ test('a knob that all() overrides leaves ringing notes alone', async ({ strudel 
   const before = await level(strudel)
   await set(strudel, 'k', 100)
   expect((await level(strudel)) / before).toBeCloseTo(1, 2)
+})
+
+test('the signals of single notes go when the notes do', async ({ strudel }) => {
+  const count = () => strudel.page.evaluate(() => (globalThis as any).__mixerKnobSources.size as number)
+  await strudel.evaluate(
+    `setcps(1)\na: s("sawtooth*8").lpf(knob('k', 800, 100, 5000).mul(2)).gain(knob('g', .3, 0, 1))`,
+  )
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(2000)
+  expect(await count()).toBeLessThan(8) // 16 notes have been played
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await expect.poll(count, { timeout: 8000 }).toBe(1) // that of the gain is shared
 })

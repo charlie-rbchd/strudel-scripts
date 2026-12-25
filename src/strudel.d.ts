@@ -70,7 +70,7 @@ declare class Pattern {
   constructor(query: (state: Strudel.QueryState) => Strudel.Hap[])
   query(state: Strudel.QueryState): Strudel.Hap[]
   p?: Strudel.Register
-  queryArc(begin: number, end: number, controls?: object): Strudel.Hap[]
+  queryArc(begin: number | Strudel.Time, end: number | Strudel.Time, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
   withHap(fn: (hap: Strudel.Hap) => Strudel.Hap): Pattern
   withHaps(fn: (haps: Strudel.Hap[], state: Strudel.QueryState) => Strudel.Hap[]): Pattern

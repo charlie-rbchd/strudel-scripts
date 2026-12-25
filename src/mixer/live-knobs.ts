@@ -5,14 +5,17 @@ import type { Quantize } from './quantize'
 import type { Evaluation } from './evaluation'
 import * as strudel from './strudel'
 import { isControls, type Controls } from './controls'
+import { createAskAgain, type Read } from './ask-again'
 import { NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
 
 // Live knobs: a note that is already ringing follows the knobs it was started with.
 //
 // Superdough's bmod adds a bus to a parameter of a note. Each knob gets a bus that carries its
 // value, and each note adds (bus - the value it started with), so the parameter equals the knob
-// from start to end. This only works when the knob's value reaches the control unchanged:
-// lpf(knob(...)) is live, lpf(knob(...).mul(2)) keeps changing at the next event.
+// from start to end.
+//
+// When the code does something else with the knob, such as lpf(knob(...).mul(2)), the value depends on
+// the note. Then the note gets a bus of its own, and the pattern is asked again when a knob moves.
 //
 // Some settings belong to the orbit instead, such as djf. Notes share those, so what they add would
 // pile up. There the parameter itself is moved, for as long as the last note took it from the knob.
@@ -21,16 +24,17 @@ const DRAG = 0.015 // seconds, time constant that smooths the steps of a drag
 const LAND = 0.005 // faster for a quantized change, which has to be there on the boundary
 const UNIT = 0.3 // bmod divides its depth by this
 
-type Read = (mix: Mix) => number
 export interface Source {
   read: Read
   scale: (v: number) => number
   node: ConstantSourceNode
   target: number // where its value is going
+  note?: { made: number; connected: boolean } // it is for a single note, and goes when the note does
 }
 interface From {
   key: string // of the knob
   read: Read
+  note?: boolean // the value is only that of one note
 }
 type Modulators = Record<string, object> & { __ids: Set<string> }
 
@@ -75,16 +79,18 @@ export function createLiveKnobs({
   }
 
   // a source that lets go of a note when the note does: superdough only disconnects its own end
-  const createSource = (context: BaseAudioContext, offset: number) => {
+  const createSource = (context: BaseAudioContext, offset: number, onConnect?: () => void, onRelease?: () => void) => {
     const node = new ConstantSourceNode(context, { offset })
     const connect = globalThis.__nativeConnect
     const disconnect = AudioNode.prototype.disconnect as (this: AudioNode, ...args: unknown[]) => void
     node.connect = ((dest: AudioNode) => {
       connect.call(node, dest)
+      onConnect?.()
       dest.disconnect = (...args: unknown[]) => {
         delete (dest as Partial<AudioNode>).disconnect
         disconnect.call(node, dest)
         disconnect.apply(dest, args)
+        onRelease?.()
       }
       return dest
     }) as AudioNode['connect']
@@ -92,15 +98,28 @@ export function createLiveKnobs({
     return node
   }
 
+  const drop = (bus: string) => {
+    sources.get(bus)?.node.stop()
+    sources.delete(bus)
+    Reflect.deleteProperty(strudel.audioController()?.buses ?? {}, bus)
+  }
+
   // the bus of a knob, for a control. Undefined without superdough's buses: then nothing is live.
-  const busFor = (name: string, scale: Source['scale'], { key, read }: From) => {
+  const busFor = (name: string, scale: Source['scale'], { key, read, note }: From) => {
     const ctrl = strudel.audioController()
     if (!ctrl?.buses) return
     const bus = 'knob:' + name + ':' + key
     let source = sources.get(bus)
     if (source?.node.context !== ctrl.audioContext) {
       const target = scale(read(M.live))
-      sources.set(bus, (source = { read, scale, target, node: createSource(ctrl.audioContext, target) }))
+      const one = note ? { made: ctrl.audioContext.currentTime, connected: false } : undefined
+      const node = createSource(
+        ctrl.audioContext,
+        target,
+        one && (() => (one.connected = true)),
+        one && (() => drop(bus)),
+      )
+      sources.set(bus, (source = { read, scale, target, node, note: one }))
     }
     source.read = read // the code may have changed the range
     source.scale = scale
@@ -108,10 +127,11 @@ export function createLiveKnobs({
     return bus
   }
 
-  const modulate = (v: Controls, mix: Mix) => {
+  type Find = (control: string) => (From & { value: number }) | null
+  const modulate = (v: Controls, find: Find) => {
     const modulators: Record<string, object> = {}
     for (const [control, targets] of Object.entries(NOTE_TARGETS)) {
-      const from = knobOf(v, control, mix)
+      const from = find(control)
       if (!from) continue
       const variants = [targets].flat()
       const i = variants.findIndex(({ ready }) => ready?.(v) ?? true)
@@ -129,13 +149,13 @@ export function createLiveKnobs({
 
   // the settings of orbits that follow a knob. `last` is the value of the knob, as of the last sync.
   const following = new Map<string, { orbit: number; control: string; read: Read; last: number }>()
-  const follow = (v: Controls, mix: Mix) => {
+  const follow = (v: Controls, find: Find) => {
     if (v.orbit === undefined) return
     for (const [control, { ready }] of Object.entries(ORBIT_TARGETS)) {
       const id = v.orbit + ':' + control
-      const from = ready?.(v) === false ? null : knobOf(v, control, mix)
+      const from = ready?.(v) === false ? null : find(control)
       if (from) {
-        const last = following.get(id)?.last ?? from.read(M.live)
+        const last = (from.note ? undefined : following.get(id)?.last) ?? from.read(M.live)
         following.set(id, { orbit: v.orbit, control, read: from.read, last })
       } else if (v[control] !== undefined || (control !== 'djf' && Number(v.delay) > 0)) {
         following.delete(id) // another note set it, if only to the default
@@ -144,17 +164,31 @@ export function createLiveKnobs({
   }
 
   // The last step before the scheduler, so that nothing can change a control after this
-  const apply = (pat: Pattern): Pattern =>
-    pat.withHaps((haps, { controls }) => {
+  const askAgain = createAskAgain({ M, quantize })
+  let notes = 0
+  const apply = (pat: Pattern): Pattern => {
+    askAgain.start(pat)
+    return pat.withHaps((haps, state) => {
+      const { controls } = state
       if (!controls?.cyclist) return haps
+      const again = askAgain.about(pat, haps, state)
       return haps.map((h) => {
         const v = h.value
         if (!h.whole || !isControls(v)) return h
         const mix = quantize.mixAt(h.whole.begin, controls)
-        follow(v, mix)
-        return h.withValue(() => modulate(v, mix))
+        const key = 'note' + notes++
+        const find: Find = (control) => {
+          const direct = knobOf(v, control, mix)
+          if (direct) return direct
+          const value = v[control]
+          const read = typeof value === 'number' && again(h, control)
+          return read ? { key, read, value, note: true } : null
+        }
+        follow(v, find)
+        return h.withValue(() => modulate(v, find))
       })
     })
+  }
   const scheduler = strudel.hookScheduler(apply)
   evaluation.onStart(scheduler.hook)
   rt.onCleanup(scheduler.unhook)
@@ -167,6 +201,8 @@ export function createLiveKnobs({
   const sync = (at?: number) => {
     const ctrl = strudel.audioController()
     sources.forEach((s, bus) => {
+      // a note that was never played, such as one that came too late
+      if (s.note && !s.note.connected && s.node.context.currentTime > s.note.made + 5) return drop(bus)
       if (ctrl?.buses && !ctrl.buses[bus]) ctrl.buses[bus] = s.node // superdough was reset
       const target = s.scale(s.read(M.live))
       if (target === s.target) return

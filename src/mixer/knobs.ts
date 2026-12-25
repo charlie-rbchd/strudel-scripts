@@ -5,6 +5,16 @@ import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import type { LiveKnobs } from './live-knobs'
 
+// dial position (0..1) <-> value, per curve
+export const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
+export const posIn = ({ min, max, curve }: KnobSpec, v: number) => {
+  if (max === min) return 0
+  if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
+  return clamp01((v - min) / (max - min))
+}
+export const valIn = ({ min, max, curve }: KnobSpec, p: number) =>
+  curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+
 // Knobs: knob(), knobLink(), dial math, grouping, selection
 export function createKnobs({
   M,
@@ -21,15 +31,6 @@ export function createKnobs({
   quantize: Quantize
   liveKnobs: LiveKnobs
 }) {
-  // dial position (0..1) <-> value, per curve
-  const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
-  const posIn = ({ min, max, curve }: KnobSpec, v: number) => {
-    if (max === min) return 0
-    if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
-    return clamp01((v - min) / (max - min))
-  }
-  const valIn = ({ min, max, curve }: KnobSpec, p: number) =>
-    curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
   const toPos = (n: string, v: number) => posIn(M.knobs[n], v)
   const fromPos = (n: string, p: number) => valIn(M.knobs[n], p)
 

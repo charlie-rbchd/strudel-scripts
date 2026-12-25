@@ -1,6 +1,6 @@
 import * as core from '@strudel/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { evaluate as evaluateTracks, playing, useMixer, wait } from './helpers'
+import { evaluate as evaluateTracks, playing, state, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -15,6 +15,7 @@ class FakeSource {
     this.offset.value = options.offset
   }
   start() {}
+  stop() {}
 }
 let buses: Record<string, FakeSource>
 beforeEach(() => {
@@ -77,6 +78,70 @@ describe('live knobs', () => {
     expect(bmod[0]).toMatchObject({ bus: 1, control: 'gain' })
   })
 
+  // what the bus of each note says now
+  const heard = (notes: any[]) => {
+    wait(15)
+    return notes.map(({ bmod }) => buses[bmod.knob_cutoff.bus].offset.value)
+  }
+  it.each([
+    ['calculated with', () => note().lpf(k().mul(2)), [2000]],
+    [
+      'added to later',
+      () =>
+        note()
+          .lpf(k())
+          .add((core as any).pure({ cutoff: 50 })),
+      [1050],
+    ],
+    [
+      'different for each note',
+      () =>
+        note()
+          .fast(2)
+          .lpf(k().mul((core as any).saw.add(1))),
+      [1000, 1500],
+    ],
+    ['different within a chord', () => core.stack(note().lpf(k()), note().lpf(k().mul(3))), [1000, 3000]],
+    ['made of two knobs', () => note().lpf(k().add(knob('l', 5, 0, 10))), [1005]],
+  ])('follow a value that is %s', (_, pat, expected) => {
+    evaluate(() => pat().p('a'))
+    const notes = values()
+    mixer.set('k', 1000)
+    expect(heard(notes)).toEqual(expected)
+  })
+
+  it('keep the calculated values of notes when the code changes', () => {
+    evaluate(() => note().lpf(k().mul(2)).p('a'))
+    const notes = values()
+    evaluate(() => note().lpf(k().mul(3)).p('a'))
+    mixer.set('k', 1000)
+    expect(heard(notes)).toEqual([1600])
+  })
+
+  it('ask again without deciding fills', () => {
+    evaluate(() => note().lpf(k().mul(2)).fill(note()).p('a'))
+    values()
+    const decided = () => [...g.__mixerFillState.get('a').hist]
+    expect(decided()).toEqual([[0, false]])
+    mixer.set('k', 1000)
+    wait(15)
+    expect(decided()).toEqual([[0, false]])
+  })
+
+  it('leave a note as it is when a knob changed how many there are', () => {
+    evaluate(() => {
+      const some = () => Array.from({ length: Math.round(state().live.params.n ?? 1) }, note)
+      knob('n', 1, 1, 9)
+      const pat = new core.Pattern((s: any) => core.stack(...some()).query(s)) as any
+      pat.lpf(k().mul(2)).p('a')
+    })
+    const notes = values()
+    expect(notes).toHaveLength(1)
+    mixer.set('n', 3)
+    mixer.set('k', 1000)
+    expect(heard(notes)).toEqual([1600])
+  })
+
   it('are connected after all() is applied', () => {
     evaluate(
       () => note().lpf(k()).p('a'),
@@ -121,14 +186,6 @@ describe('live knobs', () => {
   })
 
   it.each([
-    ['was calculated with', () => note().lpf(k().mul(2))],
-    [
-      'was changed after the knob',
-      () =>
-        note()
-          .lpf(k())
-          .mul((core as any).lpf(2)),
-    ],
     ['was set again', () => note().lpf(k()).lpf(300)],
     ['the audio engine cannot change', () => note().attack(k())],
     ['needs whole numbers', () => note().lpf(800).lpshape(k())],

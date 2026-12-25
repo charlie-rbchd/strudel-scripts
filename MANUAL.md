@@ -187,18 +187,18 @@ These can't be live. They change at the next note:
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
 | Settings inside `lfo()`, `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
 
-Even for live controls, some knobs only reach the next note:
+The code can do anything with a knob on its way to a live control. `.lpf(knob(...).mul(2))`, `.lpf(knob(...).mul(sine))`, `.lpf(knob(...)).add(lpf(100))` and knobs in `all(...)` are all live. When the value isn't simply that of the knob, the mixer asks your pattern for the same note again each time a knob moves. Two things then only change at the next note:
 
-- **Calculations.** `lpf(knob(...).mul(2))` gives an ordinary pattern. Change the knob's range, or use `knobLink`, which is live too.
-- **Changes after the knob**, such as `.lpf(knob(...)).add(lpf(100))`.
+- **Rhythm.** When a knob decides which notes there are, as in `.fast(knob(...))`, a ringing note may not be found again. It keeps its value.
+- **New code.** After you evaluate the pattern again, notes that still ring from before keep a calculated value. Plain knobs go on.
 
-And some are approximate until the next note:
+Some controls are approximate until the next note:
 
 - **A filter with an envelope** (`lpenv`) moves by the same amount in Hz over its whole sweep, instead of in proportion.
 - **`gain` and `velocity`**, or `octave` with `note` or `freq`, when both come from knobs and both have moved since the note started.
 - **LFO speeds** are exact, but the LFO goes on from where it is, while a new note follows the cycle.
 
-Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core.
+Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core. With calculations on all of them, dragging a knob took about 2% more on top.
 
 ### 8. Overlay
 
@@ -247,7 +247,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
 | `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
-| `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value |
+| `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
 | `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that knobs are connected to notes after everything else, `all()` included. Restored on teardown. |
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
@@ -279,6 +279,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createScenes` | Banks, slots, persistence, clear and undo |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
+| `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |
 | `createAudio` | Orbits and the gates |
 | `createLiveInput` | The `liveinput` sound |
