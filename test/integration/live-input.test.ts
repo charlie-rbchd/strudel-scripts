@@ -206,6 +206,16 @@ test.describe('with permission for the microphone', () => {
     expect(await pitch(strudel)).toBeCloseTo(329.6, 0)
   })
 
+  test('passes the other knobs on while a note rings', async ({ strudel }) => {
+    await strudel.evaluate(LIVE + ".slow(16).autotune(1).tunehumanize(knob('h', 0, 0, 1))")
+    await strudel.expectAudible('a')
+    const value = (name: string) =>
+      strudel.page.evaluate((n) => globalThis.__mixerLive!.tuner!.parameters.get(n)!.value, name)
+    expect(await value('humanize')).toBe(0)
+    await strudel.mixer((m) => m.set('h', 0.5))
+    await expect.poll(() => value('humanize')).toBeCloseTo(0.5, 2)
+  })
+
   test('keeps the microphone open when the prebake is evaluated again', async ({ strudel, micRequests }) => {
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')

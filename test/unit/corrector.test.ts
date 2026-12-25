@@ -5,7 +5,16 @@ import { envelope, envelopeShift, pitchOf, RATE, voice } from './voice'
 const BLOCK = 128
 type Corrector = ReturnType<typeof createCorrector>
 const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: number, c: Corrector) => void) => {
-  const all = { amount: 1, speed: 0, scale: 0b111111111111, target: -1, transpose: 0, formant: 0, ...settings }
+  const all = {
+    amount: 1,
+    speed: 0,
+    humanize: 0,
+    scale: 0b111111111111,
+    target: -1,
+    transpose: 0,
+    formant: 0,
+    ...settings,
+  }
   const corrector = createCorrector(RATE)
   const output = new Float32Array(input.length)
   for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
@@ -43,6 +52,28 @@ describe('the corrector', () => {
     expect(off(0.17)).toBeGreaterThan(10) // 40 cents to go, a third of the time
     expect(off(0.17)).toBeLessThan(20)
     expect(Math.abs(off(0.6))).toBeLessThan(3)
+  })
+
+  // the lowest, highest and average pitch over a stretch, as the corrector hears it
+  const track = (x: Float32Array, from: number, to: number) => {
+    const heard: number[] = []
+    correct(x, { amount: 0 }, (t, c) => t >= from && t < to && c.pitch() && heard.push(c.pitch()))
+    const mean = heard.reduce((sum, p) => sum + p, 0) / heard.length
+    return { width: Math.max(...heard) - Math.min(...heard), mean }
+  }
+
+  it('leaves the vibrato in held notes, around the right pitch', () => {
+    // 30 cents too high, with a vibrato of 5 Hz that is 40 cents wide
+    const sung = voice(1.6, (t) => 57.3 + 0.2 * Math.sin(2 * Math.PI * 5 * t))
+    const plain = correct(sung, {})
+    const human = correct(sung, { humanize: 1 })
+    expect(track(plain, 0.8, 1.4).width).toBeLessThan(0.15)
+    expect(track(human, 0.8, 1.4).width).toBeGreaterThan(0.3)
+    expect(track(human, 0.8, 1.4).mean).toBeCloseTo(57, 1)
+    expect(track(human, 0.05, 0.13).width).toBeLessThan(0.15) // it starts as tight as without
+    const half = track(correct(sung, { humanize: 0.3 }), 0.8, 1.4).width
+    expect(half).toBeGreaterThan(0.15)
+    expect(half).toBeLessThan(track(human, 0.8, 1.4).width)
   })
 
   it('stays within a scale', () => {
@@ -90,7 +121,7 @@ describe('the corrector', () => {
 
   it('moves both at the same time, without a jump when they change', () => {
     const sung = voice(1.2, () => 45)
-    const all = { amount: 0, speed: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
+    const all = { amount: 0, speed: 0, humanize: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
     const corrector = createCorrector(RATE)
     const output = new Float32Array(sung.length)
     for (let i = 0; i + BLOCK <= sung.length; i += BLOCK) {

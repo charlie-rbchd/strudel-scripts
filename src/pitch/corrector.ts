@@ -16,6 +16,7 @@
 export interface Settings {
   amount: number // how much of the correction is applied, from 0 to 1
   speed: number // seconds until it is at the note, or 95% of the way. 0 is at once.
+  humanize: number // how much slower it gets on held notes, from 0 to 1, so that their vibrato stays
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   transpose: number // semitones on top of the correction
@@ -39,6 +40,7 @@ export function createCorrector(rate: number) {
   let sum = 0
   let time = 0 // samples since the start
   let period = rate / 200
+  let held = 0 // seconds on the same note
   let shift = 0 // semitones of correction that are applied now
   let transposed = 0 // the same for the transposition
   let ratio = 1 // how fast grains are played, which moves the formants
@@ -179,10 +181,14 @@ export function createCorrector(rate: number) {
     follow(starts)
     transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
     pitch = 69 + 12 * Math.log2(rate / found / 440)
-    goal = noteFor(pitch, settings)
+    const note = noteFor(pitch, settings)
+    held = note === goal ? held + HOP / rate : 0
+    goal = note
     const wanted = (goal - pitch) * settings.amount
-    const seconds = HOP / rate
-    shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp((-3 * seconds) / settings.speed) : 1)
+    // Up to 0.3 s on top, coming in between 0.1 and 0.4 s into the note. That is slow enough to leave a vibrato in,
+    // and fast enough to follow a voice that drifts off.
+    const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3))
+    shift += (wanted - shift) * (speed > 0 ? 1 - Math.exp((-3 * HOP) / rate / speed) : 1)
   }
 
   // --- the sound

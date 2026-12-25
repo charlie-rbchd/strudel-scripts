@@ -209,5 +209,5 @@ test('settings of the orbit follow the knob, also with overlapping notes', async
     await strudel.mixer(new Function('m', `m.set('k', ${to})`) as any)
     await expect.poll(() => value(control), { message: control }).toBeCloseTo(expected, 2)
   }
-  expect(Object.keys(ORBIT_TARGETS)).toHaveLength(8) // the other four are in live-input.test.ts
+  expect(Object.keys(ORBIT_TARGETS)).toHaveLength(9) // the other five are in live-input.test.ts
 })

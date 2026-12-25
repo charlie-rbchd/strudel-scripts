@@ -1234,6 +1234,7 @@
     // of the live input, which all orbits share
     autotune: { scale: between(0, 1), param: () => liveTuner("amount") },
     tunespeed: { scale: between(0, 10), param: () => liveTuner("speed"), ready: has("autotune") },
+    tunehumanize: { scale: between(0, 1), param: () => liveTuner("humanize"), ready: has("autotune") },
     tunetranspose: { scale: between(-12, 12), param: () => liveTuner("transpose") },
     formant: { scale: between(-12, 12), param: () => liveTuner("formant") }
   };
@@ -1841,6 +1842,7 @@
     let sum = 0;
     let time = 0;
     let period = rate / 200;
+    let held = 0;
     let shift = 0;
     let transposed = 0;
     let ratio2 = 1;
@@ -1955,10 +1957,12 @@
       follow(starts);
       transposed += (settings.transpose - transposed) * (starts ? 1 : smooth);
       pitch = 69 + 12 * Math.log2(rate / found / 440);
-      goal = noteFor(pitch, settings);
+      const note = noteFor(pitch, settings);
+      held = note === goal ? held + HOP / rate : 0;
+      goal = note;
       const wanted = (goal - pitch) * settings.amount;
-      const seconds = HOP / rate;
-      shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp(-3 * seconds / settings.speed) : 1);
+      const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3));
+      shift += (wanted - shift) * (speed > 0 ? 1 - Math.exp(-3 * HOP / rate / speed) : 1);
     }
     function read(at) {
       const i = Math.floor(at);
@@ -2005,9 +2009,9 @@
   }
 
   // src/mixer/live-tuner.ts
-  var CONTROLS = ["autotune", "tunescale", "tunespeed", "tunetranspose", "formant"];
+  var CONTROLS = ["autotune", "tunescale", "tunespeed", "tunehumanize", "tunetranspose", "formant"];
   var ANY_NOTE = 4095;
-  var NAMES = { amount: 0, speed: 0, scale: ANY_NOTE, target: -1, transpose: 0, formant: 0 };
+  var NAMES = { amount: 0, speed: 0, humanize: 0, scale: ANY_NOTE, target: -1, transpose: 0, formant: 0 };
   var CODE = `
 const createCorrector = ${createCorrector.toString()}
 registerProcessor(NAME, class extends AudioWorkletProcessor {
@@ -2075,6 +2079,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       return scales.get(name) || ANY_NOTE;
     };
+    const share = (v) => Math.min(1, Math.max(0, Number(v ?? 0)));
     const octave = (v) => Math.min(12, Math.max(-12, Number(v ?? 0)));
     const targetOf = ({ note, freq }) => {
       if (typeof freq === "number") return 69 + 12 * Math.log2(freq / 440);
@@ -2089,8 +2094,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         const { tuner } = L;
         if (!tuner || [v.autotune, v.tunetranspose, v.formant].every((c) => c === void 0)) return L.gain;
         const settings = {
-          amount: Math.min(1, Math.max(0, Number(v.autotune ?? 0))),
+          amount: share(v.autotune),
           speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
+          humanize: share(v.tunehumanize),
           scale: notesOf(v.tunescale),
           target: targetOf(v),
           transpose: octave(v.tunetranspose),

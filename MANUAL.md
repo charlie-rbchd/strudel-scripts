@@ -248,6 +248,7 @@ voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger 
 | `autotune` | How much of the correction is applied, from 0 to 1. Without it, the input is left as it is. |
 | `tunescale` | The notes it can go to, by the names that `scale` uses. All twelve by default. |
 | `tunespeed` | How long it takes to get to the note, in seconds (to 95% of the way). 0, the default, is the hard, robotic effect. From about 0.15, vibrato and slides start to come through. Above 1, little is corrected but long notes. |
+| `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
 | `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
 | `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
 | `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
@@ -257,7 +258,7 @@ voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger 
 - **One voice at a time.** It looks for a single pitch between 65 and 1100 Hz. Chords, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
 - **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Moving the formants up adds up to one more period.
-- **Knobs.** `autotune`, `tunespeed`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note.
+- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note.
 - **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
 
 ### 10. Console API
@@ -290,7 +291,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
-| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunetranspose`, `formant` | Added, and removed on teardown |
+| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tunetranspose`, `formant` | Added, and removed on teardown |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
