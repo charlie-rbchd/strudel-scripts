@@ -69,10 +69,6 @@ const hasCents = (v: Controls) => isSample(v) || isSoundfont(v)
 
 // --- filters
 
-// its parameter is called q, but bmod looks for Q
-const isLadder = ({ ftype }: Controls) =>
-  ftype === 'ladder' || (typeof ftype === 'number' && ((Math.floor(ftype) % 3) + 3) % 3 === 1)
-
 const filter = (cutoff: string, q: string, p: string): Record<string, NoteTarget> => {
   const hasLfo = (v: Controls) =>
     has(cutoff)(v) &&
@@ -80,7 +76,9 @@ const filter = (cutoff: string, q: string, p: string): Record<string, NoteTarget
     num(v[p + 'depthfrequency'] ?? v[p + 'depth'], 1) !== 0
   return {
     [cutoff]: { scale: same },
-    [q]: { scale: same, ready: (v) => has(cutoff)(v) && !(p === 'lp' && isLadder(v)) },
+    [q]: { scale: same, ready: has(cutoff) },
+    [p + 'rate']: { scale: same, ready: (v) => hasLfo(v) && v[p + 'sync'] == null },
+    [p + 'sync']: { scale: same, times: strudel.cps, ready: hasLfo },
     [p + 'depth']: {
       scale: same,
       times: (v) => Number(v[cutoff]),

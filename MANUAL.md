@@ -157,8 +157,8 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | --- | --- | --- |
 | Level | `gain`, `velocity`, `postgain`, `pan` | |
 | Sends | `room`, `delay` | the note started with more than 0 |
-| Filters | `lpf`, `hpf`, `bpf`, and `lpq`, `hpq`, `bpq` | the filter is set. `lpq` not with `ftype('ladder')`. |
-| Filter LFOs | `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO, and its depth didn't start at 0 |
+| Filters | `lpf`, `hpf`, `bpf`, and `lpq`, `hpq`, `bpq` | the filter is set |
+| Filter LFOs | `lprate`, `lpsync`, `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO, and its depth didn't start at 0 |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
 | Pitch | `note`, `freq` | on synths without FM, wavetables, samples and the `gm_` soundfonts |
@@ -180,9 +180,8 @@ These can't be live. They change at the next note:
 | `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
-| `phasersweep`, `pwsweep`, `wtdepth`, `warpdepth` | The LFO keeps the limits it started with, so turning the depth up would do nothing. |
-| `lprate`, `lpsync` and those of `hp` and `bp`, `tremolophase`, `wtdc`, `warpdc`, `lpq` with `ftype('ladder')` | Strudel looks for these under a name that the audio code doesn't use, and fails. Could work once that is fixed in Strudel. |
-| `transient` | The same, and its values are also fixed when the note starts. |
+| `phasersweep`, `pwsweep`, `wtdepth`, `warpdepth`, `wtdc`, `warpdc` | The LFO keeps the limits it started with, and would be cut off there. |
+| `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
 | `tremolodepth`, `fmh`, and `note`, `freq` and `octave` with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
 | `fm` when `fm2` is also used, and FM matrices such as `fm21` | Strudel loses track of all but the last modulator. |
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
@@ -251,6 +250,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value |
 | Events of a track | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
+| `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |

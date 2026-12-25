@@ -166,6 +166,7 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
   }
   const timer = setInterval(() => sync(), 15)
   quantize.onLand((time) => sync(time - 4 * LAND))
+  rt.onCleanup(strudel.nameWorkletParams())
   rt.onCleanup(() => clearInterval(timer))
 
   return { mark, apply }

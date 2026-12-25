@@ -253,6 +253,20 @@
   // src/mixer/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
+  var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q" };
+  function nameWorkletParams() {
+    const proto = globalThis.AudioWorkletNode?.prototype;
+    const missing = Object.entries(PARAM_NAMES).filter(([name]) => proto && !(name in proto));
+    missing.forEach(
+      ([name, actual]) => Object.defineProperty(proto, name, {
+        configurable: true,
+        get() {
+          return this.parameters.get(actual);
+        }
+      })
+    );
+    return () => missing.forEach(([name]) => Reflect.deleteProperty(proto, name));
+  }
   var soundData = (name) => globalThis.getSound?.(name)?.data;
   var repl = () => globalThis.strudelMirror?.repl;
   var evaluationState = () => {
@@ -796,12 +810,13 @@
   var fmDepths = (v) => Object.keys(v).filter((c) => /^fmi\d*$/.test(c) && v[c]);
   var hasHz = (v) => (isSynth(v, PITCHED_SYNTHS) || isWavetable(v)) && !fmDepths(v).length;
   var hasCents = (v) => isSample(v) || isSoundfont(v);
-  var isLadder = ({ ftype }) => ftype === "ladder" || typeof ftype === "number" && (Math.floor(ftype) % 3 + 3) % 3 === 1;
   var filter = (cutoff, q, p) => {
     const hasLfo = (v) => has(cutoff)(v) && ["rate", "sync", "depth", "depthfrequency", "shape", "skew"].some((c) => v[p + c] !== void 0) && num(v[p + "depthfrequency"] ?? v[p + "depth"], 1) !== 0;
     return {
       [cutoff]: { scale: same },
-      [q]: { scale: same, ready: (v) => has(cutoff)(v) && !(p === "lp" && isLadder(v)) },
+      [q]: { scale: same, ready: has(cutoff) },
+      [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
+      [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
       [p + "depth"]: {
         scale: same,
         times: (v) => Number(v[cutoff]),
@@ -1018,6 +1033,7 @@
     };
     const timer = setInterval(() => sync(), 15);
     quantize.onLand((time) => sync(time - 4 * LAND));
+    rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
     return { mark, apply };
   }
