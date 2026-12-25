@@ -27,12 +27,26 @@ const CASES: [string, number, number, string][] = [
   ['wtdecay', 0.6, 3, WT + '.wtenv(.8).k'],
   ['wtenv', 0.2, 0.8, WT + '.wtdecay(2).wtsustain(.5).wtrelease(2).clip(.8).k'],
   ['warpenv', 0.2, 0.8, WT + '.warpdecay(2).k'],
+  ['decay', 0.5, 3, SAW + '.sustain(0).k'],
+  ['sustain', 0, 0.8, SAW + '.decay(1).k'],
+  ['attack', 0.01, 2.5, 'note("c3").s("supersaw").unison(3).k'],
+  ['release', 2.5, 1, SAW + '.k'],
+  ['decay', 3, 0.5, 'note("c3").s("pulse").sustain(.1).k'],
+  ['decay', 0.5, 3, 'note("c3").s("white").k'],
+  ['decay', 0.5, 3, WT + '.k'],
+  ['sustain', 0.1, 0.9, 's("tone").clip(1).decay(1).k'],
+  ['sustain', 0.1, 0.9, 's("tone").end(.25).decay(1).k'], // held for as long as it lasts, 2 seconds
+  ['fmdecay', 0.5, 3, SAW + '.fm(2).k'],
+  ['fmsustain', 0.1, 0.8, SAW + ".fm(2).fmdecay(1).fmenv('lin').k"],
+  ['fmattack2', 0.01, 2.5, 'note("c3").s("supersaw").fm(2).fm2(1).k'],
 ]
 const TIMES = [0.9, 1.4, 1.9, 2.6, 3.4] // seconds. The note is held for 2.
 
 const withKnob = (rest: string, control: string, name: string, value: number) =>
   rest.replace(/\.k$/, `.${control}(knob('${name}', ${value}, -100, 10000))`)
-const once = (code: string) => code.replace('note("c3")', 'note("c3 ~!7").slow(8)') + '.release(3)'
+const once = (code: string) =>
+  code.replace('note("c3")', 'note("c3 ~!7").slow(8)').replace('s("tone")', 's("tone ~!7").slow(8)') +
+  (/release\(|end\(/.test(code.replace(/lprelease|wtrelease/g, '')) ? '' : '.release(3)')
 
 // Start notes until all of them play. Strudel drops a note whose sound is still loading, or that it is too
 // late for. The next round of the pattern would then get mixed up with the rest of this one.
@@ -49,7 +63,7 @@ async function startTogether(strudel: Strudel, code: string, count: number) {
   }).toPass({ timeout: 20_000 })
 }
 
-const GROUPS = 6 // few notes at a time, since a slow computer drops those it can't start in time
+const GROUPS = 10 // few notes at a time, since a slow computer drops those it can't start in time
 for (let g = 0; g < GROUPS; g++) {
   const cases = CASES.filter((_, i) => i % GROUPS === g)
   test('an envelope follows its knobs: ' + cases.map(([c]) => c).join(' '), async ({ strudel }) => {
@@ -155,5 +169,11 @@ test('a pitch envelope follows its knobs', async ({ strudel }) => {
 
 test('every envelope is tested', () => {
   const tested = CASES.map(([control]) => control)
-  for (const name of Object.keys(ENVELOPE_TARGETS)) if (!name.startsWith('penv')) expect(tested).toContain(name)
+  for (const [name, { controls }] of Object.entries(ENVELOPE_TARGETS))
+    // pitch has a test of its own, and the envelopes of FM only differ in their number
+    if (!/^penv|^fm[3-8]/.test(name))
+      expect(
+        tested.some((c) => controls.includes(c)),
+        name,
+      ).toBe(true)
 })

@@ -18,8 +18,8 @@ const num = (v: unknown, otherwise = 0) => (v == null || isNaN(Number(v)) ? othe
 type Adsr = [attack: number, decay: number, sustain: number, release: number]
 const FLOOR = 0.001
 
-export const adsrOf = (v: Controls, prefix: string, defaults: Adsr): Adsr => {
-  const [a, d, s, r] = ['attack', 'decay', 'sustain', 'release'].map((c) => v[prefix + c])
+export const adsrOf = (v: Controls, prefix: string, defaults: Adsr, suffix = ''): Adsr => {
+  const [a, d, s, r] = ['attack', 'decay', 'sustain', 'release'].map((c) => v[prefix + c + suffix])
   if (a == null && d == null && s == null && r == null) return defaults
   const sustain = s != null ? num(s) : d == null ? 1 : FLOOR
   return [Math.max(num(a), FLOOR), Math.max(num(d), FLOOR), Math.min(sustain, 1), Math.max(num(r), 0.01)]
@@ -82,6 +82,19 @@ export const tableCurve = (v: Controls, control: string, end: number): Curve => 
   const amount = num(v[control + 'env'], 0.5)
   return adsrCurve(adsrOf(v, control, [0, 0.5, 0, 0.1]), low, low + amount, end, false)
 }
+
+// The level of synths has defaults of its own. Those of other sounds follow from the stages that are set.
+export const SYNTH_LEVEL: Adsr = [0.001, 0.05, 0.6, 0.01]
+export const PLAIN_LEVEL: Adsr = [0.001, 0.001, 1, 0.01]
+// `before` is the note as it started: it stops after the release it had then, so a longer one would be cut off
+export const levelCurve = (v: Controls, before: Controls, peak: number, defaults: Adsr, end: number): Curve => {
+  const [attack, decay, sustain, release] = adsrOf(v, '', defaults)
+  const longest = adsrOf(before, '', defaults)[3]
+  return adsrCurve([attack, decay, sustain, Math.min(release, longest)], 0, peak, end, false)
+}
+
+export const fmCurve = (v: Controls, suffix: string, end: number): Curve =>
+  adsrCurve(adsrOf(v, 'fm', PLAIN_LEVEL, suffix), 0, 1, end, (v['fmenv' + suffix] ?? 'exp') === 'exp')
 
 // --- drawing
 

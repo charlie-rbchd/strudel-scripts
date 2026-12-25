@@ -65,7 +65,13 @@ declare namespace Strudel {
     time: number,
     value: unknown,
     onended?: () => void,
-  ) => { node: AudioNode; nodes: Record<string, AudioNode>; stop(when?: number): void } | undefined
+    cps?: number,
+  ) => SoundHandle | undefined | Promise<SoundHandle | undefined>
+  interface SoundHandle {
+    node: AudioNode
+    nodes?: Record<string, AudioNode | (AudioNode | undefined)[]>
+    stop(when?: number): void
+  }
 }
 
 declare class Pattern {
@@ -90,7 +96,9 @@ declare function setGainCurve(fn: (gain: number) => number): void
 // these may be missing, depending on the Strudel version
 declare var getSuperdoughAudioController: (() => Strudel.AudioController | undefined) | undefined
 declare var strudelMirror: Strudel.Editor | undefined
-declare var getSound: ((name: string) => { data?: { type?: string; fonts?: unknown } } | undefined) | undefined
+declare var getSound:
+  | ((name: string) => { data?: { type?: string; fonts?: unknown }; onTrigger?: Strudel.SoundTrigger } | undefined)
+  | undefined
 declare var noteToMidi: ((note: string) => number) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined

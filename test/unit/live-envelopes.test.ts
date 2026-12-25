@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { adsrCurve, adsrOf, createDrawing, trace, type Curve } from '../../src/mixer/live-envelopes'
+import {
+  adsrCurve,
+  adsrOf,
+  createDrawing,
+  levelCurve,
+  SYNTH_LEVEL,
+  trace,
+  type Curve,
+} from '../../src/mixer/live-envelopes'
 
 // a parameter that only remembers its ramps
 function fakeParam() {
@@ -41,6 +49,12 @@ describe('envelopes', () => {
 
   it('rise in proportion when they are exponential', () => {
     expect(adsrCurve([1, 1, 1, 1], 100, 1600, 4, true).at(0.5)).toBeCloseTo(400)
+  })
+
+  it('never outlast the release that the note started with', () => {
+    const level = (release: number, before: number) =>
+      levelCurve({ release }, { release: before }, 1, SYNTH_LEVEL, 2).corners.at(-1)
+    expect([level(3, 1), level(0.5, 1)]).toEqual([3, 2.5])
   })
 
   it('without an end are held', () => {

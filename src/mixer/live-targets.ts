@@ -1,6 +1,15 @@
 import type { Controls } from './controls'
 import * as strudel from './strudel'
-import { filterCurve, pitchCurve, tableCurve, type Curve } from './live-envelopes'
+import {
+  filterCurve,
+  fmCurve,
+  levelCurve,
+  PLAIN_LEVEL,
+  pitchCurve,
+  SYNTH_LEVEL,
+  tableCurve,
+  type Curve,
+} from './live-envelopes'
 
 // Which controls a knob can change while a note is ringing, and how superdough turns each into the
 // value of an audio parameter. Checked against the version of Strudel in scripts/strudel.mjs.
@@ -27,9 +36,13 @@ export interface EnvelopeTarget {
   controls: string[]
   as: string
   ready: (v: Controls) => boolean // whether the note has the envelope
-  curve: (v: Controls, seconds: number) => Curve // seconds is how long the note is held
+  curve: (v: Controls, seconds: number, before: Controls) => Curve // seconds is how long the note is held
+  // the part of the note it is on, when superdough doesn't name it. `as` is then the name it gets.
+  part?: (handle: Strudel.SoundHandle, v: Controls, inputOf: InputOf) => AudioNode | undefined
   add?: (now: number, before: number, v: Controls) => number // what turns one into the other, if not the difference
 }
+
+type InputOf = (node?: AudioNode) => AudioNode | undefined
 
 const same: Scale = (v) => v
 const curved: Scale = (v) => globalThis.applyGainCurve?.(v) ?? v
@@ -38,6 +51,7 @@ const between =
   (v) =>
     Math.min(max, Math.max(min, v))
 const num = (v: unknown, otherwise: number) => (v === undefined ? otherwise : Number(v))
+const stages = (p: string) => ['attack', 'decay', 'sustain', 'release'].map((stage) => p + stage)
 const has =
   (...controls: string[]) =>
   (v: Controls) =>
@@ -194,7 +208,6 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
 
 // --- envelopes
 
-const stages = (p: string) => ['attack', 'decay', 'sustain', 'release'].map((stage) => p + stage)
 const any =
   (...controls: string[]) =>
   (v: Controls) =>
@@ -231,7 +244,45 @@ const pitchEnvelope: Omit<EnvelopeTarget, 'ready'> = {
     pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds),
 }
 
+// how loud a sound is at the peak of its envelope, and the envelope it has by default
+const NOISES = ['pink', 'blue', 'white', 'brown', 'crackle']
+const levelOf = (v: Controls): [peak: number, defaults: typeof PLAIN_LEVEL] | undefined => {
+  if (isSynth(v, ['supersaw'])) return [0.3 / Math.sqrt(between(1, 100)(num(v.unison, 5))), SYNTH_LEVEL]
+  if (isSynth(v, [...OSCILLATORS, ...NOISES, 'pulse', 'bytebeat'])) return [1, SYNTH_LEVEL]
+  if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL]
+  return isSample(v) ? [1, PLAIN_LEVEL] : undefined
+}
+// how long a sample lasts that isn't held
+export const sampleSeconds = (v: Controls, { nodes }: Strudel.SoundHandle) => {
+  if (!isSample(v) || isHeld(v)) return
+  const source = [nodes?.source].flat()[0]
+  if (!(source instanceof AudioBufferSourceNode) || !source.buffer) return
+  return ((num(v.end, 1) - num(v.begin, 0)) * source.buffer.duration) / source.playbackRate.value
+}
+const levelEnvelope: EnvelopeTarget = {
+  controls: stages(''),
+  as: strudel.partName('level'),
+  ready: (v) => !!levelOf(v) && any(...stages(''))(v),
+  curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before)!, heldLevel(before, seconds)),
+  part: (handle, v, inputOf) => (isSample(v) ? inputOf(handle.node) : handle.node), // samples add a gain for cut
+}
+const heldLevel = (v: Controls, seconds: number) => (isWavetable(v) ? heldTable(v, seconds) : seconds)
+
+const fmEnvelope = (i: number): EnvelopeTarget => {
+  const suffix = i === 1 ? '' : String(i)
+  const controls = stages('fm').map((stage) => stage + suffix)
+  return {
+    controls,
+    as: strudel.partName('fm' + i),
+    ready: (v) => (isSynth(v, FM_SYNTHS) || isWavetable(v)) && any(...controls)(v),
+    curve: (v, seconds) => fmCurve(v, suffix, seconds),
+    part: ({ nodes }, _, inputOf) => inputOf([nodes?.[`fm_${i}_gain`]].flat()[0]),
+  }
+}
+
 export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
+  level: levelEnvelope,
+  ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((i) => ['fm' + i, fmEnvelope(i)])),
   lpenv: filterEnvelope('cutoff', 'lp'),
   hpenv: filterEnvelope('hcutoff', 'hp'),
   bpenv: filterEnvelope('bandf', 'bp'),

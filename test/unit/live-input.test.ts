@@ -36,7 +36,7 @@ const reload = async () => {
 // play a note of s("liveinput"), the way superdough does
 const playNote = (time: number, onended?: () => void) => {
   const [, trigger] = vi.mocked(registerSound!).mock.lastCall!
-  return trigger(time, {}, onended)
+  return trigger(time, {}, onended) as Strudel.SoundHandle | undefined
 }
 const heard = () => (__mixerLive.gain as any).outputs // the notes the microphone goes to
 

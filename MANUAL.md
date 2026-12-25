@@ -159,9 +159,11 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Sends | `room`, `delay` | the note started with more than 0 |
 | Filters | `lpf`, `hpf`, `bpf`, and `lpq`, `hpq`, `bpq` | the filter is set |
 | Filter LFOs | `lprate`, `lpsync`, `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO, and its depth didn't start at 0 |
+| Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
 | Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd` |
 | Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables |
+| FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
 | Pitch | `note`, `freq` | on synths without FM, wavetables, samples and the `gm_` soundfonts |
@@ -179,7 +181,6 @@ These can't be live. They change at the next note:
 | Not live | Why |
 | --- | --- |
 | `s`, `n`, `bank`, `begin`, `end`, `loop`, `cut`, `unison`, `partials`, `vowel`, `ftype`, `distorttype`, `warpmode` | They choose how the note is built, or what it plays. That is done once, when it starts. |
-| The envelopes of level and FM: `attack`, `decay`, `sustain`, `release`, and `fmattack`, `fmdecay`, `fmsustain`, `fmrelease` | Strudel offers no way to reach them on a ringing note. |
 | `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |

@@ -25,6 +25,33 @@ export function nameWorkletParams() {
   return () => missing.forEach(([name]) => Reflect.deleteProperty(proto, name))
 }
 
+// Give parts of a note a name, for bmod to find them by. When a note has no node for a control, bmod looks
+// for one with the name of the control itself, up to and including what comes after a _. No note has a
+// node for busgain, which is a gain, so this reaches the gain of a node called busgain_...
+export const partName = (part: string) => 'busgain_' + part
+
+type Sound = NonNullable<ReturnType<NonNullable<typeof globalThis.getSound>>>
+// Lets `see` look at each note of a sound right after it is made. Returns a function that undoes this.
+const watched = new WeakSet<Sound>()
+export function watchSound(name: string, see: (value: unknown, handle: Strudel.SoundHandle) => void) {
+  const sound = globalThis.getSound?.(name)
+  if (!sound?.onTrigger || watched.has(sound)) return
+  const { onTrigger } = sound
+  const done = (value: unknown, handle?: Strudel.SoundHandle) => {
+    if (handle) see(value, handle)
+    return handle
+  }
+  sound.onTrigger = (time, value, ...rest) => {
+    const handle = onTrigger(time, value, ...rest)
+    return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle)
+  }
+  watched.add(sound)
+  return () => {
+    sound.onTrigger = onTrigger
+    watched.delete(sound)
+  }
+}
+
 // what kind of sound a name stands for
 export const soundData = (name: string) => globalThis.getSound?.(name)?.data
 

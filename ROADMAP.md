@@ -65,19 +65,16 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 
 Ringing notes follow most knobs, but [some controls](MANUAL.md#live-knobs) still wait for the next note. Each step below stands on its own, in a suggested order.
 
-1. **The level envelope:** `attack`, `decay`, `sustain` and `release`. The most useful on held notes. Strudel doesn't name the node it is on, but the mixer already sees nodes being connected, so it could recognize the one that feeds into `gain` and draw on it like on a filter envelope. A longer `release` would still be cut off, because the note's end is fixed when it starts.
-2. **Controls that start at 0:** `fm`, `room`, `delay`, `vib`, `phaserdepth` and LFO depths. Strudel leaves the effect out of such a note, so there is nothing to turn up. When a knob is behind the control, the note could start with an amount too small to hear. The effect then runs on every one of those notes, so measure what that costs.
-3. **FM:** its envelopes, `fmh`, several modulators at once, and `note` with FM. These need the hidden nodes too, and some need two parameters to move together. Start with the envelopes, which can reuse step 1.
-4. **LFO shapes:** `lpshape` and the like. They are whole numbers, so they would have to switch at once instead of gliding. Check first that the LFO accepts a switch in the middle of a note.
+1. **Controls that start at 0:** `fm`, `room`, `delay`, `vib`, `phaserdepth` and LFO depths. Strudel leaves the effect out of such a note, so there is nothing to turn up. When a knob is behind the control, the note could start with an amount too small to hear. The effect then runs on every one of those notes, so measure what that costs.
+2. **More of FM:** `fmh`, several modulators at once, and `note` with FM. These are on nodes that Strudel doesn't name, and some need two parameters to move together. The envelopes of FM already work, by giving such a node a name once the note is made (`watchSound` in `src/mixer/strudel.ts`).
+3. **LFO shapes:** `lpshape` and the like. They are whole numbers, so they would have to switch at once instead of gliding. Check first that the LFO accepts a switch in the middle of a note.
 
 **Also worth checking:**
 
 - A knob that moves between the moment a note is planned and the moment it starts may make the note begin at the old value and jump. This could click, most likely on `gain`.
 - The load on the audio thread with many notes. So far only the main thread was measured, and only Chromium was tested.
 
-**In Strudel:** steps 1 and 3 rely on how Strudel connects its nodes, so an update can break them. The lasting fix is for Strudel to name those nodes, as it does for the others. It is a small change to propose there, and would replace the workaround.
-
-**To decide:** whether to propose that change first, or start with the workaround.
+**In Strudel:** the envelopes of level and FM rely on how Strudel connects its nodes, so an update can break them. The integration tests would show it. The lasting fix is for Strudel to name those nodes, as it does for the others. It is a small change to propose there, and would replace the workaround.
 
 **Left out:** sounds, samples, `unison` and other choices that a note is built from, and reverb settings such as `roomsize`, which need a new reverb for each value.
 

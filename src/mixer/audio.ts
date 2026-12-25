@@ -123,12 +123,17 @@ export function createAudio({
   const isTail = (node: AudioNode, orbit: Strudel.Orbit) =>
     node === orbit.reverbNode || node === orbit.delayNode?.delayGain
 
+  // what was last connected to a node, to find the parts of a note that superdough doesn't name
+  const inputs = new WeakMap<AudioNode, AudioNode>()
+  const inputOf = (node?: AudioNode) => node && inputs.get(node)
+
   // reroute note -> orbit node connections through our own gain
   const connect: Connect = function (dest, ...rest) {
     const node = dest as AudioNode // an AudioParam is never the input of an orbit
     const orbit = orbitWith(node)
     if (orbit && !gates.has(node)) refreshGates() // a new orbit: gate it before its first note gets in
     const e = gates.get(node)
+    if (!e && node instanceof AudioNode) inputs.set(node, this)
     if (!e || (orbit && isTail(this, orbit))) return nativeConnect.call(this, dest, ...rest)
     nativeConnect.call(this, e.gate, ...rest)
     return node
@@ -183,7 +188,7 @@ export function createAudio({
       .forEach(releaseOrbit)
   })
 
-  return { gates, nativeConnect, tag, trackOf, uses, tracksOn, covered, forget }
+  return { gates, nativeConnect, inputOf, tag, trackOf, uses, tracksOn, covered, forget }
 }
 
 export type Gating = ReturnType<typeof createAudio>

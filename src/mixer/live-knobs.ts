@@ -5,7 +5,8 @@ import type { Quantize } from './quantize'
 import * as strudel from './strudel'
 import { isControls, type Controls } from './controls'
 import { createAskAgain, type Read } from './ask-again'
-import { ENVELOPE_TARGETS, NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
+import { ENVELOPE_TARGETS, NOTE_TARGETS, ORBIT_TARGETS, sampleSeconds } from './live-targets'
+import type { Gating } from './audio'
 import { createDrawing } from './live-envelopes'
 
 // Live knobs: a note that is already ringing follows the knobs it was started with.
@@ -40,6 +41,9 @@ interface From {
   read: Read
   note?: boolean // the value is only that of one note
 }
+interface Modulator {
+  see?: (handle: Strudel.SoundHandle) => void
+}
 type Modulators = Record<string, object> & { __ids: Set<string> }
 
 // Which knob a control got its value from. Symbols, so that Strudel doesn't take them for controls.
@@ -57,7 +61,17 @@ const knobOf = (v: Controls, control: string, mix: Mix) => {
   return from && typeof value === 'number' && value === from.read(mix) ? { ...from, value } : null
 }
 
-export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: State; quantize: Quantize }) {
+export function createLiveKnobs({
+  rt,
+  M,
+  quantize,
+  audio,
+}: {
+  rt: FeatureContext
+  M: State
+  quantize: Quantize
+  audio: Gating
+}) {
   // survives re-evaluation, since notes that ring are still connected to it
   const sources = (globalThis.__mixerKnobSources ??= new Map<string, Source>())
 
@@ -129,7 +143,7 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
   const envelopeBus = (name: string, v: Controls, reads: [string, Read][], note: Note) => {
     const ctrl = strudel.audioController()
     if (!ctrl?.buses || note.begin === undefined) return
-    const { curve, add = (now: number, before: number) => now - before } = ENVELOPE_TARGETS[name]
+    const { curve, part, add = (now: number, before: number) => now - before } = ENVELOPE_TARGETS[name]
     const context = ctrl.audioContext
     const bus = 'knob:' + name + ':' + note.key
     const one = { made: context.currentTime, connected: false }
@@ -140,13 +154,14 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
       () => drop(bus),
     )
     const draw = createDrawing(node.offset, note.begin)
-    const before = curve(v, note.seconds)
+    let seconds = note.seconds
     let last = reads.map(([control]) => v[control])
     const redraw = (mix: Mix, at?: number) => {
       const values = reads.map(([, read]) => read(mix))
       if (values.every((value, i) => value === last[i])) return
       last = values
-      const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, note.seconds)
+      const before = curve(v, seconds, v)
+      const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, seconds, v)
       const difference = {
         at: (t: number) => add(now.at(t), before.at(t), v),
         corners: [...now.corners, ...before.corners],
@@ -156,8 +171,27 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
     sources.set(bus, { read: () => 0, scale: () => 0, target: 0, node, note: one, redraw })
     ctrl.buses[bus] = node
     redraw(M.live)
-    return bus
+    if (!part) return { bus }
+    // once superdough has made the note: name the part that the envelope is on
+    const see = (handle: Strudel.SoundHandle) => {
+      const node = part(handle, v, audio.inputOf)
+      handle.nodes = { ...handle.nodes, [ENVELOPE_TARGETS[name].as]: node instanceof GainNode ? [node] : [] }
+      seconds = sampleSeconds(v, handle) ?? seconds
+    }
+    return { bus, see }
   }
+
+  // sounds whose notes have such parts
+  const unwatch: (() => void)[] = []
+  const watch = (v: Controls) => {
+    const name = String(v.s ?? 'triangle')
+    const undo = strudel.watchSound(v.bank ? v.bank + '_' + name : name, (value, handle) => {
+      const { bmod } = value as Controls
+      Object.values((bmod ?? {}) as Record<string, Modulator>).forEach((m) => m.see?.(handle))
+    })
+    if (undo) unwatch.push(undo)
+  }
+  rt.onCleanup(() => unwatch.forEach((undo) => undo()))
 
   interface Note {
     key: string
@@ -174,9 +208,10 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
         const from = find(control)
         return from ? [[control, from.read]] : []
       })
-      const bus = reads.length && envelopeBus(name, v, reads, note)
-      if (!bus) continue
-      modulators['knob_' + name] = { control: as, bus, dc: 0, depthabs: UNIT }
+      const envelope = reads.length && envelopeBus(name, v, reads, note)
+      if (!envelope) continue
+      if (envelope.see) watch(v)
+      modulators['knob_' + name] = { control: as, ...envelope, dc: 0, depthabs: UNIT }
       reads.forEach(([control]) => done.add(control))
     }
     for (const [control, targets] of Object.entries(NOTE_TARGETS)) {

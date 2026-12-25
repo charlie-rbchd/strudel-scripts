@@ -211,6 +211,26 @@
     );
     return () => missing.forEach(([name]) => Reflect.deleteProperty(proto, name));
   }
+  var partName = (part) => "busgain_" + part;
+  var watched = /* @__PURE__ */ new WeakSet();
+  function watchSound(name, see) {
+    const sound = globalThis.getSound?.(name);
+    if (!sound?.onTrigger || watched.has(sound)) return;
+    const { onTrigger } = sound;
+    const done = (value, handle) => {
+      if (handle) see(value, handle);
+      return handle;
+    };
+    sound.onTrigger = (time, value, ...rest) => {
+      const handle = onTrigger(time, value, ...rest);
+      return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
+    };
+    watched.add(sound);
+    return () => {
+      sound.onTrigger = onTrigger;
+      watched.delete(sound);
+    };
+  }
   var soundData = (name) => globalThis.getSound?.(name)?.data;
   var repl = () => globalThis.strudelMirror?.repl;
   var evaluationState = () => {
@@ -821,8 +841,8 @@
   // src/mixer/live-envelopes.ts
   var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
   var FLOOR = 1e-3;
-  var adsrOf = (v, prefix, defaults) => {
-    const [a, d, s, r] = ["attack", "decay", "sustain", "release"].map((c) => v[prefix + c]);
+  var adsrOf = (v, prefix, defaults, suffix = "") => {
+    const [a, d, s, r] = ["attack", "decay", "sustain", "release"].map((c) => v[prefix + c + suffix]);
     if (a == null && d == null && s == null && r == null) return defaults;
     const sustain = s != null ? num(s) : d == null ? 1 : FLOOR;
     return [Math.max(num(a), FLOOR), Math.max(num(d), FLOOR), Math.min(sustain, 1), Math.max(num(r), 0.01)];
@@ -872,6 +892,14 @@
     const amount = num(v[control + "env"], 0.5);
     return adsrCurve(adsrOf(v, control, [0, 0.5, 0, 0.1]), low, low + amount, end, false);
   };
+  var SYNTH_LEVEL = [1e-3, 0.05, 0.6, 0.01];
+  var PLAIN_LEVEL = [1e-3, 1e-3, 1, 0.01];
+  var levelCurve = (v, before, peak, defaults, end) => {
+    const [attack, decay, sustain, release] = adsrOf(v, "", defaults);
+    const longest = adsrOf(before, "", defaults)[3];
+    return adsrCurve([attack, decay, sustain, Math.min(release, longest)], 0, peak, end, false);
+  };
+  var fmCurve = (v, suffix, end) => adsrCurve(adsrOf(v, "fm", PLAIN_LEVEL, suffix), 0, 1, end, (v["fmenv" + suffix] ?? "exp") === "exp");
   function trace({ at, corners }, from) {
     const times = [.../* @__PURE__ */ new Set([from, ...corners.filter((t) => t > from)])].sort((a, b) => a - b);
     const points = [[from, at(from)]];
@@ -914,6 +942,7 @@
   var curved = (v) => globalThis.applyGainCurve?.(v) ?? v;
   var between = (min, max) => (v) => Math.min(max, Math.max(min, v));
   var num2 = (v, otherwise) => v === void 0 ? otherwise : Number(v);
+  var stages = (p) => ["attack", "decay", "sustain", "release"].map((stage) => p + stage);
   var has = (...controls) => (v) => controls.every((c) => v[c] !== void 0);
   var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
   var FM_SYNTHS = [...OSCILLATORS, "supersaw", "pulse"];
@@ -1034,7 +1063,6 @@
     ...wavetableLfo("warp"),
     ...Object.assign({}, ...[1, 2, 3, 4, 5, 6, 7, 8].map(fmDepth))
   };
-  var stages = (p) => ["attack", "decay", "sustain", "release"].map((stage) => p + stage);
   var any = (...controls) => (v) => controls.some((c) => v[c] != null);
   var filterEnvelope = (cutoff, p) => {
     const own = [p + "env", ...stages(p)];
@@ -1062,7 +1090,42 @@
     as: "note",
     curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds)
   };
+  var NOISES = ["pink", "blue", "white", "brown", "crackle"];
+  var levelOf = (v) => {
+    if (isSynth(v, ["supersaw"])) return [0.3 / Math.sqrt(between(1, 100)(num2(v.unison, 5))), SYNTH_LEVEL];
+    if (isSynth(v, [...OSCILLATORS, ...NOISES, "pulse", "bytebeat"])) return [1, SYNTH_LEVEL];
+    if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL];
+    return isSample(v) ? [1, PLAIN_LEVEL] : void 0;
+  };
+  var sampleSeconds = (v, { nodes }) => {
+    if (!isSample(v) || isHeld(v)) return;
+    const source = [nodes?.source].flat()[0];
+    if (!(source instanceof AudioBufferSourceNode) || !source.buffer) return;
+    return (num2(v.end, 1) - num2(v.begin, 0)) * source.buffer.duration / source.playbackRate.value;
+  };
+  var levelEnvelope = {
+    controls: stages(""),
+    as: partName("level"),
+    ready: (v) => !!levelOf(v) && any(...stages(""))(v),
+    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldLevel(before, seconds)),
+    part: (handle, v, inputOf) => isSample(v) ? inputOf(handle.node) : handle.node
+    // samples add a gain for cut
+  };
+  var heldLevel = (v, seconds) => isWavetable(v) ? heldTable(v, seconds) : seconds;
+  var fmEnvelope = (i) => {
+    const suffix = i === 1 ? "" : String(i);
+    const controls = stages("fm").map((stage) => stage + suffix);
+    return {
+      controls,
+      as: partName("fm" + i),
+      ready: (v) => (isSynth(v, FM_SYNTHS) || isWavetable(v)) && any(...controls)(v),
+      curve: (v, seconds) => fmCurve(v, suffix, seconds),
+      part: ({ nodes }, _, inputOf) => inputOf([nodes?.[`fm_${i}_gain`]].flat()[0])
+    };
+  };
   var ENVELOPE_TARGETS = {
+    level: levelEnvelope,
+    ...Object.fromEntries([1, 2, 3, 4, 5, 6, 7, 8].map((i) => ["fm" + i, fmEnvelope(i)])),
     lpenv: filterEnvelope("cutoff", "lp"),
     hpenv: filterEnvelope("hcutoff", "hp"),
     bpenv: filterEnvelope("bandf", "bp"),
@@ -1103,7 +1166,12 @@
     const value = v[control];
     return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
   };
-  function createLiveKnobs({ rt, M, quantize }) {
+  function createLiveKnobs({
+    rt,
+    M,
+    quantize,
+    audio
+  }) {
     const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
     const mark = (pat, key, read) => {
       const withValue = pat.withValue;
@@ -1164,7 +1232,7 @@
     const envelopeBus = (name, v, reads, note) => {
       const ctrl = audioController();
       if (!ctrl?.buses || note.begin === void 0) return;
-      const { curve, add = (now, before2) => now - before2 } = ENVELOPE_TARGETS[name];
+      const { curve, part, add = (now, before) => now - before } = ENVELOPE_TARGETS[name];
       const context = ctrl.audioContext;
       const bus = "knob:" + name + ":" + note.key;
       const one = { made: context.currentTime, connected: false };
@@ -1175,13 +1243,14 @@
         () => drop(bus)
       );
       const draw = createDrawing(node.offset, note.begin);
-      const before = curve(v, note.seconds);
+      let seconds = note.seconds;
       let last = reads.map(([control]) => v[control]);
       const redraw = (mix, at) => {
         const values = reads.map(([, read]) => read(mix));
         if (values.every((value, i) => value === last[i])) return;
         last = values;
-        const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, note.seconds);
+        const before = curve(v, seconds, v);
+        const now = curve({ ...v, ...Object.fromEntries(reads.map(([c], i) => [c, values[i]])) }, seconds, v);
         const difference = {
           at: (t) => add(now.at(t), before.at(t), v),
           corners: [...now.corners, ...before.corners]
@@ -1191,8 +1260,24 @@
       sources.set(bus, { read: () => 0, scale: () => 0, target: 0, node, note: one, redraw });
       ctrl.buses[bus] = node;
       redraw(M.live);
-      return bus;
+      if (!part) return { bus };
+      const see = (handle) => {
+        const node2 = part(handle, v, audio.inputOf);
+        handle.nodes = { ...handle.nodes, [ENVELOPE_TARGETS[name].as]: node2 instanceof GainNode ? [node2] : [] };
+        seconds = sampleSeconds(v, handle) ?? seconds;
+      };
+      return { bus, see };
     };
+    const unwatch = [];
+    const watch = (v) => {
+      const name = String(v.s ?? "triangle");
+      const undo = watchSound(v.bank ? v.bank + "_" + name : name, (value, handle) => {
+        const { bmod } = value;
+        Object.values(bmod ?? {}).forEach((m) => m.see?.(handle));
+      });
+      if (undo) unwatch.push(undo);
+    };
+    rt.onCleanup(() => unwatch.forEach((undo) => undo()));
     const modulate = (v, find, note) => {
       const modulators = {};
       const done = /* @__PURE__ */ new Set();
@@ -1202,9 +1287,10 @@
           const from = find(control);
           return from ? [[control, from.read]] : [];
         });
-        const bus = reads.length && envelopeBus(name, v, reads, note);
-        if (!bus) continue;
-        modulators["knob_" + name] = { control: as, bus, dc: 0, depthabs: UNIT };
+        const envelope = reads.length && envelopeBus(name, v, reads, note);
+        if (!envelope) continue;
+        if (envelope.see) watch(v);
+        modulators["knob_" + name] = { control: as, ...envelope, dc: 0, depthabs: UNIT };
         reads.forEach(([control]) => done.add(control));
       }
       for (const [control, targets] of Object.entries(NOTE_TARGETS)) {
@@ -1550,11 +1636,14 @@
       (n) => n.summingNode === node || n.reverbNode === node || n.delayNode === node
     );
     const isTail = (node, orbit) => node === orbit.reverbNode || node === orbit.delayNode?.delayGain;
+    const inputs = /* @__PURE__ */ new WeakMap();
+    const inputOf = (node) => node && inputs.get(node);
     const connect = function(dest, ...rest) {
       const node = dest;
       const orbit = orbitWith(node);
       if (orbit && !gates.has(node)) refreshGates();
       const e = gates.get(node);
+      if (!e && node instanceof AudioNode) inputs.set(node, this);
       if (!e || orbit && isTail(this, orbit)) return nativeConnect.call(this, dest, ...rest);
       nativeConnect.call(this, e.gate, ...rest);
       return node;
@@ -1598,7 +1687,7 @@
       [...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget);
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit);
     });
-    return { gates, nativeConnect, tag, trackOf, uses, tracksOn, covered, forget };
+    return { gates, nativeConnect, inputOf, tag, trackOf, uses, tracksOn, covered, forget };
   }
 
   // src/mixer/live-input.ts
@@ -2637,10 +2726,10 @@
     const mutes = createMutes({ M, mixer, store, evaluation });
     const session = createSession({ M, mixer, store, mutes, prefs, quantize });
     createScenes({ M, mixer, mixes, store, evaluation });
-    const liveKnobs = createLiveKnobs({ rt, M, quantize });
+    const audio = createAudio({ rt, M, mutes, evaluation, quantize });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
-    const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));

@@ -181,6 +181,26 @@ describe('live knobs', () => {
       expect([...bmod.__ids]).toEqual(['knob_lpenv'])
     })
 
+    it('name the part of the note that the level is on, until teardown', () => {
+      Object.assign(scheduler, held)
+      vi.stubGlobal('GainNode', class {})
+      const node = new (globalThis as any).GainNode()
+      const onTrigger = () => ({ node, nodes: { source: [] }, stop() {} })
+      const sound = { data: { type: 'synth' }, onTrigger }
+      vi.stubGlobal('getSound', () => sound)
+      const v = play(() =>
+        note()
+          .s('sawtooth')
+          .decay(knob('d', 0.5, 0, 9))
+          .sustain(0),
+      )
+      expect(v.bmod.knob_level).toMatchObject({ control: 'busgain_level' })
+      const handle = (sound.onTrigger as any)(0, v)
+      expect(handle.nodes).toEqual({ source: [], busgain_level: [node] })
+      g.__mixerCleanup()
+      expect(sound.onTrigger).toBe(onTrigger)
+    })
+
     it('leave it alone when there is no telling when the note starts', () => {
       expect(play(() => note().lpf(100).lpenv(k())).bmod).toBeUndefined()
     })
@@ -223,12 +243,18 @@ describe('live knobs', () => {
 
   it.each([
     ['was set again', () => note().lpf(k()).lpf(300)],
-    ['the audio engine cannot change', () => note().attack(k())],
+    ['the audio engine cannot change', () => note().phaser(1).phasersweep(k())],
     ['needs whole numbers', () => note().lpf(800).lpshape(k())],
     ['this kind of sound does not have', () => note().s('white').note(k())],
     ['would only change half of', () => note().fm(2).note(k())],
     ['another modulator hides', () => note().fm2(2).fm(k())],
-    ['has no reverb to change', () => note().room(knob('r', 0, 0, 1))],
+    [
+      'would be heard when it only starts',
+      () =>
+        note()
+          .phaser(1)
+          .phaserdepth(knob('r', 0, 0, 1)),
+    ],
   ])('stay out of a value that %s', (_, pat) => {
     expect(play(pat).bmod).toBeUndefined()
   })
