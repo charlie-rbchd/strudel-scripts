@@ -38,7 +38,10 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 | `_bass:` or `bass_:` | `bass` | Starts muted |
 | `S$bass:` | `$bass` | Starts soloed |
 
-- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers. Give tracks a name to keep their mutes and scenes: adding a `$:` block above others shifts the numbers of theirs.
+- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
+- **Names.** Mutes, solos and scenes belong to the name of a track, not to its code. This is on purpose:
+  - `$:` blocks are numbered in order. Adding, removing or moving one shifts the numbers of those below it, and what is stored for a number then applies to another block. Give a track a name to keep its mutes and scenes.
+  - A renamed track is a new track, and starts without those of its old name. They apply again if you change the name back.
 - **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
 - **Errors.** When your code has an error, the previous code keeps playing, and its tracks and knob values stay as they were.
 - **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
@@ -326,7 +329,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **Audio sounds broken otherwise** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `speed` (normally 1), `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
 - **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
 - **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
-- **Stored scenes of a renamed track** are ignored until you store them again.
+- **Stored scenes of a renamed track** are ignored until you store them again. Mutes and scenes belong to the name, see [tracks](#2-tracks).
 
 ## Vim clipboard
 
