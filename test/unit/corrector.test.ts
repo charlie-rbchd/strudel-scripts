@@ -1,0 +1,242 @@
+import { describe, expect, it } from 'vitest'
+import { createCorrector, type Settings } from '../../src/pitch/corrector'
+import { envelope, envelopeShift, pitchOf, RATE, voice } from './voice'
+
+const BLOCK = 128
+type Corrector = ReturnType<typeof createCorrector>
+const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: number, c: Corrector) => void) => {
+  const all = {
+    amount: 1,
+    speed: 0,
+    humanize: 0,
+    flex: 0,
+    vibrato: -1,
+    scale: 0b111111111111,
+    target: -1,
+    transpose: 0,
+    formant: 0,
+    ...settings,
+  }
+  const corrector = createCorrector(RATE)
+  const output = new Float32Array(input.length)
+  for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
+    corrector.process(input.subarray(i, i + BLOCK), output.subarray(i, i + BLOCK), all)
+    see?.(i / RATE, corrector)
+  }
+  return output
+}
+const level = (x: Float32Array) => {
+  const middle = x.subarray(0.4 * RATE, 0.8 * RATE)
+  return 10 * Math.log10(middle.reduce((sum, v) => sum + v * v, 0) / middle.length)
+}
+const cents = (x: Float32Array, note: number) => (pitchOf(x, 0.4, 0.8, note) - note) * 100
+
+describe('the corrector', () => {
+  it.each([40, 48, 57, 64, 76])('pulls a voice to the closest note, at the same level (%d)', (note) => {
+    const sung = voice(0.9, () => note + 0.35)
+    const corrected = correct(sung, {})
+    expect(Math.abs(cents(corrected, note))).toBeLessThan(1)
+    expect(Math.abs(level(corrected) - level(sung))).toBeLessThan(1)
+  })
+
+  it('applies a part of the correction', () => {
+    const corrected = correct(
+      voice(0.9, () => 57.4),
+      { amount: 0.5 },
+    )
+    expect(cents(corrected, 57)).toBeCloseTo(20, 0)
+  })
+
+  it('arrives at the note in the time that the speed says', () => {
+    const sung = voice(1.2, () => 57.4)
+    const corrected = correct(sung, { speed: 0.6 })
+    const off = (from: number) => (pitchOf(corrected, from, from + 0.06, 57.2) - 57) * 100
+    expect(off(0.17)).toBeGreaterThan(10) // 40 cents to go, a third of the time
+    expect(off(0.17)).toBeLessThan(20)
+    expect(Math.abs(off(0.6))).toBeLessThan(3)
+  })
+
+  // the lowest, highest and average pitch over a stretch, as the corrector hears it
+  const track = (x: Float32Array, from: number, to: number) => {
+    const heard: number[] = []
+    correct(x, { amount: 0 }, (t, c) => t >= from && t < to && c.pitch() && heard.push(c.pitch()))
+    const mean = heard.reduce((sum, p) => sum + p, 0) / heard.length
+    return { width: Math.max(...heard) - Math.min(...heard), mean }
+  }
+
+  it('leaves the vibrato in held notes, around the right pitch', () => {
+    // 30 cents too high, with a vibrato of 5 Hz that is 40 cents wide
+    const sung = voice(1.6, (t) => 57.3 + 0.2 * Math.sin(2 * Math.PI * 5 * t))
+    const plain = correct(sung, {})
+    const human = correct(sung, { humanize: 1 })
+    expect(track(plain, 0.8, 1.4).width).toBeLessThan(0.15)
+    expect(track(human, 0.8, 1.4).width).toBeGreaterThan(0.3)
+    expect(track(human, 0.8, 1.4).mean).toBeCloseTo(57, 1)
+    expect(track(human, 0.05, 0.13).width).toBeLessThan(0.15) // it starts as tight as without
+    const half = track(correct(sung, { humanize: 0.3 }), 0.8, 1.4).width
+    expect(half).toBeGreaterThan(0.15)
+    expect(half).toBeLessThan(track(human, 0.8, 1.4).width)
+  })
+
+  it('only corrects close to a note with flex', () => {
+    const off = (sung: number, flex: number) =>
+      cents(
+        correct(
+          voice(0.9, () => sung),
+          { flex },
+        ),
+        57,
+      )
+    expect(Math.abs(off(57.1, 0.5))).toBeLessThan(1) // close: corrected
+    expect(off(57.4, 0.5)).toBeGreaterThan(25) // far: mostly left alone
+    expect(off(57.4, 1)).toBeGreaterThan(38)
+    expect(Math.abs(off(57.4, 0))).toBeLessThan(1)
+  })
+
+  it('lets slides through with flex, instead of stepping', () => {
+    const sing = (t: number) => 50 + 5 * t
+    // the largest distance from what was sung, once the pitch is known
+    const farthest = (flex: number) => {
+      let most = 0
+      const corrected = correct(voice(1.2, sing), { flex })
+      correct(corrected, { amount: 0 }, (t, c) => {
+        if (t > 0.2 && t < 1.1 && c.pitch()) most = Math.max(most, Math.abs(c.pitch() - sing(t - 0.01)))
+      })
+      return most
+    }
+    expect(farthest(0)).toBeGreaterThan(0.4)
+    expect(farthest(1)).toBeLessThan(0.25)
+  })
+
+  const vibrato = (width: number, hz = 5.5) => voice(1.6, (t) => 57.3 + (width / 2) * Math.sin(2 * Math.PI * hz * t))
+
+  it.each([0, 0.5, 1, 2, 3])('makes a vibrato %d times as wide', (times) => {
+    for (const hz of [4.5, 6.5])
+      for (const amount of [0, 1]) {
+        const { width, mean } = track(correct(vibrato(0.4, hz), { amount, vibrato: times }), 0.7, 1.4)
+        expect(Math.abs(width - 0.4 * times)).toBeLessThan(0.17)
+        expect(Math.abs(mean - (amount ? 57 : 57.3))).toBeLessThan(0.05)
+      }
+  })
+
+  it('keeps a wide vibrato on one note', () => {
+    const { width, mean } = track(correct(vibrato(1.4), { vibrato: 1 }), 0.7, 1.4)
+    expect(width).toBeGreaterThan(1.2)
+    expect(width).toBeLessThan(1.6)
+    expect(Math.abs(mean - 57)).toBeLessThan(0.07)
+  })
+
+  it('takes neither slides nor other notes for a vibrato', () => {
+    for (const sing of [
+      (t: number) => 50 + 6 * t,
+      (t: number) => [50.3, 52.2, 55.4, 53.3, 57.2, 50.1][Math.floor(t * 5) % 6],
+    ]) {
+      const sung = voice(1.6, sing)
+      const [plain, tripled] = [correct(sung, {}), correct(sung, { vibrato: 3 })]
+      expect(plain.reduce((most, v, i) => Math.max(most, Math.abs(v - tripled[i])), 0)).toBeLessThan(0.02)
+    }
+  })
+
+  it('stays within a scale', () => {
+    const scale = [0, 3, 5, 7, 10].reduce((bits, note) => bits | (1 << note), 0) // C minor pentatonic
+    const corrected = correct(
+      voice(0.9, () => 57.1),
+      { scale },
+    )
+    expect(Math.abs(cents(corrected, 58))).toBeLessThan(1)
+  })
+
+  it('follows a melody, in the octave of the voice', () => {
+    const corrected = correct(
+      voice(0.9, () => 52),
+      { target: 80 },
+    )
+    expect(Math.abs(cents(corrected, 56))).toBeLessThan(1)
+  })
+
+  it.each([-7, -4, 4, 7])('keeps the vowel when it moves by %d semitones', (transpose) => {
+    const sung = voice(0.9, () => 50)
+    const moved = correct(sung, { transpose })
+    expect(Math.abs(envelopeShift(envelope(sung, 50), envelope(moved, 50 + transpose)))).toBeLessThanOrEqual(0.5)
+  })
+
+  it.each([-12, -5, 5, 12])('transposes by %d semitones, also without correction', (transpose) => {
+    for (const amount of [0, 1]) {
+      const sung = voice(0.9, () => 50.3)
+      const moved = correct(sung, { amount, transpose })
+      expect(Math.abs(cents(moved, (amount ? 50 : 50.3) + transpose))).toBeLessThan(1)
+      expect(Math.abs(level(moved) - level(sung))).toBeLessThan(3)
+    }
+  })
+
+  it.each([-12, -7, -3, 4, 7, 12])('moves the formants by %d semitones, and not the pitch', (formant) => {
+    for (const note of [40.2, 50.3]) {
+      const sung = voice(0.9, () => note)
+      const moved = correct(sung, { amount: 0, formant })
+      expect(Math.abs(cents(moved, note))).toBeLessThan(1)
+      expect(Math.abs(level(moved) - level(sung))).toBeLessThan(3)
+      const found = envelopeShift(envelope(sung, note), envelope(moved, note))
+      expect(Math.abs(found - formant)).toBeLessThanOrEqual(0.5)
+    }
+  })
+
+  it('moves both at the same time, without a jump when they change', () => {
+    const sung = voice(1.2, () => 45)
+    const all = {
+      amount: 0,
+      speed: 0,
+      humanize: 0,
+      flex: 0,
+      vibrato: -1,
+      scale: 4095,
+      target: -1,
+      transpose: 0,
+      formant: 0,
+    }
+    const corrector = createCorrector(RATE)
+    const output = new Float32Array(sung.length)
+    for (let i = 0; i + BLOCK <= sung.length; i += BLOCK) {
+      const t = i / RATE
+      all.transpose = all.formant = t < 0.2 ? 0 : 12 * Math.sin((t - 0.2) * 40)
+      corrector.process(sung.subarray(i, i + BLOCK), output.subarray(i, i + BLOCK), all)
+    }
+    const steepest = (x: Float32Array) => x.reduce((most, v, i) => Math.max(most, Math.abs(v - (x[i - 1] ?? 0))), 0)
+    // an octave up, everything is twice as steep
+    expect(steepest(output)).toBeLessThan(steepest(correct(sung, { amount: 0, transpose: 12, formant: 12 })) * 1.5)
+  })
+
+  it('finds the pitch soon, and in the right octave', () => {
+    for (const [sing, options] of [
+      [(t: number) => 45 + 20 * t, {}],
+      [(t: number) => 57 + 0.6 * Math.sin(2 * Math.PI * 5.5 * t), {}],
+      [() => 52, { noise: 0.03 }],
+      [() => 50, { formants: [280, 2200, 2900] }],
+      [() => 70, { formants: [300, 800, 2300] }],
+    ] as const) {
+      let first = 0
+      let worst = 0
+      correct(voice(1, sing, options as object), {}, (t, c) => {
+        if (c.pitch() && !first) first = t
+        if (t > 0.05) worst = Math.max(worst, Math.abs(c.pitch() - sing(t)))
+      })
+      expect(first).toBeLessThan(0.03)
+      expect(worst).toBeLessThan(0.3)
+    }
+  })
+
+  it('leaves noise and silence alone', () => {
+    let seed = 1
+    const noise = Float32Array.from({ length: RATE }, () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5)
+    expect(Math.abs(level(correct(noise, {})) - level(noise))).toBeLessThan(1)
+    expect(Math.max(...correct(new Float32Array(RATE / 2), {}))).toBe(0)
+  })
+
+  it('is behind by less than a period', () => {
+    const sung = voice(0.8, () => 45)
+    const start = 0.3 * RATE
+    sung.fill(0, 0, start)
+    const heard = correct(sung, {}).findIndex((v) => Math.abs(v) > 0.01)
+    const sang = sung.findIndex((v) => Math.abs(v) > 0.01)
+    expect((heard - sang) / RATE).toBeLessThan(1 / 110 + 0.005)
+  })
+})

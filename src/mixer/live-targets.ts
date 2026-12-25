@@ -34,7 +34,8 @@ export interface Part {
 // A control with one parameter for the whole orbit, that the last note sets
 export interface OrbitTarget {
   scale: Scale
-  param: (orbit: Strudel.Orbit) => AudioParam | undefined
+  each?: boolean // the notes of a chord each have their own
+  params: (orbit: Strudel.Orbit, id: number) => (AudioParam | undefined)[]
   ready?: (v: Controls) => boolean
 }
 
@@ -408,13 +409,27 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
+const TUNING = ['autotune', 'tunevibrato', 'tunetranspose', 'formant']
+export const isTuned = (v: Controls) => TUNING.some((control) => v[control] !== undefined)
+const liveTuners = (name: string) => (_: Strudel.Orbit, id: number) =>
+  [...(globalThis.__mixerLive?.tuners ?? [])]
+    .filter(([key]) => key.startsWith(id + ':'))
+    .map(([, { node }]) => node.parameters.get(name))
 export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
-  djf: { scale: same, param: (o) => o.djfNode?.parameters.get('value') },
-  delaytime: { scale: same, param: (o) => o.delayNode?.delayTime, ready: hasDelay },
+  djf: { scale: same, params: (o) => [o.djfNode?.parameters.get('value')] },
+  delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
   delaysync: {
     scale: (v) => v / strudel.cps(),
-    param: (o) => o.delayNode?.delayTime,
+    params: (o) => [o.delayNode?.delayTime],
     ready: (v) => hasDelay(v) && v.delaytime === undefined,
   },
-  delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay },
+  delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
+  // of the live input, for all notes of a chord
+  autotune: { scale: between(0, 1), each: true, params: liveTuners('amount') },
+  tunespeed: { scale: between(0, 10), each: true, params: liveTuners('speed'), ready: has('autotune') },
+  tunehumanize: { scale: between(0, 1), each: true, params: liveTuners('humanize'), ready: has('autotune') },
+  tuneflex: { scale: between(0, 1), each: true, params: liveTuners('flex'), ready: has('autotune') },
+  tunevibrato: { scale: between(0, 3), each: true, params: liveTuners('vibrato') },
+  tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners('transpose') },
+  formant: { scale: between(-12, 12), each: true, params: liveTuners('formant') },
 }

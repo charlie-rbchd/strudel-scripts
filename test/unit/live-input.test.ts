@@ -34,9 +34,9 @@ const reload = async () => {
 }
 
 // play a note of s("liveinput"), the way superdough does
-const playNote = (time: number, onended?: () => void) => {
+const playNote = (time: number, onended?: () => void, value = {}) => {
   const [, trigger] = vi.mocked(registerSound!).mock.lastCall!
-  return trigger(time, {}, onended) as Strudel.SoundHandle | undefined
+  return trigger(time, value, onended) as Strudel.SoundHandle | undefined
 }
 const heard = () => (__mixerLive.gain as any).outputs // the notes the microphone goes to
 
@@ -54,6 +54,7 @@ describe('the microphone', () => {
       echoCancellation: false,
       noiseSuppression: false,
       autoGainControl: false,
+      latency: 0,
       deviceId: { exact: 'usb' },
     })
   })
@@ -139,6 +140,23 @@ describe('notes', () => {
     wait(100) // the first one has faded out
     expect(ended).toHaveBeenCalledOnce()
     expect(heard()).toEqual([second.node])
+  })
+
+  it('sound together in a chord, and until the next one', async () => {
+    await mixer.liveInput.start()
+    const chord = [playNote(0)!, playNote(0)!]
+    const next = playNote(1)!
+    wait(900)
+    expect(heard()).toEqual([...chord, next].map((note) => note.node))
+    wait(200)
+    expect(heard()).toEqual([next.node])
+  })
+
+  it('leave those of other orbits alone', async () => {
+    await mixer.liveInput.start()
+    const notes = [playNote(0, undefined, { orbit: 1 })!, playNote(1, undefined, { orbit: 2 })!]
+    wait(1100)
+    expect(heard()).toEqual(notes.map((note) => note.node))
   })
 
   it('end when superdough stops them', async () => {

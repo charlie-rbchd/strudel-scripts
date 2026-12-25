@@ -1,0 +1,314 @@
+// Realtime pitch correction for one voice.
+//
+// It finds the period of the voice, and plays it again as short grains of two periods each, a period apart in
+// the input. Closer together in the output they sound higher, further apart lower. What is inside a grain
+// doesn't change, so the vowels stay what they are. Playing the grains themselves faster or slower does the
+// opposite: it moves the vowels (the formants), as a smaller or larger throat would, and keeps the pitch.
+//
+// Each grain has one pulse of the voice in its middle. With parts of two, they would cancel some of the harmonics.
+//
+// A grain is played while it is still coming in, so the output is behind by less than one period: 5 ms on average
+// for a low voice. Played faster, a grain has to wait for its end: up to one more period, an octave up.
+//
+// This runs in an audio worklet, which gets it as text (see live-tuner.ts). So it can't use anything from outside
+// the function, and it isn't a class: Strudel can't read the fields of one. It allocates nothing once it runs.
+
+export interface Settings {
+  amount: number // how much of the correction is applied, from 0 to 1
+  speed: number // seconds until it is at the note, or 95% of the way. 0 is at once.
+  humanize: number // how much slower it gets on held notes, from 0 to 1, so that their vibrato stays
+  flex: number // how close to a note it has to be to get corrected, from 0 (anywhere) to 1 (very close)
+  vibrato: number // times the vibrato that was sung. Below 0 to correct it like the rest.
+  scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
+  target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
+  transpose: number // semitones on top of the correction
+  formant: number // semitones by which the formants move. Up sounds smaller, down larger.
+}
+
+export function createCorrector(rate: number) {
+  const SIZE = 1 << 14 // samples of input to keep, a power of two
+  const MASK = SIZE - 1
+  const HOP = 128 // samples between two looks at the pitch
+  const LOWEST = 65 // Hz
+  const HIGHEST = 1100
+
+  let pitch = 0 // the MIDI note of the voice, or 0 when it has none
+  let goal = 0 // the note it is pulled to, or 0
+
+  const recent = new Float32Array(SIZE) // the input
+  const coarse = new Float32Array(SIZE) // the same at a fraction of the rate, to look for the period in
+  const step = Math.max(1, Math.round(rate / 12000)) // of that fraction
+  const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3) // how much the voice resembles itself, by period
+  let sum = 0
+  let time = 0 // samples since the start
+  let period = rate / 200
+  const trail = new Float32Array(512) // the latest pitches, one for each look that found one
+  let looks = 0
+  let turns = [0, 0, 0] // at which look the pitch last changed direction
+  let direction = 1
+  let extreme = 0 // the furthest that the pitch went in this direction, and when
+  let extremeAt = 0
+  let turnedAt = 0 // the pitch at the last turn
+  let swing = 0 // semitones between the last two
+  let swungBefore = 0 // and between the two before those
+  let wobble = 0 // semitones from the middle of the vibrato
+  let sure = 0 // whether there is a vibrato, moving between 0 and 1
+
+  let held = 0 // seconds on the same note
+  let shift = 0 // semitones of correction that are applied now
+  let bent = 0 // the same for what is added to the vibrato, or taken from it
+  let transposed = 0 // the same for the transposition
+  let ratio = 1 // how fast grains are played, which moves the formants
+  let quiet = 0 // looks in a row without a pitch
+
+  let mark = 0 // where the pulse of the last grain is in the input
+  let next = 0 // when the pulse of the next one is due
+  const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }))
+
+  function process(input: Float32Array | undefined, output: Float32Array, settings: Settings) {
+    for (let i = 0; i < output.length; i++) {
+      const x = input ? input[i] : 0
+      recent[time & MASK] = x
+      sum += x
+      time++
+      if (time % step === 0) {
+        coarse[(time / step) & MASK] = sum / step
+        sum = 0
+      }
+      if (time % HOP === 0) look(settings)
+      output[i] = play()
+    }
+  }
+
+  // --- the pitch
+
+  // How much the latest part of a signal resembles what came `lag` samples before it, from -1 to 1
+  function alike(signal: Float32Array, end: number, lag: number, length: number) {
+    let [product, energy] = [0, 1e-9]
+    for (let i = 1; i <= length; i++) {
+      const a = signal[(end - i) & MASK]
+      const b = signal[(end - i - lag) & MASK]
+      product += a * b
+      energy += a * a + b * b
+    }
+    return (2 * product) / energy
+  }
+  // where between three neighbors the highest point is, from -0.5 to 0.5
+  function top(a: number, b: number, c: number) {
+    const curve = a - 2 * b + c
+    return curve < 0 ? (0.5 * (a - c)) / curve : 0
+  }
+
+  // the period in samples, or 0
+  function findPeriod() {
+    const end = Math.floor(time / step) + 1
+    const shortest = Math.floor(rate / step / HIGHEST)
+    const longest = match.length - 2
+
+    let energy = 0
+    for (let i = 1; i <= longest; i++) energy += coarse[(end - i) & MASK] ** 2
+    if (energy / longest < 1e-6) return 0 // below -60 dB
+
+    // compare about one period with the one before it, but at least 6 ms
+    const least = Math.round((rate / step) * 0.006)
+    let highest = 0
+    let below = false // it always resembles itself right away, so start once it no longer does
+    for (let lag = 1; lag <= longest + 1; lag++) {
+      const m = alike(coarse, end, lag, Math.max(least, lag))
+      match[lag] = m
+      if (m < 0.3) below = true
+      if (!below) match[lag] = 0
+      else if (lag >= shortest && m > highest) highest = m
+    }
+    if (highest < 0.75) return 0
+    // several periods resemble each other as well, so take the first that is about as good as the best
+    let lag = shortest
+    while (
+      lag <= longest &&
+      !(match[lag] > highest * 0.92 && match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1])
+    )
+      lag++
+    if (lag > longest) return 0
+
+    // look closer, in the input itself
+    const guess = Math.round((lag + top(match[lag - 1], match[lag], match[lag + 1])) * step)
+    const length = Math.max(least * step, guess)
+    let best = guess
+    let [before, at, after] = [0, -1, 0]
+    let previous = alike(recent, time, guess - step - 1, length)
+    let current = alike(recent, time, guess - step, length)
+    for (let l = guess - step; l <= guess + step; l++) {
+      const following = alike(recent, time, l + 1, length)
+      if (current > at) [best, before, at, after] = [l, previous, current, following]
+      previous = current
+      current = following
+    }
+    return best + top(before, at, after)
+  }
+
+  // the closest note that it may go to
+  function noteFor(pitch: number, { scale, target }: Settings) {
+    if (target >= 0) return target + 12 * Math.round((pitch - target) / 12)
+    let closest = 0
+    let distance = Infinity
+    for (let note = Math.floor(pitch) - 6; note <= pitch + 7; note++) {
+      if (!((scale >> (((note % 12) + 12) % 12)) & 1)) continue
+      // the note it is on already has a little advantage, or it would flicker between two
+      const d = Math.abs(note - pitch) - (note === goal ? 0.15 : 0)
+      if (d < distance) [closest, distance] = [note, d]
+    }
+    return closest || pitch
+  }
+
+  // Bring the mark to where the energy of the latest period is, which is at its pulse. A little at a time, since
+  // every move is heard as a change of pitch, and less so for a sound without clear pulses.
+  function follow(atOnce: boolean) {
+    let [re, im, energy] = [0, 0, 1e-9]
+    const start = time - Math.round(period)
+    for (let i = start; i < time; i++) {
+      const e = recent[i & MASK] ** 2
+      re += e * Math.cos((2 * Math.PI * (i - start)) / period)
+      im += e * Math.sin((2 * Math.PI * (i - start)) / period)
+      energy += e
+    }
+    const clear = Math.hypot(re, im) / energy
+    if (clear < 0.05) return
+    const off = start + (Math.atan2(im, re) / (2 * Math.PI)) * period - mark
+    mark += (off - Math.round(off / period) * period) * (atOnce ? 1 : 0.1 * clear)
+  }
+
+  const similar = (a: number, b: number) => a < 2 * b && b < 2 * a
+
+  // How far the pitch is from the middle of a vibrato now, or 0 without one. A vibrato is a pitch that goes up and
+  // down 3.5 to 9 times a second, so it takes about a cycle to recognize. A slide or another note isn't one.
+  function findVibrato(starts: boolean) {
+    const second = rate / HOP // in looks
+    if (starts) {
+      extreme = turnedAt = pitch
+      wobble = sure = swing = 0
+      turns = [-second, -second, -second]
+      looks = extremeAt = 0
+    }
+    trail[looks % trail.length] = pitch
+    if ((pitch - extreme) * direction >= 0) {
+      extreme = pitch
+      extremeAt = looks
+    } else if (Math.abs(pitch - extreme) > 0.05) {
+      swungBefore = swing
+      swing = Math.abs(extreme - turnedAt)
+      turnedAt = extreme
+      turns = [turns[1], turns[2], extremeAt]
+      direction = -direction
+      extreme = pitch
+      extremeAt = looks
+    }
+    const [a, b, c] = turns
+    const [shortest, longest] = [second / 18, second / 7] // half a cycle
+    let regular = Math.min(b - a, c - b) >= shortest && Math.max(b - a, c - b, (looks - c) / 1.3) <= longest
+    // both halves alike, or it could be the melody of speech
+    regular &&= similar(b - a, c - b) && similar(swing, swungBefore)
+    if (regular) {
+      // the average of a whole cycle is its middle
+      let sum = 0
+      for (let i = 0; i < c - a; i++) sum += trail[(looks - i + trail.length) % trail.length]
+      const off = pitch - sum / (c - a)
+      if (Math.abs(off) < swing * 0.75 + 0.1) wobble = off
+      else {
+        regular = false // on its way to another note
+        turns = [-second, -second, -second]
+      }
+    }
+    looks++
+    sure += ((regular ? 1 : 0) - sure) * (1 - Math.exp(-HOP / rate / 0.03))
+    return sure * wobble
+  }
+
+  function look(settings: Settings) {
+    const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
+    ratio += (2 ** (settings.formant / 12) - ratio) * smooth
+    const found = findPeriod()
+    if (!found) {
+      // consonants and breaths have no pitch: leave them as they are
+      if (++quiet > 2) {
+        pitch = goal = 0
+        shift *= 0.7
+        bent *= 0.7
+        transposed *= 0.7
+      }
+      return
+    }
+    const starts = !pitch
+    quiet = 0
+    period = found
+    follow(starts)
+    transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
+    pitch = 69 + 12 * Math.log2(rate / found / 440)
+    // the vibrato doesn't count for the correction, which then can't flatten it, or take it for other notes
+    const vibrato = findVibrato(starts)
+    bent = settings.vibrato < 0 ? 0 : vibrato * (settings.vibrato - 1)
+    const middle = settings.vibrato < 0 ? pitch : pitch - vibrato
+    const note = noteFor(middle, settings)
+    held = note === goal ? held + HOP / rate : 0
+    goal = note
+    // Half of the correction is left at 0.15 semitones from the note with a flex of 1, at 0.3 with 0.5, and so on.
+    // It fades instead of stopping there, so that a slide doesn't jump.
+    const near = 1 / (1 + ((Math.abs(goal - middle) * settings.flex) / 0.15) ** 4)
+    const wanted = (goal - middle) * settings.amount * near
+    // Up to 0.3 s on top, coming in between 0.1 and 0.4 s into the note. That is slow enough to leave a vibrato in,
+    // and fast enough to follow a voice that drifts off.
+    const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3))
+    shift += (wanted - shift) * (speed > 0 ? 1 - Math.exp((-3 * HOP) / rate / speed) : 1)
+  }
+
+  // --- the sound
+
+  // the input between two samples (Catmull-Rom)
+  function read(at: number) {
+    const i = Math.floor(at)
+    const t = at - i
+    const a = recent[(i - 1) & MASK]
+    const b = recent[i & MASK]
+    const c = recent[(i + 1) & MASK]
+    const d = recent[(i + 2) & MASK]
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+  }
+
+  function play() {
+    const now = time - 1 // the latest sample of the input
+    // half a grain before its pulse
+    while (next - period / ratio <= now) {
+      const half = period / ratio
+      // too late when the grains just became longer, and starting halfway would click
+      if (now - (next - half) > half * 0.05 + 1) next = now + half
+      const at = next - half
+      const apart = period / 2 ** ((shift + bent + transposed) / 12)
+      // The latest pulse that is a whole number of periods after the last one, and of which the grain is there in
+      // time, with room to read between samples. Faster ones would overtake the input if they didn't start earlier.
+      const latest = at - 3 - 2 * Math.max(0, period - half) + period
+      mark += Math.floor((latest - mark) / period) * period
+      const grain = grains.find((g) => !g.on)
+      if (grain) {
+        grain.on = true
+        grain.from = mark - period
+        grain.at = at
+        grain.half = half
+        grain.ratio = ratio
+        grain.gain = Math.sqrt(apart / half) // more grains at a time would be louder
+      }
+      next += apart
+    }
+    let sum = 0
+    for (const grain of grains) {
+      if (!grain.on) continue
+      const t = now - grain.at
+      if (t >= 2 * grain.half) {
+        grain.on = false
+        continue
+      }
+      sum += grain.gain * 0.5 * (1 - Math.cos((Math.PI * t) / grain.half)) * read(grain.from + t * grain.ratio)
+    }
+    return sum
+  }
+
+  return { process, pitch: () => pitch, goal: () => goal }
+}

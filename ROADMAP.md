@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer, in a suggested order. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer, in a suggested order. Nothing here is built yet, except for a prototype of pitch correction. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
 
@@ -50,15 +50,31 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 ## 4. Realtime pitch correction
 
-An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
+An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-and-formants-prototype): it corrects to a scale or to a melody, from subtle to robotic, sings chords, and moves the pitch and the formants by up to an octave.
 
-- Declared in the code, like any effect: a key and scale, how fast it pulls to the note, and how much is applied. Patterns and knobs can drive each of them.
-- From subtle correction to the hard, robotic effect.
-- A target melody from a pattern, so the voice follows the notes that are playing.
+**What it showed:** the delay is not the problem it seemed. Finding the pitch takes 10 to 20 ms, but the sound itself doesn't have to wait for it, and is behind by less than one period of the voice.
 
-**In Strudel:** `registerChainEffect` adds a custom effect to the chain of each note. The processing runs in an audio worklet, bundled into `prebake.strudel`. Strudel's `stretch` shifts pitch by a set amount, but doesn't detect it, so detection has to be written.
+**Before it is more than a prototype:** sing with it. It is only measured on synthetic voices and speech. Listen to the start of notes, breathy sounds, a noisy room, and whether the defaults and ranges of the controls feel right.
 
-**The hard part is latency.** Detecting a low voice takes at least two periods, about 25 ms at 80 Hz, on top of the latency of the input and output. An effect also starts again with every note, so it either has to keep listening between notes or run on the live input itself. Prototype this before designing the controls.
+**Next, most useful first:**
+
+- **Harmonies in the scale.** `tunetranspose(4)` is always a major third. Counting in steps of `tunescale` instead would give the third that fits each note, without writing chords.
+- **Separate the live input from the mixer**, as a feature that also works without it, in a branch of its own. The mixer knows it in four places now: the mode line, Alt+L, the controls that follow knobs, and `diag()`.
+  - Features would add themselves to one shared list, with only those four things: a status text, keys, live controls and diagnostics. The mixer reads the list if it is there, so the order in which they load doesn't matter.
+  - Without the mixer, the live input is started from the console and shows nothing. It doesn't get an interface of its own. Knobs aren't live then, and tracks need their own orbits.
+  - This isn't meant to become a general plugin system. Something is added to the list only when a second feature needs it.
+- **Show the pitch** on the mode line, next to `● mic`: the note you sing and the one it goes to, as in `A4 → C5`. It would help to sing in tune, and to see why a correction does something odd. After the separation, it is just the status text of the live input.
+- **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
+- **Better starts.** The first 10 to 20 ms of a note are neither corrected nor transposed. Holding them back would fix that but add as much delay, so it would have to be a choice, for when nobody hears themselves through it.
+- **Ignore quiet sounds.** A threshold below which the input is silent, so that breath, noise and what leaks from headphones aren't tuned or multiplied by a chord.
+
+**Later, if needed:**
+
+- **Less load for chords.** Each note finds the pitch by itself, about 1% of a processor core. They could share it, but it only pays off with large chords.
+- **Samples and synths.** They have no live input that a corrector can keep listening to, so each note would need its own.
+- **Play synths by singing.** The pitch could set the frequency of a synth on another track.
+
+**Latency** is mostly the browser's: about 40 of the 45 to 60 ms on a MacBook Air are its [output](MANUAL.md#latency). The corrector can't do much better than its few milliseconds. What is left to gain is in how Strudel opens its audio, below.
 
 ## To propose to Strudel
 
@@ -69,6 +85,7 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 - **Fade modulators in.** They are connected a few milliseconds after the note starts, which clicks when they already have a value by then. The mixer fades in its own, but `bmod` in a pattern can still click.
 - **Let the LFO round its shape.** Any value between two shapes stops it with an error for the rest of the note. With that fixed, `lpshape` and the like could be live too.
 - **Limit modulated frequencies as intended.** `clampWithWaveShaper` builds the nodes that keep a frequency in range, but returns the signal from before them, so nothing is limited.
+- **A setting for the latency of the audio.** Strudel opens its audio with the browser's default. With `latencyHint: 0`, the output of a MacBook Air is reported as 32 ms late instead of 40, which matters for live input. It makes dropouts more likely, so it has to be a choice. It has to be set when Strudel opens its audio, so the mixer can't change it afterwards.
 
 ## Maybe
 

@@ -227,13 +227,60 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 
 ### 9. Live input
 
-`s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one (mono).
+`s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one on the same track (or orbit). Notes that start together, as in a chord, sound together, and so do tracks.
 
 - **Start.** Alt+L, or `mixer.liveInput.toggle()`. The mixer remembers whether you left it on or off, also after a page reload. If you left it on, it starts by itself, unless the browser would have to ask for the microphone again.
 - **API.** `mixer.liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.status()` and `.devices()` (a list of `{ id, label }`).
 - **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
 - **Indicator.** `● mic` shows on the mode line while it is running.
-- **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. Latency is the input plus output latency and cannot be scheduled ahead. This section describes the reviewed version of the feature.
+- **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. See [latency](#latency). This section describes the reviewed version of the feature.
+
+#### Pitch and formants (prototype)
+
+```js
+voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.15)
+voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.05).tunehumanize(.5).tuneflex(.3) // natural
+voice: s("liveinput").autotune(1).note("<c3 eb3 g3>") // follows a melody
+voice: s("liveinput").autotune(1).note("<[c3,eb3,g3] [c3,f3,ab3]>") // sings chords
+voice: s("liveinput").tunetranspose("[0,7]") // adds a fifth to the voice
+voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger throat
+```
+
+| Control | What it does |
+| --- | --- |
+| `autotune` | Turns the correction on, from 0 (off) to 1 (all of it), so that a knob can fade it in and out. In between, every note stays partly out of tune, even when held: for a more natural sound, keep it at 1 and use `tunespeed`, `tunehumanize` and `tuneflex`. |
+| `tunescale` | The notes it can go to, by the names that `scale` uses. All twelve by default. |
+| `tunespeed` | How long it takes to get to the note, in seconds (to 95% of the way). 0, the default, is the hard, robotic effect. From about 0.15, vibrato and slides start to come through. Above 1, little is corrected but long notes. |
+| `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
+| `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |
+| `tunevibrato` | Times the vibrato you sing, from 0 to 3: 1 preserves it, less cuts it, more boosts it. The correction then goes by the middle of the vibrato, also when it reaches other notes. Without this control, a vibrato is corrected like everything else. |
+| `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
+| `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
+| `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
+
+- **Each works without the others.** `tunevibrato`, `tunetranspose` and `formant` don't need `autotune`. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
+- **Not `transpose`.** That is a function of Strudel, which moves the `note` of a pattern. Here, it moves the melody that the voice follows, so it does nothing to a voice without a `note`.
+- **Vibrato takes a moment to recognize:** 0.2 to 0.35 seconds, less for a faster one. Until then, it is corrected like the rest. It has to go up and down 3.5 to 9 times a second.
+- **Chords.** Every note of a chord gets its own copy of the voice, in the octave closest to it. So a chord always closes around the voice, and the same note in two octaves is just louder. Each copy takes about 1% of a processor core. To keep your own voice next to a chord, add a track with a plain `s("liveinput")`.
+- **One singer at a time.** It looks for a single pitch between 65 and 1100 Hz. Several voices or instruments at once, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
+- **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
+- **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Moving the formants up adds up to one more period.
+- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
+- **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
+
+#### Latency
+
+What you hear is late by the sum of these. On a MacBook Air with its own microphone and speakers:
+
+| Part | Delay | |
+| --- | --- | --- |
+| Input | up to 10 ms | The mixer asks for the shortest that the device can do. `mixer.diag().inputLatency` tells what it got, in seconds. |
+| Pitch and formants | 0 to 10 ms | Only with these controls, and less for higher voices |
+| Strudel's effects | 0 ms | Unless you use one that delays, such as `stretch` |
+| Output | about 40 ms | `mixer.diag().outputLatency`. The browser and the device decide. |
+
+- Avoid Bluetooth for both the microphone and the headphones: it can add far more than all of the above. Wired headphones or an audio interface may well be faster than the built-in speakers.
+- To hear yourself without any delay, use the direct monitoring of an audio interface, and play only the harmonies in Strudel.
 
 ### 10. Console API
 
@@ -251,7 +298,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Live input | `liveInput.start`, `.stop`, `.toggle`, `.status`, `.devices` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
-`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
 ### 11. What the mixer changes
 
@@ -265,6 +312,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
+| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunetranspose`, `formant` | Added, and removed on teardown |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
@@ -296,6 +344,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createFills` | Fill methods, the slot grid, one-shots |
 | `createAudio` | Orbits and the gates |
 | `createLiveInput` | The `liveinput` sound |
+| `createLiveTuner` | Pitch correction, transposition and formants of the live input. The processing itself is in `src/pitch/corrector.ts`, and runs in an audio worklet. |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
