@@ -82,6 +82,7 @@ declare class Pattern {
   constructor(query: (state: Strudel.QueryState) => Strudel.Hap[])
   query(state: Strudel.QueryState): Strudel.Hap[]
   p?: Strudel.Register
+  scale?(name: string): Pattern // missing without Strudel's tonal package
   queryArc(begin: number | Strudel.Time, end: number | Strudel.Time, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
   withHap(fn: (hap: Strudel.Hap) => Strudel.Hap): Pattern
@@ -105,6 +106,7 @@ declare var getSound:
   | undefined
 declare var noteToMidi: ((note: string) => number) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
+declare var registerControl: ((name: string) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds

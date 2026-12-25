@@ -1,0 +1,110 @@
+import { describe, expect, it } from 'vitest'
+import { createCorrector, type Settings } from '../../src/pitch/corrector'
+import { pitchOf, RATE, voice } from './voice'
+
+const BLOCK = 128
+type Corrector = ReturnType<typeof createCorrector>
+const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: number, c: Corrector) => void) => {
+  const all = { amount: 1, speed: 0, scale: 0b111111111111, target: -1, ...settings }
+  const corrector = createCorrector(RATE)
+  const output = new Float32Array(input.length)
+  for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
+    corrector.process(input.subarray(i, i + BLOCK), output.subarray(i, i + BLOCK), all)
+    see?.(i / RATE, corrector)
+  }
+  return output
+}
+const level = (x: Float32Array) => {
+  const middle = x.subarray(0.4 * RATE, 0.8 * RATE)
+  return 10 * Math.log10(middle.reduce((sum, v) => sum + v * v, 0) / middle.length)
+}
+const cents = (x: Float32Array, note: number) => (pitchOf(x, 0.4, 0.8, note) - note) * 100
+
+describe('the corrector', () => {
+  it.each([40, 48, 57, 64, 76])('pulls a voice to the closest note, at the same level (%d)', (note) => {
+    const sung = voice(0.9, () => note + 0.35)
+    const corrected = correct(sung, {})
+    expect(Math.abs(cents(corrected, note))).toBeLessThan(1)
+    expect(Math.abs(level(corrected) - level(sung))).toBeLessThan(1)
+  })
+
+  it('applies a part of the correction', () => {
+    const corrected = correct(
+      voice(0.9, () => 57.4),
+      { amount: 0.5 },
+    )
+    expect(cents(corrected, 57)).toBeCloseTo(20, 0)
+  })
+
+  it('stays within a scale', () => {
+    const scale = [0, 3, 5, 7, 10].reduce((bits, note) => bits | (1 << note), 0) // C minor pentatonic
+    const corrected = correct(
+      voice(0.9, () => 57.1),
+      { scale },
+    )
+    expect(Math.abs(cents(corrected, 58))).toBeLessThan(1)
+  })
+
+  it('follows a melody, in the octave of the voice', () => {
+    const corrected = correct(
+      voice(0.9, () => 52),
+      { target: 80 },
+    )
+    expect(Math.abs(cents(corrected, 56))).toBeLessThan(1)
+  })
+
+  it('keeps the vowel when it shifts far', () => {
+    // how much of a sound is around a frequency
+    const around = (x: Float32Array, hz: number) => {
+      let sum = 0
+      for (let f = hz - 150; f <= hz + 150; f += 10) {
+        let [re, im] = [0, 0]
+        for (let i = 0.4 * RATE; i < 0.7 * RATE; i++) {
+          re += x[i] * Math.cos((2 * Math.PI * f * i) / RATE)
+          im += x[i] * Math.sin((2 * Math.PI * f * i) / RATE)
+        }
+        sum += re * re + im * im
+      }
+      return sum
+    }
+    const sung = voice(0.9, () => 48)
+    const corrected = correct(sung, { target: 53 })
+    const balance = (x: Float32Array) => 10 * Math.log10(around(x, 700) / around(x, 1800))
+    expect(Math.abs(balance(corrected) - balance(sung))).toBeLessThan(4)
+  })
+
+  it('finds the pitch soon, and in the right octave', () => {
+    for (const [sing, options] of [
+      [(t: number) => 45 + 20 * t, {}],
+      [(t: number) => 57 + 0.6 * Math.sin(2 * Math.PI * 5.5 * t), {}],
+      [() => 52, { noise: 0.03 }],
+      [() => 50, { formants: [280, 2200, 2900] }],
+      [() => 70, { formants: [300, 800, 2300] }],
+    ] as const) {
+      let first = 0
+      let worst = 0
+      correct(voice(1, sing, options as object), {}, (t, c) => {
+        if (c.pitch() && !first) first = t
+        if (t > 0.05) worst = Math.max(worst, Math.abs(c.pitch() - sing(t)))
+      })
+      expect(first).toBeLessThan(0.03)
+      expect(worst).toBeLessThan(0.3)
+    }
+  })
+
+  it('leaves noise and silence alone', () => {
+    let seed = 1
+    const noise = Float32Array.from({ length: RATE }, () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5)
+    expect(Math.abs(level(correct(noise, {})) - level(noise))).toBeLessThan(1)
+    expect(Math.max(...correct(new Float32Array(RATE / 2), {}))).toBe(0)
+  })
+
+  it('is behind by less than a period', () => {
+    const sung = voice(0.8, () => 45)
+    const start = 0.3 * RATE
+    sung.fill(0, 0, start)
+    const heard = correct(sung, {}).findIndex((v) => Math.abs(v) > 0.01)
+    const sang = sung.findIndex((v) => Math.abs(v) > 0.01)
+    expect((heard - sang) / RATE).toBeLessThan(1 / 110 + 0.005)
+  })
+})

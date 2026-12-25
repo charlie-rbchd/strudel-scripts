@@ -408,6 +408,7 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
+const liveTuner = (name: string) => globalThis.__mixerLive?.tuner?.parameters.get(name)
 export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
   djf: { scale: same, param: (o) => o.djfNode?.parameters.get('value') },
   delaytime: { scale: same, param: (o) => o.delayNode?.delayTime, ready: hasDelay },
@@ -417,4 +418,7 @@ export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
     ready: (v) => hasDelay(v) && v.delaytime === undefined,
   },
   delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay },
+  // of the live input, which all orbits share
+  autotune: { scale: between(0, 1), param: () => liveTuner('amount') },
+  tunespeed: { scale: between(0, 10), param: () => liveTuner('speed'), ready: has('autotune') },
 }

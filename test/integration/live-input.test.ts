@@ -111,6 +111,51 @@ test.describe('with permission for the microphone', () => {
     await strudel.expectAudible('a')
   })
 
+  // the pitch of a track in Hz, by how often it crosses zero in a quarter of a second
+  const pitch = async (strudel: Strudel, track = 'a') =>
+    strudel.page.evaluate(
+      async (orbit) => {
+        const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+        const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 16384 })
+        nodes[orbit].output.connect(analyser)
+        await new Promise((resolve) => setTimeout(resolve, 450))
+        const x = new Float32Array(analyser.fftSize)
+        analyser.getFloatTimeDomainData(x)
+        nodes[orbit].output.disconnect(analyser)
+        const ups: number[] = []
+        for (let i = 1; i < x.length; i++) if (x[i - 1] < 0 && x[i] >= 0) ups.push(i - x[i] / (x[i] - x[i - 1]))
+        return ((ups.length - 1) * audioContext.sampleRate) / (ups.at(-1)! - ups[0])
+      },
+      await strudel.orbitOf(track),
+    )
+
+  test('corrects the pitch to a scale, or to a melody', async ({ strudel }) => {
+    // the microphone hears an A of 440 Hz
+    for (const [effect, hz] of [
+      ['', 440],
+      ['.autotune(1)', 440],
+      ['.autotune(1).tunescale("C:minor:pentatonic")', 466.16],
+      [".autotune(1).tunescale('C minor pentatonic')", 466.16],
+      ['.autotune(.5).tunescale("C:minor:pentatonic")', 452.89],
+      ['.autotune(1).note("c3")', 523.25], // the closest C
+      ['.autotune(1).note("g2")', 392],
+      ['', 440],
+    ] as const) {
+      await strudel.evaluate(LIVE + effect)
+      await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: effect }).toBeLessThan(0.5)
+    }
+  })
+
+  test('follows a knob while a note rings', async ({ strudel }) => {
+    await strudel.evaluate(
+      LIVE + ".slow(16).tunescale('C:minor:pentatonic').tunespeed(knob('s', 0, 0, 5)).autotune(knob('k', 0, 0, 1))",
+    )
+    await strudel.expectAudible('a')
+    await expect.poll(() => pitch(strudel)).toBeCloseTo(440, 0)
+    await strudel.mixer((m) => m.set('k', 1))
+    await expect.poll(() => pitch(strudel)).toBeCloseTo(466.2, 0)
+  })
+
   test('keeps the microphone open when the prebake is evaluated again', async ({ strudel, micRequests }) => {
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')
@@ -120,6 +165,8 @@ test.describe('with permission for the microphone', () => {
     expect(await stream.evaluate((s) => s.active && s === globalThis.__mixerLive!.stream)).toBe(true)
     expect(await micRequests()).toBe(1)
     await strudel.expectAudible('a')
+    await strudel.evaluate(LIVE + '.autotune(1).note("c3")')
+    await expect.poll(() => pitch(strudel)).toBeCloseTo(523.3, 0)
   })
 })
 

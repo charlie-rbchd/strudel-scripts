@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer, in a suggested order. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer, in a suggested order. Nothing here is built yet, except for a prototype of pitch correction. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
 
@@ -50,15 +50,16 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 ## 4. Realtime pitch correction
 
-An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
+An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-correction-prototype): it corrects to a scale or to a melody, from subtle to robotic. It has only been measured on synthetic voices so far.
 
-- Declared in the code, like any effect: a key and scale, how fast it pulls to the note, and how much is applied. Patterns and knobs can drive each of them.
-- From subtle correction to the hard, robotic effect.
-- A target melody from a pattern, so the voice follows the notes that are playing.
+**What it showed:** the delay is not the problem it seemed. Finding the pitch takes 10 to 20 ms, but the sound itself doesn't have to wait for it, and is behind by less than one period of the voice.
 
-**In Strudel:** `registerChainEffect` adds a custom effect to the chain of each note. The processing runs in an audio worklet, bundled into `prebake.strudel`. Strudel's `stretch` shifts pitch by a set amount, but doesn't detect it, so detection has to be written.
+**To decide, after singing with it:**
 
-**The hard part is latency.** Detecting a low voice takes at least two periods, about 25 ms at 80 Hz, on top of the latency of the input and output. An effect also starts again with every note, so it either has to keep listening between notes or run on the live input itself. Prototype this before designing the controls.
+- Whether it sounds good enough on a real voice, mostly at the start of notes, on breathy sounds and in a noisy room.
+- The names and ranges of the controls, and whether they should be live like the others (`tunescale` and `note` change at the next note).
+- Whether to correct samples and synths too. That would need a corrector for each note.
+- Harmonies: a chord in `note` could give a voice for each of its notes.
 
 ## To propose to Strudel
 

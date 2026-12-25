@@ -235,6 +235,25 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 - **Indicator.** `● mic` shows on the mode line while it is running.
 - **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. Latency is the input plus output latency and cannot be scheduled ahead. This section describes the reviewed version of the feature.
 
+#### Pitch correction (prototype)
+
+```js
+voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.05)
+voice: s("liveinput").autotune(1).note("<c3 eb3 g3>") // follows a melody
+```
+
+| Control | What it does |
+| --- | --- |
+| `autotune` | How much of the correction is applied, from 0 to 1. Without it, the input is left as it is. |
+| `tunescale` | The notes it can go to, by the names that `scale` uses. All twelve by default. |
+| `tunespeed` | How fast it moves to the note, as a time constant in seconds. 0, the default, is the hard, robotic effect. From about 0.05, vibrato and slides start to come through. |
+| `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
+
+- **One voice at a time.** It looks for a single pitch between 65 and 1100 Hz. Chords, and sounds without a pitch such as breaths and most consonants, are left alone.
+- **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known.
+- **Knobs.** `autotune` and `tunespeed` follow their knobs while a note rings. The others change at the next note.
+- **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
+
 ### 10. Console API
 
 All methods are on `mixer`. Track arguments are a track number or a track key.
@@ -265,6 +284,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
+| `Pattern.prototype.autotune`, `tunescale`, `tunespeed` | Added, and removed on teardown |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
@@ -296,6 +316,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createFills` | Fill methods, the slot grid, one-shots |
 | `createAudio` | Orbits and the gates |
 | `createLiveInput` | The `liveinput` sound |
+| `createLiveTuner` | Pitch correction of the live input. The processing itself is in `src/pitch/corrector.ts`, and runs in an audio worklet. |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |

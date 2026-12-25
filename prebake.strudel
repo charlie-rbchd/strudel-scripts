@@ -1277,6 +1277,7 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
+  var liveTuner = (name) => globalThis.__mixerLive?.tuner?.parameters.get(name);
   var ORBIT_TARGETS = {
     djf: { scale: same, param: (o) => o.djfNode?.parameters.get("value") },
     delaytime: { scale: same, param: (o) => o.delayNode?.delayTime, ready: hasDelay },
@@ -1285,7 +1286,10 @@
       param: (o) => o.delayNode?.delayTime,
       ready: (v) => hasDelay(v) && v.delaytime === void 0
     },
-    delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay }
+    delayfeedback: { scale: between(0, 0.98), param: (o) => o.delayNode?.feedback, ready: hasDelay },
+    // of the live input, which all orbits share
+    autotune: { scale: between(0, 1), param: () => liveTuner("amount") },
+    tunespeed: { scale: between(0, 10), param: () => liveTuner("speed"), ready: has("autotune") }
   };
 
   // src/mixer/live-knobs.ts
@@ -1875,6 +1879,253 @@
     };
   }
 
+  // src/pitch/corrector.ts
+  function createCorrector(rate) {
+    const SIZE = 1 << 14;
+    const MASK = SIZE - 1;
+    const HOP = 128;
+    const LOWEST = 65;
+    const HIGHEST = 1100;
+    let pitch = 0;
+    let goal = 0;
+    const recent = new Float32Array(SIZE);
+    const coarse = new Float32Array(SIZE);
+    const step = Math.max(1, Math.round(rate / 12e3));
+    const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3);
+    let sum = 0;
+    let time = 0;
+    let period = rate / 200;
+    let shift = 0;
+    let quiet = 0;
+    let mark = 0;
+    let next = 0;
+    const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, period: 1, gain: 0, on: false }));
+    function process(input, output, settings) {
+      for (let i = 0; i < output.length; i++) {
+        const x = input ? input[i] : 0;
+        recent[time & MASK] = x;
+        sum += x;
+        time++;
+        if (time % step === 0) {
+          coarse[time / step & MASK] = sum / step;
+          sum = 0;
+        }
+        if (time % HOP === 0) look(settings);
+        output[i] = play();
+      }
+    }
+    function alike(signal2, end, lag, length) {
+      let [product, energy] = [0, 1e-9];
+      for (let i = 1; i <= length; i++) {
+        const a = signal2[end - i & MASK];
+        const b = signal2[end - i - lag & MASK];
+        product += a * b;
+        energy += a * a + b * b;
+      }
+      return 2 * product / energy;
+    }
+    function top(a, b, c) {
+      const curve = a - 2 * b + c;
+      return curve < 0 ? 0.5 * (a - c) / curve : 0;
+    }
+    function findPeriod() {
+      const end = Math.floor(time / step) + 1;
+      const shortest = Math.floor(rate / step / HIGHEST);
+      const longest = match.length - 2;
+      let energy = 0;
+      for (let i = 1; i <= longest; i++) energy += coarse[end - i & MASK] ** 2;
+      if (energy / longest < 1e-6) return 0;
+      const least = Math.round(rate / step * 6e-3);
+      let highest = 0;
+      let below = false;
+      for (let lag2 = 1; lag2 <= longest + 1; lag2++) {
+        const m = alike(coarse, end, lag2, Math.max(least, lag2));
+        match[lag2] = m;
+        if (m < 0.3) below = true;
+        if (!below) match[lag2] = 0;
+        else if (lag2 >= shortest && m > highest) highest = m;
+      }
+      if (highest < 0.75) return 0;
+      let lag = shortest;
+      while (lag <= longest && !(match[lag] > highest * 0.92 && match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1]))
+        lag++;
+      if (lag > longest) return 0;
+      const guess = Math.round((lag + top(match[lag - 1], match[lag], match[lag + 1])) * step);
+      const length = Math.max(least * step, guess);
+      let best = guess;
+      let [before, at, after] = [0, -1, 0];
+      let previous = alike(recent, time, guess - step - 1, length);
+      let current = alike(recent, time, guess - step, length);
+      for (let l = guess - step; l <= guess + step; l++) {
+        const following = alike(recent, time, l + 1, length);
+        if (current > at) [best, before, at, after] = [l, previous, current, following];
+        previous = current;
+        current = following;
+      }
+      return best + top(before, at, after);
+    }
+    function noteFor(pitch2, { scale, target }) {
+      if (target >= 0) return target + 12 * Math.round((pitch2 - target) / 12);
+      let closest = 0;
+      let distance = Infinity;
+      for (let note = Math.floor(pitch2) - 6; note <= pitch2 + 7; note++) {
+        if (!(scale >> (note % 12 + 12) % 12 & 1)) continue;
+        const d = Math.abs(note - pitch2) - (note === goal ? 0.15 : 0);
+        if (d < distance) [closest, distance] = [note, d];
+      }
+      return closest || pitch2;
+    }
+    function look(settings) {
+      const found = findPeriod();
+      if (!found) {
+        if (++quiet > 2) {
+          pitch = goal = 0;
+          shift *= 0.7;
+        }
+        return;
+      }
+      quiet = 0;
+      period = found;
+      pitch = 69 + 12 * Math.log2(rate / found / 440);
+      goal = noteFor(pitch, settings);
+      const wanted = (goal - pitch) * settings.amount;
+      const seconds = HOP / rate;
+      shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp(-seconds / settings.speed) : 1);
+    }
+    function read(at) {
+      const i = Math.floor(at);
+      const t = at - i;
+      const a = recent[i - 1 & MASK];
+      const b = recent[i & MASK];
+      const c = recent[i + 1 & MASK];
+      const d = recent[i + 2 & MASK];
+      return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
+    }
+    function play() {
+      const now = time - 1;
+      while (next <= now) {
+        const apart = period / 2 ** (shift / 12);
+        mark += Math.floor((next - 3 - mark) / period) * period;
+        const grain = grains.find((g) => !g.on);
+        if (grain) {
+          grain.on = true;
+          grain.from = mark;
+          grain.at = next;
+          grain.period = period;
+          grain.gain = apart / period;
+        }
+        next += apart;
+      }
+      let sum2 = 0;
+      for (const grain of grains) {
+        if (!grain.on) continue;
+        const t = now - grain.at;
+        if (t >= 2 * grain.period) {
+          grain.on = false;
+          continue;
+        }
+        sum2 += grain.gain * 0.5 * (1 - Math.cos(Math.PI * t / grain.period)) * read(grain.from + t);
+      }
+      return sum2;
+    }
+    return { process, pitch: () => pitch, goal: () => goal };
+  }
+
+  // src/mixer/live-tuner.ts
+  var CONTROLS = ["autotune", "tunescale", "tunespeed"];
+  var ANY_NOTE = 4095;
+  var NAMES = { amount: 0, speed: 0, scale: ANY_NOTE, target: -1 };
+  var CODE = `
+const createCorrector = ${createCorrector.toString()}
+registerProcessor(NAME, class extends AudioWorkletProcessor {
+  static parameterDescriptors = ${JSON.stringify(
+    Object.entries(NAMES).map(([name, defaultValue]) => ({ name, defaultValue, automationRate: "k-rate" }))
+  )}
+  constructor() {
+    super()
+    this.corrector = createCorrector(sampleRate)
+    this.settings = {}
+    this.port.onmessage = () => (this.stopped = true)
+  }
+  process([input], [output], parameters) {
+    for (const name in parameters) this.settings[name] = parameters[name][0]
+    this.corrector.process(input[0], output[0], this.settings)
+    return !this.stopped
+  }
+})`;
+  var NAME = "live-tuner-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  function createLiveTuner({ rt, L, audio }) {
+    if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
+    rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)));
+    const release = () => {
+      try {
+        if (L.tuner) L.gain?.disconnect(L.tuner);
+      } catch (_) {
+      }
+      L.tuner?.port.postMessage("stop");
+      L.tuner?.disconnect();
+      L.tuner = null;
+    };
+    const attach = async () => {
+      const { gain } = L;
+      if (!gain?.context.audioWorklet) return;
+      const create = () => new AudioWorkletNode(gain.context, NAME, {
+        outputChannelCount: [1],
+        channelCount: 1,
+        channelCountMode: "explicit"
+      });
+      let node;
+      try {
+        node = create();
+      } catch (_) {
+        const code = `const NAME = '${NAME}'` + CODE;
+        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+        await gain.context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+        if (L.gain !== gain) return;
+        node = create();
+      }
+      release();
+      audio.nativeConnect.call(gain, node);
+      L.tuner = node;
+    };
+    const scales = /* @__PURE__ */ new Map();
+    const notesOf = (scale) => {
+      if (scale === void 0) return ANY_NOTE;
+      const name = [scale].flat(9).join(":").replaceAll(" ", ":");
+      if (!scales.has(name)) {
+        const steps = Array.from({ length: 12 }, (_, i) => reify(i).scale?.(name).queryArc(0, 1)[0]?.value);
+        const notes = steps.map((v) => typeof v === "string" ? globalThis.noteToMidi?.(v) : void 0);
+        scales.set(
+          name,
+          notes.reduce((bits, note) => note === void 0 ? bits : bits | 1 << note % 12, 0)
+        );
+      }
+      return scales.get(name) || ANY_NOTE;
+    };
+    const targetOf = ({ note, freq }) => {
+      if (typeof freq === "number") return 69 + 12 * Math.log2(freq / 440);
+      const midi = typeof note === "string" ? globalThis.noteToMidi?.(note) : note;
+      return typeof midi === "number" ? midi : NAMES.target;
+    };
+    return {
+      attach,
+      release,
+      // where a note takes the input from, set to what the note asks for
+      inputFor(v, time) {
+        const { tuner } = L;
+        if (v.autotune === void 0 || !tuner) return L.gain;
+        const settings = {
+          amount: Math.min(1, Math.max(0, Number(v.autotune))),
+          speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
+          scale: notesOf(v.tunescale),
+          target: targetOf(v)
+        };
+        Object.entries(settings).forEach(([name, value]) => tuner.parameters.get(name).setValueAtTime(value, time));
+        return tuner;
+      }
+    };
+  }
+
   // src/mixer/live-input.ts
   function createLiveInput({
     rt,
@@ -1885,6 +2136,8 @@
   }) {
     const FADE = 5e-3;
     const L = globalThis.__mixerLive ??= { stream: null, source: null, gain: null };
+    const tuner = createLiveTuner({ rt, L, audio });
+    const addTuner = () => tuner.attach().catch((err) => console.warn("live input: no pitch correction:", err));
     let starting = null;
     let last = null;
     const ctxOf = () => audioController()?.audioContext;
@@ -1901,7 +2154,7 @@
         () => {
           voice.done = true;
           try {
-            L.gain?.disconnect(voice.tap);
+            voice.from.disconnect(voice.tap);
           } catch (_) {
           }
           try {
@@ -1914,15 +2167,15 @@
       );
     };
     const trigger = (time, value, onended) => {
-      const gain = L.gain;
-      if (!gain) return;
-      const ctx = gain.context;
+      const from = tuner.inputFor(isControls(value) ? value : {}, time);
+      if (!from) return;
+      const ctx = from.context;
       const tap = ctx.createGain();
       tap.gain.value = 0;
       tap.gain.setValueAtTime(0, time);
       tap.gain.linearRampToValueAtTime(1, time + FADE);
-      audio.nativeConnect.call(gain, tap);
-      const voice = { tap, end: Infinity, done: false, timer: void 0, onended };
+      audio.nativeConnect.call(from, tap);
+      const voice = { tap, from, end: Infinity, done: false, timer: void 0, onended };
       if (last && !last.done) fade(last, time);
       last = voice;
       if (isControls(value) && typeof value.duration === "number") fade(voice, time + value.duration);
@@ -1933,6 +2186,7 @@
       };
     };
     const release = () => {
+      tuner.release();
       try {
         L.source?.disconnect();
       } catch (_) {
@@ -1967,6 +2221,7 @@
         L.source = source;
         L.gain = ctx.createGain();
         audio.nativeConnect.call(source, L.gain);
+        await addTuner();
       })().catch((err) => {
         release();
         throw err;
@@ -1984,6 +2239,7 @@
       release();
       remember(false);
     };
+    if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });
     mixer.liveInput = {
       start: turnOn,

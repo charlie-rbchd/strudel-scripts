@@ -1,0 +1,201 @@
+// Realtime pitch correction for one voice.
+//
+// It finds the period of the voice, and plays it again as short grains of two periods each, a period apart in
+// the input. Closer together in the output they sound higher, further apart lower. What is inside a grain
+// doesn't change, so the vowels stay what they are.
+//
+// A grain is played while it is still coming in. It only has to start at the same point of a period as the one
+// before it, so the output is behind by less than one period: 5 ms on average for a low voice.
+//
+// This runs in an audio worklet, which gets it as text (see live-tuner.ts). So it can't use anything from outside
+// the function, and it isn't a class: Strudel can't read the fields of one. It allocates nothing once it runs.
+
+export interface Settings {
+  amount: number // how much of the correction is applied, from 0 to 1
+  speed: number // seconds, time constant with which it moves to the note. 0 is at once.
+  scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
+  target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
+}
+
+export function createCorrector(rate: number) {
+  const SIZE = 1 << 14 // samples of input to keep, a power of two
+  const MASK = SIZE - 1
+  const HOP = 128 // samples between two looks at the pitch
+  const LOWEST = 65 // Hz
+  const HIGHEST = 1100
+
+  let pitch = 0 // the MIDI note of the voice, or 0 when it has none
+  let goal = 0 // the note it is pulled to, or 0
+
+  const recent = new Float32Array(SIZE) // the input
+  const coarse = new Float32Array(SIZE) // the same at a fraction of the rate, to look for the period in
+  const step = Math.max(1, Math.round(rate / 12000)) // of that fraction
+  const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3) // how much the voice resembles itself, by period
+  let sum = 0
+  let time = 0 // samples since the start
+  let period = rate / 200
+  let shift = 0 // semitones that are applied now
+  let quiet = 0 // looks in a row without a pitch
+
+  let mark = 0 // where the last grain started in the input
+  let next = 0 // when the next one is due
+  const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, period: 1, gain: 0, on: false }))
+
+  function process(input: Float32Array | undefined, output: Float32Array, settings: Settings) {
+    for (let i = 0; i < output.length; i++) {
+      const x = input ? input[i] : 0
+      recent[time & MASK] = x
+      sum += x
+      time++
+      if (time % step === 0) {
+        coarse[(time / step) & MASK] = sum / step
+        sum = 0
+      }
+      if (time % HOP === 0) look(settings)
+      output[i] = play()
+    }
+  }
+
+  // --- the pitch
+
+  // How much the latest part of a signal resembles what came `lag` samples before it, from -1 to 1
+  function alike(signal: Float32Array, end: number, lag: number, length: number) {
+    let [product, energy] = [0, 1e-9]
+    for (let i = 1; i <= length; i++) {
+      const a = signal[(end - i) & MASK]
+      const b = signal[(end - i - lag) & MASK]
+      product += a * b
+      energy += a * a + b * b
+    }
+    return (2 * product) / energy
+  }
+  // where between three neighbors the highest point is, from -0.5 to 0.5
+  function top(a: number, b: number, c: number) {
+    const curve = a - 2 * b + c
+    return curve < 0 ? (0.5 * (a - c)) / curve : 0
+  }
+
+  // the period in samples, or 0
+  function findPeriod() {
+    const end = Math.floor(time / step) + 1
+    const shortest = Math.floor(rate / step / HIGHEST)
+    const longest = match.length - 2
+
+    let energy = 0
+    for (let i = 1; i <= longest; i++) energy += coarse[(end - i) & MASK] ** 2
+    if (energy / longest < 1e-6) return 0 // below -60 dB
+
+    // compare about one period with the one before it, but at least 6 ms
+    const least = Math.round((rate / step) * 0.006)
+    let highest = 0
+    let below = false // it always resembles itself right away, so start once it no longer does
+    for (let lag = 1; lag <= longest + 1; lag++) {
+      const m = alike(coarse, end, lag, Math.max(least, lag))
+      match[lag] = m
+      if (m < 0.3) below = true
+      if (!below) match[lag] = 0
+      else if (lag >= shortest && m > highest) highest = m
+    }
+    if (highest < 0.75) return 0
+    // several periods resemble each other as well, so take the first that is about as good as the best
+    let lag = shortest
+    while (
+      lag <= longest &&
+      !(match[lag] > highest * 0.92 && match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1])
+    )
+      lag++
+    if (lag > longest) return 0
+
+    // look closer, in the input itself
+    const guess = Math.round((lag + top(match[lag - 1], match[lag], match[lag + 1])) * step)
+    const length = Math.max(least * step, guess)
+    let best = guess
+    let [before, at, after] = [0, -1, 0]
+    let previous = alike(recent, time, guess - step - 1, length)
+    let current = alike(recent, time, guess - step, length)
+    for (let l = guess - step; l <= guess + step; l++) {
+      const following = alike(recent, time, l + 1, length)
+      if (current > at) [best, before, at, after] = [l, previous, current, following]
+      previous = current
+      current = following
+    }
+    return best + top(before, at, after)
+  }
+
+  // the closest note that it may go to
+  function noteFor(pitch: number, { scale, target }: Settings) {
+    if (target >= 0) return target + 12 * Math.round((pitch - target) / 12)
+    let closest = 0
+    let distance = Infinity
+    for (let note = Math.floor(pitch) - 6; note <= pitch + 7; note++) {
+      if (!((scale >> (((note % 12) + 12) % 12)) & 1)) continue
+      // the note it is on already has a little advantage, or it would flicker between two
+      const d = Math.abs(note - pitch) - (note === goal ? 0.15 : 0)
+      if (d < distance) [closest, distance] = [note, d]
+    }
+    return closest || pitch
+  }
+
+  function look(settings: Settings) {
+    const found = findPeriod()
+    if (!found) {
+      // consonants and breaths have no pitch: leave them as they are
+      if (++quiet > 2) {
+        pitch = goal = 0
+        shift *= 0.7
+      }
+      return
+    }
+    quiet = 0
+    period = found
+    pitch = 69 + 12 * Math.log2(rate / found / 440)
+    goal = noteFor(pitch, settings)
+    const wanted = (goal - pitch) * settings.amount
+    const seconds = HOP / rate
+    shift += (wanted - shift) * (settings.speed > 0 ? 1 - Math.exp(-seconds / settings.speed) : 1)
+  }
+
+  // --- the sound
+
+  // the input between two samples (Catmull-Rom)
+  function read(at: number) {
+    const i = Math.floor(at)
+    const t = at - i
+    const a = recent[(i - 1) & MASK]
+    const b = recent[i & MASK]
+    const c = recent[(i + 1) & MASK]
+    const d = recent[(i + 2) & MASK]
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+  }
+
+  function play() {
+    const now = time - 1 // the latest sample of the input
+    while (next <= now) {
+      const apart = period / 2 ** (shift / 12)
+      // the latest start that is a whole number of periods after the last one, with room to read between samples
+      mark += Math.floor((next - 3 - mark) / period) * period
+      const grain = grains.find((g) => !g.on)
+      if (grain) {
+        grain.on = true
+        grain.from = mark
+        grain.at = next
+        grain.period = period
+        grain.gain = apart / period // more grains at a time would be louder
+      }
+      next += apart
+    }
+    let sum = 0
+    for (const grain of grains) {
+      if (!grain.on) continue
+      const t = now - grain.at
+      if (t >= 2 * grain.period) {
+        grain.on = false
+        continue
+      }
+      sum += grain.gain * 0.5 * (1 - Math.cos((Math.PI * t) / grain.period)) * read(grain.from + t)
+    }
+    return sum
+  }
+
+  return { process, pitch: () => pitch, goal: () => goal }
+}
