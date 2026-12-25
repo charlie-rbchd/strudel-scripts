@@ -4,7 +4,7 @@ import type { Mutes } from './mutes'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import * as strudel from './strudel'
-import { isControls } from './controls'
+import { isControls, type Controls } from './controls'
 
 // a gain node of ours, in front of an input of an orbit
 export interface Gate {
@@ -56,20 +56,22 @@ export function createAudio({
     M.freeOrbits.push(o)
     M.freeOrbits.sort((a, b) => a - b)
   }
-  const note = (key: string, o: number) => {
+  const uses = (key: string, o: number) => {
     if (!orbitsOf.has(key)) orbitsOf.set(key, new Set())
     orbitsOf.get(key)!.add(o)
     if (!users.has(o)) users.set(o, new Set())
     users.get(o)!.add(key)
   }
 
-  // auto-assign an orbit unless the pattern set one; record which orbits each track uses
+  // which track an event is from. A symbol, so that Strudel doesn't take it for a control.
+  const TRACK = Symbol('track')
+  const trackOf = (v: Controls) => (v as Record<symbol, string | undefined>)[TRACK]
+
+  // auto-assign an orbit unless the pattern set one
   const tag = (pat: Pattern, key: string): Pattern =>
     pat.withValue((v) => {
       if (!isControls(v)) return v
-      const o = v.orbit ?? orbitFor(key)
-      note(key, o)
-      return v.orbit === undefined ? { ...v, orbit: o } : v
+      return { ...v, orbit: v.orbit ?? orbitFor(key), [TRACK]: key }
     })
 
   let ctrl: Strudel.AudioController | undefined // superdough's audio controller, as of the last sync
@@ -164,7 +166,7 @@ export function createAudio({
       .forEach(releaseOrbit)
   })
 
-  return { gates, nativeConnect, tag, covered, forget }
+  return { gates, nativeConnect, tag, trackOf, uses, covered, forget }
 }
 
 export type Gating = ReturnType<typeof createAudio>

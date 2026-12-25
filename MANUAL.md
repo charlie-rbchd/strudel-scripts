@@ -248,7 +248,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
-| `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that knobs are connected to notes after everything else, `all()` included. Restored on teardown. |
+| `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
@@ -309,6 +309,8 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/mixer/strudel.ts`.
 - **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
 - **Shared orbits.** A muted track on an orbit shared with an unmuted one stays audible. Give it its own orbit.
+- **Orbits set in `all()`**, as in `all(x => x.orbit(3))`, put every track on the same one, with the same result.
+- **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.
 - **Explicit orbits at 20 or above** can collide with the automatic ones.
 - **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
 - **Audio sounds broken** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.

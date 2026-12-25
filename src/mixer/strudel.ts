@@ -115,7 +115,7 @@ export const dependencies = (): Record<string, boolean> => ({
   'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
   getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',
   registerSound: typeof globalThis.registerSound === 'function',
-  strudelMirror: !!repl()?.state && !!repl()?.scheduler,
+  strudelMirror: !!repl()?.state && !!repl()?.scheduler?.setPattern,
   '.code-container': !!codePane(),
   activePattern: !!activePatternId(),
   userPatterns: !!localStorage.getItem(USER_PATTERNS),

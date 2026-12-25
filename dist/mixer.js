@@ -278,7 +278,7 @@
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
     getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",
     registerSound: typeof globalThis.registerSound === "function",
-    strudelMirror: !!repl()?.state && !!repl()?.scheduler,
+    strudelMirror: !!repl()?.state && !!repl()?.scheduler?.setPattern,
     ".code-container": !!codePane(),
     activePattern: !!activePatternId(),
     userPatterns: !!localStorage.getItem(USER_PATTERNS)
@@ -315,7 +315,13 @@
       onSettled: (fn) => settleFns.push(fn),
       onFailed: (fn) => failFns.push(fn),
       // wrap what `name: pattern` calls
-      hookP: (wrap) => rt.onCleanup(hookRegister(wrap, begin))
+      hookP: (wrap) => rt.onCleanup(hookRegister(wrap, begin)),
+      // the last step before the scheduler plays a pattern: nothing can change its events after this
+      hookPlaying(wrap) {
+        const { hook, unhook } = hookScheduler(wrap);
+        startFns.push(hook);
+        rt.onCleanup(unhook);
+      }
     };
   }
 
@@ -956,12 +962,7 @@
     const value = v[control];
     return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
   };
-  function createLiveKnobs({
-    rt,
-    M,
-    quantize,
-    evaluation
-  }) {
+  function createLiveKnobs({ rt, M, quantize }) {
     const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
     const mark = (pat, key, read) => {
       const withValue = pat.withValue;
@@ -1076,9 +1077,6 @@
         });
       });
     };
-    const scheduler2 = hookScheduler(apply);
-    evaluation.onStart(scheduler2.hook);
-    rt.onCleanup(scheduler2.unhook);
     const glide = (param, target, now, at) => {
       param.cancelScheduledValues(now);
       param.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
@@ -1107,7 +1105,7 @@
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    return { mark };
+    return { mark, apply };
   }
 
   // src/mixer/fills.ts
@@ -1309,17 +1307,17 @@
       M.freeOrbits.push(o);
       M.freeOrbits.sort((a, b) => a - b);
     };
-    const note = (key, o) => {
+    const uses = (key, o) => {
       if (!orbitsOf.has(key)) orbitsOf.set(key, /* @__PURE__ */ new Set());
       orbitsOf.get(key).add(o);
       if (!users.has(o)) users.set(o, /* @__PURE__ */ new Set());
       users.get(o).add(key);
     };
+    const TRACK = /* @__PURE__ */ Symbol("track");
+    const trackOf = (v) => v[TRACK];
     const tag = (pat, key) => pat.withValue((v) => {
       if (!isControls(v)) return v;
-      const o = v.orbit ?? orbitFor(key);
-      note(key, o);
-      return v.orbit === void 0 ? { ...v, orbit: o } : v;
+      return { ...v, orbit: v.orbit ?? orbitFor(key), [TRACK]: key };
     });
     let ctrl;
     const refreshGates = () => {
@@ -1392,7 +1390,7 @@
       [...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget);
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit);
     });
-    return { gates, nativeConnect, tag, covered, forget };
+    return { gates, nativeConnect, tag, trackOf, uses, covered, forget };
   }
 
   // src/mixer/live-input.ts
@@ -1540,15 +1538,19 @@
     evaluation.onSettled(() => playing = [...M.tracks]);
     evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
-    const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
-      const v = h.value;
-      if (!isControls(v)) return h;
-      if (!isMuted(key, quantize.mixAt())) return h;
-      const rest = { ...v };
-      if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
-      if (!audio.covered(key)) rest.gain = 0;
-      return h.withValue(() => rest);
-    });
+    const mute = (pat) => pat.withHaps(
+      (haps, { controls }) => haps.map((h) => {
+        const v = h.value;
+        const key = isControls(v) && audio.trackOf(v);
+        if (!key) return h;
+        if (controls?.cyclist) audio.uses(key, v.orbit);
+        if (!isMuted(key, quantize.mixAt(h.whole?.begin ?? h.part.begin, controls))) return h;
+        const rest = { ...v };
+        if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
+        if (!audio.covered(key)) rest.gain = 0;
+        return h.withValue(() => rest);
+      })
+    );
     const parseId = (id) => {
       if (typeof id !== "string") return { name: id, mark: null };
       if (id.startsWith("_")) return { name: id.slice(1), mark: "mute" };
@@ -1572,9 +1574,10 @@
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
       applyMark(key, mark);
-      return register.call(quantize.track(gate(this, key)), anonymous ? "$" : name);
+      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? "$" : name);
     };
     evaluation.hookP(wrap);
+    return { mute };
   }
 
   // src/mixer/actions.ts
@@ -2421,12 +2424,13 @@
     const mutes = createMutes({ M, mixer, store, evaluation });
     const session = createSession({ M, mixer, store, mutes, prefs, quantize });
     createScenes({ M, mixer, mixes, store, evaluation });
-    const liveKnobs = createLiveKnobs({ rt, M, quantize, evaluation });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
-    createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
+    const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
+    evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });

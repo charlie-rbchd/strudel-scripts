@@ -2,7 +2,6 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mix } from './types'
 import type { Quantize } from './quantize'
-import type { Evaluation } from './evaluation'
 import * as strudel from './strudel'
 import { isControls, type Controls } from './controls'
 import { createAskAgain, type Read } from './ask-again'
@@ -49,17 +48,7 @@ const knobOf = (v: Controls, control: string, mix: Mix) => {
   return from && typeof value === 'number' && value === from.read(mix) ? { ...from, value } : null
 }
 
-export function createLiveKnobs({
-  rt,
-  M,
-  quantize,
-  evaluation,
-}: {
-  rt: FeatureContext
-  M: State
-  quantize: Quantize
-  evaluation: Evaluation
-}) {
+export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: State; quantize: Quantize }) {
   // survives re-evaluation, since notes that ring are still connected to it
   const sources = (globalThis.__mixerKnobSources ??= new Map<string, Source>())
 
@@ -163,7 +152,7 @@ export function createLiveKnobs({
     }
   }
 
-  // The last step before the scheduler, so that nothing can change a control after this
+  // For the pattern the scheduler plays, so that nothing can change a control after this
   const askAgain = createAskAgain({ M, quantize })
   let notes = 0
   const apply = (pat: Pattern): Pattern => {
@@ -189,9 +178,6 @@ export function createLiveKnobs({
       })
     })
   }
-  const scheduler = strudel.hookScheduler(apply)
-  evaluation.onStart(scheduler.hook)
-  rt.onCleanup(scheduler.unhook)
 
   const glide = (param: AudioParam, target: number, now: number, at?: number) => {
     param.cancelScheduledValues(now)
@@ -224,7 +210,7 @@ export function createLiveKnobs({
   rt.onCleanup(strudel.nameWorkletParams())
   rt.onCleanup(() => clearInterval(timer))
 
-  return { mark }
+  return { mark, apply }
 }
 
 export type LiveKnobs = ReturnType<typeof createLiveKnobs>

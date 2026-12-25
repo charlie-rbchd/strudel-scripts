@@ -29,7 +29,7 @@ export function createKnobs({
   store: MixStore
   evaluation: Evaluation
   quantize: Quantize
-  liveKnobs: LiveKnobs
+  liveKnobs: Pick<LiveKnobs, 'mark'>
 }) {
   const toPos = (n: string, v: number) => posIn(M.knobs[n], v)
   const fromPos = (n: string, p: number) => valIn(M.knobs[n], p)

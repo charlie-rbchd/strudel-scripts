@@ -40,6 +40,12 @@ export function createEvaluation({ rt }: { rt: FeatureContext }) {
     onFailed: (fn: Hook) => failFns.push(fn),
     // wrap what `name: pattern` calls
     hookP: (wrap: (register: Strudel.Register) => Strudel.Register) => rt.onCleanup(strudel.hookRegister(wrap, begin)),
+    // the last step before the scheduler plays a pattern: nothing can change its events after this
+    hookPlaying(wrap: (pat: Pattern) => Pattern) {
+      const { hook, unhook } = strudel.hookScheduler(wrap)
+      startFns.push(hook)
+      rt.onCleanup(unhook)
+    },
   }
 }
 

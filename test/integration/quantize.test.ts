@@ -12,6 +12,7 @@ async function whenHeard(strudel: Strudel, track: string, becomes: 'loud' | 'sil
       const analyser: AnalyserNode = audioContext.createAnalyser()
       analyser.fftSize = 512 // 11 ms
       nodes[orbit].output.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 50)) // it is silent until it has samples
       const samples = new Float32Array(analyser.fftSize)
       for (const end = performance.now() + 8000; performance.now() < end;) {
         await new Promise((resolve) => setTimeout(resolve, 2))
