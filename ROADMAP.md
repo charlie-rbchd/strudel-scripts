@@ -4,14 +4,12 @@ What may come next for the mixer, in a suggested order. Nothing here is built ye
 
 **Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
 
-| #   | Feature                                                           | Size    | Builds on           |
-| --- | ----------------------------------------------------------------- | ------- | ------------------- |
-| 1   | [Scene import and export](#1-scene-import-and-export)             | Small   |                     |
-| 2   | [Scene morphing](#2-scene-morphing)                               | Medium  | Launch quantization |
-| 3   | [MIDI controllers](#3-midi-controllers)                           | Large   |                     |
-| 4   | [Realtime pitch correction](#4-realtime-pitch-correction)         | Large   | Live input          |
-| 5   | [Tracks that keep their place](#5-tracks-that-keep-their-place)   | Medium  |                     |
-| 6   | [Recover the audio after sleep](#6-recover-the-audio-after-sleep) | Unknown |                     |
+| #   | Feature                                                   | Size   | Builds on           |
+| --- | --------------------------------------------------------- | ------ | ------------------- |
+| 1   | [Scene import and export](#1-scene-import-and-export)     | Small  |                     |
+| 2   | [Scene morphing](#2-scene-morphing)                       | Medium | Launch quantization |
+| 3   | [MIDI controllers](#3-midi-controllers)                   | Large  |                     |
+| 4   | [Realtime pitch correction](#4-realtime-pitch-correction) | Large  | Live input          |
 
 ## 1. Scene import and export
 
@@ -62,7 +60,9 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 
 **The hard part is latency.** Detecting a low voice takes at least two periods, about 25 ms at 80 Hz, on top of the latency of the input and output. An effect also starts again with every note, so it either has to keep listening between notes or run on the live input itself. Prototype this before designing the controls.
 
-## 5. Tracks that keep their place
+## Bugs
+
+### Unnamed and renamed tracks lose their place
 
 Mutes, solos and scenes belong to a track's name. Unnamed `$:` tracks are numbered in order, so adding one above the others shifts what is stored onto the wrong tracks. A renamed track loses its place in scenes.
 
@@ -71,7 +71,7 @@ Mutes, solos and scenes belong to a track's name. Unnamed `$:` tracks are number
 
 **To decide:** how much of the code may change along with the name, and whether to say in the overlay that something was carried over. Guessing wrong is worse than not guessing.
 
-## 6. Recover the audio after sleep
+### Broken audio after sleep
 
 After the computer sleeps, the audio can come back corrupted, and only a page reload helps.
 
