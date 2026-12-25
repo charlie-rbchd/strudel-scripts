@@ -4,13 +4,12 @@ What may come next for the mixer, in a suggested order. Nothing here is built ye
 
 **Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
 
-| #   | Feature                                                   | Size   | Builds on              |
-| --- | --------------------------------------------------------- | ------ | ---------------------- |
-| 1   | [Scene import and export](#1-scene-import-and-export)     | Small  |                        |
-| 2   | [Scene morphing](#2-scene-morphing)                       | Medium | Launch quantization    |
-| 3   | [MIDI controllers](#3-midi-controllers)                   | Large  |                        |
-| 4   | [Live knob parameters](#4-live-knob-parameters)           | Large  | Makes 2 and 3 smoother |
-| 5   | [Realtime pitch correction](#5-realtime-pitch-correction) | Large  | Live input             |
+| #   | Feature                                                   | Size   | Builds on           |
+| --- | --------------------------------------------------------- | ------ | ------------------- |
+| 1   | [Scene import and export](#1-scene-import-and-export)     | Small  |                     |
+| 2   | [Scene morphing](#2-scene-morphing)                       | Medium | Launch quantization |
+| 3   | [MIDI controllers](#3-midi-controllers)                   | Large  |                     |
+| 4   | [Realtime pitch correction](#4-realtime-pitch-correction) | Large  | Live input          |
 
 ## 1. Scene import and export
 
@@ -33,7 +32,7 @@ Knobs glide to a scene over a number of cycles instead of jumping, for build-ups
 
 **To decide:** the shortcut, and whether the length is a setting or part of the scene.
 
-**Limit:** until live knob parameters exist, a held note keeps the value it started with, so long notes don't glide.
+**Limit:** held notes only glide where knobs are [live](MANUAL.md#live-knobs). Others keep the value they started with.
 
 ## 3. MIDI controllers
 
@@ -49,21 +48,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 4. Live knob parameters
-
-A knob is read when a note is scheduled, so a held note keeps the value it started with. With this, turning a filter knob is heard on a pad that is already ringing.
-
-- For parameters the audio engine can change during a note, such as filter cutoff, resonance, gain and pan. Others, such as the note or the sample, keep changing at the next event.
-- Knobs keep working as they do now wherever live control isn't possible.
-
-**In Strudel:** two possible routes. Both need a prototype first.
-
-- **Bus modulation.** Superdough can modulate a note's parameters with a signal from a bus (`bmod`). A knob could be such a signal. This uses an existing feature, but its scaling and limits have to match the knob's range.
-- **Reaching the note's audio nodes.** More direct, but superdough doesn't hand them out, so it would rely on internals that can change.
-
-**To decide:** whether every knob becomes live, or only those that ask for it in the code.
-
-## 5. Realtime pitch correction
+## 4. Realtime pitch correction
 
 An effect like Auto-Tune, mainly for singing into `s('liveinput')`.
 

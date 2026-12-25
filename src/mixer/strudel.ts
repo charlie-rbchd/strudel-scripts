@@ -7,6 +7,9 @@ export const audioController = () => globalThis.getSuperdoughAudioController?.()
 export const registerSound = (name: string, trigger: Strudel.SoundTrigger, data?: object) =>
   globalThis.registerSound?.(name, trigger, data)
 
+// what kind of sound a name stands for
+export const soundData = (name: string) => globalThis.getSound?.(name)?.data
+
 const repl = () => globalThis.strudelMirror?.repl
 
 // how the last evaluation went
@@ -21,6 +24,9 @@ export const scheduler = () => {
   const s = repl()?.scheduler
   return s?.started ? s : undefined
 }
+
+// cycles per second
+export const cps = () => repl()?.scheduler?.cps ?? 0.5
 
 // the audio time at which a cycle is heard: now() runs ahead of what you hear by the difference at the end
 export const heardAt = (s: Strudel.Scheduler, cycle: number) =>

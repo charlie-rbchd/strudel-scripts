@@ -47,7 +47,8 @@ declare namespace Strudel {
   interface Orbit {
     summingNode: AudioNode
     reverbNode?: AudioNode
-    delayNode?: AudioNode & { delayGain?: AudioNode }
+    delayNode?: AudioNode & { delayGain?: AudioNode; delayTime?: AudioParam; feedback?: AudioParam }
+    djfNode?: AudioWorkletNode
   }
   interface AudioController {
     nodes: Record<string, Orbit>
@@ -86,6 +87,8 @@ declare function setGainCurve(fn: (gain: number) => number): void
 // these may be missing, depending on the Strudel version
 declare var getSuperdoughAudioController: (() => Strudel.AudioController | undefined) | undefined
 declare var strudelMirror: Strudel.Editor | undefined
+declare var getSound: ((name: string) => { data?: { type?: string; fonts?: unknown } } | undefined) | undefined
+declare var noteToMidi: ((note: string) => number) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 

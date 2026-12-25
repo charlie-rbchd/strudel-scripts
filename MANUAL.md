@@ -148,7 +148,59 @@ Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillA
 - **Selection.** Click a dial, use \[ \], or Alt+K then a digit. Numbers 1-9 are shown on the dials in display order.
 - **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default. Code with an error removes nothing.
 - **Revert and scenes** include knob values. Dragging a knob during a queued revert wins for that knob.
-- **Limit.** A knob is read when an event is scheduled, so a held note keeps the value it started with and a change is heard at the next event.
+
+#### Live knobs
+
+A note that is already ringing follows its knobs, wherever Strudel's audio engine allows it. There is nothing to turn on. What counts is the control the knob is given to, not the knob's name: `.lpf(knob('x', 800, 100, 5000))` is live because `lpf` is. Everywhere else, a change is heard at the next note.
+
+| Live | Controls | Only when |
+| --- | --- | --- |
+| Level | `gain`, `velocity`, `postgain`, `pan` | |
+| Sends | `room`, `delay` | the note started with more than 0 |
+| Filters | `lpf`, `hpf`, `bpf`, and `lpq`, `hpq`, `bpq` | the filter is set. `lpq` not with `ftype('ladder')`. |
+| Filter LFOs | `lpdepth`, `lpdepthfrequency`, `lpskew`, `lpdc`, and the same for `hp` and `bp` | the filter has an LFO, and its depth didn't start at 0 |
+| Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
+| Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
+| Pitch | `note`, `freq` | on synths without FM, wavetables, samples and the `gm_` soundfonts |
+| | `octave` | on synths without FM and wavetables, with a `note` or `freq` |
+| | `speed` | on samples. It can't change direction, and the sample still stops when it would have. |
+| Vibrato | `vib`, `vibmod` | `vib` started above 0, on synths, wavetables, samples and the `gm_` soundfonts |
+| Synths | `detune`, `spread` | on `supersaw` and wavetables |
+| | `pw`, `pwrate` | on `pulse` |
+| | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate` | on wavetables |
+| | `fm`, `fm2` to `fm8` | on synths and wavetables, only the highest one used, and it didn't start at 0 |
+| Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
+
+These can't be live. They change at the next note:
+
+| Not live | Why |
+| --- | --- |
+| `s`, `n`, `bank`, `begin`, `end`, `loop`, `cut`, `unison`, `partials`, `vowel`, `ftype`, `distorttype`, `warpmode` | They choose how the note is built, or what it plays. That is done once, when it starts. |
+| Envelopes: `attack`, `decay`, `sustain`, `release`, and those of filters, pitch, FM and wavetables, such as `lpenv` or `penv` | The whole envelope is scheduled when the note starts. |
+| `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
+| `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
+| `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
+| `phasersweep`, `pwsweep`, `wtdepth`, `warpdepth` | The LFO keeps the limits it started with, so turning the depth up would do nothing. |
+| `lprate`, `lpsync` and those of `hp` and `bp`, `tremolophase`, `wtdc`, `warpdc`, `lpq` with `ftype('ladder')` | Strudel looks for these under a name that the audio code doesn't use, and fails. Could work once that is fixed in Strudel. |
+| `transient` | The same, and its values are also fixed when the note starts. |
+| `tremolodepth`, `fmh`, and `note`, `freq` and `octave` with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
+| `fm` when `fm2` is also used, and FM matrices such as `fm21` | Strudel loses track of all but the last modulator. |
+| `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
+| Settings inside `lfo()`, `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
+
+Even for live controls, some knobs only reach the next note:
+
+- **Calculations.** `lpf(knob(...).mul(2))` gives an ordinary pattern. Change the knob's range, or use `knobLink`, which is live too.
+- **Changes after the knob**, such as `.lpf(knob(...)).add(lpf(100))`.
+- **Knobs outside of a track**, in `all(...)`.
+
+And some are approximate until the next note:
+
+- **A filter with an envelope** (`lpenv`) moves by the same amount in Hz over its whole sweep, instead of in proportion.
+- **`gain` and `velocity`**, or `octave` with `note` or `freq`, when both come from knobs and both have moved since the note started.
+- **LFO speeds** are exact, but the LFO goes on from where it is, while a new note follows the cycle.
+
+Each live knob adds a few audio nodes to each note. With 48 notes a second and three knobs on each, that took about 2.5% more of a processor core.
 
 ### 8. Overlay
 
@@ -197,11 +249,13 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
 | `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
+| `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value |
+| Events of a track | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `registerSound('liveinput')` | Registers the live input sound |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, a 15 ms check for quantized changes that land, and a 100 ms wait after each evaluation starts |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
 | Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden, live input on or off) |
 
@@ -224,6 +278,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear and undo |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
+| `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createFills` | Fill methods, the slot grid, one-shots |
 | `createAudio` | Orbits and the gates |
 | `createLiveInput` | The `liveinput` sound |
@@ -251,7 +306,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 ### 13. Limits and troubleshooting
 
 - **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/mixer/strudel.ts`.
-- **Held notes and knobs.** Parameters are sampled per event, so a knob reaches a sustained note at its next event.
+- **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
 - **Shared orbits.** A muted track on an orbit shared with an unmuted one stays audible. Give it its own orbit.
 - **Explicit orbits at 20 or above** can collide with the automatic ones.
 - **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.

@@ -22,6 +22,7 @@ beforeEach(() => {
   const controller = { ...g.getSuperdoughAudioController(), buses }
   g.getSuperdoughAudioController = () => controller
   vi.stubGlobal('ConstantSourceNode', FakeSource)
+  vi.stubGlobal('getSound', () => ({ data: { type: 'synth' } }))
 })
 
 const note = () => core.note('c3') as any
@@ -56,6 +57,33 @@ describe('live knobs', () => {
     expect(bmod[0]).toMatchObject({ bus: 1, control: 'gain' })
   })
 
+  it('move a setting of the orbit itself, until a note sets it otherwise', () => {
+    const value = { cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() }
+    const djf = () => values('a')[0]
+    evaluate(() =>
+      note()
+        .djf(knob('d', 0.5, 0, 1))
+        .p('a'),
+    )
+    expect(djf().bmod).toBeUndefined()
+    const orbit = djf().orbit
+    g.getSuperdoughAudioController().nodes[orbit] = { djfNode: { parameters: new Map([['value', value]]) } }
+    wait(15)
+    expect(value.setTargetAtTime).not.toHaveBeenCalled()
+    mixer.set('d', 0.2)
+    wait(30)
+    expect(value.setTargetAtTime).toHaveBeenCalledTimes(1)
+    expect(value.setTargetAtTime.mock.calls[0][0]).toBe(0.2)
+    evaluate(() => {
+      knob('d', 0.5, 0, 1)
+      note().djf(0.7).p('a')
+    })
+    djf()
+    mixer.set('d', 0.9)
+    wait(30)
+    expect(value.setTargetAtTime).toHaveBeenCalledTimes(1)
+  })
+
   it.each([
     ['was calculated with', () => note().lpf(k().mul(2))],
     [
@@ -67,6 +95,10 @@ describe('live knobs', () => {
     ],
     ['was set again', () => note().lpf(k()).lpf(300)],
     ['the audio engine cannot change', () => note().attack(k())],
+    ['needs whole numbers', () => note().lpf(800).lpshape(k())],
+    ['this kind of sound does not have', () => note().s('white').note(k())],
+    ['would only change half of', () => note().fm(2).note(k())],
+    ['another modulator hides', () => note().fm2(2).fm(k())],
     ['has no reverb to change', () => note().room(knob('r', 0, 0, 1))],
   ])('stay out of a value that %s', (_, pat) => {
     expect(play(pat).bmod).toBeUndefined()
