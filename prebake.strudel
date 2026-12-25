@@ -1913,7 +1913,7 @@
         (end - ctx.currentTime) * 1e3 + 100
       );
     };
-    const trigger = (time, _value, onended) => {
+    const trigger = (time, value, onended) => {
       const gain = L.gain;
       if (!gain) return;
       const ctx = gain.context;
@@ -1925,6 +1925,7 @@
       const voice = { tap, end: Infinity, done: false, timer: void 0, onended };
       if (last && !last.done) fade(last, time);
       last = voice;
+      if (isControls(value) && typeof value.duration === "number") fade(voice, time + value.duration);
       return {
         node: tap,
         nodes: { liveInput: tap },

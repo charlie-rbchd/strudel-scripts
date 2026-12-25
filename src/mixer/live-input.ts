@@ -4,6 +4,7 @@ import type { Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Gating } from './audio'
 import * as strudel from './strudel'
+import { isControls } from './controls'
 
 // the microphone, shared by every note
 export interface LiveInput {
@@ -70,7 +71,7 @@ export function createLiveInput({
   }
 
   // called by superdough for every event: (audio time the note starts, event value, onended callback)
-  const trigger: Strudel.SoundTrigger = (time, _value, onended) => {
+  const trigger: Strudel.SoundTrigger = (time, value, onended) => {
     const gain = L.gain
     if (!gain) return // input not running: the note is silent
     const ctx = gain.context
@@ -82,6 +83,8 @@ export function createLiveInput({
     const voice: Voice = { tap, end: Infinity, done: false, timer: undefined, onended }
     if (last && !last.done) fade(last, time) // mono: this note takes over from the previous one
     last = voice
+    // superdough leaves it to the sound to end by itself
+    if (isControls(value) && typeof value.duration === 'number') fade(voice, time + value.duration)
     return {
       node: tap,
       nodes: { liveInput: tap },

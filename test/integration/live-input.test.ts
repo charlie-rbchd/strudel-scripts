@@ -96,6 +96,12 @@ test.describe('with permission for the microphone', () => {
     await strudel.expectAudible('a')
   })
 
+  test('is silent during a rest', async ({ strudel }) => {
+    await strudel.evaluate('a: s("liveinput ~@7").slow(8)') // plays one cycle, then rests for seven
+    await strudel.expectAudible('a')
+    await strudel.expectSilent('a')
+  })
+
   test('mutes the microphone like any track', async ({ strudel }) => {
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')
