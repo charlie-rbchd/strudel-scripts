@@ -69,6 +69,9 @@ export const tracks =
   () =>
     names.forEach((n) => core.note('c3').p(n))
 
+// the patterns of the tracks, as the repl gets them
+export { patterns as playing }
+const patterns = () => playing.map((t) => t.pattern)
 // the ids the repl got, after the mixer removed its markers
 export const replIds = () => playing.map((t) => t.id)
 const query = (id: string, cycle: number, controls?: object, end = cycle + 1): any[] =>

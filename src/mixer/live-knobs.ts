@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mix } from './types'
 import type { Quantize } from './quantize'
+import type { Evaluation } from './evaluation'
 import * as strudel from './strudel'
 import { isControls, type Controls } from './controls'
 import { NOTE_TARGETS, ORBIT_TARGETS } from './live-targets'
@@ -44,7 +45,17 @@ const knobOf = (v: Controls, control: string, mix: Mix) => {
   return from && typeof value === 'number' && value === from.read(mix) ? { ...from, value } : null
 }
 
-export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: State; quantize: Quantize }) {
+export function createLiveKnobs({
+  rt,
+  M,
+  quantize,
+  evaluation,
+}: {
+  rt: FeatureContext
+  M: State
+  quantize: Quantize
+  evaluation: Evaluation
+}) {
   // survives re-evaluation, since notes that ring are still connected to it
   const sources = (globalThis.__mixerKnobSources ??= new Map<string, Source>())
 
@@ -132,13 +143,21 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
     }
   }
 
+  // The last step before the scheduler, so that nothing can change a control after this
   const apply = (pat: Pattern): Pattern =>
-    pat.withValue((v) => {
-      if (!isControls(v)) return v
-      const mix = quantize.mixAt()
-      follow(v, mix)
-      return modulate(v, mix)
+    pat.withHaps((haps, { controls }) => {
+      if (!controls?.cyclist) return haps
+      return haps.map((h) => {
+        const v = h.value
+        if (!h.whole || !isControls(v)) return h
+        const mix = quantize.mixAt(h.whole.begin, controls)
+        follow(v, mix)
+        return h.withValue(() => modulate(v, mix))
+      })
     })
+  const scheduler = strudel.hookScheduler(apply)
+  evaluation.onStart(scheduler.hook)
+  rt.onCleanup(scheduler.unhook)
 
   const glide = (param: AudioParam, target: number, now: number, at?: number) => {
     param.cancelScheduledValues(now)
@@ -169,7 +188,7 @@ export function createLiveKnobs({ rt, M, quantize }: { rt: FeatureContext; M: St
   rt.onCleanup(strudel.nameWorkletParams())
   rt.onCleanup(() => clearInterval(timer))
 
-  return { mark, apply }
+  return { mark }
 }
 
 export type LiveKnobs = ReturnType<typeof createLiveKnobs>

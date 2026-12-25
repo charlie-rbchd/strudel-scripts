@@ -35,6 +35,7 @@ declare namespace Strudel {
     lastEnd?: number // the cycle up to which it has asked for events
     clock?: { duration: number }
     now(): number // in cycles
+    setPattern?(pat: Pattern, ...rest: unknown[]): unknown
     getTime(): number // in seconds, of the audio clock
   }
   interface Editor {

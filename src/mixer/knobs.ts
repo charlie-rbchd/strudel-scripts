@@ -19,7 +19,7 @@ export function createKnobs({
   store: MixStore
   evaluation: Evaluation
   quantize: Quantize
-  liveKnobs: Pick<LiveKnobs, 'mark'>
+  liveKnobs: LiveKnobs
 }) {
   // dial position (0..1) <-> value, per curve
   const clamp01 = (x: number) => Math.min(1, Math.max(0, x))

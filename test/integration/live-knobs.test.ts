@@ -86,3 +86,19 @@ test('a scene changes a ringing note on the launch boundary', async ({ strudel }
   expect(Math.abs(cycle - 2 * Math.round(cycle / 2))).toBeLessThan(0.06) // 60 ms
   expect(cycle).toBeGreaterThan(1)
 })
+
+test('a knob in all() reaches ringing notes', async ({ strudel }) => {
+  await strudel.evaluate(held('') + "\nall((x) => x.postgain(knob('k', 1, 0, 1)))")
+  await strudel.expectAudible('a')
+  await set(strudel, 'k', 0)
+  expect(await level(strudel)).toBeLessThan(0.0001)
+})
+
+test('a knob that all() overrides leaves ringing notes alone', async ({ strudel }) => {
+  await strudel.evaluate(held(".lpf(knob('k', 3000, 60, 8000, 'log'))") + '\nall((x) => x.lpf(300))')
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(200)
+  const before = await level(strudel)
+  await set(strudel, 'k', 100)
+  expect((await level(strudel)) / before).toBeCloseTo(1, 2)
+})

@@ -240,6 +240,28 @@
       Object.defineProperty(Pattern.prototype, "p", { configurable: true, writable: true, value: raw });
     };
   }
+  function hookScheduler(wrap) {
+    let undo = () => {
+    };
+    let hooked;
+    return {
+      // the scheduler exists by the time code is evaluated, but not yet when the prebake runs
+      hook() {
+        const s = repl()?.scheduler;
+        if (!s?.setPattern || s === hooked) return;
+        undo();
+        hooked = s;
+        const own = Object.getOwnPropertyDescriptor(s, "setPattern");
+        const { setPattern } = s;
+        s.setPattern = (pat, ...rest) => setPattern.call(s, wrap(pat), ...rest);
+        undo = () => {
+          if (own) Object.defineProperty(s, "setPattern", own);
+          else Reflect.deleteProperty(s, "setPattern");
+        };
+      },
+      unhook: () => undo()
+    };
+  }
   var ACTIVE_PATTERN = "activePattern";
   var activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN);
   var USER_PATTERNS = "strudel-settingsuserPatterns";
@@ -870,7 +892,12 @@
     const value = v[control];
     return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
   };
-  function createLiveKnobs({ rt, M, quantize }) {
+  function createLiveKnobs({
+    rt,
+    M,
+    quantize,
+    evaluation
+  }) {
     const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
     const mark = (pat, key, read) => {
       const withValue = pat.withValue;
@@ -946,12 +973,19 @@
         }
       }
     };
-    const apply = (pat) => pat.withValue((v) => {
-      if (!isControls(v)) return v;
-      const mix = quantize.mixAt();
-      follow(v, mix);
-      return modulate(v, mix);
+    const apply = (pat) => pat.withHaps((haps, { controls }) => {
+      if (!controls?.cyclist) return haps;
+      return haps.map((h) => {
+        const v = h.value;
+        if (!h.whole || !isControls(v)) return h;
+        const mix = quantize.mixAt(h.whole.begin, controls);
+        follow(v, mix);
+        return h.withValue(() => modulate(v, mix));
+      });
     });
+    const scheduler2 = hookScheduler(apply);
+    evaluation.onStart(scheduler2.hook);
+    rt.onCleanup(scheduler2.unhook);
     const glide = (param, target, now, at) => {
       param.cancelScheduledValues(now);
       param.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
@@ -979,7 +1013,7 @@
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    return { mark, apply };
+    return { mark };
   }
 
   // src/mixer/fills.ts
@@ -1399,8 +1433,7 @@
     audio,
     fills,
     evaluation,
-    quantize,
-    liveKnobs
+    quantize
   }) {
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
@@ -1413,8 +1446,7 @@
     evaluation.onSettled(() => playing = [...M.tracks]);
     evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
-    const gate = (pat, key) => liveKnobs.apply(muting(pat, key));
-    const muting = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
+    const gate = (pat, key) => audio.tag(fills.apply(pat, key), key).withHap((h) => {
       const v = h.value;
       if (!isControls(v)) return h;
       if (!isMuted(key, quantize.mixAt())) return h;
@@ -2295,12 +2327,12 @@
     const mutes = createMutes({ M, mixer, store, evaluation });
     const session = createSession({ M, mixer, store, mutes, prefs, quantize });
     createScenes({ M, mixer, mixes, store, evaluation });
-    const liveKnobs = createLiveKnobs({ rt, M, quantize });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize, evaluation });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     createLiveInput({ rt, M, mixer, prefs, audio });
-    createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize, liveKnobs });
+    createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });

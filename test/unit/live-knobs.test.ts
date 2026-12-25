@@ -1,6 +1,6 @@
 import * as core from '@strudel/core'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { evaluate, useMixer, values, wait } from './helpers'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { evaluate as evaluateTracks, playing, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -25,11 +25,31 @@ beforeEach(() => {
   vi.stubGlobal('getSound', () => ({ data: { type: 'synth' } }))
 })
 
+// the scheduler, and what it asks the pattern for
+let scheduler: { cps: number; pattern?: any; setPattern(pat: unknown): void }
+beforeEach(() => {
+  scheduler = {
+    cps: 0.5,
+    setPattern(pat) {
+      this.pattern = pat
+    },
+  }
+  g.strudelMirror = { repl: { state: { pending: false }, scheduler } }
+})
+afterEach(() => delete g.strudelMirror)
+const evaluate = (code: () => void, all = (pat: any) => pat) =>
+  evaluateTracks(() => {
+    code()
+    scheduler.setPattern(all(core.stack(...playing())))
+  })
+const values = (cycle = 0): any[] =>
+  scheduler.pattern.queryArc(cycle, cycle + 1, { cyclist: 'cyclist' }).map((h: any) => h.value)
+
 const note = () => core.note('c3') as any
 const k = () => knob('k', 800, 100, 5000) as any
 const play = (pat: () => any) => {
   evaluate(() => pat().p('a'))
-  return values('a')[0]
+  return values()[0]
 }
 
 describe('live knobs', () => {
@@ -41,7 +61,7 @@ describe('live knobs', () => {
     mixer.set('k', 2000)
     wait(15)
     expect(buses['knob:cutoff:k'].offset.value).toBe(2000)
-    expect(values('a')[0].bmod.knob_cutoff.dc).toBe(-2000)
+    expect(values()[0].bmod.knob_cutoff.dc).toBe(-2000)
   })
 
   it('come back after superdough is reset', () => {
@@ -57,9 +77,25 @@ describe('live knobs', () => {
     expect(bmod[0]).toMatchObject({ bus: 1, control: 'gain' })
   })
 
+  it('are connected after all() is applied', () => {
+    evaluate(
+      () => note().lpf(k()).p('a'),
+      (pat) => pat.set((core as any).pure({ cutoff: 300 })).pan(knob('p', 0.5, 0, 1)),
+    )
+    expect([...values()[0].bmod.__ids]).toEqual(['knob_pan'])
+  })
+
+  it('leave the scheduler as it was on teardown', () => {
+    const { setPattern } = scheduler
+    evaluate(() => note().p('a'))
+    expect(scheduler.setPattern).not.toBe(setPattern)
+    g.__mixerCleanup()
+    expect(scheduler.setPattern).toBe(setPattern)
+  })
+
   it('move a setting of the orbit itself, until a note sets it otherwise', () => {
     const value = { cancelScheduledValues: vi.fn(), setTargetAtTime: vi.fn() }
-    const djf = () => values('a')[0]
+    const djf = () => values()[0]
     evaluate(() =>
       note()
         .djf(knob('d', 0.5, 0, 1))

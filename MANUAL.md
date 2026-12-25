@@ -191,7 +191,6 @@ Even for live controls, some knobs only reach the next note:
 
 - **Calculations.** `lpf(knob(...).mul(2))` gives an ordinary pattern. Change the knob's range, or use `knobLink`, which is live too.
 - **Changes after the knob**, such as `.lpf(knob(...)).add(lpf(100))`.
-- **Knobs outside of a track**, in `all(...)`.
 
 And some are approximate until the next note:
 
@@ -249,7 +248,8 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value |
-| Events of a track | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
+| `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that knobs are connected to notes after everything else, `all()` included. Restored on teardown. |
+| Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
 | Globals | `mixer`, `knob`, `knobLink` |

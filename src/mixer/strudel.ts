@@ -69,6 +69,29 @@ export function hookRegister(wrap: (register: Strudel.Register) => Strudel.Regis
   }
 }
 
+// Wrap the patterns the scheduler is given: the whole of what plays, with all() applied to it.
+export function hookScheduler(wrap: (pat: Pattern) => Pattern) {
+  let undo = () => {}
+  let hooked: Strudel.Scheduler | undefined
+  return {
+    // the scheduler exists by the time code is evaluated, but not yet when the prebake runs
+    hook() {
+      const s = repl()?.scheduler
+      if (!s?.setPattern || s === hooked) return
+      undo()
+      hooked = s
+      const own = Object.getOwnPropertyDescriptor(s, 'setPattern')
+      const { setPattern } = s
+      s.setPattern = (pat, ...rest) => setPattern.call(s, wrap(pat), ...rest)
+      undo = () => {
+        if (own) Object.defineProperty(s, 'setPattern', own)
+        else Reflect.deleteProperty(s, 'setPattern')
+      }
+    },
+    unhook: () => undo(),
+  }
+}
+
 // the pattern that is open. Only updated once its evaluation has run.
 const ACTIVE_PATTERN = 'activePattern'
 export const activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN)
