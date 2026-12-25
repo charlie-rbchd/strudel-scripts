@@ -71,6 +71,22 @@ describe('gates', () => {
     expect(isOpen(5)).toBe(false)
   })
 
+  it('leave it to the notes of a muted track to be silent on a shared orbit', () => {
+    evaluate(() => ['a', 'b'].forEach((n) => note('c3').set({ orbit: 5, gain: 0.5 }).p(n)))
+    play()
+    mixer.mute('a')
+    expect(values('a')[0].gain).toBe(0)
+    expect(values('b')[0].gain).toBe(0.5)
+    mixer.unmute('a')
+    expect(values('a')[0].gain).toBe(0.5)
+    mixer.solo('b')
+    expect(values('a')[0].gain).toBe(0)
+    mixer.unsolo('b')
+    mixer.mute('a')
+    mixer.mute('b') // now the gate does it, so that notes can come back while they ring
+    expect(values('a')[0].gain).toBe(0.5)
+  })
+
   it('sit between a note and its orbit', () => {
     evaluate(tracks('a'))
     play()

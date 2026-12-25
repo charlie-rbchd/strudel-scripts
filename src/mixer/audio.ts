@@ -67,6 +67,8 @@ export function createAudio({
   const TRACK = Symbol('track')
   const trackOf = (v: Controls) => (v as Record<symbol, string | undefined>)[TRACK]
 
+  const tracksOn = (o: number) => [...(users.get(o) ?? [])]
+
   // auto-assign an orbit unless the pattern set one
   const tag = (pat: Pattern, key: string): Pattern =>
     pat.withValue((v) => {
@@ -166,7 +168,7 @@ export function createAudio({
       .forEach(releaseOrbit)
   })
 
-  return { gates, nativeConnect, tag, trackOf, uses, covered, forget }
+  return { gates, nativeConnect, tag, trackOf, uses, tracksOn, covered, forget }
 }
 
 export type Gating = ReturnType<typeof createAudio>

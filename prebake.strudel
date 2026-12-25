@@ -1371,6 +1371,7 @@
     };
     const TRACK = /* @__PURE__ */ Symbol("track");
     const trackOf = (v) => v[TRACK];
+    const tracksOn = (o) => [...users.get(o) ?? []];
     const tag = (pat, key) => pat.withValue((v) => {
       if (!isControls(v)) return v;
       return { ...v, orbit: v.orbit ?? orbitFor(key), [TRACK]: key };
@@ -1446,7 +1447,7 @@
       [...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget);
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit);
     });
-    return { gates, nativeConnect, tag, trackOf, uses, covered, forget };
+    return { gates, nativeConnect, tag, trackOf, uses, tracksOn, covered, forget };
   }
 
   // src/mixer/live-input.ts
@@ -1594,19 +1595,24 @@
     evaluation.onSettled(() => playing = [...M.tracks]);
     evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
-    const mute = (pat) => pat.withHaps(
-      (haps, { controls }) => haps.map((h) => {
+    const mute = (pat) => pat.withHaps((haps, { controls }) => {
+      if (controls?.cyclist)
+        haps.forEach(({ value: v }) => {
+          const key = isControls(v) && audio.trackOf(v);
+          if (key) audio.uses(key, v.orbit);
+        });
+      return haps.map((h) => {
         const v = h.value;
         const key = isControls(v) && audio.trackOf(v);
         if (!key) return h;
-        if (controls?.cyclist) audio.uses(key, v.orbit);
-        if (!isMuted(key, quantize.mixAt(h.whole?.begin ?? h.part.begin, controls))) return h;
+        const mix = quantize.mixAt(h.whole?.begin ?? h.part.begin, controls);
+        if (!isMuted(key, mix)) return h;
         const rest = { ...v };
         if (v.duckorbit !== void 0) DUCK_KEYS.forEach((d) => delete rest[d]);
-        if (!audio.covered(key)) rest.gain = 0;
+        if (!audio.covered(key) || audio.tracksOn(v.orbit).some((k) => !isMuted(k, mix))) rest.gain = 0;
         return h.withValue(() => rest);
-      })
-    );
+      });
+    });
     const parseId = (id) => {
       if (typeof id !== "string") return { name: id, mark: null };
       if (id.startsWith("_")) return { name: id.slice(1), mark: "mute" };
