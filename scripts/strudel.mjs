@@ -3,7 +3,7 @@
 //   node scripts/strudel.mjs            build if needed, then serve
 //   node scripts/strudel.mjs --setup    only build if needed
 import { execFileSync, spawn } from 'node:child_process'
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const REPO = 'https://codeberg.org/uzu/strudel.git'
@@ -17,13 +17,15 @@ const run = (cwd, command, ...args) => execFileSync(command, args, { cwd, stdio:
 
 const built = existsSync(stamp) && readFileSync(stamp, 'utf8') === COMMIT
 if (!built) {
-  mkdirSync(dir, { recursive: true })
-  if (!existsSync(dir + '.git')) run(dir, 'git', 'init', '--quiet')
+  rmSync(dir, { recursive: true, force: true })
+  mkdirSync(dir)
+  run(dir, 'git', 'init', '--quiet')
   run(dir, 'git', 'fetch', '--depth', '1', REPO, COMMIT)
   run(dir, 'git', 'checkout', '--quiet', '--force', COMMIT)
   run(dir, 'pnpm', 'install', '--frozen-lockfile')
   run(dir, 'pnpm', 'run', 'jsdoc-json') // the website's reference tab reads it
   run(dir + 'website', 'pnpm', 'exec', 'astro', 'build')
+  rmSync(dir + '.git', { recursive: true, force: true }) // or editors show it as a second repository
   writeFileSync(stamp, COMMIT)
 }
 
