@@ -120,6 +120,32 @@ test('dragging a knob changes the sound', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+test('a knob lets go when its dial moved while you dragged it', async ({ strudel }) => {
+  const code = (...names: string[]) => names.map((n) => `${n}: s("sine").gain(knob('${n}.gain', 0.5, 0, 1))`).join('\n')
+  const { mouse } = strudel.page
+  const values = strudel.overlay().locator('[data-r=val]')
+  const center = async (n: number) => {
+    const dial = (await strudel.overlay().locator('[data-r=dial]').nth(n).boundingBox())!
+    return [dial.x + dial.width / 2, dial.y + dial.height / 2] as const
+  }
+  await strudel.evaluate(code('a', 'b'))
+  const [x, y] = await center(0)
+  await mouse.move(x, y)
+  await mouse.down()
+  await mouse.move(x, y - 15)
+  await strudel.evaluate(code('c', 'a', 'b'))
+  await expect(values).toHaveText(['0.5', '0.6', '0.5'])
+  await mouse.move(x - 200, y - 200)
+  await mouse.up()
+  for (const n of [0, 1, 2]) {
+    const [x, y] = await center(n)
+    await mouse.move(x, y + 12)
+    await mouse.move(x, y - 12)
+  }
+  await strudel.page.waitForTimeout(100) // for the overlay to redraw
+  await expect(values).toHaveText(['0.5', '0.6', '0.5'])
+})
+
 for (const [error, breakIt] of [
   ['a syntax error', (code: string) => code + '\nc: note('],
   ['an error halfway', (code: string) => code.replace('\n', '\nnope()\n')],

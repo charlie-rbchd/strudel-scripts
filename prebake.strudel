@@ -3101,11 +3101,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         drag = null;
       };
       dial.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
         dial.setPointerCapture(e.pointerId);
         M.selected = name;
         drag = { y: e.clientY, p: toPos(name, live(name)) };
       });
       dial.addEventListener("pointermove", (e) => {
+        if (!(e.buttons & 1)) end();
         if (!drag || !M.knobs[name]) return;
         const sens = e.shiftKey ? 1500 : 150;
         mixer.set(name, fromPos(name, clamp012(drag.p + (drag.y - e.clientY) / sens)));

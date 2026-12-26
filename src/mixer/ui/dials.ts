@@ -35,11 +35,14 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       drag = null
     }
     dial.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
       dial.setPointerCapture(e.pointerId)
       M.selected = name
       drag = { y: e.clientY, p: toPos(name, live(name)) }
     })
     dial.addEventListener('pointermove', (e) => {
+      // the release can go elsewhere: to a context menu, or when the dial was moved on the page during the drag
+      if (!(e.buttons & 1)) end()
       if (!drag || !M.knobs[name]) return
       const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
       mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))

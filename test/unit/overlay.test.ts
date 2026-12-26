@@ -84,14 +84,33 @@ describe('knob panel', () => {
     const [dial] = dials()
     dial.setPointerCapture = () => {}
     dial.dispatchEvent(new MouseEvent('pointerdown', { clientY: 100 }))
-    dial.dispatchEvent(new MouseEvent('pointermove', { clientY: 85 })) // 150px is the full range
+    dial.dispatchEvent(new MouseEvent('pointermove', { clientY: 85, buttons: 1 })) // 150px is the full range
     expect(state().live.params.x).toBeCloseTo(0.6)
     evaluate(code)
     expect(dials()[0]).toBe(dial)
-    dial.dispatchEvent(new MouseEvent('pointermove', { clientY: 70 }))
+    dial.dispatchEvent(new MouseEvent('pointermove', { clientY: 70, buttons: 1 }))
     expect(state().live.params.x).toBeCloseTo(0.7)
     dial.dispatchEvent(new MouseEvent('dblclick'))
     expect(state().live.params.x).toBe(0.5)
+  })
+
+  it('only drags with the main button, and stops when a release was missed', () => {
+    evaluate(() => {
+      knob('x', 0.5, 0, 1)
+      tracks('a')()
+    })
+    const [dial] = dials()
+    dial.setPointerCapture = () => {}
+    const move = (clientY: number, buttons: number) =>
+      dial.dispatchEvent(new MouseEvent('pointermove', { clientY, buttons }))
+    dial.dispatchEvent(new MouseEvent('pointerdown', { clientY: 100, button: 2 }))
+    move(85, 2)
+    expect(state().live.params.x).toBeUndefined() // still the default
+    dial.dispatchEvent(new MouseEvent('pointerdown', { clientY: 100 }))
+    move(85, 1)
+    move(70, 0) // hovering, without a pointerup before it
+    move(55, 1) // and pressed elsewhere
+    expect(state().live.params.x).toBeCloseTo(0.6)
   })
 })
 
