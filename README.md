@@ -9,10 +9,10 @@ Features for [Strudel](https://strudel.cc) that you can pick from to build your 
 In Strudel, open the settings, go to the prebake tab, and paste the lines of the features you want. Click **save**, and reload the page.
 
 ```js
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/mixer.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/live-input.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/vim-clipboard.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/theme.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/live-input.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/vim-clipboard.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/theme.js')
 ```
 
 Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
