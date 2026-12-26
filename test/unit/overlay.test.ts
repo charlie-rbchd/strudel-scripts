@@ -122,6 +122,15 @@ describe('the rest of the overlay', () => {
     expect(overlay().mode.textContent).toContain('RECALL press 1-9')
   })
 
+  it('leaves no room on the mode line for what it does not show', () => {
+    const items = () => [...overlay().mode.lastElementChild!.children].map((el) => el.textContent)
+    mixer.setLaunchQuant(0)
+    evaluate(tracks('a'))
+    expect(items()).toEqual(['-- IMMEDIATE --'])
+    evaluate(() => note('c').fill(note('d')).p('a'))
+    expect(items()).toEqual(['fill cycle', '-- IMMEDIATE --'])
+  })
+
   it('shows more scene slots once higher ones are used', () => {
     expect(overlay().scenes.children).toHaveLength(4)
     mixer.storeScene(6)

@@ -32,14 +32,16 @@ export function createModeLine({
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
     const hint = keyboard.hint()
+    const item = (text: string, css = '', attributes = '') =>
+      text && `<span style="${css}" ${attributes}>${text}</span>`
     setHtml(`
-      ${hint && `<span style="color:var(--mx-fg)">${hint}</span>`}
-      <span style="display:flex; gap:10px; align-items:center; flex:none">
-        <span style="width:5ch; color:#e74c3c">${mic}</span>
-        <span style="width:2ch; text-align:center" title="Alt+Shift+R restores">${restore}</span>
-        <span style="min-width:10ch; text-align:right; color:var(--mx-fg)">${launch}</span>
-        <span style="min-width:10ch; text-align:right">${fill}</span>
-        <span style="min-width:16ch; text-align:right; ${modeCss}">-- ${M.mode.toUpperCase()} --</span>
+      ${item(hint, 'color:var(--mx-fg)')}
+      <span style="display:flex; gap:12px; align-items:center; flex:none">
+        ${item(mic, 'color:#e74c3c')}
+        ${item(restore, '', 'title="Alt+Shift+R restores"')}
+        ${item(launch, 'color:var(--mx-fg)')}
+        ${item(fill)}
+        ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
       </span>`)
   }
   return { el, render }

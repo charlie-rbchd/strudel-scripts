@@ -222,7 +222,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side is fixed: a restore marker, launch quantization, the fill grid, and the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the microphone, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
