@@ -34,6 +34,7 @@ export function createDiagnostics({
       scenes: Object.keys(M.scenes),
       sampleRate: ctx?.sampleRate,
       state: ctx?.state,
+      inputLatency: globalThis.__mixerLive?.stream?.getAudioTracks?.()[0]?.getSettings().latency,
       baseLatency: ctx?.baseLatency,
       outputLatency: ctx?.outputLatency,
       speed: output.speed(), // of the audio clock, normally 1

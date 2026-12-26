@@ -23,6 +23,7 @@ export interface KnobSpec {
   min: number
   max: number
   curve: Curve
+  step?: number // between two values it can have
 }
 
 // The public console API, globalThis.mixer. Each factory adds its own part.
@@ -72,7 +73,8 @@ export interface Mixer {
     start(deviceId?: string): Promise<void>
     stop(): void
     toggle(): void
-    status(): { running: boolean; starting: boolean }
+    setBoost(dB: number): void
+    status(): { running: boolean; starting: boolean; boost: number }
     devices(): Promise<{ id: string; label: string }[]>
   }
 

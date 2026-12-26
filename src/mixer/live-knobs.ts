@@ -8,6 +8,7 @@ import { createAskAgain, type Read } from './ask-again'
 import {
   ENVELOPE_TARGETS,
   NOTE_TARGETS,
+  isTuned,
   ORBIT_TARGETS,
   sampleSeconds,
   STARTS,
@@ -279,10 +280,23 @@ export function createLiveKnobs({
 
   // the settings of orbits that follow a knob. `last` is the value of the knob, as of the last sync.
   const following = new Map<string, { orbit: number; control: string; read: Read; last: number }>()
-  const follow = (v: Controls, find: Find) => {
+  // Notes of a chord can have different values, calculated from one knob. Those can't follow it together.
+  const chords = new Map<string, { begin: number; value: unknown; differ: boolean }>()
+  const differs = (id: string, begin: number, value: unknown, starts: boolean) => {
+    const chord = chords.get(id)
+    if (!starts) return !!chord?.differ // the rest of a long note, which comes again with every query
+    if (chord?.begin !== begin) chords.set(id, { begin, value, differ: false })
+    else if (chord.value !== value) chord.differ = true
+    return chords.get(id)!.differ
+  }
+  const follow = (v: Controls, find: Find, begin: number, starts: boolean) => {
     if (v.orbit === undefined) return
-    for (const [control, { ready }] of Object.entries(ORBIT_TARGETS)) {
+    for (const [control, { ready, each }] of Object.entries(ORBIT_TARGETS)) {
       const id = v.orbit + ':' + control
+      if (each && isTuned(v) && differs(id, begin, v[control], starts)) {
+        following.delete(id)
+        continue
+      }
       const from = ready?.(v) === false ? null : find(control)
       if (from) {
         const last = (from.note ? undefined : following.get(id)?.last) ?? from.read(M.live)
@@ -315,7 +329,7 @@ export function createLiveKnobs({
           return read ? { key, read, value, note: true } : null
         }
         const started = start(v, find)
-        follow(started, find)
+        follow(started, find, h.whole.begin.valueOf(), +h.part.begin === +h.whole.begin)
         const early = v.stretch === undefined ? 0 : 0.04 // superdough makes up for the latency of stretch
         const begin = strudel.startOf(h.whole.begin.valueOf())
         const note = {
@@ -349,10 +363,10 @@ export function createLiveKnobs({
       const value = f.read(M.live)
       if (value === f.last) return
       f.last = value
-      const { param, scale } = ORBIT_TARGETS[f.control]
+      const { params, scale } = ORBIT_TARGETS[f.control]
       const orbit = ctrl?.nodes[f.orbit]
-      const target = orbit && param(orbit)
-      if (target) glide(target, scale(value), ctrl.audioContext.currentTime, at)
+      if (!orbit) return
+      params(orbit, f.orbit).forEach((param) => param && glide(param, scale(value), ctrl.audioContext.currentTime, at))
     })
   }
   const timer = setInterval(() => sync(), 15)
