@@ -31,7 +31,7 @@ export function createCorrector(rate: number) {
   const MASK = SIZE - 1
   const HOP = 128 // samples between two looks at the pitch
   const LOWEST = 65 // Hz
-  const SUNG = 0.015 // seconds for which a pitch has to last to count as singing
+  const SUNG = 0.015 // seconds for which a pitch has to last to count as singing: breaths have one for a moment
   const HIGHEST = 1100
 
   let pitch = 0 // the MIDI note of the voice, or 0 when it has none
@@ -63,7 +63,7 @@ export function createCorrector(rate: number) {
   let ratio = 1 // how fast grains are played, which moves the formants
   let quiet = 0 // looks in a row without a pitch
   let sung = 0 // and with one
-  let lastSung = -Infinity // when there last was a pitch that wasn't just a knock
+  let lastSung = -Infinity // when there last was a pitch that lasted
   let level = 1 // of the output
 
   let mark = 0 // where the pulse of the last grain is in the input
@@ -154,18 +154,6 @@ export function createCorrector(rate: number) {
       current = following
     }
     return best + top(before, at, after)
-  }
-
-  // Whether the sound isn't dying away as fast as a knock, such as a key of a keyboard, which can have a pitch too.
-  // That is by half or more in about 10 ms, measured over whole periods.
-  function lasts() {
-    const length = Math.round(Math.ceil((0.01 * rate) / period) * period)
-    let [now, before] = [0, 0]
-    for (let i = 1; i <= length; i++) {
-      now += recent[(time - i) & MASK] ** 2
-      before += recent[(time - i - length) & MASK] ** 2
-    }
-    return now > before / 2
   }
 
   // the closest note that it may go to
@@ -262,8 +250,7 @@ export function createCorrector(rate: number) {
     const starts = !pitch
     quiet = 0
     period = found
-    sung = lasts() ? sung + 1 : 0
-    if (sung * HOP >= SUNG * rate) lastSung = time
+    if (++sung * HOP >= SUNG * rate) lastSung = time
     follow(starts)
     transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
     pitch = 69 + 12 * Math.log2(rate / found / 440)

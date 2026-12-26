@@ -246,17 +246,6 @@ describe('the corrector', () => {
       expect(loud(correct(breath, { breath: 0.1 }), 0.2)).toBeCloseTo(loud(breath, 0.2) - 20, 0)
     })
 
-    it.each([120, 250, 600])('leaves out the knocks of a keyboard, also with a pitch (%d Hz)', (hz) => {
-      const typing = new Float32Array(2 * RATE)
-      for (let start = 0.05; start < 1.8; start += 0.14)
-        for (let i = 0; i < 0.12 * RATE; i++) {
-          const t = i / RATE
-          const ring = 0.15 * Math.sin(2 * Math.PI * hz * t) * Math.exp(-t / 0.012)
-          typing[Math.floor(start * RATE) + i] += ring + 0.3 * random() * Math.exp(-t / 0.004)
-        }
-      expect(loud(correct(typing, { breath: 0 }))).toBeLessThan(loud(typing) - 25)
-    })
-
     it.each([42, 50, 65])('keeps what is sung, but for its first moments (%d)', (note) => {
       const sung = new Float32Array(RATE)
       sung.set(

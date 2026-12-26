@@ -1960,15 +1960,6 @@
       }
       return best + top(before, at, after);
     }
-    function lasts() {
-      const length = Math.round(Math.ceil(0.01 * rate / period) * period);
-      let [now, before] = [0, 0];
-      for (let i = 1; i <= length; i++) {
-        now += recent[time - i & MASK] ** 2;
-        before += recent[time - i - length & MASK] ** 2;
-      }
-      return now > before / 2;
-    }
     function noteFor(pitch2, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch2 - target) / 12);
       let closest = 0;
@@ -2050,8 +2041,7 @@
       const starts = !pitch;
       quiet = 0;
       period = found;
-      sung = lasts() ? sung + 1 : 0;
-      if (sung * HOP >= SUNG * rate) lastSung = time;
+      if (++sung * HOP >= SUNG * rate) lastSung = time;
       follow(starts);
       transposed += (settings.transpose - transposed) * (starts ? 1 : smooth);
       pitch = 69 + 12 * Math.log2(rate / found / 440);
