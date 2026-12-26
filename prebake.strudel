@@ -1288,7 +1288,7 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
-  var TUNING = ["autotune", "tunevibrato", "tunebreath", "tunetranspose", "formant"];
+  var TUNING = ["autotune", "tunevibrato", "tunebreath", "tunegate", "tunetranspose", "formant"];
   var isTuned = (v) => TUNING.some((control) => v[control] !== void 0);
   var liveTuners = (name) => (_, id) => [...globalThis.__mixerLive?.tuners ?? []].filter(([key]) => key.startsWith(id + ":")).map(([, { node }]) => node.parameters.get(name));
   var ORBIT_TARGETS = {
@@ -1307,6 +1307,7 @@
     tuneflex: { scale: between(0, 1), each: true, params: liveTuners("flex"), ready: has("autotune") },
     tunevibrato: { scale: between(0, 3), each: true, params: liveTuners("vibrato") },
     tunebreath: { scale: between(0, 1), each: true, params: liveTuners("breath") },
+    tunegate: { scale: between(-100, 0), each: true, params: liveTuners("gate") },
     tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners("transpose") },
     formant: { scale: between(-12, 12), each: true, params: liveTuners("formant") }
   };
@@ -1916,6 +1917,8 @@
     const MASK = SIZE - 1;
     const HOP = 128;
     const LOWEST = 65;
+    const HOLD = 0.08;
+    const LASTS = 0.025;
     const SUNG = 0.015;
     const HIGHEST = 1100;
     let pitch = 0;
@@ -1946,6 +1949,8 @@
     let quiet = 0;
     let sung = 0;
     let lastSung = -Infinity;
+    let loud = 0;
+    let lastLoud = -Infinity;
     let level = 1;
     let mark = 0;
     let next = 0;
@@ -1962,8 +1967,10 @@
           sum = 0;
         }
         if (time % HOP === 0) look(settings);
-        const open = time - lastSung < 0.08 * rate;
-        level += ((open ? 1 : settings.breath) - level) * (open ? opening : closing);
+        const isSung = time - lastSung < HOLD * rate;
+        const isOpen = settings.gate <= -100 || time - lastLoud < HOLD * rate;
+        const wanted = isOpen ? isSung ? 1 : settings.breath : 0;
+        level += (wanted - level) * (wanted > level ? opening : closing);
         output[i] = play() * level;
       }
     }
@@ -2016,6 +2023,18 @@
         current = following;
       }
       return best + top(before, at, after);
+    }
+    function listen(gate) {
+      const length = Math.round(Math.ceil(0.01 * rate / period) * period);
+      let [now, before] = [0, 0];
+      for (let i = 1; i <= length; i++) {
+        now += recent[time - i & MASK] ** 2;
+        before += recent[time - i - length & MASK] ** 2;
+      }
+      const least = 10 ** (gate / 10) * length;
+      const isOpen = time - lastLoud < HOLD * rate;
+      loud = now > least && now > before / 2 ? loud + 1 : 0;
+      if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time;
     }
     function noteFor(pitch2, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch2 - target) / 12);
@@ -2085,6 +2104,7 @@
     function look(settings) {
       const smooth = 1 - Math.exp(-HOP / rate / 0.01);
       ratio2 += (2 ** (settings.formant / 12) - ratio2) * smooth;
+      if (settings.gate > -100) listen(settings.gate);
       const found = findPeriod();
       if (!found) {
         if (++quiet > 2) {
@@ -2166,6 +2186,7 @@
     "tuneflex",
     "tunevibrato",
     "tunebreath",
+    "tunegate",
     "tunetranspose",
     "formant"
   ];
@@ -2177,6 +2198,7 @@
     flex: 0,
     vibrato: -1,
     breath: 1,
+    gate: -100,
     scale: ANY_NOTE,
     target: -1,
     transpose: 0,
@@ -2284,6 +2306,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           humanize: share(v.tunehumanize),
           flex: share(v.tuneflex),
           vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
+          gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
           breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
           target: targetOf(v),

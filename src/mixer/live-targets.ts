@@ -409,7 +409,7 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
-const TUNING = ['autotune', 'tunevibrato', 'tunebreath', 'tunetranspose', 'formant']
+const TUNING = ['autotune', 'tunevibrato', 'tunebreath', 'tunegate', 'tunetranspose', 'formant']
 export const isTuned = (v: Controls) => TUNING.some((control) => v[control] !== undefined)
 const liveTuners = (name: string) => (_: Strudel.Orbit, id: number) =>
   [...(globalThis.__mixerLive?.tuners ?? [])]
@@ -431,6 +431,7 @@ export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
   tuneflex: { scale: between(0, 1), each: true, params: liveTuners('flex'), ready: has('autotune') },
   tunevibrato: { scale: between(0, 3), each: true, params: liveTuners('vibrato') },
   tunebreath: { scale: between(0, 1), each: true, params: liveTuners('breath') },
+  tunegate: { scale: between(-100, 0), each: true, params: liveTuners('gate') },
   tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners('transpose') },
   formant: { scale: between(-12, 12), each: true, params: liveTuners('formant') },
 }

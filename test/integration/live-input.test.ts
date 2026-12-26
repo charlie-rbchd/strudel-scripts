@@ -266,6 +266,19 @@ test.describe('with permission for the microphone', () => {
       [await strudel.orbitOf(track), hz] as const,
     )
 
+  test('is silent below the level of its gate', async ({ strudel }) => {
+    await strudel.evaluate(LIVE + ".slow(16).tunegate(knob('g', -40, -100, 0))")
+    await strudel.expectAudible('a')
+    await strudel.mixer((m) => m.set('g', 0))
+    await strudel.expectSilent('a')
+    await strudel.mixer((m) => m.set('g', -40))
+    await strudel.expectAudible('a')
+    await strudel.mixer((m) => m.liveInput.setBoost(-40))
+    await strudel.expectSilent('a')
+    await strudel.mixer((m) => m.set('g', -100)) // no gate
+    await expect.poll(async () => strudel.peak(await strudel.orbitOf('a'), 200)).toBeGreaterThan(0.001)
+  })
+
   test('sings a chord, and another one after it', async ({ strudel }) => {
     // in the octave closest to the A that the microphone hears, below the harmonics of the lowest one
     const [e, f, a, c] = [329.63, 349.23, 440, 523.25]

@@ -22,6 +22,7 @@ export interface Settings {
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   breath: number // how loud sounds without a pitch are, from 0 to 1
+  gate: number // dB, the level below which there is silence. At -100 there is no gate.
   transpose: number // semitones on top of the correction
   formant: number // semitones by which the formants move. Up sounds smaller, down larger.
 }
@@ -31,6 +32,8 @@ export function createCorrector(rate: number) {
   const MASK = SIZE - 1
   const HOP = 128 // samples between two looks at the pitch
   const LOWEST = 65 // Hz
+  const HOLD = 0.08 // seconds before a breath or the gate comes in
+  const LASTS = 0.025 // seconds for which a sound has to last to open the gate
   const SUNG = 0.015 // seconds for which a pitch has to last to count as singing: breaths have one for a moment
   const HIGHEST = 1100
 
@@ -64,6 +67,8 @@ export function createCorrector(rate: number) {
   let quiet = 0 // looks in a row without a pitch
   let sung = 0 // and with one
   let lastSung = -Infinity // when there last was a pitch that lasted
+  let loud = 0 // looks in a row with a sound that opens the gate
+  let lastLoud = -Infinity // when it last was open
   let level = 1 // of the output
 
   let mark = 0 // where the pulse of the last grain is in the input
@@ -84,8 +89,10 @@ export function createCorrector(rate: number) {
       }
       if (time % HOP === 0) look(settings)
       // open quickly, and close slowly once the end of a word is over
-      const open = time - lastSung < 0.08 * rate
-      level += ((open ? 1 : settings.breath) - level) * (open ? opening : closing)
+      const isSung = time - lastSung < HOLD * rate
+      const isOpen = settings.gate <= -100 || time - lastLoud < HOLD * rate
+      const wanted = isOpen ? (isSung ? 1 : settings.breath) : 0
+      level += (wanted - level) * (wanted > level ? opening : closing)
       output[i] = play() * level
     }
   }
@@ -154,6 +161,21 @@ export function createCorrector(rate: number) {
       current = following
     }
     return best + top(before, at, after)
+  }
+
+  // The gate opens for a sound that is loud enough and lasts. The knock of a key, when typing, can be as loud as a
+  // voice, but loses half of its energy or more in about 10 ms. Once open, it stays so down to 6 dB below its level.
+  function listen(gate: number) {
+    const length = Math.round(Math.ceil((0.01 * rate) / period) * period) // whole periods, or it would vary
+    let [now, before] = [0, 0]
+    for (let i = 1; i <= length; i++) {
+      now += recent[(time - i) & MASK] ** 2
+      before += recent[(time - i - length) & MASK] ** 2
+    }
+    const least = 10 ** (gate / 10) * length
+    const isOpen = time - lastLoud < HOLD * rate
+    loud = now > least && now > before / 2 ? loud + 1 : 0
+    if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time
   }
 
   // the closest note that it may go to
@@ -236,6 +258,7 @@ export function createCorrector(rate: number) {
   function look(settings: Settings) {
     const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
+    if (settings.gate > -100) listen(settings.gate)
     const found = findPeriod()
     if (!found) {
       // consonants and breaths have no pitch: leave them as they are
