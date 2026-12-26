@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer and the live input, in a suggested order. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer and the live input, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rules**
 
@@ -12,10 +12,10 @@ What may come next for the mixer and the live input, in a suggested order. Nothi
 | --- | ----------------------------------------------------- | ---------- | ------ | ------------------- |
 | 1   | [Momentary scenes](#1-momentary-scenes)               | Mixer      | Small  |                     |
 | 2   | [Scene morphing](#2-scene-morphing)                   | Mixer      | Medium | Launch quantization |
-| 3   | [Voice takes](#3-voice-takes)                         | Live input | Large  | Pitch correction    |
+| 3   | [Scene import and export](#3-scene-import-and-export) | Mixer      | Small  |                     |
 | 4   | [Recording a performance](#4-recording-a-performance) | Mixer      | Medium |                     |
-| 5   | [Voice as a control](#5-voice-as-a-control)           | Live input | Medium | Live knobs          |
-| 6   | [Scene import and export](#6-scene-import-and-export) | Mixer      | Small  |                     |
+| 5   | [Voice takes](#5-voice-takes)                         | Live input | Large  | Pitch correction    |
+| 6   | [Voice as a control](#6-voice-as-a-control)           | Live input | Medium | Live knobs          |
 | 7   | [Vocoder](#7-vocoder)                                 | Live input | Large  |                     |
 | 8   | [MIDI controllers](#8-midi-controllers)               | Mixer      | Large  |                     |
 
@@ -44,20 +44,15 @@ Knobs glide to a scene over a number of cycles instead of jumping, for build-ups
 
 **Limit:** held notes only glide where knobs are [live](MANUAL.md#live-knobs). Others keep the value they started with.
 
-## 3. Voice takes
+## 3. Scene import and export
 
-A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
+Scenes only live in the browser's storage, so clearing it or changing computers loses them.
 
-- Recording starts and ends on a cycle. The take is moved back by the latency of the input and output, so that it lands where you sang it.
-- Takes are recorded as you sang them, after the gate and the boost but before any pitch correction. **The `tune` controls and `formant` work on them** as they do on the live input, so the scale, the chords and the size of the voice can still change after you sang: `s("take1").note("<[c3,eb3,g3] [c3,f3,ab3]>")`.
-- The pitch of a take can be found once, right after recording. Playing it is then lighter than live input, and chopped parts are in tune from their start.
-- Takes are kept in the browser, so that they survive a page reload. They need an export too, since they don't travel with a shared link.
+- Export the scenes of the current pattern, and import them on another computer.
+- Validate what is imported, and say so when a scene refers to tracks or knobs the code doesn't have.
+- Importing replaces the bank, and can be undone like a scene clear.
 
-**In Strudel:** a take can be a sound of its own that leaves the playing to Strudel's sampler, so `chop`, `speed` and the like should work as they are, with the correction behind it.
-
-**Other samples:** Strudel has no way to add an effect to all sounds, so correcting any sample would mean changing how it plays them. Loading an audio file as a take gives the same result without that.
-
-**To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
+**To decide:** a file or the clipboard.
 
 ## 4. Recording a performance
 
@@ -73,7 +68,22 @@ One key starts and stops a recording of what you play, with your mutes, fills an
 
 **To decide:** whether to also record the whole mix, and whether it starts at once or on the launch boundary.
 
-## 5. Voice as a control
+## 5. Voice takes
+
+A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
+
+- Recording starts and ends on a cycle. The take is moved back by the latency of the input and output, so that it lands where you sang it.
+- Takes are recorded as you sang them, after the gate and the boost but before any pitch correction. **The `tune` controls and `formant` work on them** as they do on the live input, so the scale, the chords and the size of the voice can still change after you sang: `s("take1").note("<[c3,eb3,g3] [c3,f3,ab3]>")`.
+- The pitch of a take can be found once, right after recording. Playing it is then lighter than live input, and chopped parts are in tune from their start.
+- Takes are kept in the browser, so that they survive a page reload. They need an export too, since they don't travel with a shared link.
+
+**In Strudel:** a take can be a sound of its own that leaves the playing to Strudel's sampler, so `chop`, `speed` and the like should work as they are, with the correction behind it.
+
+**Other samples:** Strudel has no way to add an effect to all sounds, so correcting any sample would mean changing how it plays them. Loading an audio file as a take gives the same result without that.
+
+**To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
+
+## 6. Voice as a control
 
 Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
 
@@ -84,16 +94,6 @@ Your voice moves other sounds: how loud you sing opens a filter, or a synth foll
 **Limit:** Strudel plans notes ahead, up to about 0.3 seconds, so a synth plays the note you sang a moment ago. Controls that are [live](MANUAL.md#live-knobs) can follow without that delay, also the pitch of a note that is held.
 
 **To decide:** the names, and what plays while you don't sing.
-
-## 6. Scene import and export
-
-Scenes only live in the browser's storage, so clearing it or changing computers loses them.
-
-- Export the scenes of the current pattern, and import them on another computer.
-- Validate what is imported, and say so when a scene refers to tracks or knobs the code doesn't have.
-- Importing replaces the bank, and can be undone like a scene clear.
-
-**To decide:** a file or the clipboard.
 
 ## 7. Vocoder
 
