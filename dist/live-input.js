@@ -271,10 +271,12 @@
     }
     return { hear, ago, loudness, read: read2, time: () => time, lastSung: () => lastSung };
   }
-  function createSinger(rate, { ago, time, lastSung, loudness, read: read2 }) {
+  function createSinger(rate, { ago, time, lastSung, loudness, read: read2 }, { seed = 0, behind = 0 } = {}) {
     const HOP = 128;
     const HOLD = 0.08;
     const LASTS = 0.025;
+    const LATEST = 0.035;
+    const STRAY = 0.15;
     const SOFTER = 0.5;
     const SOFT = 1 - Math.exp(-2 * Math.PI * 600 / rate);
     const [opening, closing] = [4e-3, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
@@ -287,6 +289,7 @@
     let bent = 0;
     let interval = 0;
     let transposed = 0;
+    let stray = 0;
     let ratio = 1;
     let loud = 0;
     let lastLoud = -Infinity;
@@ -305,7 +308,7 @@
       on: false
     }));
     function sing(output, settings) {
-      setWait(Math.round(settings.wait * rate / HOP));
+      setWait(Math.round((settings.wait + LATEST * behind * settings.loose) * rate / HOP));
       adjust(settings);
       const now = time() - waits * HOP;
       const start = now - output.length;
@@ -355,6 +358,8 @@
     function adjust(settings) {
       const smooth = 1 - Math.exp(-HOP / rate / 0.01);
       ratio += (2 ** (settings.formant / 12) - ratio) * smooth;
+      const t = 2 * Math.PI * (time() / rate + seed * 5.3);
+      stray = settings.loose * STRAY * (0.6 * Math.sin(0.83 * t) + 0.4 * Math.sin(2.17 * t));
       softness = 10 ** (-SOFTER * Math.max(0, interval + transposed) / 20);
       if (settings.gate > -100) listen(settings.gate);
       voice = ago(waits);
@@ -389,7 +394,7 @@
         const half = period / ratio;
         if (now - (next - half) > half * 0.05 + 1) next = now + half;
         const at = next - half;
-        const apart = period / 2 ** ((shift + bent + interval + transposed) / 12);
+        const apart = period / 2 ** ((shift + bent + interval + transposed + stray) / 12);
         const latest = at - 3 - 2 * Math.max(0, period - half) + period;
         const mark = pulse + Math.floor((latest - pulse) / period) * period;
         const grain = grains.find((g) => !g.on);
@@ -437,6 +442,7 @@
     "tunewait",
     "tuneharmony",
     "tunetranspose",
+    "tuneloose",
     "formant"
   ];
   var ANY_NOTE = 4095;
@@ -453,6 +459,7 @@
     scale: ANY_NOTE,
     target: -1,
     transpose: 0,
+    loose: 0,
     formant: 0
   };
   var CODE = `
@@ -468,7 +475,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     super()
     this.isEar = processorOptions?.isEar
     this.note = 0
-    this.singer = createSinger(sampleRate, listener)
+    this.singer = createSinger(sampleRate, listener, processorOptions)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
   }
@@ -557,10 +564,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       L.ear = createNode(gain.context, { isEar: true }, (note) => sung = note);
       gain.connect(L.ear);
     };
-    const tunerFor = (key, { context }) => {
+    const tunerFor = (orbit, n, { context }) => {
+      const key = `${orbit}:${n}`;
+      const loose = { seed: Number(orbit ?? 0) + n * 0.618, behind: n && 0.3 + 0.7 * (n * 0.618 % 1) };
       const tuners = L.tuners;
       if (!tuners.has(key)) {
-        const tuner = { node: createNode(context, {}, (note) => tuner.goal = note), until: 0, goal: 0 };
+        const tuner = { node: createNode(context, loose, (note) => tuner.goal = note), until: 0, goal: 0 };
         L.gain.connect(tuner.node);
         tuners.set(key, tuner);
       }
@@ -604,6 +613,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       tunegate: control("gate", between(-100, 0)),
       tuneharmony: control("harmony", (v) => v),
       tunetranspose: control("transpose", between(-12, 12)),
+      tuneloose: control("loose", between(0, 1)),
       formant: control("formant", between(-12, 12))
     };
     let last = { text: "", at: -Infinity };
@@ -628,7 +638,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         if (!gain || !tuners || !isTuned(v)) return gain;
         const { currentTime } = gain.context;
         tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key));
-        const tuner = tunerFor(`${v.orbit}:${n}`, gain);
+        const tuner = tunerFor(v.orbit, n, gain);
         tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
         const settings = {
           amount: share(v.autotune ?? (v.tunescale === void 0 ? NAMES.amount : 1)),
@@ -644,6 +654,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           scale: notesOf(v.tunescale),
           target: targetOf(v),
           transpose: octave(v.tunetranspose),
+          loose: share(v.tuneloose),
           formant: octave(v.formant)
         };
         Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name).setValueAtTime(value, time));

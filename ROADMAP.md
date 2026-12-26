@@ -1,15 +1,14 @@
 # Roadmap
 
-What may come next for the mixer, in a suggested order. Nothing here is built yet, except for the first version of pitch correction. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer, in a suggested order. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
 
-| #   | Feature                                                   | Size   | Builds on           |
-| --- | --------------------------------------------------------- | ------ | ------------------- |
-| 1   | [Scene import and export](#1-scene-import-and-export)     | Small  |                     |
-| 2   | [Scene morphing](#2-scene-morphing)                       | Medium | Launch quantization |
-| 3   | [MIDI controllers](#3-midi-controllers)                   | Large  |                     |
-| 4   | [Realtime pitch correction](#4-realtime-pitch-correction) | Large  | Live input          |
+| #   | Feature                                               | Size   | Builds on           |
+| --- | ----------------------------------------------------- | ------ | ------------------- |
+| 1   | [Scene import and export](#1-scene-import-and-export) | Small  |                     |
+| 2   | [Scene morphing](#2-scene-morphing)                   | Medium | Launch quantization |
+| 3   | [MIDI controllers](#3-midi-controllers)               | Large  |                     |
 
 ## 1. Scene import and export
 
@@ -47,18 +46,6 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the overlay. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
-
-## 4. Realtime pitch correction
-
-An effect like Auto-Tune, mainly for singing into `s('liveinput')`. The [first version](MANUAL.md#pitch-and-formants) corrects to a scale or to a melody, from subtle to robotic, sings chords and harmonies, and moves the pitch and the formants by up to an octave.
-
-**What it showed:** the delay is not the problem it seemed. Finding the pitch takes 10 to 20 ms, but the sound itself doesn't have to wait for it, and is behind by less than one period of the voice.
-
-**Next, most useful first:**
-
-- **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
-
-**Latency** is mostly the browser's: about 40 of the 45 to 60 ms on a MacBook Air are its [output](MANUAL.md#latency). The corrector can't do much better than its few milliseconds. What is left to gain is in how Strudel opens its audio, below.
 
 ## To propose to Strudel
 
