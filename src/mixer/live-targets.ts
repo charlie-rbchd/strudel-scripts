@@ -409,8 +409,18 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
-const TUNING = ['autotune', 'tunevibrato', 'tunebreath', 'tunegate', 'tuneharmony', 'tunetranspose', 'formant']
+const TUNING = [
+  'autotune',
+  'tunescale',
+  'tunevibrato',
+  'tunebreath',
+  'tunegate',
+  'tuneharmony',
+  'tunetranspose',
+  'formant',
+]
 export const isTuned = (v: Controls) => TUNING.some((control) => v[control] !== undefined)
+const isCorrected = any('autotune', 'tunescale')
 const liveTuners = (name: string) => (_: Strudel.Orbit, id: number) =>
   [...(globalThis.__mixerLive?.tuners ?? [])]
     .filter(([key]) => key.startsWith(id + ':'))
@@ -426,9 +436,9 @@ export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
   delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
   // of the live input, for all notes of a chord
   autotune: { scale: between(0, 1), each: true, params: liveTuners('amount') },
-  tunespeed: { scale: between(0, 10), each: true, params: liveTuners('speed'), ready: has('autotune') },
-  tunehumanize: { scale: between(0, 1), each: true, params: liveTuners('humanize'), ready: has('autotune') },
-  tuneflex: { scale: between(0, 1), each: true, params: liveTuners('flex'), ready: has('autotune') },
+  tunespeed: { scale: between(0, 10), each: true, params: liveTuners('speed'), ready: isCorrected },
+  tunehumanize: { scale: between(0, 1), each: true, params: liveTuners('humanize'), ready: isCorrected },
+  tuneflex: { scale: between(0, 1), each: true, params: liveTuners('flex'), ready: isCorrected },
   tunevibrato: { scale: between(0, 3), each: true, params: liveTuners('vibrato') },
   tunebreath: { scale: between(0, 1), each: true, params: liveTuners('breath') },
   tunegate: { scale: between(-100, 0), each: true, params: liveTuners('gate') },

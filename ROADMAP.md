@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer, in a suggested order. Nothing here is built yet, except for a prototype of pitch correction. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer, in a suggested order. Nothing here is built yet, except for the first version of pitch correction. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
 
@@ -50,11 +50,9 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 ## 4. Realtime pitch correction
 
-An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-and-formants-prototype): it corrects to a scale or to a melody, from subtle to robotic, sings chords and harmonies, and moves the pitch and the formants by up to an octave.
+An effect like Auto-Tune, mainly for singing into `s('liveinput')`. The [first version](MANUAL.md#pitch-and-formants) corrects to a scale or to a melody, from subtle to robotic, sings chords and harmonies, and moves the pitch and the formants by up to an octave.
 
 **What it showed:** the delay is not the problem it seemed. Finding the pitch takes 10 to 20 ms, but the sound itself doesn't have to wait for it, and is behind by less than one period of the voice.
-
-**Before it is more than a prototype:** sing with it. It is only measured on synthetic voices and speech. Listen to the start of notes, breathy sounds, a noisy room, and whether the defaults and ranges of the controls feel right.
 
 **Next, most useful first:**
 

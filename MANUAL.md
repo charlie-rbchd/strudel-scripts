@@ -237,37 +237,64 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 - **Indicator.** `● mic` shows on the mode line while it is running.
 - **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. See [latency](#latency). This section describes the reviewed version of the feature.
 
-#### Pitch and formants (prototype)
+#### Pitch and formants
+
+Start from one of these:
 
 ```js
-voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.15)
-voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.05).tunehumanize(.5).tuneflex(.3) // natural
-voice: s("liveinput").autotune(1).note("<c3 eb3 g3>") // follows a melody
-voice: s("liveinput").autotune(1).note("<[c3,eb3,g3] [c3,f3,ab3]>") // sings chords
-voice: s("liveinput").autotune(1).tunescale("C:minor").tuneharmony("[0,2,4]") // adds a third and a fifth, in the scale
-voice: s("liveinput").tunetranspose("[0,7]") // adds a fifth, whatever the scale
-voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger throat
+// robotic
+voice: s("liveinput").tunescale("C:minor")
+// natural: takes a moment to get to the note, and keeps your vibrato
+voice: s("liveinput").tunescale("C:minor").tunespeed(.1).tunevibrato(1)
+// another voice, in the scale: higher and from a smaller throat, or the other way around with both below 0
+voice: s("liveinput").tunescale("C:minor").tunespeed(.1).tuneharmony(5).formant(2.5)
+// harmonies: you, with a third and a fifth above, in the scale
+voice: s("liveinput").tunescale("C:minor").tuneharmony("[0,2,4]")
+// a choir that sings chords
+choir: s("liveinput").autotune(1).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
 ```
+
+These do most of the work:
 
 | Control | What it does |
 | --- | --- |
-| `autotune` | Turns the correction on, from 0 (off) to 1 (all of it), so that a knob can fade it in and out. In between, every note stays partly out of tune, even when held: for a more natural sound, keep it at 1 and use `tunespeed`, `tunehumanize` and `tuneflex`. |
-| `tunescale` | The notes it can go to, by the names that `scale` uses. All twelve by default. |
+| `tunescale` | Corrects the voice to the notes of a scale, by the names that `scale` uses. Without it, `autotune` corrects to all twelve notes. |
 | `tunespeed` | How long it takes to get to the note, in seconds (to 95% of the way). 0, the default, is the hard, robotic effect. From about 0.15, vibrato and slides start to come through. Above 1, little is corrected but long notes. |
-| `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
-| `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |
-| `tunevibrato` | Times the vibrato you sing, from 0 to 3: 1 preserves it, less cuts it, more boosts it. The correction then goes by the middle of the vibrato, also when it reaches other notes. Without this control, a vibrato is corrected like everything else. |
-| `tunebreath` | How loud everything without a pitch is, from 0 to 1: mostly breaths, but also consonants. The default, 1, leaves them as they are. |
-| `tunegate` | The level in dB below which the input is silent, from -100 (no gate, the default) to 0. It also leaves out sounds that die away at once, such as typing, however loud they are. |
 | `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
 | `tuneharmony` | Moves the voice by steps of `tunescale`, up or down, an octave at most. 2 is a third above, major or minor as the scale has it, and 0 the voice itself. |
 | `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
 | `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
 
-- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` don't need `autotune`. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
+And these are for fine-tuning:
+
+| Control | What it does |
+| --- | --- |
+| `autotune` | How much of the correction is applied, from 0 (none) to 1 (all of it), so that a knob can fade it in and out. `tunescale` already turns it on, so it is only needed to fade, for a `note`, to correct to all twelve notes, or as `autotune(0)` to give harmonies a scale without correcting you. In between, every note stays partly out of tune, even when held: for a more natural sound, keep it at 1 and use the controls below. |
+| `tunevibrato` | Times the vibrato you sing, from 0 to 3: 1 preserves it, less cuts it, more boosts it. The correction then goes by the middle of the vibrato, also when it reaches other notes. At 0 it is flattened, also with a slow `tunespeed`. Without this control, a vibrato is corrected like everything else, which is what a robotic sound needs: 1 isn't the same as leaving it out. |
+| `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
+| `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |
+| `tunebreath` | How loud everything without a pitch is, from 0 to 1: mostly breaths, but also consonants. The default, 1, leaves them as they are. |
+| `tunegate` | The level in dB below which the input is silent, from -100 (no gate, the default) to 0. It also leaves out sounds that die away at once, such as typing, however loud they are. |
+
+**More natural.** Four controls let more of your own singing through. Try them in this order, and stop when it sounds right:
+
+1. `tunespeed`, for how you get to a note. It is often enough by itself.
+2. `tunevibrato(1)`, if you sing with vibrato.
+3. `tunehumanize`, if held notes sound too still.
+4. `tuneflex`, if slides and bends sound like stairs.
+
+**Several tracks.** Put what they share in a function:
+
+```js
+const sing = (x) => x.tunescale("C:minor").tunebreath(.3).tunegate(-50)
+lead: sing(s("liveinput")).tunespeed(.1)
+high: sing(s("liveinput")).tuneharmony(2).gain(.5)
+```
+
+- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` don't need the correction. Without a `tunescale`, `tuneharmony` counts semitones. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
 - **Not `transpose`.** That is a function of Strudel, which moves the `note` of a pattern. Here, it moves the melody that the voice follows, so it does nothing to a voice without a `note`.
 - **Vibrato takes a moment to recognize:** 0.2 to 0.35 seconds, less for a faster one. Until then, it is corrected like the rest. It has to go up and down 3.5 to 9 times a second.
-- **Another voice.** Formants move much less than the pitch. From male to female, try `tunetranspose` from 7 to 12 with `formant` from 1.5 to 3, and the same below 0 for female to male. The same amount for both sounds like a chipmunk. One knob can move them together: `.tunetranspose(knob('pitch', 0, -12, 12, 1)).formant(knobLink('pitch', -3, 3))`. With `tunebreath(0)`, the first moments of a note, which still have your own pitch, are silent.
+- **Another voice.** Formants move much less than the pitch. From male to female, try `tunetranspose` from 7 to 12 with `formant` from 1.5 to 3, and the same below 0 for female to male. The same amount for both sounds like a chipmunk. To stay in the scale, use `tuneharmony` instead, from 4 to 7 steps. One knob can move both together: `.tunetranspose(knob('pitch', 0, -12, 12, 1)).formant(knobLink('pitch', -3, 3))`. With `tunebreath(0)`, the first moments of a note, which still have your own pitch, are silent.
 - **Higher is softer.** Going up with `tunetranspose` or `tuneharmony` also makes the sound softer above 600 Hz, by half a dB per semitone, as in higher voices. It adds half a period of delay too, 4 ms on average for a low voice.
 - **Whole semitones.** Give the knob steps of 1: `tunetranspose(knob('pitch', 0, -12, 12, 1))`.
 - **Breaths.** `tunebreath(0)` suits a choir, and around 0.3 a lead voice, so that its words stay clear. A pitch has to last a moment to count as singing, so the first 25 ms or so of a note fade in, and an "s" at the start of a word is as quiet as a breath. It isn't made for other noises, since many have a pitch: those are for `tunegate`.

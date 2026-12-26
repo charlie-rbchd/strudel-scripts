@@ -182,7 +182,8 @@ test.describe('with permission for the microphone', () => {
     for (const [effect, hz] of [
       ['', 440],
       ['.autotune(1)', 440],
-      ['.autotune(1).tunescale("C:minor:pentatonic")', 466.16],
+      ['.tunescale("C:minor:pentatonic")', 466.16], // a scale turns it on
+      ['.autotune(0).tunescale("C:minor:pentatonic")', 440],
       [".autotune(1).tunescale('C minor pentatonic')", 466.16],
       ['.autotune(.5).tunescale("C:minor:pentatonic")', 452.89],
       ['.autotune(1).tunescale("C:minor:pentatonic").tuneflex(1)', 440], // too far from a note
@@ -234,7 +235,7 @@ test.describe('with permission for the microphone', () => {
   test('passes the other knobs on while a note rings', async ({ strudel }) => {
     await strudel.evaluate(
       LIVE +
-        ".slow(16).autotune(1).tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3)).tunebreath(knob('b', 1, 0, 1))",
+        ".slow(16).tunescale('C:major').tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3)).tunebreath(knob('b', 1, 0, 1))",
     )
     await strudel.expectAudible('a')
     const value = async (name: string) => (await tuners(strudel, 'a', name))[0]

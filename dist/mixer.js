@@ -1232,8 +1232,18 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
-  var TUNING = ["autotune", "tunevibrato", "tunebreath", "tunegate", "tuneharmony", "tunetranspose", "formant"];
+  var TUNING = [
+    "autotune",
+    "tunescale",
+    "tunevibrato",
+    "tunebreath",
+    "tunegate",
+    "tuneharmony",
+    "tunetranspose",
+    "formant"
+  ];
   var isTuned = (v) => TUNING.some((control) => v[control] !== void 0);
+  var isCorrected = any("autotune", "tunescale");
   var liveTuners = (name) => (_, id) => [...globalThis.__mixerLive?.tuners ?? []].filter(([key]) => key.startsWith(id + ":")).map(([, { node }]) => node.parameters.get(name));
   var ORBIT_TARGETS = {
     djf: { scale: same, params: (o) => [o.djfNode?.parameters.get("value")] },
@@ -1246,9 +1256,9 @@
     delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
     // of the live input, for all notes of a chord
     autotune: { scale: between(0, 1), each: true, params: liveTuners("amount") },
-    tunespeed: { scale: between(0, 10), each: true, params: liveTuners("speed"), ready: has("autotune") },
-    tunehumanize: { scale: between(0, 1), each: true, params: liveTuners("humanize"), ready: has("autotune") },
-    tuneflex: { scale: between(0, 1), each: true, params: liveTuners("flex"), ready: has("autotune") },
+    tunespeed: { scale: between(0, 10), each: true, params: liveTuners("speed"), ready: isCorrected },
+    tunehumanize: { scale: between(0, 1), each: true, params: liveTuners("humanize"), ready: isCorrected },
+    tuneflex: { scale: between(0, 1), each: true, params: liveTuners("flex"), ready: isCorrected },
     tunevibrato: { scale: between(0, 3), each: true, params: liveTuners("vibrato") },
     tunebreath: { scale: between(0, 1), each: true, params: liveTuners("breath") },
     tunegate: { scale: between(-100, 0), each: true, params: liveTuners("gate") },
@@ -2281,7 +2291,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         const tuner = tunerFor(`${v.orbit}:${n}`, gain);
         tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
         const settings = {
-          amount: share(v.autotune),
+          amount: share(v.autotune ?? (v.tunescale === void 0 ? NAMES.amount : 1)),
+          // a scale turns it on
           speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
           humanize: share(v.tunehumanize),
           flex: share(v.tuneflex),

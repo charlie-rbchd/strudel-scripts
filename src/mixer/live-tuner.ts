@@ -5,7 +5,7 @@ import type { LiveInput } from './live-input'
 import type { Gating } from './audio'
 import { isTuned } from './live-targets'
 
-// Pitch and formants of the live input: s("liveinput").autotune(1).tunescale("C:minor").formant(-3)
+// Pitch and formants of the live input: s("liveinput").tunescale("C:minor").formant(-3)
 //
 // Each orbit has its own correctors: one for each note of a chord. They keep listening between notes. A note only
 // sets how its corrector works, at the time it starts, so a chord can't use the same one twice.
@@ -144,7 +144,7 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
       const tuner = tunerFor(`${v.orbit}:${n}`, gain)
       tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity))
       const settings = {
-        amount: share(v.autotune),
+        amount: share(v.autotune ?? (v.tunescale === undefined ? NAMES.amount : 1)), // a scale turns it on
         speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
         humanize: share(v.tunehumanize),
         flex: share(v.tuneflex),
