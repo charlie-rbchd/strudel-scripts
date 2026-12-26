@@ -3,7 +3,7 @@ import type { State } from './state'
 import type { FillQuant, Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Evaluation } from './evaluation'
-import { type Controls, isControls } from './controls'
+import { type Controls, isControls } from '../shared/controls'
 
 // the fill key, and the one-shots waiting to be played
 export interface FillKeys {

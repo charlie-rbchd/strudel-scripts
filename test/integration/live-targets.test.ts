@@ -1,4 +1,4 @@
-import { NOTE_TARGETS, ORBIT_TARGETS } from '../../src/mixer/live-targets'
+import { NOTE_TARGETS, orbitTargets } from '../../src/mixer/live-targets'
 import { prepare } from './sounds'
 import { expect, type Strudel, test } from './strudel'
 
@@ -224,5 +224,5 @@ test('settings of the orbit follow the knob, also with overlapping notes', async
     await strudel.mixer(new Function('m', `m.set('k', ${to})`) as any)
     await expect.poll(() => value(control), { message: control }).toBeCloseTo(expected, 2)
   }
-  expect(Object.keys(ORBIT_TARGETS)).toHaveLength(14) // the other ten are in live-input.test.ts
+  expect(Object.keys(orbitTargets())).toHaveLength(4) // those of the live input are in live-input.test.ts
 })

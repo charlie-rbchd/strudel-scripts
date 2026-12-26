@@ -1,6 +1,7 @@
-import type { Controls } from './controls'
+import type { Controls } from '../shared/controls'
 import type { Links } from './audio'
-import * as strudel from './strudel'
+import { extensions, type LiveControl } from '../shared/extensions'
+import * as strudel from '../shared/strudel'
 import {
   filterCurve,
   fmCurve,
@@ -31,14 +32,6 @@ export interface Part {
   times: number
   find?: (handle: Strudel.SoundHandle, links: Links) => (AudioNode | undefined)[] // when superdough doesn't name it
 }
-// A control with one parameter for the whole orbit, that the last note sets
-export interface OrbitTarget {
-  scale: Scale
-  each?: boolean // the notes of a chord each have their own
-  params: (orbit: Strudel.Orbit, id: number) => (AudioParam | undefined)[]
-  ready?: (v: Controls) => boolean
-}
-
 // Controls that shape an envelope. They only make sense together: what changes is the envelope as a whole.
 export interface EnvelopeTarget {
   controls: string[]
@@ -409,23 +402,7 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
-const TUNING = [
-  'autotune',
-  'tunescale',
-  'tunevibrato',
-  'tunebreath',
-  'tunegate',
-  'tuneharmony',
-  'tunetranspose',
-  'formant',
-]
-export const isTuned = (v: Controls) => TUNING.some((control) => v[control] !== undefined)
-const isCorrected = any('autotune', 'tunescale')
-const liveTuners = (name: string) => (_: Strudel.Orbit, id: number) =>
-  [...(globalThis.__mixerLive?.tuners ?? [])]
-    .filter(([key]) => key.startsWith(id + ':'))
-    .map(([, { node }]) => node.parameters.get(name))
-export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
+const ORBIT_TARGETS: Record<string, LiveControl> = {
   djf: { scale: same, params: (o) => [o.djfNode?.parameters.get('value')] },
   delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
   delaysync: {
@@ -434,15 +411,6 @@ export const ORBIT_TARGETS: Record<string, OrbitTarget> = {
     ready: (v) => hasDelay(v) && v.delaytime === undefined,
   },
   delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
-  // of the live input, for all notes of a chord
-  autotune: { scale: between(0, 1), each: true, params: liveTuners('amount') },
-  tunespeed: { scale: between(0, 10), each: true, params: liveTuners('speed'), ready: isCorrected },
-  tunehumanize: { scale: between(0, 1), each: true, params: liveTuners('humanize'), ready: isCorrected },
-  tuneflex: { scale: between(0, 1), each: true, params: liveTuners('flex'), ready: isCorrected },
-  tunevibrato: { scale: between(0, 3), each: true, params: liveTuners('vibrato') },
-  tunebreath: { scale: between(0, 1), each: true, params: liveTuners('breath') },
-  tunegate: { scale: between(-100, 0), each: true, params: liveTuners('gate') },
-  tuneharmony: { scale: same, each: true, params: liveTuners('harmony') },
-  tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners('transpose') },
-  formant: { scale: between(-12, 12), each: true, params: liveTuners('formant') },
 }
+export const orbitTargets = (): Record<string, LiveControl> =>
+  Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live))

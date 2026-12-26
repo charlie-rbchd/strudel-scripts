@@ -2,14 +2,13 @@ import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Mix } from './types'
 import type { Quantize } from './quantize'
-import * as strudel from './strudel'
-import { isControls, type Controls } from './controls'
+import * as strudel from '../shared/strudel'
+import { isControls, type Controls } from '../shared/controls'
 import { createAskAgain, type Read } from './ask-again'
 import {
   ENVELOPE_TARGETS,
   NOTE_TARGETS,
-  isTuned,
-  ORBIT_TARGETS,
+  orbitTargets,
   sampleSeconds,
   STARTS,
   TOO_LITTLE_TO_HEAR,
@@ -57,16 +56,16 @@ interface Modulator {
 type Modulators = Record<string, object> & { __ids: Set<string> }
 
 // Which knob a control got its value from. Symbols, so that Strudel doesn't take them for controls.
-const markOf = Object.fromEntries(
-  [
-    ...Object.keys(NOTE_TARGETS),
-    ...Object.keys(ORBIT_TARGETS),
-    ...Object.values(ENVELOPE_TARGETS).flatMap(({ controls }) => controls),
-  ].map((c) => [c, Symbol(c)]),
-)
+const OWN = new Set([...Object.keys(NOTE_TARGETS), ...Object.values(ENVELOPE_TARGETS).flatMap((t) => t.controls)])
+const marks: Record<string, symbol> = {}
+const markOf = (control: string): symbol | undefined => {
+  if (!marks[control] && (OWN.has(control) || orbitTargets()[control])) marks[control] = Symbol(control)
+  return marks[control]
+}
 // the knob behind a control of an event, unless something changed the control after the knob set it
 const knobOf = (v: Controls, control: string, mix: Mix) => {
-  const from = (v as Record<symbol, From | undefined>)[markOf[control]]
+  const mark = markOf(control)
+  const from = mark && (v as Record<symbol, From | undefined>)[mark]
   const value = v[control]
   return from && typeof value === 'number' && value === from.read(mix) ? { ...from, value } : null
 }
@@ -93,8 +92,8 @@ export function createLiveKnobs({
       return withValue.call(this, (v) => {
         const result = fn(v)
         if (!isControls(result)) return result
-        const marks = Object.keys(result).filter((c) => markOf[c] && result[c] === v)
-        return Object.assign(result, Object.fromEntries(marks.map((c) => [markOf[c], { key, read }])))
+        const symbols = Object.keys(result).flatMap((c) => (result[c] === v && markOf(c)) || [])
+        return Object.assign(result, Object.fromEntries(symbols.map((mark) => [mark, { key, read }])))
       })
     }
     return pat
@@ -291,9 +290,9 @@ export function createLiveKnobs({
   }
   const follow = (v: Controls, find: Find, begin: number, starts: boolean) => {
     if (v.orbit === undefined) return
-    for (const [control, { ready, each }] of Object.entries(ORBIT_TARGETS)) {
+    for (const [control, { ready, each }] of Object.entries(orbitTargets())) {
       const id = v.orbit + ':' + control
-      if (each && isTuned(v) && differs(id, begin, v[control], starts)) {
+      if (each?.(v) && differs(id, begin, v[control], starts)) {
         following.delete(id)
         continue
       }
@@ -363,10 +362,12 @@ export function createLiveKnobs({
       const value = f.read(M.live)
       if (value === f.last) return
       f.last = value
-      const { params, scale } = ORBIT_TARGETS[f.control]
+      const target = orbitTargets()[f.control]
       const orbit = ctrl?.nodes[f.orbit]
-      if (!orbit) return
-      params(orbit, f.orbit).forEach((param) => param && glide(param, scale(value), ctrl.audioContext.currentTime, at))
+      if (!orbit || !target) return
+      target
+        .params(orbit, f.orbit)
+        .forEach((param) => param && glide(param, target.scale(value), ctrl.audioContext.currentTime, at))
     })
   }
   const timer = setInterval(() => sync(), 15)

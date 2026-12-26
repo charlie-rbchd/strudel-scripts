@@ -3,8 +3,8 @@ import type { State } from './state'
 import type { Mutes } from './mutes'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
-import * as strudel from './strudel'
-import { isControls, type Controls } from './controls'
+import * as strudel from '../shared/strudel'
+import { isControls, type Controls } from '../shared/controls'
 
 // a gain node of ours, in front of an input of an orbit
 export interface Gate {

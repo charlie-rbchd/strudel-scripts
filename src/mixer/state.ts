@@ -44,8 +44,6 @@ export interface State {
   fillSteps: number // slots per cycle in step mode
   shotLen: number // slots a one-shot fill lasts
   hidden: boolean // overlay hidden
-  mic: boolean // live input was left on
-  micBoost: number // dB
   prefsLoaded: boolean // prefs are read from localStorage once per page load
 }
 
@@ -78,8 +76,6 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     fillSteps: 16,
     shotLen: 1,
     hidden: false,
-    mic: false,
-    micBoost: 0,
     prefsLoaded: false,
   })
 

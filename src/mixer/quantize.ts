@@ -3,7 +3,7 @@ import type { State } from './state'
 import type { Mix, Mixer } from './types'
 import type { MixStore } from './mix-store'
 import type { Prefs } from './prefs'
-import { heardAt, scheduler } from './strudel'
+import { heardAt, scheduler } from '../shared/strudel'
 
 type LandHook = (time: number) => void
 

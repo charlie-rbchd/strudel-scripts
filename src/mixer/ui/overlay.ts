@@ -6,7 +6,7 @@ import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { Keyboard } from '../keyboard'
 import type { Fills } from '../fills'
-import { codePane } from '../strudel'
+import { codePane } from '../../shared/strudel'
 import { type Component, createUi } from './shared'
 import { createThemeSync } from './theme-sync'
 import { createTrackGrid } from './track-grid'
@@ -43,7 +43,7 @@ export function createOverlay({
     knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }), // group headers show track numbers
     tracks,
     scenes: createSceneSlots({ ui, M }),
-    mode: createModeLine({ ui, M, mixer, fills, keyboard }),
+    mode: createModeLine({ ui, M, fills, keyboard }),
   }
   const overlay = ui.box(`
     position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);

@@ -1,19 +1,29 @@
 import type { FeatureContext } from '../feature'
-import type { State } from './state'
-import type { Mixer } from './types'
-import type { Prefs } from './prefs'
-import type { Gating } from './audio'
-import * as strudel from './strudel'
-import { isControls } from './controls'
-import { createLiveTuner } from './live-tuner'
+import { isControls } from '../shared/controls'
+import { extend } from '../shared/extensions'
+import * as strudel from '../shared/strudel'
+import { loadPrefs, savePrefs } from './prefs'
+import { createTuner, type Tuner } from './tuner'
 
-// the microphone, shared by every note
+// The console API, globalThis.liveInput
 export interface LiveInput {
+  start(deviceId?: string): Promise<void>
+  stop(): void
+  toggle(): void
+  setBoost(dB: number): void
+  status(): { running: boolean; starting: boolean; boost: number; latency?: number }
+  devices(): Promise<{ id: string; label: string }[]>
+}
+
+// What survives a re-evaluation: the microphone, shared by every note
+export interface Input {
   stream: MediaStream | null
   source: MediaStreamAudioSourceNode | null
   gain: GainNode | null
-  // behind the gain, for the notes that want their pitch corrected, and until when each has notes
-  tuners?: Map<string, { node: AudioWorkletNode; until: number }> | null
+  // behind the gain, for the notes that want their pitch corrected
+  tuners?: Map<string, Tuner> | null
+  on: boolean // it was left on
+  boost: number // dB
 }
 
 // one note
@@ -27,23 +37,11 @@ interface Voice {
 }
 
 // Live input: s("liveinput") plays the microphone / line input as a sound
-export function createLiveInput({
-  rt,
-  M,
-  mixer,
-  prefs,
-  audio,
-}: {
-  rt: FeatureContext
-  M: State
-  mixer: Mixer
-  prefs: Prefs
-  audio: Gating
-}) {
+export function installLiveInput(rt: FeatureContext) {
   const FADE = 0.005 // seconds: attack, release, and the cut when a new note takes over
   // the stream outlives a prebake re-evaluation, so re-running it doesn't re-open the microphone
-  const L = (globalThis.__mixerLive ??= { stream: null, source: null, gain: null })
-  const tuner = createLiveTuner({ rt, L, audio })
+  const L = (globalThis.__liveInput ??= { stream: null, source: null, gain: null, ...loadPrefs() })
+  const tuner = createTuner({ rt, L })
   const addTuner = () => tuner.attach().catch((err) => console.warn('live input: no pitch correction:', err))
   let starting: Promise<void> | null = null
   // the most recent note of each orbit, or notes in case of a chord, so that the next one can take over from it
@@ -90,7 +88,7 @@ export function createLiveInput({
     tap.gain.value = 0
     tap.gain.setValueAtTime(0, time)
     tap.gain.linearRampToValueAtTime(1, time + FADE) // opens exactly when the note starts, without a click
-    audio.nativeConnect.call(from, tap)
+    from.connect(tap)
     const voice: Voice = { tap, from, end: Infinity, done: false, timer: undefined, onended }
     if (before !== chord) before?.voices.forEach((other) => fade(other, time)) // this note takes over from them
     chord.voices.push(voice)
@@ -117,7 +115,7 @@ export function createLiveInput({
     latest.clear()
   }
 
-  // deviceId is optional, see mixer.liveInput.devices()
+  // deviceId is optional, see liveInput.devices()
   const start = (deviceId?: string): Promise<void> => {
     if (starting) return starting
     if (running() && !deviceId) return Promise.resolve()
@@ -141,7 +139,7 @@ export function createLiveInput({
       L.source = source
       L.gain = ctx.createGain()
       L.gain.gain.value = boost()
-      audio.nativeConnect.call(source, L.gain)
+      source.connect(L.gain)
       await addTuner()
     })()
       .catch((err) => {
@@ -156,15 +154,15 @@ export function createLiveInput({
 
   // turning it on or off is remembered, also across page reloads
   const remember = (on: boolean) => {
-    M.mic = on
-    prefs.save()
+    L.on = on
+    savePrefs(L)
   }
   // before everything else, so that the pitch of a quiet voice is found too
-  const boost = () => 10 ** (M.micBoost / 20)
+  const boost = () => 10 ** (L.boost / 20)
   const setBoost = (dB: number) => {
     if (!Number.isFinite(dB)) return console.warn('live input: the boost has to be a number, in dB')
-    M.micBoost = Math.min(40, Math.max(-40, dB))
-    prefs.save()
+    L.boost = Math.min(40, Math.max(-40, dB))
+    savePrefs(L)
     L.gain?.gain.setTargetAtTime(boost(), L.gain.context.currentTime, 0.02)
   }
   const turnOn = (deviceId?: string) => start(deviceId).then(() => remember(true))
@@ -177,26 +175,42 @@ export function createLiveInput({
 
   strudel.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
 
-  mixer.liveInput = {
+  const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency // seconds
+  const api: LiveInput = {
     start: turnOn,
     stop: turnOff,
     toggle: () => (running() ? turnOff() : turnOn().catch((err) => console.warn('live input:', err))),
     setBoost,
-    status: () => ({ running: running(), starting: !!starting, boost: M.micBoost }),
+    status: () => ({ running: running(), starting: !!starting, boost: L.boost, latency: latency() }),
     devices: async () =>
       (await navigator.mediaDevices.enumerateDevices())
         .filter((d) => d.kind === 'audioinput')
         .map((d) => ({ id: d.deviceId, label: d.label })),
   }
 
+  globalThis.liveInput = api
+  rt.onCleanup(
+    extend('live input', {
+      status: () => (running() ? 'mic' : ''),
+      keys: {
+        KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },
+      },
+      live: tuner.live,
+      diag: () => ({ inputLatency: latency() }),
+    }),
+  )
+
   // a real teardown closes the microphone, a re-install keeps it open
   rt.onCleanup(() => {
-    if (!rt.reinstalling) release()
+    if (rt.reinstalling) return
+    release()
+    Reflect.deleteProperty(globalThis, 'liveInput')
+    Reflect.deleteProperty(globalThis, '__liveInput')
   })
 
   // start by itself only if it was left on, and never prompt for the microphone on page load
   navigator.permissions
     ?.query({ name: 'microphone' })
-    .then((p) => (M.mic && p.state === 'granted' ? start() : undefined))
+    .then((p) => (L.on && p.state === 'granted' ? start() : undefined))
     .catch(() => {})
 }

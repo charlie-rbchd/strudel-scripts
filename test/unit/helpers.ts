@@ -1,6 +1,7 @@
 import * as core from '@strudel/core'
 import { afterEach, beforeEach, vi } from 'vitest'
 import { installFeature } from '../../src/feature'
+import { installLiveInput } from '../../src/live-input'
 import { installPerformanceMixer } from '../../src/mixer'
 import type { State } from '../../src/mixer/state'
 
@@ -40,7 +41,10 @@ let playing: { id: string; pattern: any }[]
 
 const g = globalThis as any
 
-export const install = () => installFeature('mixer', installPerformanceMixer)
+export const install = () => {
+  installFeature('liveInput', installLiveInput)
+  installFeature('mixer', installPerformanceMixer)
+}
 export const state = () => g.__mixerState as State
 export const wait = (ms: number) => vi.advanceTimersByTime(ms)
 
@@ -162,6 +166,7 @@ export function useMixer() {
   afterEach(() => {
     vi.spyOn(console, 'log').mockImplementation(() => {})
     g.mixer.hardReset()
+    g.__liveInputCleanup()
     delete core.Pattern.prototype.p
     delete g.strudelMirror
     vi.restoreAllMocks()

@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { expect, type Strudel, test as base } from './strudel'
@@ -74,9 +74,9 @@ const LIVE = 'a: s("liveinput").clip(1)'
 test.describe('with permission for the microphone', () => {
   test.use({ permissions: ['microphone'] })
 
-  const running = (strudel: Strudel) => strudel.mixer((m) => m.liveInput.status().running)
+  const running = (strudel: Strudel) => strudel.mixer(() => liveInput.status().running)
 
-  test.beforeEach(({ strudel }) => strudel.mixer((m) => m.liveInput.start()))
+  test.beforeEach(({ strudel }) => strudel.mixer(() => liveInput.start()))
 
   test('remembers whether you left it on or off', async ({ strudel }) => {
     await strudel.reload()
@@ -94,9 +94,9 @@ test.describe('with permission for the microphone', () => {
   test('plays the microphone until it is stopped', async ({ strudel }) => {
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')
-    await strudel.mixer((m) => m.liveInput.stop())
+    await strudel.mixer(() => liveInput.stop())
     await strudel.expectSilent('a')
-    await strudel.mixer((m) => m.liveInput.start())
+    await strudel.mixer(() => liveInput.start())
     await strudel.expectAudible('a')
   })
 
@@ -105,7 +105,7 @@ test.describe('with permission for the microphone', () => {
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')
     const plain = await loud()
-    await strudel.mixer((m) => m.liveInput.setBoost(-12))
+    await strudel.mixer(() => liveInput.setBoost(-12))
     await expect.poll(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
     await strudel.reload()
     await expect.poll(() => running(strudel)).toBe(true)
@@ -133,7 +133,7 @@ test.describe('with permission for the microphone', () => {
   const tuners = async (strudel: Strudel, track: string, name: string) =>
     strudel.page.evaluate(
       ([orbit, name]) =>
-        [...globalThis.__mixerLive!.tuners!]
+        [...globalThis.__liveInput!.tuners!]
           .filter(([key]) => key.startsWith(orbit + ':'))
           .map(([, { node }]) => node.parameters.get(name)!.value),
       [await strudel.orbitOf(track), name] as const,
@@ -282,7 +282,7 @@ test.describe('with permission for the microphone', () => {
     await strudel.expectSilent('a')
     await strudel.mixer((m) => m.set('g', -40))
     await strudel.expectAudible('a')
-    await strudel.mixer((m) => m.liveInput.setBoost(-40))
+    await strudel.mixer(() => liveInput.setBoost(-40))
     await strudel.expectSilent('a')
     await strudel.mixer((m) => m.set('g', -100)) // no gate
     await expect.poll(async () => strudel.peak(await strudel.orbitOf('a'), 200)).toBeGreaterThan(0.001)
@@ -334,10 +334,10 @@ test.describe('with permission for the microphone', () => {
   test('keeps the microphone open when the prebake is evaluated again', async ({ strudel, micRequests }) => {
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')
-    const stream = await strudel.page.evaluateHandle(() => globalThis.__mixerLive!.stream!)
+    const stream = await strudel.page.evaluateHandle(() => globalThis.__liveInput!.stream!)
     await strudel.evaluatePrebake()
     await strudel.page.waitForTimeout(300) // time for the new run to start it, if it wanted to
-    expect(await stream.evaluate((s) => s.active && s === globalThis.__mixerLive!.stream)).toBe(true)
+    expect(await stream.evaluate((s) => s.active && s === globalThis.__liveInput!.stream)).toBe(true)
     expect(await micRequests()).toBe(1)
     await strudel.expectAudible('a')
     await strudel.evaluate(LIVE + '.autotune(1).note("c3")')
@@ -349,8 +349,23 @@ test('without permission, waits for you to start the microphone', async ({ strud
   await strudel.evaluate(LIVE)
   await strudel.page.waitForTimeout(300)
   expect(await micRequests()).toBe(0)
-  expect(await strudel.mixer((m) => m.liveInput.status())).toMatchObject({ running: false, starting: false })
+  expect(await strudel.mixer(() => liveInput.status())).toMatchObject({ running: false, starting: false })
   await strudel.alt('KeyL') // the prompt is accepted
   await strudel.expectAudible('a')
   expect(await micRequests()).toBe(1)
+})
+
+test.describe('without the mixer', () => {
+  const LINES = readFileSync(new URL('../../README.md', import.meta.url), 'utf8').split('\n')
+  const line = LINES.find((line) => line.startsWith('await import') && line.includes('live-input.js'))!
+  test.use({ permissions: ['microphone'], prebake: line })
+
+  test('sings by itself', async ({ strudel }) => {
+    await expect(strudel.overlay()).toHaveCount(0)
+    await strudel.page.evaluate(() => liveInput.start())
+    await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
+    await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
+    await strudel.page.evaluate(() => liveInput.stop())
+    await expect.poll(() => strudel.peak(2, 200)).toBeLessThan(0.0001)
+  })
 })

@@ -1,7 +1,7 @@
 import type { State } from './state'
 import type { Mix } from './types'
 import type { Quantize } from './quantize'
-import { isControls, type Controls } from './controls'
+import { isControls, type Controls } from '../shared/controls'
 import { posIn, valIn } from './knobs'
 
 // The value a control of a note has with a given mix

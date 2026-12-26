@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createCorrector, type Settings } from '../../src/pitch/corrector'
+import { createCorrector, type Settings } from '../../src/live-input/corrector'
 import { envelope, envelopeShift, pitchOf, RATE, voice } from './voice'
 
 const BLOCK = 128

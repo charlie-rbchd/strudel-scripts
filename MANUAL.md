@@ -4,7 +4,8 @@ Each feature works on its own. See the [README](README.md) for how to install th
 
 | Feature | File | What it does |
 | --- | --- | --- |
-| [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen, and live input |
+| [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
+| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, and sings harmonies |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
 
@@ -12,7 +13,7 @@ Evaluating the prebake again first undoes what the previous run of a feature did
 
 ## Performance mixer
 
-Elektron-style mute, solo, scenes, fills and knobs for Strudel, played from the keyboard and shown on screen. It also adds `s('liveinput')`, which plays the microphone or line input as a sound. This part covers what it does, its API, and everything it adds to or changes in Strudel and the browser.
+Elektron-style mute, solo, scenes, fills and knobs for Strudel, played from the keyboard and shown on screen. This part covers what it does, its API, and everything it adds to or changes in Strudel and the browser.
 
 ### 1. Quick start
 
@@ -45,7 +46,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 - **Markers** (`_`, trailing `_`, `S$`) only take effect when they change, so mutes you toggled by hand survive re-evaluation. The marker is stripped before Strudel sees the label, so Strudel does not silence the block itself.
 - **Errors.** When your code has an error, the previous code keeps playing, and its tracks and knob values stay as they were.
 - **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
-- **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. Numbers that your code uses itself are skipped: a track that already had one moves to another from its next note. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 13.
+- **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. Numbers that your code uses itself are skipped: a track that already had one moves to another from its next note. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 12.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
 - **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
 
@@ -67,10 +68,6 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 | `.fillSet(locks)` | While a fill is on, the control values in `locks` replace the event’s own (parameter locks). |
 
 Put `.fill(...)` before any chain that should apply to both versions. Do not set the same parameter inside `alt` and in a shared chain after it.
-
-#### Sound
-
-`s('liveinput')` plays the microphone. See section 9.
 
 ### 4. Keyboard
 
@@ -97,7 +94,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Tab | Cycle the mode |
 | Esc | Cancel queued changes |
 | H | Hide or show the overlay |
-| L | Toggle live input |
+| L | Toggle the [live input](#live-input), when that feature is installed |
 | / (hold) | Show the help panel |
 
 #### Modes
@@ -179,6 +176,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
+| [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
 
@@ -222,22 +220,119 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the microphone, a restore marker, launch quantization, the fill grid, and always the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the live input, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
-### 9. Live input
+### 9. Console API
 
-`s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one on the same track (or orbit). Notes that start together, as in a chord, sound together, and so do tracks.
+All methods are on `mixer`. Track arguments are a track number or a track key.
 
-- **Start.** Alt+L, or `mixer.liveInput.toggle()`. The mixer remembers whether you left it on or off, also after a page reload. If you left it on, it starts by itself, unless the browser would have to ask for the microphone again.
-- **API.** `mixer.liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.setBoost(dB)`, `.status()` and `.devices()` (a list of `{ id, label }`).
-- **Boost.** `mixer.liveInput.setBoost(12)` makes the input 12 dB louder, and a negative number makes it quieter, from -40 to 40. 0 leaves it as it is. It is remembered, also after a page reload, and comes before the pitch correction. `.status().boost` tells what it is.
+| Area | Methods |
+| --- | --- |
+| Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
+| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
+| Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
+| Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
+| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
+| Overlay | `toggleOverlay` |
+| Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
+
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
+
+### 10. What the mixer changes
+
+| Where | What |
+| --- | --- |
+| `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
+| `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
+| `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
+| `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
+| `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
+| Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
+| `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
+| Globals | `mixer`, `knob`, `knobLink` |
+| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
+| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
+| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden) |
+
+For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
+
+### 11. Architecture
+
+The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `src/shared/controls.ts`, and the parts of Strudel it uses are declared in `src/strudel.d.ts`.
+
+| Factory | Owns |
+| --- | --- |
+| `createMixes` | The mute, solo and params data type, and its snapshots |
+| `src/shared/strudel.ts` (functions, no factory) | Everything the mixer uses of Strudel that may change with an update, and the list behind `check()` |
+| `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
+| `createMixStore` | The live, saved, queued and previous mix. The only code that changes them. |
+| `createPrefs` | Settings saved across page reloads |
+| `createEvaluation` | The start, settled and failed events of an evaluation |
+| `createQuantize` | When queued changes land, and which mix each event gets |
+| `createMutes` | Mute and solo logic, momentary holds, the mute API |
+| `createSession` | Modes, and when queued changes are launched |
+| `createScenes` | Banks, slots, persistence, clear and undo |
+| `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
+| `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
+| `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
+| `createFills` | Fill methods, the slot grid, one-shots |
+| `createAudio` | Orbits and the gates |
+| `createTracks` | Turns each block into a gated track |
+| `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
+| `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
+| `createUi` | Helpers, colors and styling shared by the UI components |
+| `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
+| `createTrackGrid` | Track cells, and the empty cells that complete the last row |
+| `createSceneSlots` | Scene slots |
+| `createModeLine` | The mode line |
+| `createHelpPanel` | The help panel |
+| `createDials` | Knob and follower dials, including dragging |
+| `createKnobGroup` | One titled group of dials |
+| `createKnobPanel` | Which groups and dials exist, and their order |
+| `createOverlay` | Mounts the UI components and redraws them every frame |
+| `createOutputWatch` | Notices when the audio runs at the wrong speed, and opens its output again |
+| `createDiagnostics` | `diag`, `check`, `hardReset` |
+
+Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
+
+Other features can add four things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+
+A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
+
+Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
+
+### 12. Limits and troubleshooting
+
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
+- **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
+- **Shared orbits.** When you mute a track on an orbit that an audible track also uses, a note that is already ringing plays to its end, and the next ones are silent. After unmuting, you hear the track again from its next note. Give each track its own orbit to mute at once. An orbit set in `all()`, as in `all(x => x.orbit(3))`, is shared by every track.
+- **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.
+- **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
+- **Audio sounds broken after sleep.** The browser can come back from sleep making only half of the sound it should. The mixer notices within a few seconds and opens the audio output again, while everything keeps playing. The console says when it did. In a browser that can’t switch outputs, or when it doesn’t help, a warning in the console says to reload the page.
+- **Audio sounds broken otherwise** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `speed` (normally 1), `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
+- **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
+- **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
+- **Stored scenes of a renamed track** are ignored until you store them again. Mutes and scenes belong to the name, see [tracks](#2-tracks).
+
+## Live input
+
+`s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one on the same track (or orbit). Notes that start together, as in a chord, sound together.
+
+- **Start.** `liveInput.toggle()` in the console, or Alt+L with the mixer. It remembers whether you left it on or off, also after a page reload. If you left it on, it starts by itself, unless the browser would have to ask for the microphone again.
+- **API.** `liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.setBoost(dB)`, `.status()` and `.devices()` (a list of `{ id, label }`).
+- **Boost.** `liveInput.setBoost(12)` makes the input 12 dB louder, and a negative number makes it quieter, from -40 to 40. 0 leaves it as it is. It is remembered, also after a page reload, and comes before the pitch correction. `.status().boost` tells what it is.
+- **With the mixer,** its controls can follow knobs while a note rings, and each track has its own orbit, so that several can sing at once.
+- **Without it,** give each track that uses the input an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit take over from each other.
 - **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
-- **Indicator.** `● mic` shows on the mode line while it is running.
-- **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. See [latency](#latency). This section describes the reviewed version of the feature.
+- **Indicator.** `● mic` shows on the mode line of the mixer while it is running.
+- **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. See [latency](#latency).
 
-#### Pitch and formants
+### Pitch and formants
 
 Start from one of these:
 
@@ -299,7 +394,7 @@ high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 - **Whole semitones.** Give the knob steps of 1: `tunetranspose(knob('pitch', 0, -12, 12, 1))`.
 - **Breaths.** `tunebreath(0)` suits a choir, and around 0.3 a lead voice, so that its words stay clear. A pitch has to last a moment to count as singing, so the first 25 ms or so of a note fade in, and an "s" at the start of a word is as quiet as a breath. It isn't made for other noises, since many have a pitch: those are for `tunegate`.
 - **Gate.** To set it, put it on a knob, stop singing, and turn it up from -80 until the room is silent: `tunegate(knob('gate', -80, -80, -20))`. It opens within about 30 ms, stays open for a moment after a word, and down to 6 dB below its level. While it is open, everything comes through, also typing. A "t" or "k" before a word sounds like a knock, so it gets lost. Set the boost of the input first, since the gate comes after it.
-- **Too quiet?** Raise the input level of the microphone in the settings of the computer, or use `mixer.liveInput.setBoost(dB)`, rather than `gain`. The computer's own setting is better, since a boost also makes the noise louder. The browser doesn't adjust it, because that would flatten how you sing.
+- **Too quiet?** Raise the input level of the microphone in the settings of the computer, or use `liveInput.setBoost(dB)`, rather than `gain`. The computer's own setting is better, since a boost also makes the noise louder. The browser doesn't adjust it, because that would flatten how you sing.
 - **Chords.** Every note of a chord gets its own copy of the voice, in the octave closest to it. So a chord always closes around the voice, and the same note in two octaves is just louder. Each copy takes about 1% of a processor core. To keep your own voice next to a chord, add a track with a plain `s("liveinput")`.
 - **One singer at a time.** It looks for a single pitch between 65 and 1100 Hz. Several voices or instruments at once, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
@@ -307,13 +402,13 @@ high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 - **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
 - **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
 
-#### Latency
+### Latency
 
 What you hear is late by the sum of these. On a MacBook Air with its own microphone and speakers:
 
 | Part | Delay | |
 | --- | --- | --- |
-| Input | up to 10 ms | The mixer asks for the shortest that the device can do. `mixer.diag().inputLatency` tells what it got, in seconds. |
+| Input | up to 10 ms | It asks for the shortest that the device can do. `liveInput.status().latency` tells what it got, in seconds. |
 | Pitch and formants | 0 to 10 ms | Only with these controls, and less for higher voices |
 | Strudel's effects | 0 ms | Unless you use one that delays, such as `stretch` |
 | Output | about 40 ms | `mixer.diag().outputLatency`. The browser and the device decide. |
@@ -321,103 +416,16 @@ What you hear is late by the sum of these. On a MacBook Air with its own microph
 - Avoid Bluetooth for both the microphone and the headphones: it can add far more than all of the above. Wired headphones or an audio interface may well be faster than the built-in speakers.
 - To hear yourself without any delay, use the direct monitoring of an audio interface, and play only the harmonies in Strudel.
 
-### 10. Console API
-
-All methods are on `mixer`. Track arguments are a track number or a track key.
-
-| Area | Methods |
-| --- | --- |
-| Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
-| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
-| Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
-| Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
-| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
-| Overlay | `toggleOverlay` |
-| Live input | `liveInput.start`, `.stop`, `.toggle`, `.setBoost`, `.status`, `.devices` |
-| Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
-
-`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
-
-### 11. What the mixer changes
+### What it changes
 
 | Where | What |
 | --- | --- |
-| `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
-| `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
-| `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
-| `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
-| `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
-| Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
-| `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
-| `registerSound('liveinput')` | Registers the live input sound |
+| `registerSound('liveinput')` | Registers the sound |
 | `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `formant` | Added, and removed on teardown |
-| Globals | `mixer`, `knob`, `knobLink` |
-| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
-| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
-| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden, live input on or off and its boost) |
+| Globals | `liveInput` |
+| Writes | `localStorage['live-input']`: whether it is on, and its boost |
 
-For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
-
-### 12. Architecture
-
-The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `controls.ts`, and the parts of Strudel it uses are declared in `src/strudel.d.ts`.
-
-| Factory | Owns |
-| --- | --- |
-| `createMixes` | The mute, solo and params data type, and its snapshots |
-| `strudel.ts` (functions, no factory) | Everything the mixer uses of Strudel that may change with an update, and the list behind `check()` |
-| `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
-| `createMixStore` | The live, saved, queued and previous mix. The only code that changes them. |
-| `createPrefs` | Settings saved across page reloads |
-| `createEvaluation` | The start, settled and failed events of an evaluation |
-| `createQuantize` | When queued changes land, and which mix each event gets |
-| `createMutes` | Mute and solo logic, momentary holds, the mute API |
-| `createSession` | Modes, and when queued changes are launched |
-| `createScenes` | Banks, slots, persistence, clear and undo |
-| `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
-| `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
-| `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
-| `createFills` | Fill methods, the slot grid, one-shots |
-| `createAudio` | Orbits and the gates |
-| `createLiveInput` | The `liveinput` sound |
-| `createLiveTuner` | Pitch correction, transposition and formants of the live input. The processing itself is in `src/pitch/corrector.ts`, and runs in an audio worklet. |
-| `createTracks` | Turns each block into a gated track |
-| `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
-| `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
-| `createUi` | Helpers, colors and styling shared by the UI components |
-| `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
-| `createTrackGrid` | Track cells, and the empty cells that complete the last row |
-| `createSceneSlots` | Scene slots |
-| `createModeLine` | The mode line |
-| `createHelpPanel` | The help panel |
-| `createDials` | Knob and follower dials, including dragging |
-| `createKnobGroup` | One titled group of dials |
-| `createKnobPanel` | Which groups and dials exist, and their order |
-| `createOverlay` | Mounts the UI components and redraws them every frame |
-| `createOutputWatch` | Notices when the audio runs at the wrong speed, and opens its output again |
-| `createDiagnostics` | `diag`, `check`, `hardReset` |
-
-Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
-
-A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
-
-Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__mixerLive`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
-
-### 13. Limits and troubleshooting
-
-- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/mixer/strudel.ts`.
-- **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
-- **Shared orbits.** When you mute a track on an orbit that an audible track also uses, a note that is already ringing plays to its end, and the next ones are silent. After unmuting, you hear the track again from its next note. Give each track its own orbit to mute at once. An orbit set in `all()`, as in `all(x => x.orbit(3))`, is shared by every track.
-- **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.
-- **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
-- **Audio sounds broken after sleep.** The browser can come back from sleep making only half of the sound it should. The mixer notices within a few seconds and opens the audio output again, while everything keeps playing. The console says when it did. In a browser that can’t switch outputs, or when it doesn’t help, a warning in the console says to reload the page.
-- **Audio sounds broken otherwise** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `speed` (normally 1), `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
-- **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
-- **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
-- **Stored scenes of a renamed track** are ignored until you store them again. Mutes and scenes belong to the name, see [tracks](#2-tracks).
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts` the processing, which runs in an audio worklet. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 

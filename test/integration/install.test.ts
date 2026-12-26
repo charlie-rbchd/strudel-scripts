@@ -15,7 +15,12 @@ test.describe('the lines of the README', () => {
     await strudel.alt('Digit1')
     await strudel.expectSilent('a')
     const installed = await strudel.page.evaluate(() => Object.keys(globalThis).filter((k) => /^__.*Cleanup$/.test(k)))
-    expect(installed.sort()).toEqual(['__mixerCleanup', '__themeOverridesCleanup', '__vimSystemClipboardCleanup'])
+    expect(installed.sort()).toEqual([
+      '__liveInputCleanup',
+      '__mixerCleanup',
+      '__themeOverridesCleanup',
+      '__vimSystemClipboardCleanup',
+    ])
   })
 })
 

@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import * as strudel from './strudel'
+import * as strudel from '../shared/strudel'
 
 type Hook = () => void
 

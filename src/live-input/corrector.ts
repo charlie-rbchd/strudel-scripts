@@ -12,7 +12,7 @@
 // A grain is played while it is still coming in, so the output is behind by less than one period: 5 ms on average
 // for a low voice. Played faster, a grain has to wait for its end: up to one more period, an octave up.
 //
-// This runs in an audio worklet, which gets it as text (see live-tuner.ts). So it can't use anything from outside
+// This runs in an audio worklet, which gets it as text (see tuner.ts). So it can't use anything from outside
 // the function, and it isn't a class: Strudel can't read the fields of one. It allocates nothing once it runs.
 
 export interface Settings {

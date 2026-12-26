@@ -1,9 +1,8 @@
 import type { FeatureContext } from '../feature'
-import { createCorrector } from '../pitch/corrector'
-import type { Controls } from './controls'
-import type { LiveInput } from './live-input'
-import type { Gating } from './audio'
-import { isTuned } from './live-targets'
+import type { Controls } from '../shared/controls'
+import type { LiveControl } from '../shared/extensions'
+import type { Input } from '.'
+import { createCorrector } from './corrector'
 
 // Pitch and formants of the live input: s("liveinput").tunescale("C:minor").formant(-3)
 //
@@ -61,7 +60,19 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
 const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
 const IDLE = 10 // seconds without a note after which a corrector is removed
 
-export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveInput; audio: Gating }) {
+export interface Tuner {
+  node: AudioWorkletNode
+  until: number // when its last note ends, in audio time
+}
+
+// without any of these, a note plays the input as it is
+const TUNING = CONTROLS.filter((control) => !['tunespeed', 'tunehumanize', 'tuneflex'].includes(control))
+const uses = (controls: string[]) => (v: Controls) => controls.some((control) => v[control] !== undefined)
+const isTuned = uses(TUNING)
+const isCorrected = uses(['autotune', 'tunescale'])
+const between = (min: number, max: number) => (v: number) => Math.min(max, Math.max(min, v))
+
+export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl!(name))
   rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)))
 
@@ -103,7 +114,7 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
         channelCount: 1,
         channelCountMode: 'explicit',
       })
-      audio.nativeConnect.call(L.gain!, node)
+      L.gain!.connect(node)
       tuners.set(key, { node, until: 0 })
     }
     return tuners.get(key)!
@@ -132,9 +143,37 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
     return typeof midi === 'number' ? midi : NAMES.target
   }
 
+  // what a knob can move while a note rings, for all notes of a chord
+  const control = (
+    name: keyof typeof NAMES,
+    scale: LiveControl['scale'],
+    ready?: LiveControl['ready'],
+  ): LiveControl => ({
+    scale,
+    ready,
+    each: isTuned,
+    params: (_, orbit) =>
+      [...(L.tuners ?? [])]
+        .filter(([key]) => key.startsWith(orbit + ':'))
+        .map(([, { node }]) => node.parameters.get(name)),
+  })
+  const live: Record<string, LiveControl> = {
+    autotune: control('amount', between(0, 1)),
+    tunespeed: control('speed', between(0, 10), isCorrected),
+    tunehumanize: control('humanize', between(0, 1), isCorrected),
+    tuneflex: control('flex', between(0, 1), isCorrected),
+    tunevibrato: control('vibrato', between(0, 3)),
+    tunebreath: control('breath', between(0, 1)),
+    tunegate: control('gate', between(-100, 0)),
+    tuneharmony: control('harmony', (v) => v),
+    tunetranspose: control('transpose', between(-12, 12)),
+    formant: control('formant', between(-12, 12)),
+  }
+
   return {
     attach,
     release,
+    live,
     // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
     inputFor(v: Controls, n: number, time: number): AudioNode | null {
       const { gain, tuners } = L

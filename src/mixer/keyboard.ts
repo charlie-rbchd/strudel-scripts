@@ -1,4 +1,5 @@
 import type { FeatureContext } from '../feature'
+import { extensions } from '../shared/extensions'
 import type { State } from './state'
 import type { Mixer } from './types'
 import type { Actions } from './actions'
@@ -175,11 +176,6 @@ export function createKeyboard({
       doc: 'launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once',
       run: () => mixer.cycleLaunchQuant(),
     },
-    KeyL: {
-      label: 'L',
-      doc: 'toggle live input (the microphone, as s("liveinput"))',
-      run: () => mixer.liveInput.toggle(),
-    },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }
   const modeKey: KeyBinding = {
@@ -210,7 +206,8 @@ export function createKeyboard({
   KEYS.Minus = KEYS.Equal = nudgeKey
 
   // every distinct binding, in priority order: what hints and help are generated from
-  const BINDINGS: Binding[] = [...ARMS, ...new Set(Object.values(KEYS))]
+  const OWN: Binding[] = [...ARMS, ...new Set(Object.values(KEYS))]
+  const bindings = () => [...OWN, ...extensions().flatMap((x) => Object.values(x.keys ?? {}))]
   const armedKeys = () => ARMS.filter((a) => down.has(a.code))
 
   // find what a keydown should do: { fn, repeat, owner } or undefined
@@ -232,7 +229,7 @@ export function createKeyboard({
         },
       }
     for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] } // keys an armed key adds
-    const k = KEYS[e.code]
+    const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
 
@@ -283,7 +280,7 @@ export function createKeyboard({
 
   // the text of the mode line: queued changes, then a toast, then the armed key's hint
   const hint = () => {
-    const queued = BINDINGS.map((b) => b.queued?.()).filter(Boolean)
+    const queued = OWN.map((b) => b.queued?.()).filter(Boolean)
     const armed = armedKeys()[0]?.hint()
     if (M.staged) {
       const wait = quantize.remaining()
@@ -291,14 +288,14 @@ export function createKeyboard({
       if (wait !== null) return [armed, `<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued].filter(Boolean).join(' · ')
       return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
     }
-    for (const b of BINDINGS) {
+    for (const b of OWN) {
       const t = b.toast?.()
       if (t) return t
     }
     return armed ?? ''
   }
 
-  return { BINDINGS, DIGIT, hint, helpShown: () => down.has('Slash') }
+  return { bindings, DIGIT, hint, helpShown: () => down.has('Slash') }
 }
 
 export type Keyboard = ReturnType<typeof createKeyboard>

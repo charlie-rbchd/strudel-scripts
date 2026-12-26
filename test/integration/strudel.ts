@@ -45,7 +45,9 @@ export class Strudel {
     await this.ready()
   }
   private async ready() {
-    await this.page.waitForFunction(() => 'mixer' in globalThis && 'strudelMirror' in globalThis)
+    await this.page.waitForFunction(
+      () => ('mixer' in globalThis || 'liveInput' in globalThis) && 'strudelMirror' in globalThis,
+    )
     await this.page.locator('.cm-content').click() // Strudel starts its audio on the first click
   }
 

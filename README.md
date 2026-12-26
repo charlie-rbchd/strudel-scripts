@@ -10,6 +10,7 @@ In Strudel, open the settings, go to the prebake tab, and paste the lines of the
 
 ```js
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/live-input.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/theme.js')
 ```
@@ -32,9 +33,23 @@ bass: note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'
 hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 ```
 
-Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. It also adds `s('liveinput')`, which plays your microphone or line input as a sound. It can [correct your pitch](MANUAL.md#pitch-and-formants), from subtle to robotic, sing harmonies and chords, and turn your voice into another one.
+Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut.
 
 File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
+
+### Live input
+
+Sing or play into Strudel: `s('liveinput')` is your microphone or line input as a sound. It can correct your pitch, from subtle to robotic, sing harmonies and chords, and turn your voice into another one.
+
+<!-- prettier-ignore -->
+```js
+lead: s("liveinput").tunescale("C:minor").tunespeed(.1)
+choir: s("liveinput").autotune(1).note("<[c3,eb3,g3] [c3,f3,ab3]>")
+```
+
+With the mixer, Alt+L turns it on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
+
+File: `live-input.js`. More in the [manual](MANUAL.md#live-input).
 
 ### Vim clipboard
 

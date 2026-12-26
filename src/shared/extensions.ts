@@ -1,0 +1,31 @@
+import type { Controls } from './controls'
+
+// What other features add to the mixer. Each works without the mixer, and the mixer without them. The list is on
+// globalThis, since every feature is a file of its own, and is only read when needed, so they can load in any order.
+//
+// This isn't a plugin system: something is only added to it when a second feature needs it.
+export interface Extension {
+  status?(): string // a text for the mode line, while there is something to tell
+  keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
+  live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
+  diag?(): Record<string, unknown> // for mixer.diag()
+}
+
+// A control whose parameters belong to an orbit, not to a note
+export interface LiveControl {
+  scale: (v: number) => number
+  each?: (v: Controls) => boolean // whether the notes of a chord each have their own
+  params: (orbit: Strudel.Orbit, id: number) => (AudioParam | undefined)[]
+  ready?: (v: Controls) => boolean // whether the note has the parameter
+}
+
+const all = () => (globalThis.__extensions ??= new Map<string, Extension>())
+export const extensions = () => [...all().values()]
+
+// Returns a function that undoes this
+export function extend(name: string, extension: Extension) {
+  all().set(name, extension)
+  return () => {
+    if (all().get(name) === extension) all().delete(name)
+  }
+}
