@@ -346,16 +346,16 @@ voice: s("liveinput").tunescale("C:minor").tunespeed(.1).tuneharmony(5).formant(
 // harmonies: you, with a third and a fifth above, in the scale
 voice: s("liveinput").tunescale("C:minor").tuneharmony("[0,2,4]").tunedrift(.5)
 // a choir that sings chords
-choir: s("liveinput").tuneamount(1).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0).tunedrift(.7)
+choir: s("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0).tunedrift(.7)
 ```
 
 These do most of the work:
 
 | Control | What it does |
 | --- | --- |
-| `tunescale` | Corrects the voice to the notes of a scale, by the names that `scale` uses. Without it, `tuneamount` corrects to all twelve notes. |
+| `tunescale` | Corrects the voice to the notes of a scale, by the names that `scale` uses. For all twelve notes, use `tuneamount(1)` instead. |
 | `tunespeed` | How long it takes to get to the note, in seconds (to 95% of the way). 0, the default, is the hard, robotic effect. From about 0.15, vibrato and slides start to come through. Above 1, little is corrected but long notes. |
-| `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
+| `note`, `freq` | Corrects the voice to this note instead of a scale, in the octave closest to the voice |
 | `tuneharmony` | Moves the voice by steps of `tunescale`, up or down, an octave at most. 2 is a third above, major or minor as the scale has it, and 0 the voice itself. |
 | `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
 | `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
@@ -364,7 +364,7 @@ And these are for fine-tuning:
 
 | Control | What it does |
 | --- | --- |
-| `tuneamount` | How much of the correction is applied, from 0 (none) to 1 (all of it), so that a knob can fade it in and out. `tunescale` already turns it on, so it is only needed to fade, for a `note`, to correct to all twelve notes, or as `tuneamount(0)` to give harmonies a scale without correcting you. In between, every note stays partly out of tune, even when held: for a more natural sound, keep it at 1 and use the controls below. |
+| `tuneamount` | How much of the correction is applied, from 0 (none) to 1 (all of it), so that a knob can fade it in and out. `tunescale` and `note` already turn it on, so it is only needed to fade, to correct to all twelve notes, or as `tuneamount(0)` to give harmonies a scale without correcting you. In between, every note stays partly out of tune, even when held: for a more natural sound, keep it at 1 and use the controls below. |
 | `tunevibrato` | Times the vibrato you sing, from 0 to 3: 1 preserves it, less cuts it, more boosts it. The correction then goes by the middle of the vibrato, also when it reaches other notes. At 0 it is flattened, also with a slow `tunespeed`. Without this control, a vibrato is corrected like everything else, which is what a robotic sound needs: 1 isn't the same as leaving it out. |
 | `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
 | `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |

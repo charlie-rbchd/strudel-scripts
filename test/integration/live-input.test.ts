@@ -187,7 +187,9 @@ test.describe('with permission for the microphone', () => {
       [".tuneamount(1).tunescale('C minor pentatonic')", 466.16],
       ['.tuneamount(.5).tunescale("C:minor:pentatonic")', 452.89],
       ['.tuneamount(1).tunescale("C:minor:pentatonic").tuneflex(1)', 440], // too far from a note
-      ['.tuneamount(1).note("c3")', 523.25], // the closest C
+      ['.note("c3")', 523.25], // the closest C. A note turns it on too.
+      ['.freq(131)', 523.7],
+      ['.tuneamount(0).note("c3")', 440],
       ['.tuneamount(1).note("g2")', 392],
       ['', 440],
     ] as const) {
@@ -317,7 +319,7 @@ test.describe('with permission for the microphone', () => {
     // in the octave closest to the A that the microphone hears, below the harmonics of the lowest one
     const [e, f, a, c] = [329.63, 349.23, 440, 523.25]
     for (const [effect, on, off] of [
-      ['.tuneamount(1).note("[a3,c4,e4]")', [a, c, e], [f]],
+      ['.note("[a3,c4,e4]")', [a, c, e], [f]],
       ['.tuneamount(1).note("[f4,c2]")', [f, c], [a, e]],
       ['.tunetranspose("[0,3,-5]")', [a, c, e], [f]],
       ['.tunescale("C:major").tuneharmony("[0,2,-3]")', [a, c, e], [f]],

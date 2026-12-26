@@ -676,8 +676,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   var nameOf = (note) => NOTES[note % 12] + (Math.floor(note / 12) - 1);
   var TUNING = CONTROLS.filter((control) => !["tunespeed", "tunehumanize", "tuneflex"].includes(control));
   var uses = (controls) => (v) => controls.some((control) => v[control] !== void 0);
-  var isTuned = uses(TUNING);
-  var isCorrected = uses(["tuneamount", "tunescale"]);
+  var hasTarget = uses(["note", "freq"]);
+  var isTuned = (v) => uses(TUNING)(v) || v.s === "liveinput" && hasTarget(v);
+  var isCorrected = (v) => uses(["tuneamount", "tunescale"])(v) || hasTarget(v);
   var between = (min, max) => (v) => Math.min(max, Math.max(min, v));
   function createTuner({ rt, L }) {
     if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
@@ -805,9 +806,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key));
         const tuner = tunerFor(v.orbit, n, gain);
         tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
+        const target = targetOf(v);
+        const goes = v.tunescale !== void 0 || target >= 0;
         const settings = {
-          amount: share(v.tuneamount ?? (v.tunescale === void 0 ? NAMES.amount : 1)),
-          // a scale turns it on
+          amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
           speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
           humanize: share(v.tunehumanize),
           flex: share(v.tuneflex),
@@ -816,7 +818,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           harmony: Number(v.tuneharmony ?? NAMES.harmony),
           breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
-          target: targetOf(v),
+          target,
           transpose: octave(v.tunetranspose),
           drift: share(v.tunedrift),
           formant: octave(v.formant)

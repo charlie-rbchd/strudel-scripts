@@ -98,8 +98,10 @@ export interface Tuner {
 // without any of these, a note plays the input as it is
 const TUNING = CONTROLS.filter((control) => !['tunespeed', 'tunehumanize', 'tuneflex'].includes(control))
 const uses = (controls: string[]) => (v: Controls) => controls.some((control) => v[control] !== undefined)
-const isTuned = uses(TUNING)
-const isCorrected = uses(['tuneamount', 'tunescale'])
+const hasTarget = uses(['note', 'freq'])
+// all notes of Strudel can have a pitch, but only one of the live input is something to go to
+const isTuned = (v: Controls) => uses(TUNING)(v) || (v.s === 'liveinput' && hasTarget(v))
+const isCorrected = (v: Controls) => uses(['tuneamount', 'tunescale'])(v) || hasTarget(v)
 const between = (min: number, max: number) => (v: number) => Math.min(max, Math.max(min, v))
 
 export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
@@ -249,8 +251,10 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
       tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key))
       const tuner = tunerFor(v.orbit, n, gain)
       tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity))
+      const target = targetOf(v)
+      const goes = v.tunescale !== undefined || target >= 0 // somewhere, which turns the correction on
       const settings = {
-        amount: share(v.tuneamount ?? (v.tunescale === undefined ? NAMES.amount : 1)), // a scale turns it on
+        amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
         speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
         humanize: share(v.tunehumanize),
         flex: share(v.tuneflex),
@@ -259,7 +263,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         harmony: Number(v.tuneharmony ?? NAMES.harmony),
         breath: share(v.tunebreath ?? NAMES.breath),
         scale: notesOf(v.tunescale),
-        target: targetOf(v),
+        target,
         transpose: octave(v.tunetranspose),
         drift: share(v.tunedrift),
         formant: octave(v.formant),
