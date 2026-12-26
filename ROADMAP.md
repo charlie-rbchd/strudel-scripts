@@ -5,7 +5,8 @@ What may come next for the mixer and the live input, in a suggested order. Nothi
 **Guiding rules**
 
 - What shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
-- The mixer works without writing code for it, except for the knobs and fills that a pattern declares. It leaves what Strudel does by itself alone.
+- Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
+- What Strudel does by itself stays as it is.
 
 | #   | Feature                                               | For        | Size   | Builds on           |
 | --- | ----------------------------------------------------- | ---------- | ------ | ------------------- |
