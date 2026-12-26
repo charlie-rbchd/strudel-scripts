@@ -10,7 +10,7 @@ import { createListener, createSinger } from './corrector'
 // singer works, at the time it starts, so a chord can't use the same one twice. One listener serves them all.
 
 const CONTROLS = [
-  'autotune',
+  'tuneamount',
   'tunescale',
   'tunespeed',
   'tunehumanize',
@@ -99,7 +99,7 @@ export interface Tuner {
 const TUNING = CONTROLS.filter((control) => !['tunespeed', 'tunehumanize', 'tuneflex'].includes(control))
 const uses = (controls: string[]) => (v: Controls) => controls.some((control) => v[control] !== undefined)
 const isTuned = uses(TUNING)
-const isCorrected = uses(['autotune', 'tunescale'])
+const isCorrected = uses(['tuneamount', 'tunescale'])
 const between = (min: number, max: number) => (v: number) => Math.min(max, Math.max(min, v))
 
 export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
@@ -209,7 +209,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         .map(([, { node }]) => node.parameters.get(name)),
   })
   const live: Record<string, LiveControl> = {
-    autotune: control('amount', between(0, 1)),
+    tuneamount: control('amount', between(0, 1)),
     tunespeed: control('speed', between(0, 10), isCorrected),
     tunehumanize: control('humanize', between(0, 1), isCorrected),
     tuneflex: control('flex', between(0, 1), isCorrected),
@@ -250,7 +250,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
       const tuner = tunerFor(v.orbit, n, gain)
       tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity))
       const settings = {
-        amount: share(v.autotune ?? (v.tunescale === undefined ? NAMES.amount : 1)), // a scale turns it on
+        amount: share(v.tuneamount ?? (v.tunescale === undefined ? NAMES.amount : 1)), // a scale turns it on
         speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
         humanize: share(v.tunehumanize),
         flex: share(v.tuneflex),

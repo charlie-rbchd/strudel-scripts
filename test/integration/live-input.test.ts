@@ -181,14 +181,14 @@ test.describe('with permission for the microphone', () => {
     // the microphone hears an A of 440 Hz
     for (const [effect, hz] of [
       ['', 440],
-      ['.autotune(1)', 440],
+      ['.tuneamount(1)', 440],
       ['.tunescale("C:minor:pentatonic")', 466.16], // a scale turns it on
-      ['.autotune(0).tunescale("C:minor:pentatonic")', 440],
-      [".autotune(1).tunescale('C minor pentatonic')", 466.16],
-      ['.autotune(.5).tunescale("C:minor:pentatonic")', 452.89],
-      ['.autotune(1).tunescale("C:minor:pentatonic").tuneflex(1)', 440], // too far from a note
-      ['.autotune(1).note("c3")', 523.25], // the closest C
-      ['.autotune(1).note("g2")', 392],
+      ['.tuneamount(0).tunescale("C:minor:pentatonic")', 440],
+      [".tuneamount(1).tunescale('C minor pentatonic')", 466.16],
+      ['.tuneamount(.5).tunescale("C:minor:pentatonic")', 452.89],
+      ['.tuneamount(1).tunescale("C:minor:pentatonic").tuneflex(1)', 440], // too far from a note
+      ['.tuneamount(1).note("c3")', 523.25], // the closest C
+      ['.tuneamount(1).note("g2")', 392],
       ['', 440],
     ] as const) {
       await strudel.evaluate(LIVE + effect)
@@ -199,10 +199,10 @@ test.describe('with permission for the microphone', () => {
   test('transposes, and moves formants without moving the pitch', async ({ strudel }) => {
     for (const [effect, hz] of [
       ['.tunetranspose(7)', 659.26],
-      ['.autotune(1).tunescale("C:major").tuneharmony(2)', 523.25], // from A, a minor third
+      ['.tuneamount(1).tunescale("C:major").tuneharmony(2)', 523.25], // from A, a minor third
       ['.tunetranspose(-12)', 220],
       ['.tunetranspose(99)', 880], // an octave at most
-      ['.autotune(1).tunescale("C:minor:pentatonic").tunetranspose("-5")', 349.23],
+      ['.tuneamount(1).tunescale("C:minor:pentatonic").tunetranspose("-5")', 349.23],
       ['.formant(-4)', 440], // only the vowels move
       ['.formant(4)', 440],
     ] as const) {
@@ -213,7 +213,7 @@ test.describe('with permission for the microphone', () => {
 
   test('follows a knob while a note rings', async ({ strudel }) => {
     await strudel.evaluate(
-      LIVE + ".slow(16).tunescale('C:minor:pentatonic').tunespeed(knob('s', 0, 0, 5)).autotune(knob('k', 0, 0, 1))",
+      LIVE + ".slow(16).tunescale('C:minor:pentatonic').tunespeed(knob('s', 0, 0, 5)).tuneamount(knob('k', 0, 0, 1))",
     )
     await strudel.expectAudible('a')
     await expect.poll(() => pitch(strudel)).toBeCloseTo(440, 0)
@@ -268,7 +268,7 @@ test.describe('with permission for the microphone', () => {
     // harmonies go to the same note, and then move away from it
     await strudel.evaluate(inKey + track('b', '.tunescale("C:minor:pentatonic").tuneharmony("[1,2]")'))
     await expect(mic).toHaveText('● mic A4 → A#4')
-    await strudel.evaluate(inKey + track('b', '.autotune(1).note("c4")') + track('c', '.tunetranspose(3)'))
+    await strudel.evaluate(inKey + track('b', '.tuneamount(1).note("c4")') + track('c', '.tunetranspose(3)'))
     await expect(mic).toHaveText('● mic A4')
     await strudel.alt('Digit1')
     await expect(mic).toHaveText('● mic A4 → C5')
@@ -317,11 +317,11 @@ test.describe('with permission for the microphone', () => {
     // in the octave closest to the A that the microphone hears, below the harmonics of the lowest one
     const [e, f, a, c] = [329.63, 349.23, 440, 523.25]
     for (const [effect, on, off] of [
-      ['.autotune(1).note("[a3,c4,e4]")', [a, c, e], [f]],
-      ['.autotune(1).note("[f4,c2]")', [f, c], [a, e]],
+      ['.tuneamount(1).note("[a3,c4,e4]")', [a, c, e], [f]],
+      ['.tuneamount(1).note("[f4,c2]")', [f, c], [a, e]],
       ['.tunetranspose("[0,3,-5]")', [a, c, e], [f]],
       ['.tunescale("C:major").tuneharmony("[0,2,-3]")', [a, c, e], [f]],
-      ['.autotune(1).note("c4")', [c], [a, e, f]],
+      ['.tuneamount(1).note("c4")', [c], [a, e, f]],
     ] as const) {
       await strudel.evaluate(LIVE + effect)
       await expect
@@ -337,7 +337,7 @@ test.describe('with permission for the microphone', () => {
   test('plays in several tracks at once, each with its own notes', async ({ strudel }) => {
     await strudel.evaluate(`
       a: s("liveinput").clip(1).slow(16)
-      b: s("liveinput*2").clip(1).autotune(1).note("c4")`)
+      b: s("liveinput*2").clip(1).tuneamount(1).note("c4")`)
     await strudel.expectAudible('b')
     await expect.poll(() => pitch(strudel, 'a')).toBeCloseTo(440, 0)
     await expect.poll(async () => Math.abs((await pitch(strudel, 'b')) - 523.3)).toBeLessThan(1.5)
@@ -365,7 +365,7 @@ test.describe('with permission for the microphone', () => {
     expect(await stream.evaluate((s) => s.active && s === globalThis.__liveInput!.stream)).toBe(true)
     expect(await micRequests()).toBe(1)
     await strudel.expectAudible('a')
-    await strudel.evaluate(LIVE + '.autotune(1).note("c3")')
+    await strudel.evaluate(LIVE + '.tuneamount(1).note("c3")')
     await expect.poll(() => pitch(strudel)).toBeCloseTo(523.3, 0)
   })
 })

@@ -44,7 +44,7 @@ Sing or play into Strudel: `s('liveinput')` is your microphone or line input as 
 <!-- prettier-ignore -->
 ```js
 lead: s("liveinput").tunescale("C:minor").tunespeed(.1)
-choir: s("liveinput").autotune(1).note("<[c3,eb3,g3] [c3,f3,ab3]>")
+choir: s("liveinput").tuneamount(1).note("<[c3,eb3,g3] [c3,f3,ab3]>")
 ```
 
 With the mixer, Alt+L turns it on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
