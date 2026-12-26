@@ -2,12 +2,12 @@ import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import type { LiveControl } from '../shared/extensions'
 import type { Input } from '.'
-import { createCorrector } from './corrector'
+import { createListener, createSinger } from './corrector'
 
 // Pitch and formants of the live input: s("liveinput").tunescale("C:minor").formant(-3)
 //
-// Each orbit has its own correctors: one for each note of a chord. They keep listening between notes. A note only
-// sets how its corrector works, at the time it starts, so a chord can't use the same one twice.
+// Each orbit has its own singers: one for each note of a chord. They stay between notes. A note only sets how its
+// singer works, at the time it starts, so a chord can't use the same one twice. One listener serves them all.
 
 const CONTROLS = [
   'autotune',
@@ -39,26 +39,35 @@ const NAMES = {
 } // the parameters, with their defaults
 
 const CODE = `
-const createCorrector = ${createCorrector.toString()}
+const createListener = ${createListener.toString()}
+const createSinger = ${createSinger.toString()}
+const listener = createListener(sampleRate)
+let heard = -1
 registerProcessor(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
     Object.entries(NAMES).map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })),
   )}
   constructor() {
     super()
-    this.corrector = createCorrector(sampleRate)
+    this.singer = createSinger(sampleRate, listener)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
   }
   process([input], [output], parameters) {
+    // all of them get the same input, at the same time, so the first one to run listens for the others
+    if (heard !== currentFrame && input[0]) {
+      listener.hear(input[0])
+      heard = currentFrame
+    }
+    if (heard !== currentFrame) return !this.stopped
     for (const name in parameters) this.settings[name] = parameters[name][0]
-    this.corrector.process(input[0], output[0], this.settings)
+    this.singer.sing(output[0], this.settings)
     return !this.stopped
   }
 })`
 // another name for other code, since a processor can't be replaced
 const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
-const IDLE = 10 // seconds without a note after which a corrector is removed
+const IDLE = 10 // seconds without a note after which a singer is removed
 
 export interface Tuner {
   node: AudioWorkletNode
@@ -90,7 +99,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     L.tuners = null
   }
 
-  // get ready to put correctors behind the input
+  // get ready to put singers behind the input
   const attach = async () => {
     const { gain } = L
     if (!gain?.context.audioWorklet) return

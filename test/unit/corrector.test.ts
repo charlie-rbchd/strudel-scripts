@@ -1,8 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { createCorrector, type Settings } from '../../src/live-input/corrector'
+import { createListener, createSinger, type Settings } from '../../src/live-input/corrector'
 import { envelope, envelopeShift, pitchOf, RATE, voice } from './voice'
 
 const BLOCK = 128
+const createCorrector = (rate: number) => {
+  const listener = createListener(rate)
+  const singer = createSinger(rate, listener)
+  return {
+    process(input: Float32Array, output: Float32Array, settings: Settings) {
+      listener.hear(input)
+      singer.sing(output, settings)
+    },
+    pitch: () => listener.voice.pitch,
+    goal: singer.goal,
+  }
+}
 type Corrector = ReturnType<typeof createCorrector>
 const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: number, c: Corrector) => void) => {
   const all = {
@@ -349,6 +361,27 @@ describe('the corrector', () => {
       expect(Math.abs(loud(gated, 0.25, 0.8) - loud(all, 0.25, 0.8))).toBeLessThan(0.5)
       expect(loud(gated, 0, 0.2)).toBeLessThan(-100)
     })
+  })
+
+  it('sings several notes with one listener, each as it would alone', () => {
+    const sung = voice(0.9, () => 50.3)
+    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100 }
+    const notes = [0, 4, -5].map((transpose) => ({
+      ...settings,
+      harmony: 0,
+      scale: 4095,
+      target: -1,
+      formant: 0,
+      transpose,
+    }))
+    const listener = createListener(RATE)
+    const singers = notes.map(() => createSinger(RATE, listener))
+    const outputs = notes.map(() => new Float32Array(sung.length))
+    for (let i = 0; i + BLOCK <= sung.length; i += BLOCK) {
+      listener.hear(sung.subarray(i, i + BLOCK))
+      singers.forEach((singer, n) => singer.sing(outputs[n].subarray(i, i + BLOCK), notes[n]))
+    }
+    outputs.forEach((output, n) => expect(output).toEqual(correct(sung, notes[n])))
   })
 
   it('is behind by less than a period', () => {

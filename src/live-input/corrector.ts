@@ -12,8 +12,13 @@
 // A grain is played while it is still coming in, so the output is behind by less than one period: 5 ms on average
 // for a low voice. Played faster, a grain has to wait for its end: up to one more period, an octave up.
 //
-// This runs in an audio worklet, which gets it as text (see tuner.ts). So it can't use anything from outside
-// the function, and it isn't a class: Strudel can't read the fields of one. It allocates nothing once it runs.
+// Finding the pitch is most of the work, and the same for every note of a harmony. So one listener does that for
+// all of them, and each note has a singer, which only decides where the pitch goes and plays the grains.
+//
+// Both run in an audio worklet, which gets them as text (see tuner.ts). So they can't use anything from outside
+// their function, and aren't classes: Strudel can't read the fields of one. They allocate nothing once they run.
+//
+// Both work in blocks of 128 samples, as the worklet does. The listener looks at the pitch once for each.
 
 export interface Settings {
   amount: number // how much of the correction is applied, from 0 to 1
@@ -30,28 +35,38 @@ export interface Settings {
   formant: number // semitones by which the formants move. Up sounds smaller, down larger.
 }
 
-export function createCorrector(rate: number) {
+export function createListener(rate: number) {
   const SIZE = 1 << 14 // samples of input to keep, a power of two
   const MASK = SIZE - 1
   const HOP = 128 // samples between two looks at the pitch
   const LOWEST = 65 // Hz
-  const HOLD = 0.08 // seconds before a breath or the gate comes in
-  const LASTS = 0.025 // seconds for which a sound has to last to open the gate
-  const SUNG = 0.015 // seconds for which a pitch has to last to count as singing: breaths have one for a moment
   const HIGHEST = 1100
-  const SOFTER = 0.5 // dB for each semitone up
-  const SOFT = 1 - Math.exp((-2 * Math.PI * 600) / rate) // for 600 Hz
+  const SUNG = 0.015 // seconds for which a pitch has to last to count as singing: breaths have one for a moment
 
-  let pitch = 0 // the MIDI note of the voice, or 0 when it has none
-  let goal = 0 // the note it is pulled to, or 0
+  // what it hears, as of the latest look
+  const voice = {
+    time: 0, // samples since the start
+    pitch: 0, // the MIDI note, or 0 without one
+    found: false, // whether this look found it. The pitch stays for a moment when one doesn't.
+    starts: false, // whether the pitch is there for the first time
+    period: rate / 200, // in samples. Without a pitch, that of the latest one.
+    pulse: 0, // where the latest pulse is
+    vibrato: 0, // semitones from the middle of the vibrato
+    lastSung: -Infinity, // when there last was a pitch that lasted
+  }
 
   const recent = new Float32Array(SIZE) // the input
   const coarse = new Float32Array(SIZE) // the same at a fraction of the rate, to look for the period in
   const step = Math.max(1, Math.round(rate / 12000)) // of that fraction
   const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3) // how much the voice resembles itself, by period
   let sum = 0
-  let time = 0 // samples since the start
-  let period = rate / 200
+  let time = 0
+  let period = voice.period
+  let pitch = 0
+  let quiet = 0 // looks in a row without a pitch
+  let sung = 0 // and with one
+  let mark = 0 // the latest pulse
+
   const trail = new Float32Array(512) // the latest pitches, one for each look that found one
   let looks = 0
   let turns = [0, 0, 0] // at which look the pitch last changed direction
@@ -64,57 +79,52 @@ export function createCorrector(rate: number) {
   let wobble = 0 // semitones from the middle of the vibrato
   let sure = 0 // whether there is a vibrato, moving between 0 and 1
 
-  let held = 0 // seconds on the same note
-  let shift = 0 // semitones of correction that are applied now
-  let bent = 0 // the same for what is added to the vibrato, or taken from it
-  let interval = 0 // the same for the harmony
-  let transposed = 0 // the same for the transposition
-  let ratio = 1 // how fast grains are played, which moves the formants
-  let quiet = 0 // looks in a row without a pitch
-  let sung = 0 // and with one
-  let lastSung = -Infinity // when there last was a pitch that lasted
-  let loud = 0 // looks in a row with a sound that opens the gate
-  let lastLoud = -Infinity // when it last was open
-  let level = 1 // of the output
-  let softness = 1 // how much of the rest is left, less for a voice that is moved up
-  let low = 0 // the part of the output below SOFT
+  const energy = { now: 0, before: 0, at: -1 } // of the latest 10 ms or so, and of those before it
 
-  let mark = 0 // where the pulse of the last grain is in the input
-  let next = 0 // when the pulse of the next one is due
-  const grains = Array.from({ length: 16 }, () => ({
-    from: 0,
-    at: 0,
-    half: 1,
-    ratio: 1,
-    gain: 0,
-    back: 0,
-    blend: 0,
-    on: false,
-  }))
-
-  const [opening, closing] = [0.004, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
-
-  function process(input: Float32Array | undefined, output: Float32Array, settings: Settings) {
-    for (let i = 0; i < output.length; i++) {
-      const x = input ? input[i] : 0
-      recent[time & MASK] = x
-      sum += x
+  function hear(input: Float32Array) {
+    for (let i = 0; i < input.length; i++) {
+      recent[time & MASK] = input[i]
+      sum += input[i]
       time++
       if (time % step === 0) {
         coarse[(time / step) & MASK] = sum / step
         sum = 0
       }
-      if (time % HOP === 0) look(settings)
-      // open quickly, and close slowly once the end of a word is over
-      const isSung = time - lastSung < HOLD * rate
-      const isOpen = settings.gate <= -100 || time - lastLoud < HOLD * rate
-      const wanted = isOpen ? (isSung ? 1 : settings.breath) : 0
-      level += (wanted - level) * (wanted > level ? opening : closing)
-      output[i] = play() * level
     }
+    look()
   }
 
-  // --- the pitch
+  function look() {
+    const found = findPeriod()
+    voice.time = time
+    voice.found = found > 0
+    voice.starts = found > 0 && !pitch
+    if (found) {
+      quiet = 0
+      period = found
+      pitch = 69 + 12 * Math.log2(rate / found / 440)
+      if (++sung * HOP >= SUNG * rate) voice.lastSung = time
+      follow(voice.starts)
+      voice.vibrato = findVibrato(voice.starts)
+    } else if (++quiet > 2) pitch = sung = 0
+    mark += Math.floor((time - mark) / period) * period
+    voice.pitch = pitch
+    voice.period = period
+    voice.pulse = mark
+  }
+
+  // how loud the latest 10 ms or so are, and those before them
+  function loudness() {
+    if (energy.at === time) return energy
+    const length = Math.round(Math.ceil((0.01 * rate) / period) * period) // whole periods, or it would vary
+    energy.at = time
+    energy.now = energy.before = 0
+    for (let i = 1; i <= length; i++) {
+      energy.now += recent[(time - i) & MASK] ** 2 / length
+      energy.before += recent[(time - i - length) & MASK] ** 2 / length
+    }
+    return energy
+  }
 
   // How much the latest part of a signal resembles what came `lag` samples before it, from -1 to 1
   function alike(signal: Float32Array, end: number, lag: number, length: number) {
@@ -180,35 +190,6 @@ export function createCorrector(rate: number) {
     return best + top(before, at, after)
   }
 
-  // The gate opens for a sound that is loud enough and lasts. The knock of a key, when typing, can be as loud as a
-  // voice, but loses half of its energy or more in about 10 ms. Once open, it stays so down to 6 dB below its level.
-  function listen(gate: number) {
-    const length = Math.round(Math.ceil((0.01 * rate) / period) * period) // whole periods, or it would vary
-    let [now, before] = [0, 0]
-    for (let i = 1; i <= length; i++) {
-      now += recent[(time - i) & MASK] ** 2
-      before += recent[(time - i - length) & MASK] ** 2
-    }
-    const least = 10 ** (gate / 10) * length
-    const isOpen = time - lastLoud < HOLD * rate
-    loud = now > least && now > before / 2 ? loud + 1 : 0
-    if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time
-  }
-
-  // the closest note that it may go to
-  function noteFor(pitch: number, { scale, target }: Settings) {
-    if (target >= 0) return target + 12 * Math.round((pitch - target) / 12)
-    let closest = 0
-    let distance = Infinity
-    for (let note = Math.floor(pitch) - 6; note <= pitch + 7; note++) {
-      if (!((scale >> (((note % 12) + 12) % 12)) & 1)) continue
-      // the note it is on already has a little advantage, or it would flicker between two
-      const d = Math.abs(note - pitch) - (note === goal ? 0.15 : 0)
-      if (d < distance) [closest, distance] = [note, d]
-    }
-    return closest || pitch
-  }
-
   // Bring the mark to where the energy of the latest period is, which is at its pulse. A little at a time, since
   // every move is heard as a change of pitch, and less so for a sound without clear pulses.
   function follow(atOnce: boolean) {
@@ -272,6 +253,96 @@ export function createCorrector(rate: number) {
     return sure * wobble
   }
 
+  // the input between two samples (Catmull-Rom)
+  function read(at: number) {
+    const i = Math.floor(at)
+    const t = at - i
+    const a = recent[(i - 1) & MASK]
+    const b = recent[i & MASK]
+    const c = recent[(i + 1) & MASK]
+    const d = recent[(i + 2) & MASK]
+    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
+  }
+
+  return { voice, hear, loudness, read }
+}
+
+export type Listener = ReturnType<typeof createListener>
+
+export function createSinger(rate: number, { voice, loudness, read }: Listener) {
+  const HOP = 128
+  const HOLD = 0.08 // seconds before a breath or the gate comes in
+  const LASTS = 0.025 // seconds for which a sound has to last to open the gate
+  const SOFTER = 0.5 // dB for each semitone up
+  const SOFT = 1 - Math.exp((-2 * Math.PI * 600) / rate) // for 600 Hz
+  const [opening, closing] = [0.004, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
+
+  let goal = 0 // the note the voice is pulled to, or 0
+  let held = 0 // seconds on the same note
+  let shift = 0 // semitones of correction that are applied now
+  let bent = 0 // the same for what is added to the vibrato, or taken from it
+  let interval = 0 // the same for the harmony
+  let transposed = 0 // the same for the transposition
+  let ratio = 1 // how fast grains are played, which moves the formants
+  let loud = 0 // looks in a row with a sound that opens the gate
+  let lastLoud = -Infinity // when it last was open
+  let level = 1 // of the output
+  let softness = 1 // how much of the rest is left, less for a voice that is moved up
+  let low = 0 // the part of the output below SOFT
+
+  let next = 0 // when the pulse of the next grain is due
+  const grains = Array.from({ length: 16 }, () => ({
+    from: 0,
+    at: 0,
+    half: 1,
+    ratio: 1,
+    gain: 0,
+    back: 0,
+    blend: 0,
+    on: false,
+  }))
+
+  // the block that the listener just heard
+  function sing(output: Float32Array, settings: Settings) {
+    adjust(settings)
+    const start = voice.time - output.length
+    // open quickly, and close slowly once the end of a word is over
+    const isSung = voice.time - voice.lastSung < HOLD * rate
+    const isOpen = settings.gate <= -100 || voice.time - lastLoud < HOLD * rate
+    const wanted = isOpen ? (isSung ? 1 : settings.breath) : 0
+    const speed = wanted > level ? opening : closing
+    for (let i = 0; i < output.length; i++) {
+      level += (wanted - level) * speed
+      output[i] = play(start + i) * level
+    }
+  }
+
+  // --- where the pitch goes
+
+  // The gate opens for a sound that is loud enough and lasts. The knock of a key, when typing, can be as loud as a
+  // voice, but loses half of its energy or more in about 10 ms. Once open, it stays so down to 6 dB below its level.
+  function listen(gate: number) {
+    const { now, before } = loudness()
+    const least = 10 ** (gate / 10)
+    const isOpen = voice.time - lastLoud < HOLD * rate
+    loud = now > least && now > before / 2 ? loud + 1 : 0
+    if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = voice.time
+  }
+
+  // the closest note that it may go to
+  function noteFor(pitch: number, { scale, target }: Settings) {
+    if (target >= 0) return target + 12 * Math.round((pitch - target) / 12)
+    let closest = 0
+    let distance = Infinity
+    for (let note = Math.floor(pitch) - 6; note <= pitch + 7; note++) {
+      if (!((scale >> (((note % 12) + 12) % 12)) & 1)) continue
+      // the note it is on already has a little advantage, or it would flicker between two
+      const d = Math.abs(note - pitch) - (note === goal ? 0.15 : 0)
+      if (d < distance) [closest, distance] = [note, d]
+    }
+    return closest || pitch
+  }
+
   // How many semitones a number of steps of the scale is from a note, an octave at most
   function stepsFrom(note: number, { scale, harmony }: Settings) {
     let left = Math.abs(Math.round(harmony))
@@ -283,32 +354,23 @@ export function createCorrector(rate: number) {
     return moved
   }
 
-  function look(settings: Settings) {
+  function adjust(settings: Settings) {
     const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
     softness = 10 ** ((-SOFTER * Math.max(0, interval + transposed)) / 20)
     if (settings.gate > -100) listen(settings.gate)
-    const found = findPeriod()
-    if (!found) {
+    const { pitch, found, starts, vibrato } = voice
+    if (!pitch) {
       // consonants and breaths have no pitch: leave them as they are
-      if (++quiet > 2) {
-        pitch = goal = sung = 0
-        shift *= 0.7
-        bent *= 0.7
-        interval *= 0.7
-        transposed *= 0.7
-      }
-      return
+      goal = 0
+      shift *= 0.7
+      bent *= 0.7
+      interval *= 0.7
+      transposed *= 0.7
     }
-    const starts = !pitch
-    quiet = 0
-    period = found
-    if (++sung * HOP >= SUNG * rate) lastSung = time
-    follow(starts)
+    if (!found) return
     transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
-    pitch = 69 + 12 * Math.log2(rate / found / 440)
     // the vibrato doesn't count for the correction, which then can't flatten it, or take it for other notes
-    const vibrato = findVibrato(starts)
     bent = settings.vibrato < 0 ? 0 : vibrato * (settings.vibrato - 1)
     const middle = settings.vibrato < 0 ? pitch : pitch - vibrato
     const note = noteFor(middle, settings)
@@ -329,19 +391,9 @@ export function createCorrector(rate: number) {
 
   // --- the sound
 
-  // the input between two samples (Catmull-Rom)
-  function read(at: number) {
-    const i = Math.floor(at)
-    const t = at - i
-    const a = recent[(i - 1) & MASK]
-    const b = recent[i & MASK]
-    const c = recent[(i + 1) & MASK]
-    const d = recent[(i + 2) & MASK]
-    return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
-  }
-
-  function play() {
-    const now = time - 1 // the latest sample of the input
+  // a sample of the output, by the time of the input that is played with it
+  function play(now: number) {
+    const { period, pulse } = voice
     // half a grain before its pulse
     while (next - period / ratio <= now) {
       const half = period / ratio
@@ -352,7 +404,7 @@ export function createCorrector(rate: number) {
       // The latest pulse that is a whole number of periods after the last one, and of which the grain is there in
       // time, with room to read between samples. Faster ones would overtake the input if they didn't start earlier.
       const latest = at - 3 - 2 * Math.max(0, period - half) + period
-      mark += Math.floor((latest - mark) / period) * period
+      const mark = pulse + Math.floor((latest - pulse) / period) * period
       const grain = grains.find((g) => !g.on)
       if (grain) {
         grain.on = true
@@ -385,5 +437,5 @@ export function createCorrector(rate: number) {
     return low + (sum - low) * softness
   }
 
-  return { process, pitch: () => pitch, goal: () => goal }
+  return { sing, goal: () => goal }
 }

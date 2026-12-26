@@ -60,12 +60,6 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`. The [first v
 - **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
 - **Better starts.** The first 10 to 20 ms of a note are neither corrected nor transposed. Holding them back would fix that but add as much delay, so it would have to be a choice, for when nobody hears themselves through it.
 
-**Later, if needed: less load for chords.** Each note of a chord finds the pitch by itself. That is about 0.9 of the 1.1% of a processor core that a note takes, so sharing it would bring a chord of three from 3.4% to about 1.5%.
-
-- Split the corrector into a listener (the input, its pitch, pulses and vibrato) and a singer for each note (its target, correction and grains).
-- All correctors run in the same audio thread and hear the same input, so the first one to run can listen for the others. Controls, live knobs and tracks stay as they are.
-- Worth it with several tracks of harmonies, when `mixer.diag().underruns` goes up, or before looser harmonies if those need more voices.
-
 **Latency** is mostly the browser's: about 40 of the 45 to 60 ms on a MacBook Air are its [output](MANUAL.md#latency). The corrector can't do much better than its few milliseconds. What is left to gain is in how Strudel opens its audio, below.
 
 ## To propose to Strudel
