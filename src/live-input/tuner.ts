@@ -18,6 +18,7 @@ const CONTROLS = [
   'tunevibrato',
   'tunebreath',
   'tunegate',
+  'tunewait',
   'tuneharmony',
   'tunetranspose',
   'formant',
@@ -30,6 +31,7 @@ const NAMES = {
   flex: 0,
   vibrato: -1,
   breath: 1,
+  wait: 0,
   gate: -100,
   harmony: 0,
   scale: ANY_NOTE,
@@ -63,7 +65,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     if (heard !== currentFrame) return !this.stopped
     if (this.isEar) {
-      this.tell(listener.voice.pitch)
+      this.tell(listener.ago(0).pitch)
       return !this.stopped
     }
     for (const name in parameters) this.settings[name] = parameters[name][0]
@@ -210,6 +212,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     tuneflex: control('flex', between(0, 1), isCorrected),
     tunevibrato: control('vibrato', between(0, 3)),
     tunebreath: control('breath', between(0, 1)),
+    tunewait: control('wait', between(0, 0.1)),
     tunegate: control('gate', between(-100, 0)),
     tuneharmony: control('harmony', (v) => v),
     tunetranspose: control('transpose', between(-12, 12)),
@@ -251,6 +254,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         vibrato: v.tunevibrato === undefined ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
         gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
         harmony: Number(v.tuneharmony ?? NAMES.harmony),
+        wait: Math.min(0.1, Math.max(0, Number(v.tunewait ?? NAMES.wait))),
         breath: share(v.tunebreath ?? NAMES.breath),
         scale: notesOf(v.tunescale),
         target: targetOf(v),

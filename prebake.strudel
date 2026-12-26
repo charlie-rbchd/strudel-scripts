@@ -244,34 +244,31 @@
     const LOWEST = 65;
     const HIGHEST = 1100;
     const SUNG = 0.015;
-    const voice = {
-      time: 0,
-      // samples since the start
+    const heard = Array.from({ length: 128 }, () => ({
       pitch: 0,
       // the MIDI note, or 0 without one
       found: false,
       // whether this look found it. The pitch stays for a moment when one doesn't.
-      starts: false,
-      // whether the pitch is there for the first time
       period: rate / 200,
       // in samples. Without a pitch, that of the latest one.
       pulse: 0,
-      // where the latest pulse is
-      vibrato: 0,
+      // where the latest pulse was
+      vibrato: 0
       // semitones from the middle of the vibrato
-      lastSung: -Infinity
-      // when there last was a pitch that lasted
-    };
+    }));
+    let count = 0;
+    const ago = (looks2) => heard[count - 1 - looks2 & heard.length - 1];
     const recent = new Float32Array(SIZE);
     const coarse = new Float32Array(SIZE);
     const step = Math.max(1, Math.round(rate / 12e3));
     const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3);
     let sum = 0;
     let time = 0;
-    let period = voice.period;
+    let period = rate / 200;
     let pitch = 0;
     let quiet = 0;
     let sung = 0;
+    let lastSung = -Infinity;
     let mark = 0;
     const trail = new Float32Array(512);
     let looks = 0;
@@ -299,21 +296,22 @@
     }
     function look() {
       const found = findPeriod();
-      voice.time = time;
-      voice.found = found > 0;
-      voice.starts = found > 0 && !pitch;
+      count++;
+      const now = ago(0);
       if (found) {
+        const starts = !pitch;
         quiet = 0;
         period = found;
         pitch = 69 + 12 * Math.log2(rate / found / 440);
-        if (++sung * HOP >= SUNG * rate) voice.lastSung = time;
-        follow(voice.starts);
-        voice.vibrato = findVibrato(voice.starts);
+        if (++sung * HOP >= SUNG * rate) lastSung = time;
+        follow(starts);
+        now.vibrato = findVibrato(starts);
       } else if (++quiet > 2) pitch = sung = 0;
       mark += Math.floor((time - mark) / period) * period;
-      voice.pitch = pitch;
-      voice.period = period;
-      voice.pulse = mark;
+      now.found = found > 0;
+      now.pitch = pitch;
+      now.period = period;
+      now.pulse = mark;
     }
     function loudness() {
       if (energy.at === time) return energy;
@@ -439,15 +437,18 @@
       const d = recent[i + 2 & MASK];
       return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
     }
-    return { voice, hear, loudness, read: read2 };
+    return { hear, ago, loudness, read: read2, time: () => time, lastSung: () => lastSung };
   }
-  function createSinger(rate, { voice, loudness, read: read2 }) {
+  function createSinger(rate, { ago, time, lastSung, loudness, read: read2 }) {
     const HOP = 128;
     const HOLD = 0.08;
     const LASTS = 0.025;
     const SOFTER = 0.5;
     const SOFT = 1 - Math.exp(-2 * Math.PI * 600 / rate);
     const [opening, closing] = [4e-3, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let voice = ago(0);
+    let waits = 0;
+    let hadPitch = false;
     let goal = 0;
     let held = 0;
     let shift = 0;
@@ -472,10 +473,12 @@
       on: false
     }));
     function sing(output, settings) {
+      setWait(Math.round(settings.wait * rate / HOP));
       adjust(settings);
-      const start = voice.time - output.length;
-      const isSung = voice.time - voice.lastSung < HOLD * rate;
-      const isOpen = settings.gate <= -100 || voice.time - lastLoud < HOLD * rate;
+      const now = time() - waits * HOP;
+      const start = now - output.length;
+      const isSung = now - lastSung() < HOLD * rate;
+      const isOpen = settings.gate <= -100 || now - lastLoud < HOLD * rate;
       const wanted = isOpen ? isSung ? 1 : settings.breath : 0;
       const speed = wanted > level ? opening : closing;
       for (let i = 0; i < output.length; i++) {
@@ -483,12 +486,19 @@
         output[i] = play(start + i) * level;
       }
     }
+    function setWait(looks) {
+      const longer = Math.min(64, Math.max(0, looks)) - waits;
+      if (!longer) return;
+      waits += longer;
+      next -= longer * HOP;
+      for (const grain of grains) grain.at -= longer * HOP;
+    }
     function listen(gate) {
       const { now, before } = loudness();
       const least = 10 ** (gate / 10);
-      const isOpen = voice.time - lastLoud < HOLD * rate;
+      const isOpen = time() - lastLoud < HOLD * rate;
       loud = now > least && now > before / 2 ? loud + 1 : 0;
-      if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = voice.time;
+      if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time();
     }
     function noteFor(pitch, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch - target) / 12);
@@ -515,7 +525,11 @@
       ratio2 += (2 ** (settings.formant / 12) - ratio2) * smooth;
       softness = 10 ** (-SOFTER * Math.max(0, interval + transposed) / 20);
       if (settings.gate > -100) listen(settings.gate);
-      const { pitch, found, starts, vibrato } = voice;
+      voice = ago(waits);
+      for (let i = waits - 1; !voice.pitch && i >= 0; i--) voice = ago(i);
+      const { pitch, found, vibrato } = voice;
+      const starts = found && !hadPitch;
+      hadPitch = pitch > 0;
       if (!pitch) {
         goal = 0;
         shift *= 0.7;
@@ -588,6 +602,7 @@
     "tunevibrato",
     "tunebreath",
     "tunegate",
+    "tunewait",
     "tuneharmony",
     "tunetranspose",
     "formant"
@@ -600,6 +615,7 @@
     flex: 0,
     vibrato: -1,
     breath: 1,
+    wait: 0,
     gate: -100,
     harmony: 0,
     scale: ANY_NOTE,
@@ -632,7 +648,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     if (heard !== currentFrame) return !this.stopped
     if (this.isEar) {
-      this.tell(listener.voice.pitch)
+      this.tell(listener.ago(0).pitch)
       return !this.stopped
     }
     for (const name in parameters) this.settings[name] = parameters[name][0]
@@ -752,6 +768,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       tuneflex: control("flex", between(0, 1), isCorrected),
       tunevibrato: control("vibrato", between(0, 3)),
       tunebreath: control("breath", between(0, 1)),
+      tunewait: control("wait", between(0, 0.1)),
       tunegate: control("gate", between(-100, 0)),
       tuneharmony: control("harmony", (v) => v),
       tunetranspose: control("transpose", between(-12, 12)),
@@ -790,6 +807,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
           gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
           harmony: Number(v.tuneharmony ?? NAMES.harmony),
+          wait: Math.min(0.1, Math.max(0, Number(v.tunewait ?? NAMES.wait))),
           breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
           target: targetOf(v),

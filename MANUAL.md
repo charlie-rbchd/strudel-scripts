@@ -370,6 +370,7 @@ And these are for fine-tuning:
 | `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |
 | `tunebreath` | How loud everything without a pitch is, from 0 to 1: mostly breaths, but also consonants. The default, 1, leaves them as they are. |
 | `tunegate` | The level in dB below which the input is silent, from -100 (no gate, the default) to 0. It also leaves out sounds that die away at once, such as typing, however loud they are. |
+| `tunewait` | Holds the sound back, in seconds, from 0 (the default) to 0.1, so that the pitch of a note is known when it starts. 0.015 is enough for the pitch, and 0.03 with `tunebreath` or `tunegate`. |
 
 **More natural.** Four controls let more of your own singing through. Try them in this order, and stop when it sounds right:
 
@@ -386,20 +387,21 @@ lead: sing(s("liveinput")).tunespeed(.1)
 high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 ```
 
-- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` don't need the correction. Without a `tunescale`, `tuneharmony` counts semitones. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
+- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tunewait`, `tuneharmony`, `tunetranspose` and `formant` don't need the correction. Without a `tunescale`, `tuneharmony` counts semitones. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
 - **Not `transpose`.** That is a function of Strudel, which moves the `note` of a pattern. Here, it moves the melody that the voice follows, so it does nothing to a voice without a `note`.
 - **Vibrato takes a moment to recognize:** 0.2 to 0.35 seconds, less for a faster one. Until then, it is corrected like the rest. It has to go up and down 3.5 to 9 times a second.
 - **Another voice.** Formants move much less than the pitch. From male to female, try `tunetranspose` from 7 to 12 with `formant` from 1.5 to 3, and the same below 0 for female to male. The same amount for both sounds like a chipmunk. To stay in the scale, use `tuneharmony` instead, from 4 to 7 steps. One knob can move both together: `.tunetranspose(knob('pitch', 0, -12, 12, 1)).formant(knobLink('pitch', -3, 3))`. With `tunebreath(0)`, the first moments of a note, which still have your own pitch, are silent.
 - **Higher is softer.** Going up with `tunetranspose` or `tuneharmony` also makes the sound softer above 600 Hz, by half a dB per semitone, as in higher voices. It adds half a period of delay too, 4 ms on average for a low voice.
 - **Whole semitones.** Give the knob steps of 1: `tunetranspose(knob('pitch', 0, -12, 12, 1))`.
 - **Breaths.** `tunebreath(0)` suits a choir, and around 0.3 a lead voice, so that its words stay clear. A pitch has to last a moment to count as singing, so the first 25 ms or so of a note fade in, and an "s" at the start of a word is as quiet as a breath. It isn't made for other noises, since many have a pitch: those are for `tunegate`.
+- **Clean starts.** `tunewait` makes a note start on its pitch, and without the fade of `tunebreath` or `tunegate`. All of the sound is later by the time you give it, so it suits a choir or harmonies behind your own voice, or an audience that doesn't hear you sing directly. If you listen to yourself through it, try it first: a delay makes it harder to sing in time.
 - **Gate.** To set it, put it on a knob, stop singing, and turn it up from -80 until the room is silent: `tunegate(knob('gate', -80, -80, -20))`. It opens within about 30 ms, stays open for a moment after a word, and down to 6 dB below its level. While it is open, everything comes through, also typing. A "t" or "k" before a word sounds like a knock, so it gets lost. Set the boost of the input first, since the gate comes after it.
 - **Too quiet?** Raise the input level of the microphone in the settings of the computer, or use `liveInput.setBoost(dB)`, rather than `gain`. The computer's own setting is better, since a boost also makes the noise louder. The browser doesn't adjust it, because that would flatten how you sing.
 - **Chords.** Every note of a chord gets its own copy of the voice, in the octave closest to it. So a chord always closes around the voice, and the same note in two octaves is just louder. The first takes about 1.1% of a processor core and each one after it 0.25%, also in other tracks, since they share finding the pitch. To keep your own voice next to a chord, add a track with a plain `s("liveinput")`.
 - **One singer at a time.** It looks for a single pitch between 65 and 1100 Hz. Several voices or instruments at once, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
-- **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Moving the formants up adds up to one more period.
-- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
+- **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either: `tunewait` fixes that, for as much more delay. Moving the formants up adds up to one more period.
+- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tunewait`, `tuneharmony`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
 - **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
 
 ### Latency
@@ -409,7 +411,7 @@ What you hear is late by the sum of these. On a MacBook Air with its own microph
 | Part | Delay | |
 | --- | --- | --- |
 | Input | up to 10 ms | It asks for the shortest that the device can do. `liveInput.status().latency` tells what it got, in seconds. |
-| Pitch and formants | 0 to 10 ms | Only with these controls, and less for higher voices |
+| Pitch and formants | 0 to 10 ms | Only with these controls, and less for higher voices. `tunewait` comes on top. |
 | Strudel's effects | 0 ms | Unless you use one that delays, such as `stretch` |
 | Output | about 40 ms | `mixer.diag().outputLatency`. The browser and the device decide. |
 
@@ -421,7 +423,7 @@ What you hear is late by the sum of these. On a MacBook Air with its own microph
 | Where | What |
 | --- | --- |
 | `registerSound('liveinput')` | Registers the sound |
-| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `formant` | Added, and removed on teardown |
+| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tunewait`, `tuneharmony`, `tunetranspose`, `formant` | Added, and removed on teardown |
 | Globals | `liveInput` |
 | Writes | `localStorage['live-input']`: whether it is on, and its boost |
 

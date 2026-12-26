@@ -29,6 +29,7 @@ export interface Settings {
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   breath: number // how loud sounds without a pitch are, from 0 to 1
+  wait: number // seconds to hold the sound back, so that the pitch of a note is known when it starts
   gate: number // dB, the level below which there is silence. At -100 there is no gate.
   harmony: number // steps of the scale on top of the note, up or down
   transpose: number // semitones on top of the correction
@@ -43,17 +44,16 @@ export function createListener(rate: number) {
   const HIGHEST = 1100
   const SUNG = 0.015 // seconds for which a pitch has to last to count as singing: breaths have one for a moment
 
-  // what it hears, as of the latest look
-  const voice = {
-    time: 0, // samples since the start
+  // what it hears, for each of the latest looks
+  const heard = Array.from({ length: 128 }, () => ({
     pitch: 0, // the MIDI note, or 0 without one
     found: false, // whether this look found it. The pitch stays for a moment when one doesn't.
-    starts: false, // whether the pitch is there for the first time
     period: rate / 200, // in samples. Without a pitch, that of the latest one.
-    pulse: 0, // where the latest pulse is
+    pulse: 0, // where the latest pulse was
     vibrato: 0, // semitones from the middle of the vibrato
-    lastSung: -Infinity, // when there last was a pitch that lasted
-  }
+  }))
+  let count = 0 // of looks
+  const ago = (looks: number) => heard[(count - 1 - looks) & (heard.length - 1)]
 
   const recent = new Float32Array(SIZE) // the input
   const coarse = new Float32Array(SIZE) // the same at a fraction of the rate, to look for the period in
@@ -61,10 +61,11 @@ export function createListener(rate: number) {
   const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3) // how much the voice resembles itself, by period
   let sum = 0
   let time = 0
-  let period = voice.period
+  let period = rate / 200
   let pitch = 0
   let quiet = 0 // looks in a row without a pitch
   let sung = 0 // and with one
+  let lastSung = -Infinity // when there last was a pitch that lasted
   let mark = 0 // the latest pulse
 
   const trail = new Float32Array(512) // the latest pitches, one for each look that found one
@@ -96,21 +97,22 @@ export function createListener(rate: number) {
 
   function look() {
     const found = findPeriod()
-    voice.time = time
-    voice.found = found > 0
-    voice.starts = found > 0 && !pitch
+    count++
+    const now = ago(0)
     if (found) {
+      const starts = !pitch
       quiet = 0
       period = found
       pitch = 69 + 12 * Math.log2(rate / found / 440)
-      if (++sung * HOP >= SUNG * rate) voice.lastSung = time
-      follow(voice.starts)
-      voice.vibrato = findVibrato(voice.starts)
+      if (++sung * HOP >= SUNG * rate) lastSung = time
+      follow(starts)
+      now.vibrato = findVibrato(starts)
     } else if (++quiet > 2) pitch = sung = 0
     mark += Math.floor((time - mark) / period) * period
-    voice.pitch = pitch
-    voice.period = period
-    voice.pulse = mark
+    now.found = found > 0
+    now.pitch = pitch
+    now.period = period
+    now.pulse = mark
   }
 
   // how loud the latest 10 ms or so are, and those before them
@@ -264,12 +266,12 @@ export function createListener(rate: number) {
     return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
   }
 
-  return { voice, hear, loudness, read }
+  return { hear, ago, loudness, read, time: () => time, lastSung: () => lastSung }
 }
 
 export type Listener = ReturnType<typeof createListener>
 
-export function createSinger(rate: number, { voice, loudness, read }: Listener) {
+export function createSinger(rate: number, { ago, time, lastSung, loudness, read }: Listener) {
   const HOP = 128
   const HOLD = 0.08 // seconds before a breath or the gate comes in
   const LASTS = 0.025 // seconds for which a sound has to last to open the gate
@@ -277,6 +279,9 @@ export function createSinger(rate: number, { voice, loudness, read }: Listener) 
   const SOFT = 1 - Math.exp((-2 * Math.PI * 600) / rate) // for 600 Hz
   const [opening, closing] = [0.004, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
 
+  let voice = ago(0) // what is sung at the time that is played
+  let waits = 0 // looks for which the sound is held back
+  let hadPitch = false
   let goal = 0 // the note the voice is pulled to, or 0
   let held = 0 // seconds on the same note
   let shift = 0 // semitones of correction that are applied now
@@ -304,17 +309,28 @@ export function createSinger(rate: number, { voice, loudness, read }: Listener) 
 
   // the block that the listener just heard
   function sing(output: Float32Array, settings: Settings) {
+    setWait(Math.round((settings.wait * rate) / HOP))
     adjust(settings)
-    const start = voice.time - output.length
+    const now = time() - waits * HOP // the end of what is played
+    const start = now - output.length
     // open quickly, and close slowly once the end of a word is over
-    const isSung = voice.time - voice.lastSung < HOLD * rate
-    const isOpen = settings.gate <= -100 || voice.time - lastLoud < HOLD * rate
+    const isSung = now - lastSung() < HOLD * rate
+    const isOpen = settings.gate <= -100 || now - lastLoud < HOLD * rate
     const wanted = isOpen ? (isSung ? 1 : settings.breath) : 0
     const speed = wanted > level ? opening : closing
     for (let i = 0; i < output.length; i++) {
       level += (wanted - level) * speed
       output[i] = play(start + i) * level
     }
+  }
+
+  // The grains go on from where they are
+  function setWait(looks: number) {
+    const longer = Math.min(64, Math.max(0, looks)) - waits
+    if (!longer) return
+    waits += longer
+    next -= longer * HOP
+    for (const grain of grains) grain.at -= longer * HOP
   }
 
   // --- where the pitch goes
@@ -324,9 +340,9 @@ export function createSinger(rate: number, { voice, loudness, read }: Listener) 
   function listen(gate: number) {
     const { now, before } = loudness()
     const least = 10 ** (gate / 10)
-    const isOpen = voice.time - lastLoud < HOLD * rate
+    const isOpen = time() - lastLoud < HOLD * rate
     loud = now > least && now > before / 2 ? loud + 1 : 0
-    if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = voice.time
+    if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time()
   }
 
   // the closest note that it may go to
@@ -359,7 +375,12 @@ export function createSinger(rate: number, { voice, loudness, read }: Listener) 
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
     softness = 10 ** ((-SOFTER * Math.max(0, interval + transposed)) / 20)
     if (settings.gate > -100) listen(settings.gate)
-    const { pitch, found, starts, vibrato } = voice
+    voice = ago(waits)
+    // Before a note, go by its first pitch already, if that is known by now
+    for (let i = waits - 1; !voice.pitch && i >= 0; i--) voice = ago(i)
+    const { pitch, found, vibrato } = voice
+    const starts = found && !hadPitch
+    hadPitch = pitch > 0
     if (!pitch) {
       // consonants and breaths have no pitch: leave them as they are
       goal = 0

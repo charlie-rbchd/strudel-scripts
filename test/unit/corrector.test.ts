@@ -11,7 +11,7 @@ const createCorrector = (rate: number) => {
       listener.hear(input)
       singer.sing(output, settings)
     },
-    pitch: () => listener.voice.pitch,
+    pitch: () => listener.ago(0).pitch,
     goal: singer.goal,
   }
 }
@@ -25,6 +25,7 @@ const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: num
     vibrato: -1,
     breath: 1,
     gate: -100,
+    wait: 0,
     harmony: 0,
     scale: 0b111111111111,
     target: -1,
@@ -249,6 +250,7 @@ describe('the corrector', () => {
       vibrato: -1,
       breath: 1,
       gate: -100,
+      wait: 0,
       harmony: 0,
       scale: 4095,
       target: -1,
@@ -365,7 +367,7 @@ describe('the corrector', () => {
 
   it('sings several notes with one listener, each as it would alone', () => {
     const sung = voice(0.9, () => 50.3)
-    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100 }
+    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100, wait: 0 }
     const notes = [0, 4, -5].map((transpose) => ({
       ...settings,
       harmony: 0,
@@ -382,6 +384,66 @@ describe('the corrector', () => {
       singers.forEach((singer, n) => singer.sing(outputs[n].subarray(i, i + BLOCK), notes[n]))
     }
     outputs.forEach((output, n) => expect(output).toEqual(correct(sung, notes[n])))
+  })
+
+  describe('when it waits', () => {
+    const start = 0.3 * RATE
+    const onset = (x: Float32Array) => x.findIndex((v) => Math.abs(v) > 0.01)
+
+    it.each([40, 52, 69])('transposes a note from its first moment (%d)', (note) => {
+      const sung = new Float32Array(0.9 * RATE)
+      sung.set(
+        voice(0.6, () => note),
+        start,
+      )
+      // by how much the first two periods after the start look like the next ones, at the new pitch
+      const alike = (x: Float32Array) => {
+        const period = Math.round(RATE / (440 * 2 ** ((note + 7 - 69) / 12)))
+        const from = onset(x) + Math.round(0.003 * RATE)
+        let [product, energy] = [0, 0]
+        for (let i = from; i < from + 2 * period; i++) {
+          product += 2 * x[i] * x[i + period]
+          energy += x[i] ** 2 + x[i + period] ** 2
+        }
+        return product / energy
+      }
+      expect(alike(correct(sung, { amount: 0, transpose: 7 }))).toBeLessThan(0.8)
+      const waited = correct(sung, { amount: 0, transpose: 7, wait: 0.015 })
+      expect(alike(waited)).toBeGreaterThan(0.85)
+      expect((onset(waited) - start) / RATE).toBeLessThan(0.025)
+    })
+
+    it('does not lose the start of a note to the gate, or as a breath', () => {
+      const sung = new Float32Array(0.9 * RATE)
+      sung.set(
+        voice(0.6, () => 45),
+        start,
+      )
+      const first = (x: Float32Array) => {
+        const from = onset(correct(sung, { wait: 0.03 }))
+        return 10 * Math.log10(x.subarray(from, from + 0.04 * RATE).reduce((sum, v) => sum + v * v, 0))
+      }
+      const [all, some] = [correct(sung, { wait: 0.03 }), correct(sung, { wait: 0.03, breath: 0, gate: -45 })]
+      expect(first(some)).toBeGreaterThan(first(all) - 0.5)
+    })
+
+    it('goes to the next note when the sound does, not before', () => {
+      const later = 12 * BLOCK
+      const sung = voice(1, (t) => (t < 0.5 ? 47 : 50))
+      const scale = (1 << 9) | (1 << 4) // A and E: down by 2 semitones first, then up by 2
+      const [now, waited] = [correct(sung, { scale }), correct(sung, { scale, wait: later / RATE })]
+      // where in its cycle the voice is can differ, so allow for that
+      let most = 0
+      for (let off = -300; off <= 300; off += 2) {
+        let [product, energy] = [0, 0]
+        for (let i = 0.45 * RATE; i < 0.52 * RATE; i++) {
+          product += 2 * now[i] * waited[i + later + off]
+          energy += now[i] ** 2 + waited[i + later + off] ** 2
+        }
+        most = Math.max(most, product / energy)
+      }
+      expect(most).toBeGreaterThan(0.7) // about 0.5 when it goes there too early
+    })
   })
 
   it('is behind by less than a period', () => {

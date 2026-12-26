@@ -57,7 +57,6 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`. The [first v
 **Next, most useful first:**
 
 - **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
-- **Better starts.** The first 10 to 20 ms of a note are neither corrected nor transposed. Holding them back would fix that but add as much delay, so it would have to be a choice, for when nobody hears themselves through it.
 
 **Latency** is mostly the browser's: about 40 of the 45 to 60 ms on a MacBook Air are its [output](MANUAL.md#latency). The corrector can't do much better than its few milliseconds. What is left to gain is in how Strudel opens its audio, below.
 
