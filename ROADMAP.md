@@ -1,24 +1,34 @@
 # Roadmap
 
-What may come next for the mixer, in a suggested order. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer and the live input, in a suggested order. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
-**Guiding rule:** what shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
+**Guiding rules**
 
-| #   | Feature                                               | Size   | Builds on           |
-| --- | ----------------------------------------------------- | ------ | ------------------- |
-| 1   | [Scene import and export](#1-scene-import-and-export) | Small  |                     |
-| 2   | [Scene morphing](#2-scene-morphing)                   | Medium | Launch quantization |
-| 3   | [MIDI controllers](#3-midi-controllers)               | Large  |                     |
+- What shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
+- The mixer works without writing code for it, except for the knobs and fills that a pattern declares. It leaves what Strudel does by itself alone.
 
-## 1. Scene import and export
+| #   | Feature                                               | For        | Size   | Builds on           |
+| --- | ----------------------------------------------------- | ---------- | ------ | ------------------- |
+| 1   | [Momentary scenes](#1-momentary-scenes)               | Mixer      | Small  |                     |
+| 2   | [Scene morphing](#2-scene-morphing)                   | Mixer      | Medium | Launch quantization |
+| 3   | [Voice takes](#3-voice-takes)                         | Live input | Large  | Pitch correction    |
+| 4   | [Recording a performance](#4-recording-a-performance) | Mixer      | Medium |                     |
+| 5   | [Voice as a control](#5-voice-as-a-control)           | Live input | Medium | Live knobs          |
+| 6   | [Scene import and export](#6-scene-import-and-export) | Mixer      | Small  |                     |
+| 7   | [Vocoder](#7-vocoder)                                 | Live input | Large  |                     |
+| 8   | [MIDI controllers](#8-midi-controllers)               | Mixer      | Large  |                     |
 
-Scenes only live in the browser's storage, so clearing it or changing computers loses them.
+## 1. Momentary scenes
 
-- Export the scenes of the current pattern, and import them on another computer.
-- Validate what is imported, and say so when a scene refers to tracks or knobs the code doesn't have.
-- Importing replaces the bank, and can be undone like a scene clear.
+In momentary mode, a scene only lasts while its key is down, for a breakdown or a drop. Letting go brings back the mutes, solos and knob values from before. Now, momentary mode only covers mutes and solos, and a scene recall stays.
 
-**To decide:** a file, the clipboard, or a declaration in the code itself. In the code, scenes would travel with shared links and follow the guiding rule, but storing a scene would mean changing the code.
+- The active scene doesn't change, so revert and save still go by the one you came from.
+- It applies at once, like the rest of momentary mode, and doesn't wait for launch quantization.
+- Pressing another scene while holding one goes to that one, and letting go of both goes back to the start.
+
+**To decide:** what happens to a knob you turn, or a track you mute, while a scene is held.
+
+**Limit:** held notes only change where knobs are [live](MANUAL.md#live-knobs).
 
 ## 2. Scene morphing
 
@@ -33,7 +43,70 @@ Knobs glide to a scene over a number of cycles instead of jumping, for build-ups
 
 **Limit:** held notes only glide where knobs are [live](MANUAL.md#live-knobs). Others keep the value they started with.
 
-## 3. MIDI controllers
+## 3. Voice takes
+
+A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
+
+- Recording starts and ends on a cycle. The take is moved back by the latency of the input and output, so that it lands where you sang it.
+- Takes are recorded as you sang them, after the gate and the boost but before any pitch correction. **The `tune` controls and `formant` work on them** as they do on the live input, so the scale, the chords and the size of the voice can still change after you sang: `s("take1").note("<[c3,eb3,g3] [c3,f3,ab3]>")`.
+- The pitch of a take can be found once, right after recording. Playing it is then lighter than live input, and chopped parts are in tune from their start.
+- Takes are kept in the browser, so that they survive a page reload. They need an export too, since they don't travel with a shared link.
+
+**In Strudel:** a take can be a sound of its own that leaves the playing to Strudel's sampler, so `chop`, `speed` and the like should work as they are, with the correction behind it.
+
+**Other samples:** Strudel has no way to add an effect to all sounds, so correcting any sample would mean changing how it plays them. Loading an audio file as a take gives the same result without that.
+
+**To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
+
+## 4. Recording a performance
+
+One key starts and stops a recording of what you play, with your mutes, fills and knob moves in it. You get a WAV file per track, all of the same length, to mix elsewhere.
+
+- It only listens, so nothing about the sound changes.
+- Reverb and delay are part of each track, since every track has its own.
+- The overlay shows that it is recording, and for how long.
+
+**In Strudel:** the export tab renders the code by itself, without anything you do in the mixer. The mixer can record the output of each orbit instead. Orbits only exist from their first note on, so later ones need silence in front.
+
+**Limit:** a minute takes about 12 MB per track, so long recordings have to be written to disk as they go, not kept in memory.
+
+**To decide:** whether to also record the whole mix, and whether it starts at once or on the launch boundary.
+
+## 5. Voice as a control
+
+Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
+
+- The live input already finds the pitch for all its tracks. How loud the voice is would be new.
+- The voice itself doesn't have to be heard.
+- `tunescale` has a counterpart for the notes, so that the synth stays in key.
+
+**Limit:** Strudel plans notes ahead, up to about 0.3 seconds, so a synth plays the note you sang a moment ago. Controls that are [live](MANUAL.md#live-knobs) can follow without that delay, also the pitch of a note that is held.
+
+**To decide:** the names, and what plays while you don't sing.
+
+## 6. Scene import and export
+
+Scenes only live in the browser's storage, so clearing it or changing computers loses them.
+
+- Export the scenes of the current pattern, and import them on another computer.
+- Validate what is imported, and say so when a scene refers to tracks or knobs the code doesn't have.
+- Importing replaces the bank, and can be undone like a scene clear.
+
+**To decide:** a file or the clipboard.
+
+## 7. Vocoder
+
+Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
+
+- It splits both sounds into bands, and gives each band of the synth the level that it has in the voice. More bands are clearer, fewer more robotic.
+- Consonants need some noise added to the synth, or words are hard to follow.
+- It doesn't need the pitch, so it works with several people, and with takes.
+
+**In Strudel:** there is no vocoder. Its `phase-vocoder` only stretches sounds.
+
+**To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
+
+## 8. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -70,3 +143,5 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 - **Track levels in the overlay** (a meter and a volume per track). A volume set in the mixer isn't reflected in the code. Use a knob instead: `.gain(knob('bass.gain', 0.8, 0, 1))`.
 - **Recognizing unnamed and renamed tracks by their code**, so that they keep their mutes and scenes. It took a lot of code, and naming a track already solves it. [How tracks are named](MANUAL.md#2-tracks) is the expected behavior.
+- **Code changes that wait for the launch boundary.** They would change what evaluating does in Strudel.
+- **Chains of scenes written in the code.** The mixer is played, not programmed.
