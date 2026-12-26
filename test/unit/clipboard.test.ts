@@ -15,7 +15,21 @@ class FakeRegister {
   }
 }
 
+// as Vim's own: a named register is also copied to the unnamed one
+class FakeController {
+  unnamedRegister = new FakeRegister()
+  registers: Record<string, FakeRegister> = { '"': this.unnamedRegister, '+': new FakeRegister() }
+  isValidRegister = (name?: string | null) => !!name && /^[a-z0-9"+]$/i.test(name)
+  pushText(name: string | null | undefined, _operator: string, text: string, linewise?: boolean) {
+    if (name === '_') return
+    if (name && this.isValidRegister(name)) (this.registers[name] ??= new FakeRegister()).setText(text, linewise)
+    this.unnamedRegister.setText(text, linewise)
+  }
+}
+
+let controller: FakeController
 let register: FakeRegister
+let changed: EventTarget // tells when the clipboard does
 let clipboard: string
 const writeText = vi.fn(async (text: string) => void (clipboard = text))
 
@@ -29,13 +43,15 @@ async function focus(copied = clipboard) {
 }
 
 beforeEach(() => {
-  register = new FakeRegister()
+  controller = new FakeController()
+  register = controller.unnamedRegister
+  changed = new EventTarget()
   clipboard = ''
   writeText.mockClear()
-  window.Vim = { getRegisterController: () => ({ unnamedRegister: register }) }
+  window.Vim = { getRegisterController: () => controller }
   Object.defineProperty(navigator, 'clipboard', {
     configurable: true,
-    value: { writeText, readText: async () => clipboard },
+    value: Object.assign(changed, { writeText, readText: async () => clipboard }),
   })
   install()
 })
@@ -43,6 +59,7 @@ afterEach(() => {
   uninstall()
   delete window.Vim
   Reflect.deleteProperty(navigator, 'clipboard')
+  Reflect.deleteProperty(navigator, 'permissions')
 })
 
 it('copies a yank to the clipboard', () => {
@@ -62,6 +79,68 @@ it('leaves the clipboard alone when the yank is empty', () => {
   clipboard = 'abc'
   register.setText('')
   expect(clipboard).toBe('abc')
+})
+
+it('keeps named registers out of the clipboard, and pastes the clipboard after them', () => {
+  controller.pushText(null, 'yank', 'abc')
+  controller.pushText('a', 'yank', 'def')
+  controller.pushText('_', 'delete', 'ghi')
+  expect(controller.registers.a.text).toBe('def')
+  expect(register.text).toBe('abc')
+  expect(clipboard).toBe('abc')
+})
+
+it.each([null, '"', '+', '0', '*'])('uses the clipboard for register %s', (name) => {
+  controller.pushText(name, 'yank', 'abc\n', true) // 0 is what :y uses, and * isn't one that Vim knows here
+  expect(register).toMatchObject({ text: 'abc\n', linewise: true })
+  expect(clipboard).toBe('abc\n')
+})
+
+it('has what was copied elsewhere in register + too', async () => {
+  await focus('a line\n')
+  expect(controller.registers['+']).toMatchObject({ text: 'a line\n', linewise: true })
+})
+
+it('notices what is copied without leaving the window', async () => {
+  clipboard = 'copied here'
+  changed.dispatchEvent(new Event('clipboardchange'))
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(register.text).toBe('copied here')
+})
+
+it.each([
+  ['granted', 'copied before'],
+  ['prompt', ''],
+])('reads the clipboard when it starts, if the permission is %s', async (state, text) => {
+  Object.defineProperty(navigator, 'permissions', { configurable: true, value: { query: async () => ({ state }) } })
+  clipboard = 'copied before'
+  install()
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(register.text).toBe(text)
+})
+
+it('keeps a yank that the browser refused to copy, until something else is copied', async () => {
+  await focus('old')
+  writeText.mockRejectedValueOnce(new Error('refused'))
+  register.setText('abc')
+  await focus()
+  expect(register.text).toBe('abc')
+  await focus('new')
+  expect(register.text).toBe('new')
+})
+
+it('keeps a yank made while the clipboard is read', async () => {
+  clipboard = 'copied'
+  window.dispatchEvent(new Event('focus'))
+  writeText.mockRejectedValueOnce(new Error('refused'))
+  register.setText('abc')
+  await new Promise((resolve) => setTimeout(resolve))
+  expect(register.text).toBe('abc')
+})
+
+it('takes the line endings of Windows', async () => {
+  await focus('one\r\ntwo\r\n')
+  expect(register).toMatchObject({ text: 'one\ntwo\n', linewise: true })
 })
 
 it('puts what you copied elsewhere in the register', async () => {
@@ -96,7 +175,10 @@ it('stops when it is removed', async () => {
   register.setText('abc')
   expect(writeText).not.toHaveBeenCalled()
   await focus('def')
+  changed.dispatchEvent(new Event('clipboardchange'))
+  await new Promise((resolve) => setTimeout(resolve))
   expect(register.text).toBe('abc')
+  expect(controller.registers['+']).not.toBe(register)
 })
 
 it('only warns when Strudel has no Vim', () => {

@@ -4,38 +4,61 @@
 "use strict";
 (() => {
   // src/clipboard.ts
-  function installClipboard({ listen }) {
-    const vim = window.Vim;
-    if (!vim || typeof vim.getRegisterController !== "function") {
+  function installClipboard({ listen, onCleanup }) {
+    const controller = window.Vim?.getRegisterController?.();
+    if (!controller) {
       console.warn("vim clipboard: window.Vim not found, nothing installed");
       return;
     }
-    const unnamed = vim.getRegisterController().unnamedRegister;
-    const previousSetText = unnamed.setText;
-    const origSetText = previousSetText.bind(unnamed);
+    const unnamed = controller.unnamedRegister;
+    const { setText } = unnamed;
+    const { pushText } = controller;
+    const plus = controller.registers["+"];
+    let isNamed = false;
+    let yanks = 0;
+    let seen;
+    controller.pushText = function(name, ...rest) {
+      isNamed = !!name && !['"', "+", "0"].includes(name) && !!controller.isValidRegister(name);
+      try {
+        pushText.call(controller, name, ...rest);
+      } finally {
+        isNamed = false;
+      }
+    };
     unnamed.setText = function(text, linewise, blockwise) {
-      origSetText(text, linewise, blockwise);
+      if (isNamed) return;
+      setText.call(unnamed, text, linewise, blockwise);
       if (!text) return;
-      const clipText = linewise && !text.endsWith("\n") ? text + "\n" : text;
-      navigator.clipboard?.writeText?.(clipText)?.catch(() => {
+      yanks++;
+      const copied = withNewline(text, linewise);
+      navigator.clipboard?.writeText?.(copied)?.then(() => seen = copied).catch(() => {
       });
     };
-    const onFocus = async () => {
+    controller.registers["+"] = unnamed;
+    const withNewline = (text, linewise) => linewise && !text.endsWith("\n") ? text + "\n" : text;
+    const read = async () => {
       try {
-        if (!navigator.clipboard?.readText) return;
-        const clipText = await navigator.clipboard.readText();
-        const current = unnamed.toString();
-        const normalizedCurrent = unnamed.linewise && !current.endsWith("\n") ? current + "\n" : current;
-        if (clipText && clipText !== normalizedCurrent) {
-          origSetText(clipText, clipText.endsWith("\n"), false);
-        }
+        const before = yanks;
+        const text = await navigator.clipboard?.readText?.();
+        if (!text || text === seen || yanks !== before) return;
+        seen = text;
+        if (text === withNewline(unnamed.toString(), unnamed.linewise)) return;
+        const lines = text.replaceAll("\r\n", "\n");
+        setText.call(unnamed, lines, lines.endsWith("\n"), false);
       } catch (_) {
       }
     };
-    listen("focus", onFocus);
-    return () => {
-      unnamed.setText = previousSetText;
-    };
+    listen("focus", read);
+    const clipboard = navigator.clipboard;
+    clipboard?.addEventListener?.("clipboardchange", read);
+    navigator.permissions?.query({ name: "clipboard-read" }).then((p) => p.state === "granted" ? read() : void 0).catch(() => {
+    });
+    onCleanup(() => {
+      clipboard?.removeEventListener?.("clipboardchange", read);
+      unnamed.setText = setText;
+      controller.pushText = pushText;
+      controller.registers["+"] = plus;
+    });
   }
 
   // src/feature.ts

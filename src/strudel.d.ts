@@ -147,8 +147,20 @@ interface VimRegister {
   setText(text?: string, linewise?: boolean, blockwise?: boolean): void
   toString(): string
 }
+interface VimRegisterController {
+  unnamedRegister: VimRegister
+  registers: Record<string, VimRegister>
+  isValidRegister(name?: string | null): unknown
+  pushText(
+    name: string | null | undefined,
+    operator: string,
+    text: string,
+    linewise?: boolean,
+    blockwise?: boolean,
+  ): void
+}
 interface Window {
-  Vim?: { getRegisterController?(): { unnamedRegister: VimRegister } }
+  Vim?: { getRegisterController?(): VimRegisterController }
 }
 
 // in browsers based on Chromium, in seconds

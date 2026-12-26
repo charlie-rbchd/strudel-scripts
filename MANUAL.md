@@ -431,13 +431,14 @@ It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tun
 
 ## Vim clipboard
 
-For Strudel's Vim mode. Without `window.Vim`, it does nothing and shows a warning in the console.
+Makes Strudel's Vim mode use the system clipboard, as `set clipboard=unnamedplus` does. Without `window.Vim`, it does nothing and shows a warning in the console.
 
-- **Out.** Every yank, and every delete, also goes to the system clipboard. Yanked lines end with a newline.
-- **In.** When the window gains focus, what you copied elsewhere goes into Vim's unnamed register, so `p` pastes it. The register stays as it is when the clipboard is empty or still has your last yank.
+- **Out.** Everything you yank, delete or change also goes to the system clipboard, unless you name a register: `"ayy` leaves the clipboard alone. Yanked lines end with a newline.
+- **In.** `p` pastes what is in the clipboard, also when you copied it elsewhere, before opening the page, or in the page without Vim. A copied line gets a line of its own. Register `+` is the same, as in `"+p` and Ctrl+R `+`.
 - **Permission.** The browser may ask before it lets the page read the clipboard. If you refuse, yanks still go out.
+- **Limits.** Browsers without the `clipboardchange` event only notice what you copied when you come back to the window. In visual mode, `P` puts the replaced text in the clipboard, like `p`.
 
-**What it changes:** `setText` of Vim's unnamed register is replaced, and a `focus` listener is added to the window. Both are undone on teardown.
+**What it changes:** `setText` of Vim's unnamed register and `pushText` of its registers are replaced, register `+` becomes the unnamed one, and a `focus` listener is added to the window and a `clipboardchange` listener to the clipboard. All of it is undone on teardown.
 
 ## Theme
 
