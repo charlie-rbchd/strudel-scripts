@@ -324,9 +324,10 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 `s('liveinput')` plays the microphone or line input. A note opens a gain node at its start time and fades it at its end. A new note takes over from the previous one on the same track (or orbit). Notes that start together, as in a chord, sound together.
 
 - **Start.** `liveInput.toggle()` in the console, or Alt+L with the mixer. It remembers whether you left it on or off, also after a page reload. If you left it on, it starts by itself, unless the browser would have to ask for the microphone again.
-- **API.** `liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.setBoost(dB)`, `.status()` and `.devices()` (a list of `{ id, label }`).
+- **API.** `liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.setBoost(dB)`, `.setGate(dB)`, `.status()` and `.devices()` (a list of `{ id, label }`).
 - **Device.** `liveInput.start(id)` uses the device with that id from `await liveInput.devices()`, instead of the default one of the browser. It is remembered, also after a page reload, until you choose another one or go back with `liveInput.start('default')`. While it isn't connected, the default one is used, with a warning in the console.
 - **Boost.** `liveInput.setBoost(12)` makes the input 12 dB louder, and a negative number makes it quieter, from -40 to 40. 0 leaves it as it is. It is remembered, also after a page reload, and comes before the pitch correction. `.status().boost` tells what it is.
+- **Gate.** `liveInput.setGate(-45)` makes everything quieter than -45 dB silent, such as the noise of the room, for all tracks that use the input. It goes from -100 (no gate, the default) to 0. To set it, stop singing and raise it from -80 until the room is silent. It opens within a few milliseconds, and closes a moment after a word, 6 dB below its level. While it is open, everything comes through. It is remembered, also after a page reload, and comes before the boost, so changing one doesn't affect the other.
 - **With the mixer,** its controls can follow knobs while a note rings, and each track has its own orbit, so that several can sing at once.
 - **Without it,** give each track that uses the input an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit take over from each other.
 - **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
@@ -370,7 +371,6 @@ And these are for fine-tuning:
 | `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
 | `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |
 | `tunebreath` | How loud everything without a pitch is, from 0 to 1: mostly breaths, but also consonants. The default, 1, leaves them as they are. |
-| `tunegate` | The level in dB below which the input is silent, from -100 (no gate, the default) to 0. It also leaves out sounds that die away at once, such as typing, however loud they are. |
 | `tunedrift` | How far the notes of a chord drift apart, from 0 (exactly together, the default) to 1, so that they sound more like several singers. |
 
 **More natural.** Four controls let more of your own singing through. Try them in this order, and stop when it sounds right:
@@ -383,26 +383,25 @@ And these are for fine-tuning:
 **Several tracks.** Put what they share in a function:
 
 ```js
-const sing = (x) => x.tunescale("C:minor").tunebreath(.3).tunegate(-50)
+const sing = (x) => x.tunescale("C:minor").tunebreath(.3)
 lead: sing(s("liveinput")).tunespeed(.1)
 high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 ```
 
-- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `tunedrift` and `formant` don't need the correction. Without a `tunescale`, `tuneharmony` counts semitones. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
+- **Each works without the others.** `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift` and `formant` don't need the correction. Without a `tunescale`, `tuneharmony` counts semitones. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
 - **Not `transpose`.** That is a function of Strudel, which moves the `note` of a pattern. Here, it moves the melody that the voice follows, so it does nothing to a voice without a `note`.
 - **Vibrato takes a moment to recognize:** 0.2 to 0.35 seconds, less for a faster one. Until then, it is corrected like the rest. It has to go up and down 3.5 to 9 times a second.
 - **Another voice.** Formants move much less than the pitch. From male to female, try `tunetranspose` from 7 to 12 with `formant` from 1.5 to 3, and the same below 0 for female to male. The same amount for both sounds like a chipmunk. To stay in the scale, use `tuneharmony` instead, from 4 to 7 steps. One knob can move both together: `.tunetranspose(knob('pitch', 0, -12, 12, 1)).formant(knobLink('pitch', -3, 3))`. With `tunebreath(0)`, the first moments of a note, which still have your own pitch, are silent.
 - **Higher is softer.** Going up with `tunetranspose` or `tuneharmony` also makes the sound softer above 600 Hz, by half a dB per semitone, as in higher voices. It adds half a period of delay too, 4 ms on average for a low voice.
 - **Whole semitones.** Give the knob steps of 1: `tunetranspose(knob('pitch', 0, -12, 12, 1))`.
-- **Breaths.** `tunebreath(0)` suits a choir, and around 0.3 a lead voice, so that its words stay clear. A pitch has to last a moment to count as singing, so the first 25 ms or so of a note fade in, and an "s" at the start of a word is as quiet as a breath. It isn't made for other noises, since many have a pitch: those are for `tunegate`.
+- **Breaths.** `tunebreath(0)` suits a choir, and around 0.3 a lead voice, so that its words stay clear. A pitch has to last a moment to count as singing, so the first 25 ms or so of a note fade in, and an "s" at the start of a word is as quiet as a breath. It isn't made for other noises, since many have a pitch.
 - **Drift.** With `tunedrift(1)`, each note drifts up to 15 cents around its pitch, in its own way, and all but the first note of a chord are 15 to 35 ms late. The first one stays on time, since it is often your own voice: `tuneharmony("[0,2,4]").tunedrift(.5)`. On separate tracks, only the pitch drifts.
-- **Gate.** To set it, put it on a knob, stop singing, and turn it up from -80 until the room is silent: `tunegate(knob('gate', -80, -80, -20))`. It opens within about 30 ms, stays open for a moment after a word, and down to 6 dB below its level. While it is open, everything comes through, also typing. A "t" or "k" before a word sounds like a knock, so it gets lost. Set the boost of the input first, since the gate comes after it.
 - **Too quiet?** Raise the input level of the microphone in the settings of the computer, or use `liveInput.setBoost(dB)`, rather than `gain`. The computer's own setting is better, since a boost also makes the noise louder. The browser doesn't adjust it, because that would flatten how you sing.
 - **Chords.** Every note of a chord gets its own copy of the voice, in the octave closest to it. So a chord always closes around the voice, and the same note in two octaves is just louder. The first takes about 1.1% of a processor core and each one after it 0.25%, also in other tracks, since they share finding the pitch. To keep your own voice next to a chord, add a track with a plain `s("liveinput")`.
 - **One singer at a time.** It looks for a single pitch between 65 and 1100 Hz. Several voices or instruments at once, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
 - **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Notes that `tunedrift` makes late enough are. Moving the formants up adds up to one more period.
-- **Knobs.** `tuneamount`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `tunedrift` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
+- **Knobs.** `tuneamount`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
 - **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
 
 ### Latency
@@ -424,9 +423,9 @@ What you hear is late by the sum of these. On a MacBook Air with its own microph
 | Where | What |
 | --- | --- |
 | `registerSound('liveinput')` | Registers the sound |
-| `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant` | Added, and removed on teardown |
+| `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant` | Added, and removed on teardown |
 | Globals | `liveInput` |
-| Writes | `localStorage['live-input']`: whether it is on, its boost and the device you chose |
+| Writes | `localStorage['live-input']`: whether it is on, its boost, its gate and the device you chose |
 
 It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts` the processing, which runs in an audio worklet. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 

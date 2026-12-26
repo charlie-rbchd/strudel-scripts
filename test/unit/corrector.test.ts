@@ -29,7 +29,6 @@ const correct = (
     flex: 0,
     vibrato: -1,
     breath: 1,
-    gate: -100,
     harmony: 0,
     scale: 0b111111111111,
     target: -1,
@@ -254,7 +253,6 @@ describe('the corrector', () => {
       flex: 0,
       vibrato: -1,
       breath: 1,
-      gate: -100,
       harmony: 0,
       scale: 4095,
       target: -1,
@@ -325,54 +323,9 @@ describe('the corrector', () => {
     })
   })
 
-  describe('with a gate', () => {
-    const loud = (x: Float32Array, from = 0, to = x.length / RATE) =>
-      10 * Math.log10(x.subarray(from * RATE, to * RATE).reduce((sum, v) => sum + v * v, 1e-12) / ((to - from) * RATE))
-    const hum = (level: number) =>
-      Float32Array.from(
-        { length: RATE },
-        (_, i) => Math.SQRT2 * 10 ** (level / 20) * Math.sin((2 * Math.PI * 120 * i) / RATE),
-      )
-
-    it('is silent below its level', () => {
-      expect(loud(correct(hum(-50), { gate: -45 }))).toBeLessThan(-70)
-      expect(loud(correct(hum(-40), { gate: -45 }), 0.2)).toBeCloseTo(-40, 0)
-      expect(loud(correct(hum(-50), { gate: -100 }), 0.2)).toBeCloseTo(-50, 0)
-    })
-
-    it('stays open a little below it, so that it does not flutter', () => {
-      const fading = hum(-40).map((v, i) => (i < RATE / 2 ? v : v * 0.4)) // down to -48 dB
-      expect(loud(correct(fading, { gate: -45 }), 0.7)).toBeCloseTo(-48, 0)
-    })
-
-    it.each([120, 250, 600])('leaves out typing, however loud (%d Hz)', (hz) => {
-      const typing = new Float32Array(2 * RATE)
-      let seed = 1
-      for (let start = 0.05; start < 1.8; start += 0.14)
-        for (let i = 0; i < 0.12 * RATE; i++) {
-          const t = i / RATE
-          const noise = (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5
-          const ring = 0.15 * Math.sin(2 * Math.PI * hz * t) * Math.exp(-t / 0.012)
-          typing[Math.floor(start * RATE) + i] += ring + 0.3 * noise * Math.exp(-t / 0.004)
-        }
-      expect(loud(correct(typing, { gate: -45 }))).toBeLessThan(loud(typing) - 25)
-    })
-
-    it.each([42, 50, 65])('keeps what is sung, but for its first moments (%d)', (note) => {
-      const sung = new Float32Array(RATE)
-      sung.set(
-        voice(0.6, () => note),
-        0.2 * RATE,
-      )
-      const [all, gated] = [correct(sung, {}), correct(sung, { gate: -45 })]
-      expect(Math.abs(loud(gated, 0.25, 0.8) - loud(all, 0.25, 0.8))).toBeLessThan(0.5)
-      expect(loud(gated, 0, 0.2)).toBeLessThan(-100)
-    })
-  })
-
   it('sings several notes with one listener, each as it would alone', () => {
     const sung = voice(0.9, () => 50.3)
-    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100 }
+    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1 }
     const notes = [0, 4, -5].map((transpose) => ({
       ...settings,
       harmony: 0,
@@ -421,7 +374,7 @@ describe('the corrector', () => {
       expect((onset(waited) - start) / RATE).toBeLessThan(0.025)
     })
 
-    it('does not lose the start of a note to the gate, or as a breath', () => {
+    it('does not lose the start of a note as a breath', () => {
       const sung = new Float32Array(0.9 * RATE)
       sung.set(
         voice(0.6, () => 45),
@@ -431,7 +384,7 @@ describe('the corrector', () => {
         const from = onset(late(0.03, sung, {}))
         return 10 * Math.log10(x.subarray(from, from + 0.04 * RATE).reduce((sum, v) => sum + v * v, 0))
       }
-      const [all, some] = [late(0.03, sung, {}), late(0.03, sung, { breath: 0, gate: -45 })]
+      const [all, some] = [late(0.03, sung, {}), late(0.03, sung, { breath: 0 })]
       expect(first(some)).toBeGreaterThan(first(all) - 0.5)
     })
 
@@ -492,7 +445,7 @@ describe('the corrector', () => {
       const listener = createListener(RATE)
       const singer = createSinger(RATE, listener, { behind: 1 })
       const output = new Float32Array(RATE)
-      const all = { amount: 0, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100 }
+      const all = { amount: 0, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1 }
       const rest = { harmony: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
       for (let i = 0; i + BLOCK <= output.length; i += BLOCK) {
         listener.hear(sung.subarray(i, i + BLOCK))

@@ -313,17 +313,26 @@ test.describe('with permission for the microphone', () => {
     await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
   })
 
-  test('is silent below the level of its gate', async ({ strudel }) => {
-    await strudel.evaluate(LIVE + ".slow(16).tunegate(knob('g', -40, -100, 0))")
-    await strudel.expectAudible('a')
-    await strudel.mixer((m) => m.set('g', 0))
+  test('is silent below the level of its gate, also after a reload', async ({ strudel }) => {
+    await strudel.evaluate(LIVE + "\nb: s('liveinput').clip(1).tunetranspose(3)")
+    const each = async (expected: 'expectAudible' | 'expectSilent') => {
+      for (const track of ['a', 'b']) await strudel[expected](track)
+    }
+    await each('expectAudible')
+    await strudel.mixer(() => liveInput.setGate(0))
+    await each('expectSilent')
+    await strudel.mixer(() => liveInput.setBoost(20)) // it is about the input itself
+    await each('expectSilent')
+    await strudel.mixer(() => liveInput.setGate(-40))
+    await each('expectAudible')
+    await strudel.mixer(() => (liveInput.setGate(0), liveInput.setBoost(0)))
+    await strudel.reload()
+    await expect.poll(() => running(strudel)).toBe(true)
+    await strudel.evaluate(LIVE)
+    await strudel.page.waitForTimeout(500) // time for the notes to start
     await strudel.expectSilent('a')
-    await strudel.mixer((m) => m.set('g', -40))
+    await strudel.mixer(() => liveInput.setGate(-100))
     await strudel.expectAudible('a')
-    await strudel.mixer(() => liveInput.setBoost(-40))
-    await strudel.expectSilent('a')
-    await strudel.mixer((m) => m.set('g', -100)) // no gate
-    await expect.poll(async () => strudel.peak(await strudel.orbitOf('a'), 200)).toBeGreaterThan(0.001)
   })
 
   test('sings a chord, and another one after it', async ({ strudel }) => {

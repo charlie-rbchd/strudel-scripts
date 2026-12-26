@@ -29,7 +29,6 @@ export interface Settings {
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   breath: number // how loud sounds without a pitch are, from 0 to 1
-  gate: number // dB, the level below which there is silence. At -100 there is no gate.
   harmony: number // steps of the scale on top of the note, up or down
   transpose: number // semitones on top of the correction
   drift: number // from 0 to 1, how far this singer drifts from the others, in time and in pitch
@@ -80,8 +79,6 @@ export function createListener(rate: number) {
   let wobble = 0 // semitones from the middle of the vibrato
   let sure = 0 // whether there is a vibrato, moving between 0 and 1
 
-  const energy = { now: 0, before: 0, at: -1 } // of the latest 10 ms or so, and of those before it
-
   function hear(input: Float32Array) {
     for (let i = 0; i < input.length; i++) {
       recent[time & MASK] = input[i]
@@ -113,19 +110,6 @@ export function createListener(rate: number) {
     now.pitch = pitch
     now.period = period
     now.pulse = mark
-  }
-
-  // how loud the latest 10 ms or so are, and those before them
-  function loudness() {
-    if (energy.at === time) return energy
-    const length = Math.round(Math.ceil((0.01 * rate) / period) * period) // whole periods, or it would vary
-    energy.at = time
-    energy.now = energy.before = 0
-    for (let i = 1; i <= length; i++) {
-      energy.now += recent[(time - i) & MASK] ** 2 / length
-      energy.before += recent[(time - i - length) & MASK] ** 2 / length
-    }
-    return energy
   }
 
   // How much the latest part of a signal resembles what came `lag` samples before it, from -1 to 1
@@ -266,20 +250,15 @@ export function createListener(rate: number) {
     return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)))
   }
 
-  return { hear, ago, loudness, read, time: () => time, lastSung: () => lastSung }
+  return { hear, ago, read, time: () => time, lastSung: () => lastSung }
 }
 
 export type Listener = ReturnType<typeof createListener>
 
 // `seed` tells singers apart that drift, and those that are `behind`, from 0 to 1, are late by that much.
-export function createSinger(
-  rate: number,
-  { ago, time, lastSung, loudness, read }: Listener,
-  { seed = 0, behind = 0 } = {},
-) {
+export function createSinger(rate: number, { ago, time, lastSung, read }: Listener, { seed = 0, behind = 0 } = {}) {
   const HOP = 128
-  const HOLD = 0.08 // seconds before a breath or the gate comes in
-  const LASTS = 0.025 // seconds for which a sound has to last to open the gate
+  const HOLD = 0.08 // seconds before a breath comes in
   const LATEST = 0.035 // seconds by which a singer that drifts is late
   const DRIFT = 0.15 // semitones by which one is out of tune, at most
   const SOFTER = 0.5 // dB for each semitone up
@@ -297,8 +276,6 @@ export function createSinger(
   let transposed = 0 // the same for the transposition
   let drift = 0 // the same for the drift
   let ratio = 1 // how fast grains are played, which moves the formants
-  let loud = 0 // looks in a row with a sound that opens the gate
-  let lastLoud = -Infinity // when it last was open
   let level = 1 // of the output
   let softness = 1 // how much of the rest is left, less for a voice that is moved up
   let low = 0 // the part of the output below SOFT
@@ -322,9 +299,7 @@ export function createSinger(
     const now = time() - waits * HOP // the end of what is played
     const start = now - output.length
     // open quickly, and close slowly once the end of a word is over
-    const isSung = now - lastSung() < HOLD * rate
-    const isOpen = settings.gate <= -100 || now - lastLoud < HOLD * rate
-    const wanted = isOpen ? (isSung ? 1 : settings.breath) : 0
+    const wanted = now - lastSung() < HOLD * rate ? 1 : settings.breath
     const speed = wanted > level ? opening : closing
     for (let i = 0; i < output.length; i++) {
       level += (wanted - level) * speed
@@ -342,16 +317,6 @@ export function createSinger(
   }
 
   // --- where the pitch goes
-
-  // The gate opens for a sound that is loud enough and lasts. The knock of a key, when typing, can be as loud as a
-  // voice, but loses half of its energy or more in about 10 ms. Once open, it stays so down to 6 dB below its level.
-  function listen(gate: number) {
-    const { now, before } = loudness()
-    const least = 10 ** (gate / 10)
-    const isOpen = time() - lastLoud < HOLD * rate
-    loud = now > least && now > before / 2 ? loud + 1 : 0
-    if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time()
-  }
 
   // the closest note that it may go to
   function noteFor(pitch: number, { scale, target }: Settings) {
@@ -385,7 +350,6 @@ export function createSinger(
     const t = 2 * Math.PI * (time() / rate + seed * 5.3)
     drift = settings.drift * DRIFT * (0.6 * Math.sin(0.83 * t) + 0.4 * Math.sin(2.17 * t))
     softness = 10 ** ((-SOFTER * Math.max(0, interval + transposed)) / 20)
-    if (settings.gate > -100) listen(settings.gate)
     voice = ago(waits)
     // It takes 10 to 20 ms to find the pitch of a note. One that is late can go by it from its start.
     for (let i = waits - 1; !voice.pitch && i >= 0; i--) voice = ago(i)

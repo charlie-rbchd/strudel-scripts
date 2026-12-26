@@ -3,6 +3,7 @@ import type { Controls } from '../shared/controls'
 import type { LiveControl } from '../shared/extensions'
 import type { Input } from '.'
 import { createListener, createSinger } from './corrector'
+import { createGate } from './gate'
 
 // Pitch and formants of the live input: s("liveinput").tunescale("C:minor").formant(-3)
 //
@@ -17,7 +18,6 @@ const CONTROLS = [
   'tuneflex',
   'tunevibrato',
   'tunebreath',
-  'tunegate',
   'tuneharmony',
   'tunetranspose',
   'tunedrift',
@@ -31,7 +31,6 @@ const NAMES = {
   flex: 0,
   vibrato: -1,
   breath: 1,
-  gate: -100,
   harmony: 0,
   scale: ANY_NOTE,
   target: -1,
@@ -40,9 +39,12 @@ const NAMES = {
   formant: 0,
 } // the parameters, with their defaults
 
+export const NO_GATE = -100 // dB
+
 const CODE = `
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
+const createGate = ${createGate.toString()}
 const listener = createListener(sampleRate)
 let heard = -1
 registerProcessor(NAME, class extends AudioWorkletProcessor {
@@ -79,6 +81,18 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     if (note === this.note) return
     this.note = note
     this.port.postMessage(note)
+  }
+})
+registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
+  static parameterDescriptors = [{ name: 'level', defaultValue: ${NO_GATE}, automationRate: 'k-rate' }]
+  constructor() {
+    super()
+    this.pass = createGate(sampleRate)
+    this.port.onmessage = () => (this.stopped = true)
+  }
+  process([input], [output], { level }) {
+    if (input[0]) this.pass(input, output, level[0])
+    return !this.stopped
   }
 })`
 // another name for other code, since a processor can't be replaced
@@ -138,10 +152,24 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     L.tuners = null
     if (L.ear) discard(L.ear)
     L.ear = null
+    if (L.gateNode) discard(L.gateNode)
+    L.gateNode = null
     sung = 0
   }
 
-  // get ready to put singers behind the input
+  const setGate = () => {
+    const level = L.gateNode?.parameters.get('level')
+    if (level) level.value = L.gate ?? NO_GATE
+  }
+  // in front of the boost, so that its level doesn't depend on that
+  const addGate = (source: AudioNode, gain: GainNode) => {
+    L.gateNode = new AudioWorkletNode(gain.context, NAME + '-gate')
+    setGate()
+    source.disconnect()
+    source.connect(L.gateNode).connect(gain)
+  }
+
+  // get ready to put the gate in front of the input, and singers behind it
   const attach = async () => {
     const { gain } = L
     if (!gain?.context.audioWorklet) return
@@ -154,6 +182,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
       if (L.gain !== gain) return // stopped or started again in the meantime
     }
     release()
+    if (L.source) addGate(L.source, gain)
     L.tuners = new Map()
     // one that never sings, so that the pitch is known before the first note
     L.ear = createNode(gain.context, { isEar: true }, (note) => (sung = note))
@@ -217,7 +246,6 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     tuneflex: control('flex', between(0, 1), isCorrected),
     tunevibrato: control('vibrato', between(0, 3)),
     tunebreath: control('breath', between(0, 1)),
-    tunegate: control('gate', between(-100, 0)),
     tuneharmony: control('harmony', (v) => v),
     tunetranspose: control('transpose', between(-12, 12)),
     tunedrift: control('drift', between(0, 1)),
@@ -241,6 +269,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   return {
     attach,
     release,
+    setGate,
     live,
     pitch,
     // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
@@ -259,7 +288,6 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         humanize: share(v.tunehumanize),
         flex: share(v.tuneflex),
         vibrato: v.tunevibrato === undefined ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
-        gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
         harmony: Number(v.tuneharmony ?? NAMES.harmony),
         breath: share(v.tunebreath ?? NAMES.breath),
         scale: notesOf(v.tunescale),

@@ -272,6 +272,26 @@ describe('the boost', () => {
   })
 })
 
+describe('the gate', () => {
+  it('is off until you set it, within limits, and is remembered', async () => {
+    expect(liveInput.status().gate).toBe(-100)
+    liveInput.setGate(-45)
+    await reload()
+    expect(liveInput.status().gate).toBe(-45)
+    liveInput.setGate(-400)
+    expect(liveInput.status().gate).toBe(-100)
+    liveInput.setGate(10)
+    expect(liveInput.status().gate).toBe(0)
+  })
+
+  it('ignores what is not a number', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    liveInput.setGate('quiet' as unknown as number)
+    expect(liveInput.status().gate).toBe(-100)
+    expect(console.warn).toHaveBeenCalledOnce()
+  })
+})
+
 describe('notes', () => {
   it('are silent while the microphone is off', () => {
     expect(playNote(0)).toBeUndefined()

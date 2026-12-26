@@ -58,16 +58,17 @@
   };
   function loadPrefs() {
     const old = read("mixer-prefs");
-    const { on = old.mic, boost = old.micBoost, device } = read(KEY);
+    const { on = old.mic, boost = old.micBoost, gate, device } = read(KEY);
     return {
       on: on === true,
       boost: typeof boost === "number" ? boost : 0,
+      gate: typeof gate === "number" ? gate : void 0,
       device: typeof device === "string" ? device : void 0
     };
   }
-  function savePrefs({ on, boost, device }) {
+  function savePrefs({ on, boost, gate, device }) {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ on, boost, device }));
+      localStorage.setItem(KEY, JSON.stringify({ on, boost, gate, device }));
     } catch (e) {
     }
   }
@@ -117,7 +118,6 @@
     let swungBefore = 0;
     let wobble = 0;
     let sure = 0;
-    const energy = { now: 0, before: 0, at: -1 };
     function hear(input) {
       for (let i = 0; i < input.length; i++) {
         recent[time & MASK] = input[i];
@@ -149,26 +149,15 @@
       now.period = period;
       now.pulse = mark;
     }
-    function loudness() {
-      if (energy.at === time) return energy;
-      const length = Math.round(Math.ceil(0.01 * rate / period) * period);
-      energy.at = time;
-      energy.now = energy.before = 0;
-      for (let i = 1; i <= length; i++) {
-        energy.now += recent[time - i & MASK] ** 2 / length;
-        energy.before += recent[time - i - length & MASK] ** 2 / length;
-      }
-      return energy;
-    }
     function alike(signal2, end, lag, length) {
-      let [product, energy2] = [0, 1e-9];
+      let [product, energy] = [0, 1e-9];
       for (let i = 1; i <= length; i++) {
         const a = signal2[end - i & MASK];
         const b = signal2[end - i - lag & MASK];
         product += a * b;
-        energy2 += a * a + b * b;
+        energy += a * a + b * b;
       }
-      return 2 * product / energy2;
+      return 2 * product / energy;
     }
     function top(a, b, c) {
       const curve = a - 2 * b + c;
@@ -178,9 +167,9 @@
       const end = Math.floor(time / step) + 1;
       const shortest = Math.floor(rate / step / HIGHEST);
       const longest = match.length - 2;
-      let energy2 = 0;
-      for (let i = 1; i <= longest; i++) energy2 += coarse[end - i & MASK] ** 2;
-      if (energy2 / longest < 1e-6) return 0;
+      let energy = 0;
+      for (let i = 1; i <= longest; i++) energy += coarse[end - i & MASK] ** 2;
+      if (energy / longest < 1e-6) return 0;
       const least = Math.round(rate / step * 6e-3);
       let highest = 0;
       let below = false;
@@ -211,15 +200,15 @@
       return best + top(before, at, after);
     }
     function follow(atOnce) {
-      let [re, im, energy2] = [0, 0, 1e-9];
+      let [re, im, energy] = [0, 0, 1e-9];
       const start = time - Math.round(period);
       for (let i = start; i < time; i++) {
         const e = recent[i & MASK] ** 2;
         re += e * Math.cos(2 * Math.PI * (i - start) / period);
         im += e * Math.sin(2 * Math.PI * (i - start) / period);
-        energy2 += e;
+        energy += e;
       }
-      const clear = Math.hypot(re, im) / energy2;
+      const clear = Math.hypot(re, im) / energy;
       if (clear < 0.05) return;
       const off = start + Math.atan2(im, re) / (2 * Math.PI) * period - mark;
       mark += (off - Math.round(off / period) * period) * (atOnce ? 1 : 0.1 * clear);
@@ -273,12 +262,11 @@
       const d = recent[i + 2 & MASK];
       return b + 0.5 * t * (c - a + t * (2 * a - 5 * b + 4 * c - d + t * (3 * (b - c) + d - a)));
     }
-    return { hear, ago, loudness, read: read2, time: () => time, lastSung: () => lastSung };
+    return { hear, ago, read: read2, time: () => time, lastSung: () => lastSung };
   }
-  function createSinger(rate, { ago, time, lastSung, loudness, read: read2 }, { seed = 0, behind = 0 } = {}) {
+  function createSinger(rate, { ago, time, lastSung, read: read2 }, { seed = 0, behind = 0 } = {}) {
     const HOP = 128;
     const HOLD = 0.08;
-    const LASTS = 0.025;
     const LATEST = 0.035;
     const DRIFT = 0.15;
     const SOFTER = 0.5;
@@ -295,8 +283,6 @@
     let transposed = 0;
     let drift = 0;
     let ratio = 1;
-    let loud = 0;
-    let lastLoud = -Infinity;
     let level = 1;
     let softness = 1;
     let low = 0;
@@ -316,9 +302,7 @@
       adjust(settings);
       const now = time() - waits * HOP;
       const start = now - output.length;
-      const isSung = now - lastSung() < HOLD * rate;
-      const isOpen = settings.gate <= -100 || now - lastLoud < HOLD * rate;
-      const wanted = isOpen ? isSung ? 1 : settings.breath : 0;
+      const wanted = now - lastSung() < HOLD * rate ? 1 : settings.breath;
       const speed = wanted > level ? opening : closing;
       for (let i = 0; i < output.length; i++) {
         level += (wanted - level) * speed;
@@ -331,13 +315,6 @@
       waits += longer;
       next -= longer * HOP;
       for (const grain of grains) grain.at -= longer * HOP;
-    }
-    function listen(gate) {
-      const { now, before } = loudness();
-      const least = 10 ** (gate / 10);
-      const isOpen = time() - lastLoud < HOLD * rate;
-      loud = now > least && now > before / 2 ? loud + 1 : 0;
-      if (isOpen ? now > least / 4 : loud * HOP >= LASTS * rate) lastLoud = time();
     }
     function noteFor(pitch, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch - target) / 12);
@@ -365,7 +342,6 @@
       const t = 2 * Math.PI * (time() / rate + seed * 5.3);
       drift = settings.drift * DRIFT * (0.6 * Math.sin(0.83 * t) + 0.4 * Math.sin(2.17 * t));
       softness = 10 ** (-SOFTER * Math.max(0, interval + transposed) / 20);
-      if (settings.gate > -100) listen(settings.gate);
       voice = ago(waits);
       for (let i = waits - 1; !voice.pitch && i >= 0; i--) voice = ago(i);
       const { pitch, found, vibrato } = voice;
@@ -433,6 +409,28 @@
     return { sing, goal: () => goal };
   }
 
+  // src/live-input/gate.ts
+  function createGate(rate) {
+    const HOLD = 0.08 * rate;
+    const [opening, closing, smooth] = [4e-3, 0.025, 0.01].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let energy = 0;
+    let left = 0;
+    let gain = 1;
+    return function pass(input, output, level) {
+      const least = level > -100 ? 10 ** (level / 10) : 0;
+      for (let i = 0; i < input[0].length; i++) {
+        let loudest = 0;
+        for (const channel of input) loudest = Math.max(loudest, channel[i] ** 2);
+        energy += (loudest - energy) * smooth;
+        if (energy >= (left > 0 ? least / 4 : least)) left = HOLD;
+        else if (left > 0) left--;
+        const wanted = left > 0 ? 1 : 0;
+        gain += (wanted - gain) * (wanted > gain ? opening : closing);
+        for (let c = 0; c < output.length; c++) output[c][i] = (input[c] ?? input[0])[i] * gain;
+      }
+    };
+  }
+
   // src/live-input/tuner.ts
   var CONTROLS = [
     "tuneamount",
@@ -442,7 +440,6 @@
     "tuneflex",
     "tunevibrato",
     "tunebreath",
-    "tunegate",
     "tuneharmony",
     "tunetranspose",
     "tunedrift",
@@ -456,7 +453,6 @@
     flex: 0,
     vibrato: -1,
     breath: 1,
-    gate: -100,
     harmony: 0,
     scale: ANY_NOTE,
     target: -1,
@@ -464,9 +460,11 @@
     drift: 0,
     formant: 0
   };
+  var NO_GATE = -100;
   var CODE = `
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
+const createGate = ${createGate.toString()}
 const listener = createListener(sampleRate)
 let heard = -1
 registerProcessor(NAME, class extends AudioWorkletProcessor {
@@ -503,6 +501,18 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     if (note === this.note) return
     this.note = note
     this.port.postMessage(note)
+  }
+})
+registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
+  static parameterDescriptors = [{ name: 'level', defaultValue: ${NO_GATE}, automationRate: 'k-rate' }]
+  constructor() {
+    super()
+    this.pass = createGate(sampleRate)
+    this.port.onmessage = () => (this.stopped = true)
+  }
+  process([input], [output], { level }) {
+    if (input[0]) this.pass(input, output, level[0])
+    return !this.stopped
   }
 })`;
   var NAME = "live-tuner-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
@@ -549,7 +559,19 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       L.tuners = null;
       if (L.ear) discard(L.ear);
       L.ear = null;
+      if (L.gateNode) discard(L.gateNode);
+      L.gateNode = null;
       sung = 0;
+    };
+    const setGate = () => {
+      const level = L.gateNode?.parameters.get("level");
+      if (level) level.value = L.gate ?? NO_GATE;
+    };
+    const addGate = (source, gain) => {
+      L.gateNode = new AudioWorkletNode(gain.context, NAME + "-gate");
+      setGate();
+      source.disconnect();
+      source.connect(L.gateNode).connect(gain);
     };
     const attach = async () => {
       const { gain } = L;
@@ -563,6 +585,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         if (L.gain !== gain) return;
       }
       release();
+      if (L.source) addGate(L.source, gain);
       L.tuners = /* @__PURE__ */ new Map();
       L.ear = createNode(gain.context, { isEar: true }, (note) => sung = note);
       gain.connect(L.ear);
@@ -612,7 +635,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       tuneflex: control("flex", between(0, 1), isCorrected),
       tunevibrato: control("vibrato", between(0, 3)),
       tunebreath: control("breath", between(0, 1)),
-      tunegate: control("gate", between(-100, 0)),
       tuneharmony: control("harmony", (v) => v),
       tunetranspose: control("transpose", between(-12, 12)),
       tunedrift: control("drift", between(0, 1)),
@@ -632,6 +654,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return {
       attach,
       release,
+      setGate,
       live,
       pitch,
       // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
@@ -650,7 +673,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           humanize: share(v.tunehumanize),
           flex: share(v.tuneflex),
           vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
-          gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
           harmony: Number(v.tuneharmony ?? NAMES.harmony),
           breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
@@ -801,6 +823,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       savePrefs(L);
       L.gain?.gain.setTargetAtTime(boost(), L.gain.context.currentTime, 0.02);
     };
+    const setGate = (dB) => {
+      if (!Number.isFinite(dB)) return console.warn("live input: the gate has to be a number, in dB");
+      L.gate = Math.min(0, Math.max(NO_GATE, dB));
+      savePrefs(L);
+      tuner.setGate();
+    };
     const turnOn = (deviceId) => start(deviceId).then(() => remember(true));
     const turnOff = () => {
       release();
@@ -814,7 +842,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       stop: turnOff,
       toggle: () => running() ? turnOff() : turnOn().catch((err) => console.warn("live input:", err)),
       setBoost,
-      status: () => ({ running: running(), starting: !!starting, boost: L.boost, latency: latency() }),
+      setGate,
+      status: () => ({
+        running: running(),
+        starting: !!starting,
+        boost: L.boost,
+        gate: L.gate ?? NO_GATE,
+        latency: latency()
+      }),
       devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label }))
     };
     globalThis.liveInput = api;

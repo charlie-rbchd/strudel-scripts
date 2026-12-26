@@ -3,7 +3,7 @@ import { isControls } from '../shared/controls'
 import { extend } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { loadPrefs, savePrefs } from './prefs'
-import { createTuner, type Tuner } from './tuner'
+import { createTuner, NO_GATE, type Tuner } from './tuner'
 
 // The console API, globalThis.liveInput
 export interface LiveInput {
@@ -11,7 +11,8 @@ export interface LiveInput {
   stop(): void
   toggle(): void
   setBoost(dB: number): void
-  status(): { running: boolean; starting: boolean; boost: number; latency?: number }
+  setGate(dB: number): void
+  status(): { running: boolean; starting: boolean; boost: number; gate: number; latency?: number }
   devices(): Promise<{ id: string; label: string }[]>
 }
 
@@ -23,8 +24,10 @@ export interface Input {
   // behind the gain, for the notes that want their pitch corrected
   tuners?: Map<string, Tuner> | null
   ear?: AudioWorkletNode | null // tells which note is sung
+  gateNode?: AudioWorkletNode | null // in front of the gain
   on: boolean // it was left on
   boost: number // dB
+  gate?: number // dB, the level below which it is silent
   device?: string // the name of the one that was chosen, if any
 }
 
@@ -191,6 +194,12 @@ export function installLiveInput(rt: FeatureContext) {
     savePrefs(L)
     L.gain?.gain.setTargetAtTime(boost(), L.gain.context.currentTime, 0.02)
   }
+  const setGate = (dB: number) => {
+    if (!Number.isFinite(dB)) return console.warn('live input: the gate has to be a number, in dB')
+    L.gate = Math.min(0, Math.max(NO_GATE, dB))
+    savePrefs(L)
+    tuner.setGate()
+  }
   const turnOn = (deviceId?: string) => start(deviceId).then(() => remember(true))
   const turnOff = () => {
     release()
@@ -207,7 +216,14 @@ export function installLiveInput(rt: FeatureContext) {
     stop: turnOff,
     toggle: () => (running() ? turnOff() : turnOn().catch((err) => console.warn('live input:', err))),
     setBoost,
-    status: () => ({ running: running(), starting: !!starting, boost: L.boost, latency: latency() }),
+    setGate,
+    status: () => ({
+      running: running(),
+      starting: !!starting,
+      boost: L.boost,
+      gate: L.gate ?? NO_GATE,
+      latency: latency(),
+    }),
     devices: async () =>
       (await navigator.mediaDevices.enumerateDevices())
         .filter((d) => d.kind === 'audioinput')
