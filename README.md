@@ -9,9 +9,9 @@ Features for [Strudel](https://strudel.cc) that you can pick from to build your 
 In Strudel, open the settings, go to the prebake tab, and paste the lines of the features you want. Click **save**, and reload the page.
 
 ```js
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.0.0/dist/mixer.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.0.0/dist/vim-clipboard.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.0.0/dist/theme.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/vim-clipboard.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@1.1.0/dist/theme.js')
 ```
 
 Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
@@ -32,7 +32,7 @@ bass: note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'
 hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 ```
 
-Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. It also adds `s('liveinput')`, which plays your microphone or line input as a sound.
+Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. It also adds `s('liveinput')`, which plays your microphone or line input as a sound. It can [correct your pitch](MANUAL.md#pitch-and-formants), from subtle to robotic, sing harmonies and chords, and turn your voice into another one.
 
 File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
 
