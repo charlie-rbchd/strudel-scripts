@@ -32,7 +32,7 @@ export interface Settings {
   gate: number // dB, the level below which there is silence. At -100 there is no gate.
   harmony: number // steps of the scale on top of the note, up or down
   transpose: number // semitones on top of the correction
-  loose: number // from 0 to 1, how far this singer strays from the others, in time and in pitch
+  drift: number // from 0 to 1, how far this singer drifts from the others, in time and in pitch
   formant: number // semitones by which the formants move. Up sounds smaller, down larger.
 }
 
@@ -271,7 +271,7 @@ export function createListener(rate: number) {
 
 export type Listener = ReturnType<typeof createListener>
 
-// `seed` tells singers apart that are loose, and those that are `behind`, from 0 to 1, are late by that much.
+// `seed` tells singers apart that drift, and those that are `behind`, from 0 to 1, are late by that much.
 export function createSinger(
   rate: number,
   { ago, time, lastSung, loudness, read }: Listener,
@@ -280,8 +280,8 @@ export function createSinger(
   const HOP = 128
   const HOLD = 0.08 // seconds before a breath or the gate comes in
   const LASTS = 0.025 // seconds for which a sound has to last to open the gate
-  const LATEST = 0.035 // seconds by which a loose singer is late
-  const STRAY = 0.15 // semitones by which one is out of tune, at most
+  const LATEST = 0.035 // seconds by which a singer that drifts is late
+  const DRIFT = 0.15 // semitones by which one is out of tune, at most
   const SOFTER = 0.5 // dB for each semitone up
   const SOFT = 1 - Math.exp((-2 * Math.PI * 600) / rate) // for 600 Hz
   const [opening, closing] = [0.004, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
@@ -295,7 +295,7 @@ export function createSinger(
   let bent = 0 // the same for what is added to the vibrato, or taken from it
   let interval = 0 // the same for the harmony
   let transposed = 0 // the same for the transposition
-  let stray = 0 // the same for being loose
+  let drift = 0 // the same for the drift
   let ratio = 1 // how fast grains are played, which moves the formants
   let loud = 0 // looks in a row with a sound that opens the gate
   let lastLoud = -Infinity // when it last was open
@@ -317,7 +317,7 @@ export function createSinger(
 
   // the block that the listener just heard
   function sing(output: Float32Array, settings: Settings) {
-    setWait(Math.round((LATEST * behind * settings.loose * rate) / HOP))
+    setWait(Math.round((LATEST * behind * settings.drift * rate) / HOP))
     adjust(settings)
     const now = time() - waits * HOP // the end of what is played
     const start = now - output.length
@@ -383,7 +383,7 @@ export function createSinger(
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
     // Slowly up and down, never the same way twice, as singers do. Two waves that don't fit each other look random.
     const t = 2 * Math.PI * (time() / rate + seed * 5.3)
-    stray = settings.loose * STRAY * (0.6 * Math.sin(0.83 * t) + 0.4 * Math.sin(2.17 * t))
+    drift = settings.drift * DRIFT * (0.6 * Math.sin(0.83 * t) + 0.4 * Math.sin(2.17 * t))
     softness = 10 ** ((-SOFTER * Math.max(0, interval + transposed)) / 20)
     if (settings.gate > -100) listen(settings.gate)
     voice = ago(waits)
@@ -432,7 +432,7 @@ export function createSinger(
       // too late when the grains just became longer, and starting halfway would click
       if (now - (next - half) > half * 0.05 + 1) next = now + half
       const at = next - half
-      const apart = period / 2 ** ((shift + bent + interval + transposed + stray) / 12)
+      const apart = period / 2 ** ((shift + bent + interval + transposed + drift) / 12)
       // The latest pulse that is a whole number of periods after the last one, and of which the grain is there in
       // time, with room to read between samples. Faster ones would overtake the input if they didn't start earlier.
       const latest = at - 3 - 2 * Math.max(0, period - half) + period

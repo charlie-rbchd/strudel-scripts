@@ -20,7 +20,7 @@ const CONTROLS = [
   'tunegate',
   'tuneharmony',
   'tunetranspose',
-  'tuneloose',
+  'tunedrift',
   'formant',
 ] // `transpose` is Strudel's own
 const ANY_NOTE = 0b111111111111
@@ -36,7 +36,7 @@ const NAMES = {
   scale: ANY_NOTE,
   target: -1,
   transpose: 0,
-  loose: 0,
+  drift: 0,
   formant: 0,
 } // the parameters, with their defaults
 
@@ -161,10 +161,10 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   // The first note of a chord is on time, since it often is the voice itself, and the others are late by some part
   const tunerFor = (orbit: unknown, n: number, { context }: GainNode) => {
     const key = `${orbit}:${n}`
-    const loose = { seed: Number(orbit ?? 0) + n * 0.618, behind: n && 0.3 + 0.7 * ((n * 0.618) % 1) }
+    const one = { seed: Number(orbit ?? 0) + n * 0.618, behind: n && 0.3 + 0.7 * ((n * 0.618) % 1) }
     const tuners = L.tuners!
     if (!tuners.has(key)) {
-      const tuner: Tuner = { node: createNode(context, loose, (note) => (tuner.goal = note)), until: 0, goal: 0 }
+      const tuner: Tuner = { node: createNode(context, one, (note) => (tuner.goal = note)), until: 0, goal: 0 }
       L.gain!.connect(tuner.node)
       tuners.set(key, tuner)
     }
@@ -218,7 +218,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     tunegate: control('gate', between(-100, 0)),
     tuneharmony: control('harmony', (v) => v),
     tunetranspose: control('transpose', between(-12, 12)),
-    tuneloose: control('loose', between(0, 1)),
+    tunedrift: control('drift', between(0, 1)),
     formant: control('formant', between(-12, 12)),
   }
 
@@ -261,7 +261,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         scale: notesOf(v.tunescale),
         target: targetOf(v),
         transpose: octave(v.tunetranspose),
-        loose: share(v.tuneloose),
+        drift: share(v.tunedrift),
         formant: octave(v.formant),
       }
       Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name)!.setValueAtTime(value, time))

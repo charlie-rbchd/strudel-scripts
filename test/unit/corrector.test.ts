@@ -34,7 +34,7 @@ const correct = (
     scale: 0b111111111111,
     target: -1,
     transpose: 0,
-    loose: 0,
+    drift: 0,
     formant: 0,
     ...settings,
   }
@@ -259,7 +259,7 @@ describe('the corrector', () => {
       scale: 4095,
       target: -1,
       transpose: 0,
-      loose: 0,
+      drift: 0,
       formant: 0,
     }
     const corrector = createCorrector(RATE)
@@ -379,7 +379,7 @@ describe('the corrector', () => {
       scale: 4095,
       target: -1,
       formant: 0,
-      loose: 0,
+      drift: 0,
       transpose,
     }))
     const listener = createListener(RATE)
@@ -395,7 +395,7 @@ describe('the corrector', () => {
   describe('when it is late', () => {
     const start = 0.3 * RATE
     const late = (seconds: number, input: Float32Array, settings: Partial<Settings>) =>
-      correct(input, { ...settings, loose: 1 }, undefined, { behind: seconds / 0.035 })
+      correct(input, { ...settings, drift: 1 }, undefined, { behind: seconds / 0.035 })
     const onset = (x: Float32Array) => x.findIndex((v) => Math.abs(v) > 0.01)
 
     it.each([40, 52, 69])('transposes a note from its first moment (%d)', (note) => {
@@ -454,34 +454,34 @@ describe('the corrector', () => {
     })
   })
 
-  describe('when it is loose', () => {
+  describe('when it drifts', () => {
     const sung = voice(3, () => 50)
     const singers = [
       { seed: 1, behind: 0 },
       { seed: 2, behind: 0.5 },
       { seed: 3, behind: 1 },
     ]
-    const drift = (loose: number, one: (typeof singers)[number]) => {
-      const x = correct(sung, { loose }, undefined, one)
+    const off = (drift: number, one: (typeof singers)[number]) => {
+      const x = correct(sung, { drift }, undefined, one)
       return [0.4, 0.8, 1.2, 1.6, 2, 2.4].map((t) => (pitchOf(x, t, t + 0.4, 50) - 50) * 100)
     }
 
-    it('strays a little from the pitch, each in its own way', () => {
-      const all = singers.map((one) => drift(1, one))
+    it('drifts a little from the pitch, each in its own way', () => {
+      const all = singers.map((one) => off(1, one))
       all.forEach((cents) => {
         expect(Math.max(...cents.map(Math.abs))).toBeLessThan(16)
         expect(Math.max(...cents) - Math.min(...cents)).toBeGreaterThan(4)
       })
       const apart = all[0].map((cents, i) => Math.abs(cents - all[1][i]))
       expect(Math.max(...apart)).toBeGreaterThan(5)
-      drift(0, singers[1]).forEach((cents) => expect(Math.abs(cents)).toBeLessThan(1))
+      off(0, singers[1]).forEach((cents) => expect(Math.abs(cents)).toBeLessThan(1))
     })
 
     it('starts later, by up to 35 ms', () => {
       const late = voice(0.6, () => 50)
       late.fill(0, 0, 0.2 * RATE)
       const onsets = singers.map((one) =>
-        correct(late, { loose: 1 }, undefined, one).findIndex((v) => Math.abs(v) > 0.01),
+        correct(late, { drift: 1 }, undefined, one).findIndex((v) => Math.abs(v) > 0.01),
       )
       const after = onsets.map((onset) => (onset - onsets[0]) / RATE)
       expect(after[1]).toBeCloseTo(0.0175, 2)
@@ -496,8 +496,8 @@ describe('the corrector', () => {
       const rest = { harmony: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
       for (let i = 0; i + BLOCK <= output.length; i += BLOCK) {
         listener.hear(sung.subarray(i, i + BLOCK))
-        const loose = 0.5 - 0.5 * Math.cos((2 * Math.PI * 3 * i) / RATE)
-        singer.sing(output.subarray(i, i + BLOCK), { ...all, ...rest, loose })
+        const drift = 0.5 - 0.5 * Math.cos((2 * Math.PI * 3 * i) / RATE)
+        singer.sing(output.subarray(i, i + BLOCK), { ...all, ...rest, drift })
       }
       const steepest = (x: Float32Array) => x.reduce((most, v, i) => Math.max(most, Math.abs(v - (x[i - 1] ?? 0))), 0)
       expect(steepest(output)).toBeLessThan(steepest(correct(sung, { amount: 0 })) * 1.5)

@@ -235,7 +235,7 @@ test.describe('with permission for the microphone', () => {
   test('passes the other knobs on while a note rings', async ({ strudel }) => {
     await strudel.evaluate(
       LIVE +
-        ".slow(16).tunescale('C:major').tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3)).tunebreath(knob('b', 1, 0, 1)).tuneloose(knob('l', 0, 0, 1))",
+        ".slow(16).tunescale('C:major').tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3)).tunebreath(knob('b', 1, 0, 1)).tunedrift(knob('l', 0, 0, 1))",
     )
     await strudel.expectAudible('a')
     const value = async (name: string) => (await tuners(strudel, 'a', name))[0]
@@ -249,7 +249,7 @@ test.describe('with permission for the microphone', () => {
     await strudel.mixer((m) => m.set('b', 0.2))
     await expect.poll(() => value('breath')).toBeCloseTo(0.2, 2)
     await strudel.mixer((m) => m.set('l', 0.5))
-    await expect.poll(() => value('loose')).toBeCloseTo(0.5, 2)
+    await expect.poll(() => value('drift')).toBeCloseTo(0.5, 2)
     await strudel.expectAudible('a') // it has a pitch
   })
 
