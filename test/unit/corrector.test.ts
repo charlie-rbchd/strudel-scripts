@@ -198,6 +198,35 @@ describe('the corrector', () => {
     }
   })
 
+  it('leaves nothing of the old pitch an octave up, in a voice that changes', () => {
+    // swelling 10 times a second, so no pulse is like the one before it
+    const sung = voice(0.9, () => 50).map((v, i) => v * (1 + 0.5 * Math.sin((2 * Math.PI * 10 * i) / RATE)))
+    const moved = correct(sung, { amount: 0, transpose: 12 })
+    // by how much each period differs from what lies between its neighbors, in dB
+    const period = Math.round(RATE / (440 * 2 ** ((62 - 69) / 12)))
+    let [apart, all] = [0, 0]
+    for (let i = 0.3 * RATE; i < 0.8 * RATE; i++) {
+      apart += (moved[i] - (moved[i - period] + moved[i + period]) / 2) ** 2
+      all += moved[i] ** 2
+    }
+    expect(10 * Math.log10(apart / all)).toBeLessThan(-30)
+  })
+
+  it.each([{ transpose: 12 }, { harmony: 12 }])('gets softer higher up, with %o', (settings) => {
+    const sung = voice(0.9, () => 50)
+    const bright = (x: Float32Array, note: number) => {
+      const levels = envelope(x, note)
+      const mean = (from: number, to: number) => {
+        const some = levels.filter(([height]) => height >= from && height < to)
+        return some.reduce((sum, [, dB]) => sum + dB, 0) / some.length
+      }
+      return mean(95, 105) - mean(55, 70) // 2 to 3.5 kHz, against up to 470 Hz
+    }
+    const change = bright(correct(sung, settings), 62) - bright(correct(sung, { harmony: 0 }), 62)
+    expect(change).toBeLessThan(-3)
+    expect(change).toBeGreaterThan(-9)
+  })
+
   it('moves both at the same time, without a jump when they change', () => {
     const sung = voice(1.2, () => 45)
     const all = {

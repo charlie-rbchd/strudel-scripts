@@ -6,6 +6,8 @@
 // opposite: it moves the vowels (the formants), as a smaller or larger throat would, and keeps the pitch.
 //
 // Each grain has one pulse of the voice in its middle. With parts of two, they would cancel some of the harmonics.
+// Going up, there are more grains than pulses. Playing some pulses twice would turn every change of the voice
+// into stairs, which are heard as the old pitch, so each grain is a blend of the two pulses around it.
 //
 // A grain is played while it is still coming in, so the output is behind by less than one period: 5 ms on average
 // for a low voice. Played faster, a grain has to wait for its end: up to one more period, an octave up.
@@ -37,6 +39,8 @@ export function createCorrector(rate: number) {
   const LASTS = 0.025 // seconds for which a sound has to last to open the gate
   const SUNG = 0.015 // seconds for which a pitch has to last to count as singing: breaths have one for a moment
   const HIGHEST = 1100
+  const SOFTER = 0.5 // dB for each semitone up
+  const SOFT = 1 - Math.exp((-2 * Math.PI * 600) / rate) // for 600 Hz
 
   let pitch = 0 // the MIDI note of the voice, or 0 when it has none
   let goal = 0 // the note it is pulled to, or 0
@@ -72,10 +76,21 @@ export function createCorrector(rate: number) {
   let loud = 0 // looks in a row with a sound that opens the gate
   let lastLoud = -Infinity // when it last was open
   let level = 1 // of the output
+  let softness = 1 // how much of the rest is left, less for a voice that is moved up
+  let low = 0 // the part of the output below SOFT
 
   let mark = 0 // where the pulse of the last grain is in the input
   let next = 0 // when the pulse of the next one is due
-  const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }))
+  const grains = Array.from({ length: 16 }, () => ({
+    from: 0,
+    at: 0,
+    half: 1,
+    ratio: 1,
+    gain: 0,
+    back: 0,
+    blend: 0,
+    on: false,
+  }))
 
   const [opening, closing] = [0.004, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
 
@@ -271,6 +286,7 @@ export function createCorrector(rate: number) {
   function look(settings: Settings) {
     const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
+    softness = 10 ** ((-SOFTER * Math.max(0, interval + transposed)) / 20)
     if (settings.gate > -100) listen(settings.gate)
     const found = findPeriod()
     if (!found) {
@@ -344,6 +360,9 @@ export function createCorrector(rate: number) {
         grain.at = at
         grain.half = half
         grain.ratio = ratio
+        // how much of the pulse before it, coming in over the first 7 semitones up
+        grain.blend = Math.min(1, Math.max(0, 2 * (period / apart - 1))) * (1 - (latest - mark) / period)
+        grain.back = period
         grain.gain = Math.sqrt(apart / half) // more grains at a time would be louder
       }
       next += apart
@@ -356,9 +375,14 @@ export function createCorrector(rate: number) {
         grain.on = false
         continue
       }
-      sum += grain.gain * 0.5 * (1 - Math.cos((Math.PI * t) / grain.half)) * read(grain.from + t * grain.ratio)
+      const from = grain.from + t * grain.ratio
+      let x = read(from)
+      if (grain.blend) x += (read(from - grain.back) - x) * grain.blend
+      sum += grain.gain * 0.5 * (1 - Math.cos((Math.PI * t) / grain.half)) * x
     }
-    return sum
+    // a higher voice is also softer: more of its lowest harmonic, and less of the others
+    low += (sum - low) * SOFT
+    return low + (sum - low) * softness
   }
 
   return { process, pitch: () => pitch, goal: () => goal }

@@ -1866,6 +1866,8 @@
     const LASTS = 0.025;
     const SUNG = 0.015;
     const HIGHEST = 1100;
+    const SOFTER = 0.5;
+    const SOFT = 1 - Math.exp(-2 * Math.PI * 600 / rate);
     let pitch = 0;
     let goal = 0;
     const recent = new Float32Array(SIZE);
@@ -1898,9 +1900,20 @@
     let loud = 0;
     let lastLoud = -Infinity;
     let level = 1;
+    let softness = 1;
+    let low = 0;
     let mark = 0;
     let next = 0;
-    const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }));
+    const grains = Array.from({ length: 16 }, () => ({
+      from: 0,
+      at: 0,
+      half: 1,
+      ratio: 1,
+      gain: 0,
+      back: 0,
+      blend: 0,
+      on: false
+    }));
     const [opening, closing] = [4e-3, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     function process(input, output, settings) {
       for (let i = 0; i < output.length; i++) {
@@ -2059,6 +2072,7 @@
     function look(settings) {
       const smooth = 1 - Math.exp(-HOP / rate / 0.01);
       ratio2 += (2 ** (settings.formant / 12) - ratio2) * smooth;
+      softness = 10 ** (-SOFTER * Math.max(0, interval + transposed) / 20);
       if (settings.gate > -100) listen(settings.gate);
       const found = findPeriod();
       if (!found) {
@@ -2116,6 +2130,8 @@
           grain.at = at;
           grain.half = half;
           grain.ratio = ratio2;
+          grain.blend = Math.min(1, Math.max(0, 2 * (period / apart - 1))) * (1 - (latest - mark) / period);
+          grain.back = period;
           grain.gain = Math.sqrt(apart / half);
         }
         next += apart;
@@ -2128,9 +2144,13 @@
           grain.on = false;
           continue;
         }
-        sum2 += grain.gain * 0.5 * (1 - Math.cos(Math.PI * t / grain.half)) * read(grain.from + t * grain.ratio);
+        const from = grain.from + t * grain.ratio;
+        let x = read(from);
+        if (grain.blend) x += (read(from - grain.back) - x) * grain.blend;
+        sum2 += grain.gain * 0.5 * (1 - Math.cos(Math.PI * t / grain.half)) * x;
       }
-      return sum2;
+      low += (sum2 - low) * SOFT;
+      return low + (sum2 - low) * softness;
     }
     return { process, pitch: () => pitch, goal: () => goal };
   }
