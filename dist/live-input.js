@@ -58,12 +58,16 @@
   };
   function loadPrefs() {
     const old = read("mixer-prefs");
-    const { on = old.mic, boost = old.micBoost } = read(KEY);
-    return { on: on === true, boost: typeof boost === "number" ? boost : 0 };
+    const { on = old.mic, boost = old.micBoost, device } = read(KEY);
+    return {
+      on: on === true,
+      boost: typeof boost === "number" ? boost : 0,
+      device: typeof device === "string" ? device : void 0
+    };
   }
-  function savePrefs({ on, boost }) {
+  function savePrefs({ on, boost, device }) {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ on, boost }));
+      localStorage.setItem(KEY, JSON.stringify({ on, boost, device }));
     } catch (e) {
     }
   }
@@ -733,6 +737,31 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       L.stream = L.source = L.gain = null;
       latest.clear();
     };
+    const open = (device) => navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        latency: 0,
+        // the shortest that the device can do
+        ...device ? { deviceId: { exact: device } } : {}
+      },
+      video: false
+    });
+    const findChosen = async () => (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audioinput" && d.label === L.device);
+    const openChosen = async () => {
+      if (!L.device) return open();
+      let chosen = await findChosen();
+      if (chosen) return open(chosen.deviceId);
+      const other = await open();
+      chosen = await findChosen();
+      if (!chosen) {
+        console.warn(`live input: "${L.device}" is not there, so this is the default device`);
+        return other;
+      }
+      other.getTracks().forEach((t) => t.stop());
+      return open(chosen.deviceId);
+    };
     const start = (deviceId) => {
       if (starting) return starting;
       if (running() && !deviceId) return Promise.resolve();
@@ -742,17 +771,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         if (!ctx) throw new Error("the superdough audio controller is not ready");
         release();
         if (ctx.state === "suspended") await ctx.resume();
-        L.stream = await navigator.mediaDevices.getUserMedia({
-          audio: {
-            echoCancellation: false,
-            noiseSuppression: false,
-            autoGainControl: false,
-            latency: 0,
-            // the shortest that the device can do
-            ...deviceId ? { deviceId: { exact: deviceId } } : {}
-          },
-          video: false
-        });
+        if (deviceId) {
+          const isDefault = deviceId === "default";
+          L.stream = await open(isDefault ? void 0 : deviceId);
+          L.device = isDefault ? void 0 : L.stream.getAudioTracks()[0].label;
+        } else L.stream = await openChosen();
         const source = ctx.createMediaStreamSource(L.stream);
         L.source = source;
         L.gain = ctx.createGain();

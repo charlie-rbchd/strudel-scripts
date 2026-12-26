@@ -114,6 +114,17 @@ test.describe('with permission for the microphone', () => {
     await expect.poll(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
   })
 
+  test('uses the device you chose, also after a reload', async ({ strudel }) => {
+    const device = () => strudel.page.evaluate(() => globalThis.__liveInput!.stream?.getAudioTracks()[0].label)
+    const devices = await strudel.mixer(() => liveInput.devices())
+    const other = devices.find((d) => d.id !== 'default')!
+    expect(await device()).not.toBe(other.label)
+    await strudel.page.evaluate((id) => liveInput.start(id), other.id)
+    expect(await device()).toBe(other.label)
+    await strudel.reload()
+    await expect.poll(device).toBe(other.label)
+  })
+
   test('is silent during a rest', async ({ strudel }) => {
     await strudel.evaluate('a: s("liveinput ~@7").slow(8)') // plays one cycle, then rests for seven
     await strudel.expectAudible('a')

@@ -5,17 +5,29 @@ import { evaluate, install, key, overlay, press, tracks, useMixer, wait } from '
 
 useMixer()
 
-let streams: { active: boolean; getTracks: () => { stop(): void }[] }[] // every stream the page got
+let streams: { active: boolean }[] // every stream the page got
+let devices: { kind: string; deviceId: string; label: string }[]
 const getUserMedia = vi.fn()
 
 beforeEach(() => {
   streams = []
-  getUserMedia.mockReset().mockImplementation(async () => {
-    const stream = { active: true, getTracks: () => [{ stop: () => (stream.active = false) }] }
+  devices = [
+    { kind: 'audioinput', deviceId: 'default', label: 'Default - Built-in' },
+    { kind: 'audioinput', deviceId: 'usb', label: 'USB' },
+  ]
+  getUserMedia.mockReset().mockImplementation(async ({ audio }) => {
+    const id = audio.deviceId?.exact ?? 'default'
+    const device = devices.find((d) => d.deviceId === id)
+    if (!device) throw new Error('no such device')
+    const tracks = [{ label: device.label, stop: () => (stream.active = false), getSettings: () => ({}) }]
+    const stream = { active: true, getTracks: () => tracks, getAudioTracks: () => tracks }
     streams.push(stream)
     return stream
   })
-  Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: { getUserMedia } })
+  Object.defineProperty(navigator, 'mediaDevices', {
+    configurable: true,
+    value: { getUserMedia, enumerateDevices: async () => devices },
+  })
 })
 afterEach(() => {
   Reflect.deleteProperty(navigator, 'mediaDevices')
@@ -82,6 +94,65 @@ describe('the microphone', () => {
     expect(streams[0].active).toBe(true)
     __liveInputCleanup!()
     expect(streams[0].active).toBe(false)
+  })
+})
+
+describe('the device', () => {
+  const asked = () => getUserMedia.mock.calls.map(([{ audio }]) => audio.deviceId?.exact)
+  beforeEach(() => setPermission('granted'))
+
+  it('is remembered, also when the page is loaded again', async () => {
+    await liveInput.start('usb')
+    liveInput.stop()
+    await liveInput.start()
+    await reload()
+    expect(asked()).toEqual(['usb', 'usb', 'usb'])
+  })
+
+  it('is forgotten when you go back to the default one', async () => {
+    await liveInput.start('usb')
+    await liveInput.start('default')
+    await reload()
+    expect(asked()).toEqual(['usb', undefined, undefined])
+  })
+
+  it('is found by its name when it has another id', async () => {
+    await liveInput.start('usb')
+    devices[1].deviceId = 'usb2'
+    await reload()
+    expect(asked()).toEqual(['usb', 'usb2'])
+  })
+
+  it('is the default one while the one you chose is not there', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    await liveInput.start('usb')
+    const [usb] = devices.splice(1)
+    await reload()
+    expect(liveInput.status().running).toBe(true)
+    expect(warn.mock.calls.flat().join()).toContain('"USB" is not there')
+    devices.push(usb)
+    await reload()
+    expect(asked()).toEqual(['usb', undefined, 'usb'])
+  })
+
+  it('is found once there is permission to see the names', async () => {
+    await liveInput.start('usb')
+    liveInput.stop()
+    const named = devices
+    devices = named.map((d) => ({ ...d, label: '' }))
+    getUserMedia.mockImplementationOnce(async (constraints) => {
+      devices = named
+      return getUserMedia.getMockImplementation()!(constraints)
+    })
+    await liveInput.start()
+    expect(asked()).toEqual(['usb', undefined, 'usb'])
+    expect(streams.map((s) => s.active)).toEqual([false, false, true])
+  })
+
+  it('is not replaced by another when you ask for one that is not there', async () => {
+    await expect(liveInput.start('gone')).rejects.toThrow('no such device')
+    await liveInput.start()
+    expect(asked()).toEqual(['gone', undefined])
   })
 })
 

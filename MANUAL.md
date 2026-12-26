@@ -325,6 +325,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 - **Start.** `liveInput.toggle()` in the console, or Alt+L with the mixer. It remembers whether you left it on or off, also after a page reload. If you left it on, it starts by itself, unless the browser would have to ask for the microphone again.
 - **API.** `liveInput.start(deviceId)`, `.stop()`, `.toggle()`, `.setBoost(dB)`, `.status()` and `.devices()` (a list of `{ id, label }`).
+- **Device.** `liveInput.start(id)` uses the device with that id from `await liveInput.devices()`, instead of the default one of the browser. It is remembered, also after a page reload, until you choose another one or go back with `liveInput.start('default')`. While it isn't connected, the default one is used, with a warning in the console.
 - **Boost.** `liveInput.setBoost(12)` makes the input 12 dB louder, and a negative number makes it quieter, from -40 to 40. 0 leaves it as it is. It is remembered, also after a page reload, and comes before the pitch correction. `.status().boost` tells what it is.
 - **With the mixer,** its controls can follow knobs while a note rings, and each track has its own orbit, so that several can sing at once.
 - **Without it,** give each track that uses the input an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit take over from each other.
@@ -425,7 +426,7 @@ What you hear is late by the sum of these. On a MacBook Air with its own microph
 | `registerSound('liveinput')` | Registers the sound |
 | `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant` | Added, and removed on teardown |
 | Globals | `liveInput` |
-| Writes | `localStorage['live-input']`: whether it is on, and its boost |
+| Writes | `localStorage['live-input']`: whether it is on, its boost and the device you chose |
 
 It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts` the processing, which runs in an audio worklet. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 

@@ -25,6 +25,7 @@ export interface Input {
   ear?: AudioWorkletNode | null // tells which note is sung
   on: boolean // it was left on
   boost: number // dB
+  device?: string // the name of the one that was chosen, if any
 }
 
 // one note
@@ -116,7 +117,36 @@ export function installLiveInput(rt: FeatureContext) {
     latest.clear()
   }
 
-  // deviceId is optional, see liveInput.devices()
+  const open = (device?: string) =>
+    navigator.mediaDevices.getUserMedia({
+      audio: {
+        echoCancellation: false,
+        noiseSuppression: false,
+        autoGainControl: false,
+        latency: 0, // the shortest that the device can do
+        ...(device ? { deviceId: { exact: device } } : {}),
+      },
+      video: false,
+    })
+  // By name, since the browser can give a device another id each time the page loads
+  const findChosen = async () =>
+    (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === 'audioinput' && d.label === L.device)
+  // the device that was chosen before, or the default one while it isn't connected
+  const openChosen = async () => {
+    if (!L.device) return open()
+    let chosen = await findChosen()
+    if (chosen) return open(chosen.deviceId)
+    const other = await open() // this may ask for permission, and without it, devices have no names
+    chosen = await findChosen()
+    if (!chosen) {
+      console.warn(`live input: "${L.device}" is not there, so this is the default device`)
+      return other
+    }
+    other.getTracks().forEach((t) => t.stop())
+    return open(chosen.deviceId)
+  }
+
+  // deviceId is optional, see liveInput.devices(). It is remembered, until another one or 'default'.
   const start = (deviceId?: string): Promise<void> => {
     if (starting) return starting
     if (running() && !deviceId) return Promise.resolve()
@@ -126,16 +156,11 @@ export function installLiveInput(rt: FeatureContext) {
       if (!ctx) throw new Error('the superdough audio controller is not ready')
       release() // a new device, or a new audio context
       if (ctx.state === 'suspended') await ctx.resume()
-      L.stream = await navigator.mediaDevices.getUserMedia({
-        audio: {
-          echoCancellation: false,
-          noiseSuppression: false,
-          autoGainControl: false,
-          latency: 0, // the shortest that the device can do
-          ...(deviceId ? { deviceId: { exact: deviceId } } : {}),
-        },
-        video: false,
-      })
+      if (deviceId) {
+        const isDefault = deviceId === 'default'
+        L.stream = await open(isDefault ? undefined : deviceId)
+        L.device = isDefault ? undefined : L.stream.getAudioTracks()[0].label
+      } else L.stream = await openChosen()
       const source: MediaStreamAudioSourceNode = ctx.createMediaStreamSource(L.stream)
       L.source = source
       L.gain = ctx.createGain()
