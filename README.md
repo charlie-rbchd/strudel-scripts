@@ -9,10 +9,10 @@ Features for [Strudel](https://strudel.cc) that you can pick from to build your 
 In Strudel, open the settings, go to the prebake tab, and paste the lines of the features you want. Click **save**, and reload the page.
 
 ```js
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/mixer.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/live-input.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/vim-clipboard.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.0/dist/theme.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.1/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.1/dist/live-input.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.1/dist/vim-clipboard.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.0.1/dist/theme.js')
 ```
 
 Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
@@ -53,7 +53,7 @@ File: `live-input.js`. More in the [manual](MANUAL.md#live-input).
 
 ### Vim clipboard
 
-Yank in Strudel and paste anywhere, and the other way around. For Strudel's Vim mode, which you turn on in its settings.
+Yank in Strudel and paste anywhere, and the other way around. It works like `set clipboard=unnamedplus`: `y`, `d` and `p` use the system clipboard, and named registers stay separate. For Strudel's Vim mode, which you turn on in its settings.
 
 File: `vim-clipboard.js`. More in the [manual](MANUAL.md#vim-clipboard).
 
