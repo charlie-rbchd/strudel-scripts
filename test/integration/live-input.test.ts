@@ -219,7 +219,7 @@ test.describe('with permission for the microphone', () => {
   test('passes the other knobs on while a note rings', async ({ strudel }) => {
     await strudel.evaluate(
       LIVE +
-        ".slow(16).autotune(1).tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3))",
+        ".slow(16).autotune(1).tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3)).tunebreath(knob('b', 1, 0, 1))",
     )
     await strudel.expectAudible('a')
     const value = async (name: string) => (await tuners(strudel, 'a', name))[0]
@@ -230,6 +230,9 @@ test.describe('with permission for the microphone', () => {
     await expect.poll(() => value('flex')).toBeCloseTo(1, 2)
     await strudel.mixer((m) => m.set('v', 2))
     await expect.poll(() => value('vibrato')).toBeCloseTo(2, 2)
+    await strudel.mixer((m) => m.set('b', 0.2))
+    await expect.poll(() => value('breath')).toBeCloseTo(0.2, 2)
+    await strudel.expectAudible('a') // it has a pitch
   })
 
   // how loud a track is at some frequencies, in dB

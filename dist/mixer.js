@@ -665,7 +665,11 @@
     liveKnobs
   }) {
     const toPos = (n, v) => posIn(M.knobs[n], v);
-    const fromPos = (n, p) => valIn(M.knobs[n], p);
+    const snap = (n, v) => {
+      const { min, max, step } = M.knobs[n];
+      return step ? Math.min(max, min + Math.round((v - min) / step) * step) : v;
+    };
+    const fromPos = (n, p) => snap(n, valIn(M.knobs[n], p));
     const def = (n) => M.knobs[n]?.def;
     const live = (n) => M.live.params[n] ?? def(n);
     const saved = (n) => M.saved.params[n] ?? def(n);
@@ -716,6 +720,8 @@
       M.links.splice(0, Infinity, ...playing.links);
     });
     globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
+      const step = typeof curve === "number" && curve > 0 ? curve : void 0;
+      if (step) curve = "lin";
       if (curve !== "lin" && curve !== "log") {
         console.warn("knob " + name + ': unknown curve "' + curve + '", using linear');
         curve = "lin";
@@ -725,7 +731,7 @@
         curve = "lin";
       }
       seen.add(name);
-      M.knobs[name] = { def: defaultValue, min, max, curve };
+      M.knobs[name] = { def: defaultValue, min, max, curve, ...step && { step } };
       const read = (mix) => mix.params[name] ?? defaultValue;
       return liveKnobs.mark(
         signal((time, controls) => read(quantize.mixAt(time, controls))),
@@ -757,11 +763,15 @@
       nudge(name, d) {
         if (!M.knobs[name]) return;
         const { min, max } = M.knobs[name];
-        mixer.set(name, Math.min(max, Math.max(min, live(name) + d)));
+        mixer.set(name, snap(name, Math.min(max, Math.max(min, live(name) + d))));
       },
       nudgePos(name, dp) {
         if (!M.knobs[name]) return;
-        mixer.set(name, fromPos(name, clamp01(toPos(name, live(name)) + dp)));
+        const { min, max, step } = M.knobs[name];
+        const now = live(name);
+        const next = fromPos(name, clamp01(toPos(name, now) + dp));
+        const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next;
+        mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
       selectKnob(dir) {
         const names = order();
@@ -1221,7 +1231,7 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
-  var TUNING = ["autotune", "tunevibrato", "tunetranspose", "formant"];
+  var TUNING = ["autotune", "tunevibrato", "tunebreath", "tunetranspose", "formant"];
   var isTuned = (v) => TUNING.some((control) => v[control] !== void 0);
   var liveTuners = (name) => (_, id) => [...globalThis.__mixerLive?.tuners ?? []].filter(([key]) => key.startsWith(id + ":")).map(([, { node }]) => node.parameters.get(name));
   var ORBIT_TARGETS = {
@@ -1239,6 +1249,7 @@
     tunehumanize: { scale: between(0, 1), each: true, params: liveTuners("humanize"), ready: has("autotune") },
     tuneflex: { scale: between(0, 1), each: true, params: liveTuners("flex"), ready: has("autotune") },
     tunevibrato: { scale: between(0, 3), each: true, params: liveTuners("vibrato") },
+    tunebreath: { scale: between(0, 1), each: true, params: liveTuners("breath") },
     tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners("transpose") },
     formant: { scale: between(-12, 12), each: true, params: liveTuners("formant") }
   };
@@ -1848,6 +1859,7 @@
     const MASK = SIZE - 1;
     const HOP = 128;
     const LOWEST = 65;
+    const SUNG = 0.015;
     const HIGHEST = 1100;
     let pitch = 0;
     let goal = 0;
@@ -1875,9 +1887,13 @@
     let transposed = 0;
     let ratio2 = 1;
     let quiet = 0;
+    let sung = 0;
+    let lastSung = -Infinity;
+    let level = 1;
     let mark = 0;
     let next = 0;
     const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }));
+    const [opening, closing] = [4e-3, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     function process(input, output, settings) {
       for (let i = 0; i < output.length; i++) {
         const x = input ? input[i] : 0;
@@ -1889,7 +1905,9 @@
           sum = 0;
         }
         if (time % HOP === 0) look(settings);
-        output[i] = play();
+        const open = time - lastSung < 0.08 * rate;
+        level += ((open ? 1 : settings.breath) - level) * (open ? opening : closing);
+        output[i] = play() * level;
       }
     }
     function alike(signal2, end, lag, length) {
@@ -1941,6 +1959,15 @@
         current = following;
       }
       return best + top(before, at, after);
+    }
+    function lasts() {
+      const length = Math.round(Math.ceil(0.01 * rate / period) * period);
+      let [now, before] = [0, 0];
+      for (let i = 1; i <= length; i++) {
+        now += recent[time - i & MASK] ** 2;
+        before += recent[time - i - length & MASK] ** 2;
+      }
+      return now > before / 2;
     }
     function noteFor(pitch2, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch2 - target) / 12);
@@ -2013,7 +2040,7 @@
       const found = findPeriod();
       if (!found) {
         if (++quiet > 2) {
-          pitch = goal = 0;
+          pitch = goal = sung = 0;
           shift *= 0.7;
           bent *= 0.7;
           transposed *= 0.7;
@@ -2023,6 +2050,8 @@
       const starts = !pitch;
       quiet = 0;
       period = found;
+      sung = lasts() ? sung + 1 : 0;
+      if (sung * HOP >= SUNG * rate) lastSung = time;
       follow(starts);
       transposed += (settings.transpose - transposed) * (starts ? 1 : smooth);
       pitch = 69 + 12 * Math.log2(rate / found / 440);
@@ -2089,6 +2118,7 @@
     "tunehumanize",
     "tuneflex",
     "tunevibrato",
+    "tunebreath",
     "tunetranspose",
     "formant"
   ];
@@ -2099,6 +2129,7 @@
     humanize: 0,
     flex: 0,
     vibrato: -1,
+    breath: 1,
     scale: ANY_NOTE,
     target: -1,
     transpose: 0,
@@ -2206,6 +2237,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           humanize: share(v.tunehumanize),
           flex: share(v.tuneflex),
           vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
+          breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
           target: targetOf(v),
           transpose: octave(v.tunetranspose),

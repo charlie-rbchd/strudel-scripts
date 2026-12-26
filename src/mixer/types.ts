@@ -23,6 +23,7 @@ export interface KnobSpec {
   min: number
   max: number
   curve: Curve
+  step?: number // between two values it can have
 }
 
 // The public console API, globalThis.mixer. Each factory adds its own part.

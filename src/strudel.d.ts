@@ -116,7 +116,7 @@ declare var knob: (
   def: number,
   min?: number,
   max?: number,
-  curve?: import('./mixer/types').Curve,
+  curve?: import('./mixer/types').Curve | number, // a number is the size of its steps, as for slider()
 ) => Pattern
 declare var knobLink: (
   leader: string,

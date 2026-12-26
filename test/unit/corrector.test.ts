@@ -11,6 +11,7 @@ const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: num
     humanize: 0,
     flex: 0,
     vibrato: -1,
+    breath: 1,
     scale: 0b111111111111,
     target: -1,
     transpose: 0,
@@ -188,6 +189,7 @@ describe('the corrector', () => {
       humanize: 0,
       flex: 0,
       vibrato: -1,
+      breath: 1,
       scale: 4095,
       target: -1,
       transpose: 0,
@@ -229,6 +231,42 @@ describe('the corrector', () => {
     const noise = Float32Array.from({ length: RATE }, () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5)
     expect(Math.abs(level(correct(noise, {})) - level(noise))).toBeLessThan(1)
     expect(Math.max(...correct(new Float32Array(RATE / 2), {}))).toBe(0)
+  })
+
+  describe('without breath', () => {
+    const loud = (x: Float32Array, from = 0, to = x.length / RATE) =>
+      10 * Math.log10(x.subarray(from * RATE, to * RATE).reduce((sum, v) => sum + v * v, 1e-12) / ((to - from) * RATE))
+    let seed = 1
+    const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647 - 0.5
+
+    it('leaves out breaths', () => {
+      let v = 0
+      const breath = Float32Array.from({ length: RATE }, () => (v += (random() - v) * 0.2) * 0.3)
+      expect(loud(correct(breath, { breath: 0 }), 0.2)).toBeLessThan(loud(breath) - 30)
+      expect(loud(correct(breath, { breath: 0.1 }), 0.2)).toBeCloseTo(loud(breath, 0.2) - 20, 0)
+    })
+
+    it.each([120, 250, 600])('leaves out the knocks of a keyboard, also with a pitch (%d Hz)', (hz) => {
+      const typing = new Float32Array(2 * RATE)
+      for (let start = 0.05; start < 1.8; start += 0.14)
+        for (let i = 0; i < 0.12 * RATE; i++) {
+          const t = i / RATE
+          const ring = 0.15 * Math.sin(2 * Math.PI * hz * t) * Math.exp(-t / 0.012)
+          typing[Math.floor(start * RATE) + i] += ring + 0.3 * random() * Math.exp(-t / 0.004)
+        }
+      expect(loud(correct(typing, { breath: 0 }))).toBeLessThan(loud(typing) - 25)
+    })
+
+    it.each([42, 50, 65])('keeps what is sung, but for its first moments (%d)', (note) => {
+      const sung = new Float32Array(RATE)
+      sung.set(
+        voice(0.6, () => note),
+        0.2 * RATE,
+      )
+      const [all, without] = [correct(sung, {}), correct(sung, { breath: 0 })]
+      expect(Math.abs(loud(without, 0.25, 0.8) - loud(all, 0.25, 0.8))).toBeLessThan(0.5)
+      expect(loud(without, 0, 0.2)).toBeLessThan(-100)
+    })
   })
 
   it('is behind by less than a period', () => {

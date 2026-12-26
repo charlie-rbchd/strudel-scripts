@@ -21,6 +21,7 @@ export interface Settings {
   vibrato: number // times the vibrato that was sung. Below 0 to correct it like the rest.
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
+  breath: number // how loud sounds without a pitch are, from 0 to 1
   transpose: number // semitones on top of the correction
   formant: number // semitones by which the formants move. Up sounds smaller, down larger.
 }
@@ -30,6 +31,7 @@ export function createCorrector(rate: number) {
   const MASK = SIZE - 1
   const HOP = 128 // samples between two looks at the pitch
   const LOWEST = 65 // Hz
+  const SUNG = 0.015 // seconds for which a pitch has to last to count as singing
   const HIGHEST = 1100
 
   let pitch = 0 // the MIDI note of the voice, or 0 when it has none
@@ -60,10 +62,15 @@ export function createCorrector(rate: number) {
   let transposed = 0 // the same for the transposition
   let ratio = 1 // how fast grains are played, which moves the formants
   let quiet = 0 // looks in a row without a pitch
+  let sung = 0 // and with one
+  let lastSung = -Infinity // when there last was a pitch that wasn't just a knock
+  let level = 1 // of the output
 
   let mark = 0 // where the pulse of the last grain is in the input
   let next = 0 // when the pulse of the next one is due
   const grains = Array.from({ length: 16 }, () => ({ from: 0, at: 0, half: 1, ratio: 1, gain: 0, on: false }))
+
+  const [opening, closing] = [0.004, 0.025].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
 
   function process(input: Float32Array | undefined, output: Float32Array, settings: Settings) {
     for (let i = 0; i < output.length; i++) {
@@ -76,7 +83,10 @@ export function createCorrector(rate: number) {
         sum = 0
       }
       if (time % HOP === 0) look(settings)
-      output[i] = play()
+      // open quickly, and close slowly once the end of a word is over
+      const open = time - lastSung < 0.08 * rate
+      level += ((open ? 1 : settings.breath) - level) * (open ? opening : closing)
+      output[i] = play() * level
     }
   }
 
@@ -144,6 +154,18 @@ export function createCorrector(rate: number) {
       current = following
     }
     return best + top(before, at, after)
+  }
+
+  // Whether the sound isn't dying away as fast as a knock, such as a key of a keyboard, which can have a pitch too.
+  // That is by half or more in about 10 ms, measured over whole periods.
+  function lasts() {
+    const length = Math.round(Math.ceil((0.01 * rate) / period) * period)
+    let [now, before] = [0, 0]
+    for (let i = 1; i <= length; i++) {
+      now += recent[(time - i) & MASK] ** 2
+      before += recent[(time - i - length) & MASK] ** 2
+    }
+    return now > before / 2
   }
 
   // the closest note that it may go to
@@ -230,7 +252,7 @@ export function createCorrector(rate: number) {
     if (!found) {
       // consonants and breaths have no pitch: leave them as they are
       if (++quiet > 2) {
-        pitch = goal = 0
+        pitch = goal = sung = 0
         shift *= 0.7
         bent *= 0.7
         transposed *= 0.7
@@ -240,6 +262,8 @@ export function createCorrector(rate: number) {
     const starts = !pitch
     quiet = 0
     period = found
+    sung = lasts() ? sung + 1 : 0
+    if (sung * HOP >= SUNG * rate) lastSung = time
     follow(starts)
     transposed += (settings.transpose - transposed) * (starts ? 1 : smooth)
     pitch = 69 + 12 * Math.log2(rate / found / 440)

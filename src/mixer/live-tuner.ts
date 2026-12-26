@@ -17,6 +17,7 @@ const CONTROLS = [
   'tunehumanize',
   'tuneflex',
   'tunevibrato',
+  'tunebreath',
   'tunetranspose',
   'formant',
 ] // `transpose` is Strudel's own
@@ -27,6 +28,7 @@ const NAMES = {
   humanize: 0,
   flex: 0,
   vibrato: -1,
+  breath: 1,
   scale: ANY_NOTE,
   target: -1,
   transpose: 0,
@@ -143,6 +145,7 @@ export function createLiveTuner({ rt, L, audio }: { rt: FeatureContext; L: LiveI
         humanize: share(v.tunehumanize),
         flex: share(v.tuneflex),
         vibrato: v.tunevibrato === undefined ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
+        breath: share(v.tunebreath ?? NAMES.breath),
         scale: notesOf(v.tunescale),
         target: targetOf(v),
         transpose: octave(v.tunetranspose),

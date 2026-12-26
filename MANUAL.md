@@ -55,7 +55,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 
 | Function | Description |
 | --- | --- |
-| `knob(name, def, min, max, curve)` | A live control. Returns a signal. `min` defaults to 0, `max` to twice `def` (or 1), `curve` to `'lin'`. `'log'` needs `min > 0`. |
+| `knob(name, def, min, max, curve)` | A live control. Returns a signal. `min` defaults to 0, `max` to twice `def` (or 1), `curve` to `'lin'`. `'log'` needs `min > 0`. A number instead of a curve is the size of the knob's steps, as for Strudel's `slider`: `knob('pitch', 0, -12, 12, 1)`. |
 | `knobLink(leader, min, max, curve, label)` | A follower of the `leader` knob, mapped onto its own range and curve. A reversed range (min above max) inverts it. Shown as a dimmed dial. |
 
 #### Pattern methods
@@ -148,6 +148,7 @@ Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillA
 - **Groups.** The part of the name before the first dot is the group, and it must equal a track key exactly (`bass.lpf` for `bass`, `$bass.lpf` for `$bass`). The group header takes the track’s color and number, and the group dims while the track is muted. A prefix that matches no track gets a plain header, and names without a dot go in `global`.
 - **Dial.** Drag up or down. Hold Shift for fine control. Double-click snaps to the saved value. A grey needle marks the saved value, and an amber ring with `was X` marks a difference from it.
 - **Curves.** `'lin'` or `'log'`. Position-based steps (keyboard and drag) follow the curve.
+- **Steps.** With a number instead of a curve, the dial and the keyboard only give values that far apart, counted from the minimum. The keyboard moves at least one step.
 - **Selection.** Click a dial, use \[ \], or Alt+K then a digit. Numbers 1-9 are shown on the dials in display order.
 - **Cleanup.** After each evaluation, knobs the code no longer declares are removed, and a renamed knob starts from its default. Code with an error removes nothing.
 - **Revert and scenes** include knob values. Dragging a knob during a queued revert wins for that knob.
@@ -254,18 +255,22 @@ voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger 
 | `tunehumanize` | Slows the correction down on held notes, from 0 to 1, so that they start in tune and then keep their vibrato. It matters most with a short `tunespeed`. A vibrato that reaches the next note starts over, so a `tunescale` with fewer notes helps. |
 | `tuneflex` | Only corrects close to a note, from 0 (everywhere) to 1 (very close), so that slides and bends come through. The correction is halved at 50 cents from the note with 0.3, at 30 cents with 0.5 and at 15 cents with 1. Notes that are further off than that stay off. |
 | `tunevibrato` | Times the vibrato you sing, from 0 to 3: 1 preserves it, less cuts it, more boosts it. The correction then goes by the middle of the vibrato, also when it reaches other notes. Without this control, a vibrato is corrected like everything else. |
+| `tunebreath` | How loud everything without a pitch is, from 0 to 1: breaths, typing and other noises, but also consonants. The default, 1, leaves them as they are. |
 | `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
 | `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
 | `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
 
-- **Each works without the others.** `tunevibrato`, `tunetranspose` and `formant` don't need `autotune`. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
+- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunetranspose` and `formant` don't need `autotune`. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
 - **Not `transpose`.** That is a function of Strudel, which moves the `note` of a pattern. Here, it moves the melody that the voice follows, so it does nothing to a voice without a `note`.
 - **Vibrato takes a moment to recognize:** 0.2 to 0.35 seconds, less for a faster one. Until then, it is corrected like the rest. It has to go up and down 3.5 to 9 times a second.
+- **Whole semitones.** Give the knob steps of 1: `tunetranspose(knob('pitch', 0, -12, 12, 1))`.
+- **Breaths and noises.** `tunebreath(0)` suits a choir, and around 0.3 a lead voice, so that its words stay clear. A pitch has to last a moment to count as singing, so the first 25 ms or so of a note fade in, and an "s" at the start of a word is as quiet as a breath. Noise while you sing stays, and so does anything that rings with a clear pitch, such as music from speakers.
+- **Too quiet?** Raise the input level of the microphone in the settings of the computer, rather than `gain`. The browser doesn't adjust it, because that would flatten how you sing.
 - **Chords.** Every note of a chord gets its own copy of the voice, in the octave closest to it. So a chord always closes around the voice, and the same note in two octaves is just louder. Each copy takes about 1% of a processor core. To keep your own voice next to a chord, add a track with a plain `s("liveinput")`.
 - **One singer at a time.** It looks for a single pitch between 65 and 1100 Hz. Several voices or instruments at once, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
 - **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Moving the formants up adds up to one more period.
-- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
+- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
 - **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
 
 #### Latency
@@ -312,7 +317,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
-| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunetranspose`, `formant` | Added, and removed on teardown |
+| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunetranspose`, `formant` | Added, and removed on teardown |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |

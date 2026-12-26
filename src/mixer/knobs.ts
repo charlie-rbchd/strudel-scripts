@@ -32,7 +32,11 @@ export function createKnobs({
   liveKnobs: Pick<LiveKnobs, 'mark'>
 }) {
   const toPos = (n: string, v: number) => posIn(M.knobs[n], v)
-  const fromPos = (n: string, p: number) => valIn(M.knobs[n], p)
+  const snap = (n: string, v: number) => {
+    const { min, max, step } = M.knobs[n]
+    return step ? Math.min(max, min + Math.round((v - min) / step) * step) : v
+  }
+  const fromPos = (n: string, p: number) => snap(n, valIn(M.knobs[n], p))
 
   const def = (n: string) => M.knobs[n]?.def
   const live = (n: string) => M.live.params[n] ?? def(n)
@@ -93,6 +97,8 @@ export function createKnobs({
   })
 
   globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = 'lin') => {
+    const step = typeof curve === 'number' && curve > 0 ? curve : undefined
+    if (step) curve = 'lin'
     if (curve !== 'lin' && curve !== 'log') {
       console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
       curve = 'lin'
@@ -102,7 +108,7 @@ export function createKnobs({
       curve = 'lin'
     }
     seen.add(name)
-    M.knobs[name] = { def: defaultValue, min, max, curve }
+    M.knobs[name] = { def: defaultValue, min, max, curve, ...(step && { step }) }
     const read = (mix: Mix) => mix.params[name] ?? defaultValue
     return liveKnobs.mark(
       signal((time, controls) => read(quantize.mixAt(time, controls))),
@@ -136,11 +142,16 @@ export function createKnobs({
     nudge(name, d) {
       if (!M.knobs[name]) return
       const { min, max } = M.knobs[name]
-      mixer.set(name, Math.min(max, Math.max(min, live(name) + d)))
+      mixer.set(name, snap(name, Math.min(max, Math.max(min, live(name) + d))))
     },
     nudgePos(name, dp) {
       if (!M.knobs[name]) return
-      mixer.set(name, fromPos(name, clamp01(toPos(name, live(name)) + dp)))
+      const { min, max, step } = M.knobs[name]
+      const now = live(name)
+      const next = fromPos(name, clamp01(toPos(name, now) + dp))
+      // at least a whole step, or a small move would snap back
+      const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next
+      mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least))
     },
     selectKnob(dir) {
       const names = order()

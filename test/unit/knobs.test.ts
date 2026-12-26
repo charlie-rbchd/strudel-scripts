@@ -127,6 +127,36 @@ describe('curves', () => {
   })
 })
 
+describe('steps', () => {
+  it('are taken by the dial and the keyboard', () => {
+    knob('x', 0, -12, 12, 1)
+    expect(knobs().fromPos('x', 0.52)).toBe(0)
+    expect(knobs().fromPos('x', 0.53)).toBe(1)
+    mixer.nudgePos('x', 0.002) // less than a step
+    expect(state().live.params.x).toBe(1)
+    mixer.nudgePos('x', -0.002)
+    mixer.nudgePos('x', -0.002)
+    expect(state().live.params.x).toBe(-1)
+    mixer.nudgePos('x', -0.25)
+    expect(state().live.params.x).toBe(-7)
+    mixer.nudgePos('x', -1)
+    mixer.nudgePos('x', -0.002)
+    expect(state().live.params.x).toBe(-12)
+  })
+
+  it('start at the minimum, and end at the maximum', () => {
+    knob('x', 0.5, 0, 1, 0.3)
+    expect([0, 0.4, 0.9, 1].map((p) => knobs().fromPos('x', p))).toEqual([
+      0, 0.3, 0.8999999999999999, 0.8999999999999999,
+    ])
+  })
+
+  it('leave other curves alone', () => {
+    knob('x', 100, 10, 1000, 'log')
+    expect(state().knobs.x).toEqual({ def: 100, min: 10, max: 1000, curve: 'log' })
+  })
+})
+
 describe('knobLink', () => {
   it('maps the leader onto its own range, also reversed', () => {
     knob('x', 0, 0, 1)

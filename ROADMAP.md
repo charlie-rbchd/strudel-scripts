@@ -66,7 +66,7 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [
 - **Show the pitch** on the mode line, next to `● mic`: the note you sing and the one it goes to, as in `A4 → C5`. It would help to sing in tune, and to see why a correction does something odd. After the separation, it is just the status text of the live input.
 - **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
 - **Better starts.** The first 10 to 20 ms of a note are neither corrected nor transposed. Holding them back would fix that but add as much delay, so it would have to be a choice, for when nobody hears themselves through it.
-- **Ignore quiet sounds.** A threshold below which the input is silent, so that breath, noise and what leaks from headphones aren't tuned or multiplied by a chord.
+- **Ignore quiet sounds.** `tunebreath` already takes out what has no pitch. A threshold for the level would also catch what does, such as music that leaks from headphones, or the hum of a room.
 
 **Later, if needed: less load for chords.** Each note of a chord finds the pitch by itself. That is about 0.9 of the 1.1% of a processor core that a note takes, so sharing it would bring a chord of three from 3.4% to about 1.5%.
 
