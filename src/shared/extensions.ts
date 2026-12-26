@@ -5,7 +5,7 @@ import type { Controls } from './controls'
 //
 // This isn't a plugin system: something is only added to it when a second feature needs it.
 export interface Extension {
-  status?(): string // a text for the mode line, while there is something to tell
+  status?(isSilent: (orbit: number) => boolean): string // a text for the mode line, while there is something to tell
   keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
   live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
   diag?(): Record<string, unknown> // for mixer.diag()

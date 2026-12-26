@@ -47,8 +47,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
     Object.entries(NAMES).map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })),
   )}
-  constructor() {
+  constructor({ processorOptions }) {
     super()
+    this.isEar = processorOptions?.isEar
+    this.note = 0
     this.singer = createSinger(sampleRate, listener)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
@@ -60,18 +62,35 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
+    if (this.isEar) {
+      this.tell(listener.voice.pitch)
+      return !this.stopped
+    }
     for (const name in parameters) this.settings[name] = parameters[name][0]
     this.singer.sing(output[0], this.settings)
+    this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
     return !this.stopped
+  }
+  // the note that is sung, or the one it goes to, when it is another one. 0 for none.
+  tell(pitch) {
+    const note = Math.round(pitch)
+    if (note === this.note) return
+    this.note = note
+    this.port.postMessage(note)
   }
 })`
 // another name for other code, since a processor can't be replaced
 const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
 const IDLE = 10 // seconds without a note after which a singer is removed
 
+const LINGER = 300 // ms for which a note stays on the mode line, so that it doesn't flicker between words
+const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
+const nameOf = (note: number) => NOTES[note % 12] + (Math.floor(note / 12) - 1)
+
 export interface Tuner {
   node: AudioWorkletNode
   until: number // when its last note ends, in audio time
+  goal: number // the note that the voice goes to now, or 0
 }
 
 // without any of these, a note plays the input as it is
@@ -85,18 +104,37 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl!(name))
   rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)))
 
-  const remove = (key: string) => {
-    const node = L.tuners?.get(key)?.node
+  let sung = 0 // the note that is sung now, or 0
+
+  const createNode = (context: BaseAudioContext, processorOptions: object, onNote: (note: number) => void) => {
+    const node = new AudioWorkletNode(context, NAME, {
+      outputChannelCount: [1],
+      channelCount: 1,
+      channelCountMode: 'explicit',
+      processorOptions,
+    })
+    node.port.onmessage = ({ data }: MessageEvent<number>) => onNote(data)
+    return node
+  }
+  const discard = (node: AudioWorkletNode) => {
     try {
-      if (node) L.gain?.disconnect(node)
+      L.gain?.disconnect(node)
     } catch (_) {}
-    node?.port.postMessage('stop')
-    node?.disconnect()
+    node.port.onmessage = null
+    node.port.postMessage('stop')
+    node.disconnect()
+  }
+  const remove = (key: string) => {
+    const tuner = L.tuners?.get(key)
+    if (tuner) discard(tuner.node)
     L.tuners?.delete(key)
   }
   const release = () => {
     L.tuners?.forEach((_, key) => remove(key))
     L.tuners = null
+    if (L.ear) discard(L.ear)
+    L.ear = null
+    sung = 0
   }
 
   // get ready to put singers behind the input
@@ -113,18 +151,17 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     }
     release()
     L.tuners = new Map()
+    // one that never sings, so that the pitch is known before the first note
+    L.ear = createNode(gain.context, { isEar: true }, (note) => (sung = note))
+    gain.connect(L.ear)
   }
 
   const tunerFor = (key: string, { context }: GainNode) => {
     const tuners = L.tuners!
     if (!tuners.has(key)) {
-      const node = new AudioWorkletNode(context, NAME, {
-        outputChannelCount: [1],
-        channelCount: 1,
-        channelCountMode: 'explicit',
-      })
-      L.gain!.connect(node)
-      tuners.set(key, { node, until: 0 })
+      const tuner: Tuner = { node: createNode(context, {}, (note) => (tuner.goal = note)), until: 0, goal: 0 }
+      L.gain!.connect(tuner.node)
+      tuners.set(key, tuner)
     }
     return tuners.get(key)!
   }
@@ -179,10 +216,25 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     formant: control('formant', between(-12, 12)),
   }
 
+  // The note that is sung, and the one it goes to, as in A4 → C5. Tracks can go to different ones, and then there is
+  // no single one to show. Those that can't be heard don't count.
+  let last = { text: '', at: -Infinity }
+  const pitch = (isSilent: (orbit: number) => boolean) => {
+    const now = performance.now()
+    if (sung) {
+      const time = L.gain?.context.currentTime ?? 0
+      const singing = [...(L.tuners ?? [])].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)))
+      const goals = new Set(singing.map(([, { goal }]) => goal).filter(Boolean))
+      last = { text: [sung, ...(goals.size === 1 ? goals : [])].map(nameOf).join(' → '), at: now }
+    }
+    return now - last.at < LINGER ? last.text : ''
+  }
+
   return {
     attach,
     release,
     live,
+    pitch,
     // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
     inputFor(v: Controls, n: number, time: number): AudioNode | null {
       const { gain, tuners } = L

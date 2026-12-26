@@ -251,6 +251,29 @@ test.describe('with permission for the microphone', () => {
     await strudel.expectAudible('a') // it has a pitch
   })
 
+  test('shows the note you sing, and the one it goes to when there is one', async ({ strudel }) => {
+    const mic = strudel
+      .overlay()
+      .locator('span', { hasText: /^● mic/ })
+      .last()
+    await expect(mic).toHaveText('● mic A4') // without any track
+    await strudel.evaluate(LIVE)
+    await expect(mic).toHaveText('● mic A4')
+    const track = (name: string, effect: string) => `${name}: s("liveinput").clip(1)${effect}\n`
+    const inKey = track('a', '.tunescale("C:minor:pentatonic")')
+    await strudel.evaluate(inKey)
+    await expect(mic).toHaveText('● mic A4 → A#4')
+    // harmonies go to the same note, and then move away from it
+    await strudel.evaluate(inKey + track('b', '.tunescale("C:minor:pentatonic").tuneharmony("[1,2]")'))
+    await expect(mic).toHaveText('● mic A4 → A#4')
+    await strudel.evaluate(inKey + track('b', '.autotune(1).note("c4")') + track('c', '.tunetranspose(3)'))
+    await expect(mic).toHaveText('● mic A4')
+    await strudel.alt('Digit1')
+    await expect(mic).toHaveText('● mic A4 → C5')
+    await strudel.mixer(() => liveInput.stop())
+    await expect(mic).toHaveCount(0)
+  })
+
   // how loud a track is at some frequencies, in dB
   const levels = async (strudel: Strudel, track: string, hz: number[]) =>
     strudel.page.evaluate(

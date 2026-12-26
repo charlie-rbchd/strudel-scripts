@@ -329,7 +329,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **With the mixer,** its controls can follow knobs while a note rings, and each track has its own orbit, so that several can sing at once.
 - **Without it,** give each track that uses the input an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit take over from each other.
 - **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
-- **Indicator.** `● mic` shows on the mode line of the mixer while it is running.
+- **Indicator.** `● mic` shows on the mode line of the mixer while it is running, with the note you sing and the one it is corrected to, as in `● mic A4 → C5`. When tracks go to different notes, as with a chord or another scale, it only shows yours. Mute the others to see where one goes. Harmonies and transpositions come after the correction, so they don't count.
 - **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. See [latency](#latency).
 
 ### Pitch and formants

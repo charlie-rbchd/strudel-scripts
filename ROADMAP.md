@@ -56,7 +56,6 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`. The [first v
 
 **Next, most useful first:**
 
-- **Show the pitch** on the mode line, next to `● mic`: the note you sing and the one it goes to, as in `A4 → C5`. It would help to sing in tune, and to see why a correction does something odd. It is just the status text of the live input.
 - **Looser harmonies.** The notes of a chord move exactly together, like an organ. A little difference in time and pitch for each would sound more like several singers.
 - **Better starts.** The first 10 to 20 ms of a note are neither corrected nor transposed. Holding them back would fix that but add as much delay, so it would have to be a choice, for when nobody hears themselves through it.
 

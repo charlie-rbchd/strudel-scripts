@@ -1792,6 +1792,7 @@
       return node;
     };
     AudioNode.prototype.connect = connect;
+    const isSilent = (o) => tracksOn(o).length > 0 && tracksOn(o).every((k) => isMuted(k, M.live));
     const syncOrbits = (at) => {
       refreshGates();
       const s = M.live;
@@ -1804,8 +1805,7 @@
         if (!e.gate) return;
         const keys = users.get(e.orbit);
         if (!keys?.size) return;
-        const silent = [...keys].every((k) => isMuted(k, s));
-        const g = silent ? 0 : 1;
+        const g = isSilent(e.orbit) ? 0 : 1;
         if (e.g !== g) {
           const now = ctrl.audioContext.currentTime;
           e.gate.gain.cancelScheduledValues(now);
@@ -1831,6 +1831,7 @@
       Object.keys(M.orbitOf).filter((k) => !M.tracks.includes(k)).forEach(releaseOrbit);
     });
     return {
+      isSilent,
       gates,
       nativeConnect,
       links: { inputOf, inputsOf },
@@ -2354,7 +2355,8 @@
     ui,
     M,
     fills,
-    keyboard
+    keyboard,
+    audio
   }) {
     const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
@@ -2365,7 +2367,7 @@
       const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
       const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
       const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
-      const statuses = extensions().flatMap((x) => x.status?.() || []);
+      const statuses = extensions().flatMap((x) => x.status?.(audio.isSilent) || []);
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
       const hint = keyboard.hint();
@@ -2632,7 +2634,8 @@
     mutes,
     knobs,
     keyboard,
-    fills
+    fills,
+    audio
   }) {
     const ui = createUi();
     const tracks = createTrackGrid({ ui, M, mutes, fills });
@@ -2642,7 +2645,7 @@
       // group headers show track numbers
       tracks,
       scenes: createSceneSlots({ ui, M }),
-      mode: createModeLine({ ui, M, fills, keyboard })
+      mode: createModeLine({ ui, M, fills, keyboard, audio })
     };
     const overlay = ui.box(`
     position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);
@@ -2823,7 +2826,7 @@
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
-    createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills });
+    createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
   }

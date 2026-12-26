@@ -154,6 +154,9 @@ export function createAudio({
   }
   AudioNode.prototype.connect = connect as AudioNode['connect']
 
+  // an orbit is silent only when every track on it is muted
+  const isSilent = (o: number) => tracksOn(o).length > 0 && tracksOn(o).every((k) => isMuted(k, M.live))
+
   // `at` is the audio time of a quantized change, which is still to come
   const syncOrbits = (at?: number) => {
     refreshGates()
@@ -165,13 +168,11 @@ export function createAudio({
         return gates.delete(node) // orbit was rebuilt
       }
       if (!e.gate) return
-      // an orbit is silent only when every track on it is muted
       const keys = users.get(e.orbit)
       // no known track (deleted, or re-evaluated and not queried yet): notes may still be ringing,
       // so the gate stays as it is until a track uses the orbit again
       if (!keys?.size) return
-      const silent = [...keys].every((k) => isMuted(k, s))
-      const g = silent ? 0 : 1
+      const g = isSilent(e.orbit) ? 0 : 1
       if (e.g !== g) {
         const now = ctrl!.audioContext.currentTime
         e.gate.gain.cancelScheduledValues(now) // a quantized change that isn't heard yet
@@ -203,6 +204,7 @@ export function createAudio({
   })
 
   return {
+    isSilent,
     gates,
     nativeConnect,
     links: { inputOf, inputsOf },

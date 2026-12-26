@@ -22,6 +22,7 @@ export interface Input {
   gain: GainNode | null
   // behind the gain, for the notes that want their pitch corrected
   tuners?: Map<string, Tuner> | null
+  ear?: AudioWorkletNode | null // tells which note is sung
   on: boolean // it was left on
   boost: number // dB
 }
@@ -191,7 +192,7 @@ export function installLiveInput(rt: FeatureContext) {
   globalThis.liveInput = api
   rt.onCleanup(
     extend('live input', {
-      status: () => (running() ? 'mic' : ''),
+      status: (isSilent) => (running() ? `mic ${tuner.pitch(isSilent)}`.trim() : ''),
       keys: {
         KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },
       },

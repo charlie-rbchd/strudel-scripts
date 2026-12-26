@@ -448,8 +448,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
     Object.entries(NAMES).map(([name, defaultValue]) => ({ name, defaultValue, automationRate: "k-rate" }))
   )}
-  constructor() {
+  constructor({ processorOptions }) {
     super()
+    this.isEar = processorOptions?.isEar
+    this.note = 0
     this.singer = createSinger(sampleRate, listener)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
@@ -461,13 +463,28 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
+    if (this.isEar) {
+      this.tell(listener.voice.pitch)
+      return !this.stopped
+    }
     for (const name in parameters) this.settings[name] = parameters[name][0]
     this.singer.sing(output[0], this.settings)
+    this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
     return !this.stopped
+  }
+  // the note that is sung, or the one it goes to, when it is another one. 0 for none.
+  tell(pitch) {
+    const note = Math.round(pitch)
+    if (note === this.note) return
+    this.note = note
+    this.port.postMessage(note)
   }
 })`;
   var NAME = "live-tuner-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
   var IDLE = 10;
+  var LINGER = 300;
+  var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
+  var nameOf = (note) => NOTES[note % 12] + (Math.floor(note / 12) - 1);
   var TUNING = CONTROLS.filter((control) => !["tunespeed", "tunehumanize", "tuneflex"].includes(control));
   var uses = (controls) => (v) => controls.some((control) => v[control] !== void 0);
   var isTuned = uses(TUNING);
@@ -476,19 +493,37 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createTuner({ rt, L }) {
     if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
     rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)));
-    const remove = (key) => {
-      const node = L.tuners?.get(key)?.node;
+    let sung = 0;
+    const createNode = (context, processorOptions, onNote) => {
+      const node = new AudioWorkletNode(context, NAME, {
+        outputChannelCount: [1],
+        channelCount: 1,
+        channelCountMode: "explicit",
+        processorOptions
+      });
+      node.port.onmessage = ({ data }) => onNote(data);
+      return node;
+    };
+    const discard = (node) => {
       try {
-        if (node) L.gain?.disconnect(node);
+        L.gain?.disconnect(node);
       } catch (_) {
       }
-      node?.port.postMessage("stop");
-      node?.disconnect();
+      node.port.onmessage = null;
+      node.port.postMessage("stop");
+      node.disconnect();
+    };
+    const remove = (key) => {
+      const tuner = L.tuners?.get(key);
+      if (tuner) discard(tuner.node);
       L.tuners?.delete(key);
     };
     const release = () => {
       L.tuners?.forEach((_, key) => remove(key));
       L.tuners = null;
+      if (L.ear) discard(L.ear);
+      L.ear = null;
+      sung = 0;
     };
     const attach = async () => {
       const { gain } = L;
@@ -503,17 +538,15 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       release();
       L.tuners = /* @__PURE__ */ new Map();
+      L.ear = createNode(gain.context, { isEar: true }, (note) => sung = note);
+      gain.connect(L.ear);
     };
     const tunerFor = (key, { context }) => {
       const tuners = L.tuners;
       if (!tuners.has(key)) {
-        const node = new AudioWorkletNode(context, NAME, {
-          outputChannelCount: [1],
-          channelCount: 1,
-          channelCountMode: "explicit"
-        });
-        L.gain.connect(node);
-        tuners.set(key, { node, until: 0 });
+        const tuner = { node: createNode(context, {}, (note) => tuner.goal = note), until: 0, goal: 0 };
+        L.gain.connect(tuner.node);
+        tuners.set(key, tuner);
       }
       return tuners.get(key);
     };
@@ -556,10 +589,22 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       tunetranspose: control("transpose", between(-12, 12)),
       formant: control("formant", between(-12, 12))
     };
+    let last = { text: "", at: -Infinity };
+    const pitch = (isSilent) => {
+      const now = performance.now();
+      if (sung) {
+        const time = L.gain?.context.currentTime ?? 0;
+        const singing = [...L.tuners ?? []].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)));
+        const goals = new Set(singing.map(([, { goal }]) => goal).filter(Boolean));
+        last = { text: [sung, ...goals.size === 1 ? goals : []].map(nameOf).join(" → "), at: now };
+      }
+      return now - last.at < LINGER ? last.text : "";
+    };
     return {
       attach,
       release,
       live,
+      pitch,
       // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
       inputFor(v, n, time) {
         const { gain, tuners } = L;
@@ -725,7 +770,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     globalThis.liveInput = api;
     rt.onCleanup(
       extend("live input", {
-        status: () => running() ? "mic" : "",
+        status: (isSilent) => running() ? `mic ${tuner.pitch(isSilent)}`.trim() : "",
         keys: {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },

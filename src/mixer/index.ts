@@ -43,7 +43,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
   evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)))
   const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize })
   const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize })
-  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
+  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
 }
