@@ -100,6 +100,20 @@ test.describe('with permission for the microphone', () => {
     await strudel.expectAudible('a')
   })
 
+  test('is as loud as you set it, also after a reload', async ({ strudel }) => {
+    const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+    await strudel.evaluate(LIVE)
+    await strudel.expectAudible('a')
+    const plain = await loud()
+    await strudel.mixer((m) => m.liveInput.setBoost(-12))
+    await expect.poll(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
+    await strudel.reload()
+    await expect.poll(() => running(strudel)).toBe(true)
+    await strudel.evaluate(LIVE)
+    await strudel.expectAudible('a')
+    await expect.poll(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
+  })
+
   test('is silent during a rest', async ({ strudel }) => {
     await strudel.evaluate('a: s("liveinput ~@7").slow(8)') // plays one cycle, then rests for seven
     await strudel.expectAudible('a')
@@ -312,7 +326,7 @@ test('without permission, waits for you to start the microphone', async ({ strud
   await strudel.evaluate(LIVE)
   await strudel.page.waitForTimeout(300)
   expect(await micRequests()).toBe(0)
-  expect(await strudel.mixer((m) => m.liveInput.status())).toEqual({ running: false, starting: false })
+  expect(await strudel.mixer((m) => m.liveInput.status())).toMatchObject({ running: false, starting: false })
   await strudel.alt('KeyL') // the prompt is accepted
   await strudel.expectAudible('a')
   expect(await micRequests()).toBe(1)

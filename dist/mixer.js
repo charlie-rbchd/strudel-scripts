@@ -156,6 +156,7 @@
       shotLen: 1,
       hidden: false,
       mic: false,
+      micBoost: 0,
       prefsLoaded: false
     });
     const M = globalThis.__mixerState ??= defaults();
@@ -171,7 +172,7 @@
   }
 
   // src/mixer/prefs.ts
-  var SAVED = ["mode", "launchQuant", "fillQuant", "fillSteps", "shotLen", "hidden", "mic"];
+  var SAVED = ["mode", "launchQuant", "fillQuant", "fillSteps", "shotLen", "hidden", "mic", "micBoost"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
@@ -2340,6 +2341,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         const source = ctx.createMediaStreamSource(L.stream);
         L.source = source;
         L.gain = ctx.createGain();
+        L.gain.gain.value = boost();
         audio.nativeConnect.call(source, L.gain);
         await addTuner();
       })().catch((err) => {
@@ -2354,6 +2356,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       M.mic = on;
       prefs.save();
     };
+    const boost = () => 10 ** (M.micBoost / 20);
+    const setBoost = (dB) => {
+      if (!Number.isFinite(dB)) return console.warn("live input: the boost has to be a number, in dB");
+      M.micBoost = Math.min(40, Math.max(-40, dB));
+      prefs.save();
+      L.gain?.gain.setTargetAtTime(boost(), L.gain.context.currentTime, 0.02);
+    };
     const turnOn = (deviceId) => start(deviceId).then(() => remember(true));
     const turnOff = () => {
       release();
@@ -2365,7 +2374,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       start: turnOn,
       stop: turnOff,
       toggle: () => running() ? turnOff() : turnOn().catch((err) => console.warn("live input:", err)),
-      status: () => ({ running: running(), starting: !!starting }),
+      setBoost,
+      status: () => ({ running: running(), starting: !!starting, boost: M.micBoost }),
       devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label }))
     };
     rt.onCleanup(() => {

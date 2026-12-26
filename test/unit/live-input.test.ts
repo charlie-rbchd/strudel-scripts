@@ -45,7 +45,7 @@ describe('the microphone', () => {
     await Promise.all([mixer.liveInput.start(), mixer.liveInput.start()])
     await mixer.liveInput.start()
     expect(getUserMedia).toHaveBeenCalledOnce()
-    expect(mixer.liveInput.status()).toEqual({ running: true, starting: false })
+    expect(mixer.liveInput.status()).toEqual({ running: true, starting: false, boost: 0 })
   })
 
   it('is recorded without voice processing, from the device you ask for', async () => {
@@ -68,7 +68,7 @@ describe('the microphone', () => {
   it('can be started again after it was refused', async () => {
     getUserMedia.mockRejectedValueOnce(new Error('refused'))
     await expect(mixer.liveInput.start()).rejects.toThrow('refused')
-    expect(mixer.liveInput.status()).toEqual({ running: false, starting: false })
+    expect(mixer.liveInput.status()).toEqual({ running: false, starting: false, boost: 0 })
     await mixer.liveInput.start()
     expect(mixer.liveInput.status().running).toBe(true)
   })
@@ -121,6 +121,35 @@ describe('on or off', () => {
     await mixer.liveInput.start()
     __mixerCleanup!()
     expect(state().mic).toBe(true)
+  })
+})
+
+describe('the boost', () => {
+  const level = () => __mixerLive.gain!.gain.value
+
+  it('is in dB, up or down, within limits', async () => {
+    await mixer.liveInput.start()
+    expect(level()).toBe(1)
+    mixer.liveInput.setBoost(20)
+    expect(level()).toBeCloseTo(10)
+    mixer.liveInput.setBoost(-20)
+    expect(level()).toBeCloseTo(0.1)
+    mixer.liveInput.setBoost(400)
+    expect(mixer.liveInput.status().boost).toBe(40)
+  })
+
+  it('can be set while the microphone is off, and is remembered', async () => {
+    mixer.liveInput.setBoost(6)
+    await reload()
+    await mixer.liveInput.start()
+    expect(level()).toBeCloseTo(2, 1)
+  })
+
+  it('ignores what is not a number', () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    mixer.liveInput.setBoost('loud' as unknown as number)
+    expect(mixer.liveInput.status().boost).toBe(0)
+    expect(console.warn).toHaveBeenCalledOnce()
   })
 })
 

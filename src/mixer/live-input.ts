@@ -140,6 +140,7 @@ export function createLiveInput({
       const source: MediaStreamAudioSourceNode = ctx.createMediaStreamSource(L.stream)
       L.source = source
       L.gain = ctx.createGain()
+      L.gain.gain.value = boost()
       audio.nativeConnect.call(source, L.gain)
       await addTuner()
     })()
@@ -158,6 +159,14 @@ export function createLiveInput({
     M.mic = on
     prefs.save()
   }
+  // before everything else, so that the pitch of a quiet voice is found too
+  const boost = () => 10 ** (M.micBoost / 20)
+  const setBoost = (dB: number) => {
+    if (!Number.isFinite(dB)) return console.warn('live input: the boost has to be a number, in dB')
+    M.micBoost = Math.min(40, Math.max(-40, dB))
+    prefs.save()
+    L.gain?.gain.setTargetAtTime(boost(), L.gain.context.currentTime, 0.02)
+  }
   const turnOn = (deviceId?: string) => start(deviceId).then(() => remember(true))
   const turnOff = () => {
     release()
@@ -172,7 +181,8 @@ export function createLiveInput({
     start: turnOn,
     stop: turnOff,
     toggle: () => (running() ? turnOff() : turnOn().catch((err) => console.warn('live input:', err))),
-    status: () => ({ running: running(), starting: !!starting }),
+    setBoost,
+    status: () => ({ running: running(), starting: !!starting, boost: M.micBoost }),
     devices: async () =>
       (await navigator.mediaDevices.enumerateDevices())
         .filter((d) => d.kind === 'audioinput')

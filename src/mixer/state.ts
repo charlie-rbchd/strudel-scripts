@@ -45,6 +45,7 @@ export interface State {
   shotLen: number // slots a one-shot fill lasts
   hidden: boolean // overlay hidden
   mic: boolean // live input was left on
+  micBoost: number // dB
   prefsLoaded: boolean // prefs are read from localStorage once per page load
 }
 
@@ -78,6 +79,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     shotLen: 1,
     hidden: false,
     mic: false,
+    micBoost: 0,
     prefsLoaded: false,
   })
 
