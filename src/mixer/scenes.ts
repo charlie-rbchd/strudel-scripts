@@ -3,7 +3,7 @@ import type { Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
-import * as strudel from './strudel'
+import * as strudel from '../shared/strudel'
 
 type Bank = State['scenes']
 type Banks = Record<string, Bank> // by pattern id

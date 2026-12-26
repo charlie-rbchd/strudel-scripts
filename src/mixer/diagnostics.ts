@@ -3,7 +3,8 @@ import type { State } from './state'
 import type { Gating } from './audio'
 import type { OutputWatch } from './output-watch'
 import type { Mixer } from './types'
-import * as strudel from './strudel'
+import { extensions } from '../shared/extensions'
+import * as strudel from '../shared/strudel'
 
 // Diagnostics: diag(), hardReset(), check()
 export function createDiagnostics({
@@ -34,13 +35,13 @@ export function createDiagnostics({
       scenes: Object.keys(M.scenes),
       sampleRate: ctx?.sampleRate,
       state: ctx?.state,
-      inputLatency: globalThis.__mixerLive?.stream?.getAudioTracks?.()[0]?.getSettings().latency,
       baseLatency: ctx?.baseLatency,
       outputLatency: ctx?.outputLatency,
       speed: output.speed(), // of the audio clock, normally 1
       underruns: ctx?.playbackStats?.underrunEvents,
       underrunSeconds: ctx?.playbackStats?.underrunDuration,
       connectPatched: AudioNode.prototype.connect !== audio.nativeConnect,
+      ...Object.assign({}, ...extensions().map((x) => x.diag?.())),
     }
   }
 
@@ -54,7 +55,6 @@ export function createDiagnostics({
       '__mixerFillSeen',
       '__mixerFillState',
       '__mixerFillKeys',
-      '__mixerLive',
       '__mixerKnobSources',
     ]
     shared.forEach((k) => Reflect.deleteProperty(globalThis, k))

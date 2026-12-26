@@ -1,22 +1,23 @@
 import type { Component, Ui } from './shared'
+import { extensions } from '../../shared/extensions'
 import type { State } from '../state'
-import type { Mixer } from '../types'
 import type { Fills } from '../fills'
 import type { Keyboard } from '../keyboard'
+import type { Gating } from '../audio'
 
 // Mode line, one fixed-height row like vim's
 export function createModeLine({
   ui,
   M,
-  mixer,
   fills,
   keyboard,
+  audio,
 }: {
   ui: Ui
   M: State
-  mixer: Mixer
   fills: Fills
   keyboard: Keyboard
+  audio: Gating
 }): Component {
   const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
@@ -28,7 +29,8 @@ export function createModeLine({
     const grid = M.fillQuant === 'step' ? `1/${M.fillSteps}` : 'cycle'
     const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : ''
     const launch = M.launchQuant ? `launch ${M.launchQuant}` : ''
-    const mic = mixer.liveInput?.status().running ? '● mic' : ''
+    // of other features, such as the live input
+    const statuses = extensions().flatMap((x) => x.status?.(audio.isSilent) || [])
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
     const hint = keyboard.hint()
@@ -37,7 +39,7 @@ export function createModeLine({
     setHtml(`
       ${item(hint, 'color:var(--mx-fg)')}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${item(mic, 'color:#e74c3c')}
+        ${statuses.map((text) => item(`<span style="color:#e74c3c">●</span> ${ui.esc(text)}`)).join('')}
         ${item(restore, '', 'title="Alt+Shift+R restores"')}
         ${item(launch, 'color:var(--mx-fg)')}
         ${item(fill)}

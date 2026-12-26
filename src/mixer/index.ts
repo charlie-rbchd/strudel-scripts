@@ -13,7 +13,6 @@ import { createKnobs } from './knobs'
 import { createLiveKnobs } from './live-knobs'
 import { createFills } from './fills'
 import { createAudio } from './audio'
-import { createLiveInput } from './live-input'
 import { createTracks } from './tracks'
 import { createActions } from './actions'
 import { createKeyboard } from './keyboard'
@@ -40,12 +39,11 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio })
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
-  createLiveInput({ rt, M, mixer, prefs, audio })
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
   evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)))
   const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize })
   const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize })
-  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills })
+  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
 }

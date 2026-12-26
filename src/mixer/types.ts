@@ -69,15 +69,6 @@ export interface Mixer {
 
   toggleOverlay(): void
 
-  liveInput: {
-    start(deviceId?: string): Promise<void>
-    stop(): void
-    toggle(): void
-    setBoost(dB: number): void
-    status(): { running: boolean; starting: boolean; boost: number }
-    devices(): Promise<{ id: string; label: string }[]>
-  }
-
   diag(): Record<string, unknown>
   hardReset(): void
   check(): Record<string, boolean>

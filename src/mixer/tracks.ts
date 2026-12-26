@@ -6,7 +6,7 @@ import type { Gating } from './audio'
 import type { Fills } from './fills'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
-import { isControls } from './controls'
+import { isControls } from '../shared/controls'
 
 // Tracks: every $: / name: block becomes a gated track
 export function createTracks({

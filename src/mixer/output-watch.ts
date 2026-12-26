@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import * as strudel from './strudel'
+import * as strudel from '../shared/strudel'
 
 const CHECK = 1000 // milliseconds between checks
 const TIMES = 3 // checks in a row before anything is done

@@ -1,4 +1,4 @@
-import type { Controls } from './controls'
+import type { Controls } from '../shared/controls'
 
 // Envelopes that follow a knob while a note is ringing. Superdough schedules an envelope as a whole when
 // the note starts. This draws the difference between that envelope and the one a new note would have had

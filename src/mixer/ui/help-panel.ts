@@ -12,15 +12,16 @@ export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }
   const row = (b: { label: string; doc: string }) => `
     <b style="font-weight:500">${esc(b.label)}</b>
     <span>${esc(b.doc)}</span>`
-  el.innerHTML = `
+  const list = () => `
     <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + …</div>
-    ${[keyboard.DIGIT, ...keyboard.BINDINGS].map(row).join('')}`
+    ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join('')}`
 
   let shown = false
   const render = () => {
     const on = keyboard.helpShown()
     if (on === shown) return
     shown = on
+    if (on) el.innerHTML = list()
     el.style.display = on ? 'grid' : 'none'
   }
   return { el, render }

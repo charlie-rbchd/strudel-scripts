@@ -111,6 +111,7 @@ declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?:
 
 // what the prebake adds
 declare var mixer: import('./mixer/types').Mixer
+declare var liveInput: import('./live-input').LiveInput
 declare var knob: (
   name: string,
   def: number,
@@ -127,6 +128,9 @@ declare var knobLink: (
 ) => Pattern
 
 // state that survives a re-evaluation of the prebake
+declare var __extensions: Map<string, import('./shared/extensions').Extension>
+declare var __liveInput: import('./live-input').Input
+declare var __liveInputCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerState: import('./mixer/state').State
 declare var __mixerFillKeys: import('./mixer/fills').FillKeys
@@ -135,7 +139,6 @@ declare var __mixerFillState: Map<string, import('./mixer/fills').FillSlots>
 declare var __mixerOrbitsOf: Map<string, Set<number>>
 declare var __mixerUsers: Map<number, Set<string>>
 declare var __mixerGates: Map<AudioNode, import('./mixer/audio').Gate>
-declare var __mixerLive: import('./mixer/live-input').LiveInput
 declare var __mixerKnobSources: Map<string, import('./mixer/live-knobs').Source>
 declare var __nativeConnect: import('./mixer/audio').Connect
 
