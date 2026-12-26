@@ -198,6 +198,7 @@ test.describe('with permission for the microphone', () => {
   test('transposes, and moves formants without moving the pitch', async ({ strudel }) => {
     for (const [effect, hz] of [
       ['.tunetranspose(7)', 659.26],
+      ['.autotune(1).tunescale("C:major").tuneharmony(2)', 523.25], // from A, a minor third
       ['.tunetranspose(-12)', 220],
       ['.tunetranspose(99)', 880], // an octave at most
       ['.autotune(1).tunescale("C:minor:pentatonic").tunetranspose("-5")', 349.23],
@@ -266,6 +267,13 @@ test.describe('with permission for the microphone', () => {
       [await strudel.orbitOf(track), hz] as const,
     )
 
+  test('changes a harmony with a knob while a note rings', async ({ strudel }) => {
+    await strudel.evaluate(LIVE + ".slow(16).tunescale('C:major').tuneharmony(knob('h', 0, -7, 7, 1))")
+    await strudel.expectAudible('a')
+    await strudel.mixer((m) => m.set('h', -3))
+    await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
+  })
+
   test('is silent below the level of its gate', async ({ strudel }) => {
     await strudel.evaluate(LIVE + ".slow(16).tunegate(knob('g', -40, -100, 0))")
     await strudel.expectAudible('a')
@@ -286,6 +294,7 @@ test.describe('with permission for the microphone', () => {
       ['.autotune(1).note("[a3,c4,e4]")', [a, c, e], [f]],
       ['.autotune(1).note("[f4,c2]")', [f, c], [a, e]],
       ['.tunetranspose("[0,3,-5]")', [a, c, e], [f]],
+      ['.tunescale("C:major").tuneharmony("[0,2,-3]")', [a, c, e], [f]],
       ['.autotune(1).note("c4")', [c], [a, e, f]],
     ] as const) {
       await strudel.evaluate(LIVE + effect)

@@ -13,6 +13,7 @@ const correct = (input: Float32Array, settings: Partial<Settings>, see?: (t: num
     vibrato: -1,
     breath: 1,
     gate: -100,
+    harmony: 0,
     scale: 0b111111111111,
     target: -1,
     transpose: 0,
@@ -148,6 +149,21 @@ describe('the corrector', () => {
     expect(Math.abs(cents(corrected, 58))).toBeLessThan(1)
   })
 
+  it.each([
+    [60, 2, 64], // from C, a third is major
+    [62, 2, 65], // from D, it is minor
+    [60, -2, 57],
+    [60, 4, 67],
+    [59, 7, 71],
+    [60, 30, 72], // an octave at most
+  ])('sings in the scale of C major: from %d, %d steps away is %d', (note, harmony, expected) => {
+    const scale = [0, 2, 4, 5, 7, 9, 11].reduce((bits, n) => bits | (1 << n), 0)
+    const sung = voice(0.9, () => note + 0.3)
+    expect(Math.abs(cents(correct(sung, { scale, harmony }), expected))).toBeLessThan(1)
+    // without correction, it is as far off as the voice
+    expect(Math.abs(cents(correct(sung, { scale, harmony, amount: 0 }), expected + 0.3))).toBeLessThan(1)
+  })
+
   it('follows a melody, in the octave of the voice', () => {
     const corrected = correct(
       voice(0.9, () => 52),
@@ -192,6 +208,7 @@ describe('the corrector', () => {
       vibrato: -1,
       breath: 1,
       gate: -100,
+      harmony: 0,
       scale: 4095,
       target: -1,
       transpose: 0,

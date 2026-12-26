@@ -50,7 +50,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 ## 4. Realtime pitch correction
 
-An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-and-formants-prototype): it corrects to a scale or to a melody, from subtle to robotic, sings chords, and moves the pitch and the formants by up to an octave.
+An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [prototype](MANUAL.md#pitch-and-formants-prototype): it corrects to a scale or to a melody, from subtle to robotic, sings chords and harmonies, and moves the pitch and the formants by up to an octave.
 
 **What it showed:** the delay is not the problem it seemed. Finding the pitch takes 10 to 20 ms, but the sound itself doesn't have to wait for it, and is behind by less than one period of the voice.
 
@@ -58,7 +58,6 @@ An effect like Auto-Tune, mainly for singing into `s('liveinput')`. There is a [
 
 **Next, most useful first:**
 
-- **Harmonies in the scale.** `tunetranspose(4)` is always a major third. Counting in steps of `tunescale` instead would give the third that fits each note, without writing chords.
 - **Separate the live input from the mixer**, as a feature that also works without it, in a branch of its own. The mixer knows it in four places now: the mode line, Alt+L, the controls that follow knobs, and `diag()`.
   - Features would add themselves to one shared list, with only those four things: a status text, keys, live controls and diagnostics. The mixer reads the list if it is there, so the order in which they load doesn't matter.
   - Without the mixer, the live input is started from the console and shows nothing. It doesn't get an interface of its own. Knobs aren't live then, and tracks need their own orbits.

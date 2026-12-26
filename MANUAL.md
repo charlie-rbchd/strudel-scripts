@@ -244,7 +244,8 @@ voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.15)
 voice: s("liveinput").autotune(1).tunescale("C:minor").tunespeed(.05).tunehumanize(.5).tuneflex(.3) // natural
 voice: s("liveinput").autotune(1).note("<c3 eb3 g3>") // follows a melody
 voice: s("liveinput").autotune(1).note("<[c3,eb3,g3] [c3,f3,ab3]>") // sings chords
-voice: s("liveinput").tunetranspose("[0,7]") // adds a fifth to the voice
+voice: s("liveinput").autotune(1).tunescale("C:minor").tuneharmony("[0,2,4]") // adds a third and a fifth, in the scale
+voice: s("liveinput").tunetranspose("[0,7]") // adds a fifth, whatever the scale
 voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger throat
 ```
 
@@ -259,10 +260,11 @@ voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger 
 | `tunebreath` | How loud everything without a pitch is, from 0 to 1: mostly breaths, but also consonants. The default, 1, leaves them as they are. |
 | `tunegate` | The level in dB below which the input is silent, from -100 (no gate, the default) to 0. It also leaves out sounds that die away at once, such as typing, however loud they are. |
 | `note`, `freq` | A note to go to instead of the scale, in the octave closest to the voice |
+| `tuneharmony` | Moves the voice by steps of `tunescale`, up or down, an octave at most. 2 is a third above, major or minor as the scale has it, and 0 the voice itself. |
 | `tunetranspose` | Moves the pitch by up to 12 semitones up or down, after the correction. The vowels stay as they are. |
 | `formant` | Moves the formants by up to 12 semitones up or down: up sounds like a smaller singer, down like a larger one. The pitch stays as it is. |
 
-- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tunetranspose` and `formant` don't need `autotune`. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
+- **Each works without the others.** `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` don't need `autotune`. Transposing by anything but an octave can leave the scale of `tunescale`, since it comes after it.
 - **Not `transpose`.** That is a function of Strudel, which moves the `note` of a pattern. Here, it moves the melody that the voice follows, so it does nothing to a voice without a `note`.
 - **Vibrato takes a moment to recognize:** 0.2 to 0.35 seconds, less for a faster one. Until then, it is corrected like the rest. It has to go up and down 3.5 to 9 times a second.
 - **Whole semitones.** Give the knob steps of 1: `tunetranspose(knob('pitch', 0, -12, 12, 1))`.
@@ -273,7 +275,7 @@ voice: s("liveinput").tunetranspose(-5).formant(-3) // lower, and from a larger 
 - **One singer at a time.** It looks for a single pitch between 65 and 1100 Hz. Several voices or instruments at once, and sounds without a pitch such as breaths and most consonants, aren't corrected or transposed. `formant` does change them.
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
 - **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Moving the formants up adds up to one more period.
-- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
+- **Knobs.** `autotune`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
 - **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
 
 #### Latency
@@ -320,7 +322,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | `registerSound('liveinput')` | Registers the live input sound |
-| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tunetranspose`, `formant` | Added, and removed on teardown |
+| `Pattern.prototype.autotune`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tunegate`, `tuneharmony`, `tunetranspose`, `formant` | Added, and removed on teardown |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |

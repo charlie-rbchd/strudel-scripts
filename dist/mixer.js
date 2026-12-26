@@ -1232,7 +1232,7 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
-  var TUNING = ["autotune", "tunevibrato", "tunebreath", "tunegate", "tunetranspose", "formant"];
+  var TUNING = ["autotune", "tunevibrato", "tunebreath", "tunegate", "tuneharmony", "tunetranspose", "formant"];
   var isTuned = (v) => TUNING.some((control) => v[control] !== void 0);
   var liveTuners = (name) => (_, id) => [...globalThis.__mixerLive?.tuners ?? []].filter(([key]) => key.startsWith(id + ":")).map(([, { node }]) => node.parameters.get(name));
   var ORBIT_TARGETS = {
@@ -1252,6 +1252,7 @@
     tunevibrato: { scale: between(0, 3), each: true, params: liveTuners("vibrato") },
     tunebreath: { scale: between(0, 1), each: true, params: liveTuners("breath") },
     tunegate: { scale: between(-100, 0), each: true, params: liveTuners("gate") },
+    tuneharmony: { scale: same, each: true, params: liveTuners("harmony") },
     tunetranspose: { scale: between(-12, 12), each: true, params: liveTuners("transpose") },
     formant: { scale: between(-12, 12), each: true, params: liveTuners("formant") }
   };
@@ -1888,6 +1889,7 @@
     let held = 0;
     let shift = 0;
     let bent = 0;
+    let interval = 0;
     let transposed = 0;
     let ratio2 = 1;
     let quiet = 0;
@@ -2045,6 +2047,15 @@
       sure += ((regular ? 1 : 0) - sure) * (1 - Math.exp(-HOP / rate / 0.03));
       return sure * wobble;
     }
+    function stepsFrom(note, { scale, harmony }) {
+      let left = Math.abs(Math.round(harmony));
+      let moved = 0;
+      while (left > 0 && Math.abs(moved) < 12) {
+        moved += Math.sign(harmony);
+        if (scale >> ((Math.round(note) + moved) % 12 + 12) % 12 & 1) left--;
+      }
+      return moved;
+    }
     function look(settings) {
       const smooth = 1 - Math.exp(-HOP / rate / 0.01);
       ratio2 += (2 ** (settings.formant / 12) - ratio2) * smooth;
@@ -2055,6 +2066,7 @@
           pitch = goal = sung = 0;
           shift *= 0.7;
           bent *= 0.7;
+          interval *= 0.7;
           transposed *= 0.7;
         }
         return;
@@ -2074,6 +2086,8 @@
       goal = note;
       const near = 1 / (1 + (Math.abs(goal - middle) * settings.flex / 0.15) ** 4);
       const wanted = (goal - middle) * settings.amount * near;
+      const along = starts || settings.speed <= 0 ? 1 : 1 - Math.exp(-3 * HOP / rate / settings.speed);
+      interval += (stepsFrom(goal, settings) - interval) * along;
       const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3));
       shift += (wanted - shift) * (speed > 0 ? 1 - Math.exp(-3 * HOP / rate / speed) : 1);
     }
@@ -2092,7 +2106,7 @@
         const half = period / ratio2;
         if (now - (next - half) > half * 0.05 + 1) next = now + half;
         const at = next - half;
-        const apart = period / 2 ** ((shift + bent + transposed) / 12);
+        const apart = period / 2 ** ((shift + bent + interval + transposed) / 12);
         const latest = at - 3 - 2 * Math.max(0, period - half) + period;
         mark += Math.floor((latest - mark) / period) * period;
         const grain = grains.find((g) => !g.on);
@@ -2131,6 +2145,7 @@
     "tunevibrato",
     "tunebreath",
     "tunegate",
+    "tuneharmony",
     "tunetranspose",
     "formant"
   ];
@@ -2143,6 +2158,7 @@
     vibrato: -1,
     breath: 1,
     gate: -100,
+    harmony: 0,
     scale: ANY_NOTE,
     target: -1,
     transpose: 0,
@@ -2251,6 +2267,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           flex: share(v.tuneflex),
           vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
           gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
+          harmony: Number(v.tuneharmony ?? NAMES.harmony),
           breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
           target: targetOf(v),

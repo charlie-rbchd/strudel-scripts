@@ -23,6 +23,7 @@ export interface Settings {
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   breath: number // how loud sounds without a pitch are, from 0 to 1
   gate: number // dB, the level below which there is silence. At -100 there is no gate.
+  harmony: number // steps of the scale on top of the note, up or down
   transpose: number // semitones on top of the correction
   formant: number // semitones by which the formants move. Up sounds smaller, down larger.
 }
@@ -62,6 +63,7 @@ export function createCorrector(rate: number) {
   let held = 0 // seconds on the same note
   let shift = 0 // semitones of correction that are applied now
   let bent = 0 // the same for what is added to the vibrato, or taken from it
+  let interval = 0 // the same for the harmony
   let transposed = 0 // the same for the transposition
   let ratio = 1 // how fast grains are played, which moves the formants
   let quiet = 0 // looks in a row without a pitch
@@ -255,6 +257,17 @@ export function createCorrector(rate: number) {
     return sure * wobble
   }
 
+  // How many semitones a number of steps of the scale is from a note, an octave at most
+  function stepsFrom(note: number, { scale, harmony }: Settings) {
+    let left = Math.abs(Math.round(harmony))
+    let moved = 0
+    while (left > 0 && Math.abs(moved) < 12) {
+      moved += Math.sign(harmony)
+      if ((scale >> ((((Math.round(note) + moved) % 12) + 12) % 12)) & 1) left--
+    }
+    return moved
+  }
+
   function look(settings: Settings) {
     const smooth = 1 - Math.exp(-HOP / rate / 0.01) // so that knobs don't step
     ratio += (2 ** (settings.formant / 12) - ratio) * smooth
@@ -266,6 +279,7 @@ export function createCorrector(rate: number) {
         pitch = goal = sung = 0
         shift *= 0.7
         bent *= 0.7
+        interval *= 0.7
         transposed *= 0.7
       }
       return
@@ -288,6 +302,9 @@ export function createCorrector(rate: number) {
     // It fades instead of stopping there, so that a slide doesn't jump.
     const near = 1 / (1 + ((Math.abs(goal - middle) * settings.flex) / 0.15) ** 4)
     const wanted = (goal - middle) * settings.amount * near
+    // from one note to the next, the interval moves along with the correction
+    const along = starts || settings.speed <= 0 ? 1 : 1 - Math.exp((-3 * HOP) / rate / settings.speed)
+    interval += (stepsFrom(goal, settings) - interval) * along
     // Up to 0.3 s on top, coming in between 0.1 and 0.4 s into the note. That is slow enough to leave a vibrato in,
     // and fast enough to follow a voice that drifts off.
     const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3))
@@ -315,7 +332,7 @@ export function createCorrector(rate: number) {
       // too late when the grains just became longer, and starting halfway would click
       if (now - (next - half) > half * 0.05 + 1) next = now + half
       const at = next - half
-      const apart = period / 2 ** ((shift + bent + transposed) / 12)
+      const apart = period / 2 ** ((shift + bent + interval + transposed) / 12)
       // The latest pulse that is a whole number of periods after the last one, and of which the grain is there in
       // time, with room to read between samples. Faster ones would overtake the input if they didn't start earlier.
       const latest = at - 3 - 2 * Math.max(0, period - half) + period
