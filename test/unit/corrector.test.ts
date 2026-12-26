@@ -30,7 +30,6 @@ const correct = (
     vibrato: -1,
     breath: 1,
     gate: -100,
-    wait: 0,
     harmony: 0,
     scale: 0b111111111111,
     target: -1,
@@ -256,7 +255,6 @@ describe('the corrector', () => {
       vibrato: -1,
       breath: 1,
       gate: -100,
-      wait: 0,
       harmony: 0,
       scale: 4095,
       target: -1,
@@ -374,7 +372,7 @@ describe('the corrector', () => {
 
   it('sings several notes with one listener, each as it would alone', () => {
     const sung = voice(0.9, () => 50.3)
-    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100, wait: 0 }
+    const settings = { amount: 1, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100 }
     const notes = [0, 4, -5].map((transpose) => ({
       ...settings,
       harmony: 0,
@@ -394,8 +392,10 @@ describe('the corrector', () => {
     outputs.forEach((output, n) => expect(output).toEqual(correct(sung, notes[n])))
   })
 
-  describe('when it waits', () => {
+  describe('when it is late', () => {
     const start = 0.3 * RATE
+    const late = (seconds: number, input: Float32Array, settings: Partial<Settings>) =>
+      correct(input, { ...settings, loose: 1 }, undefined, { behind: seconds / 0.035 })
     const onset = (x: Float32Array) => x.findIndex((v) => Math.abs(v) > 0.01)
 
     it.each([40, 52, 69])('transposes a note from its first moment (%d)', (note) => {
@@ -416,7 +416,7 @@ describe('the corrector', () => {
         return product / energy
       }
       expect(alike(correct(sung, { amount: 0, transpose: 7 }))).toBeLessThan(0.8)
-      const waited = correct(sung, { amount: 0, transpose: 7, wait: 0.015 })
+      const waited = late(0.015, sung, { amount: 0, transpose: 7 })
       expect(alike(waited)).toBeGreaterThan(0.85)
       expect((onset(waited) - start) / RATE).toBeLessThan(0.025)
     })
@@ -428,10 +428,10 @@ describe('the corrector', () => {
         start,
       )
       const first = (x: Float32Array) => {
-        const from = onset(correct(sung, { wait: 0.03 }))
+        const from = onset(late(0.03, sung, {}))
         return 10 * Math.log10(x.subarray(from, from + 0.04 * RATE).reduce((sum, v) => sum + v * v, 0))
       }
-      const [all, some] = [correct(sung, { wait: 0.03 }), correct(sung, { wait: 0.03, breath: 0, gate: -45 })]
+      const [all, some] = [late(0.03, sung, {}), late(0.03, sung, { breath: 0, gate: -45 })]
       expect(first(some)).toBeGreaterThan(first(all) - 0.5)
     })
 
@@ -439,7 +439,7 @@ describe('the corrector', () => {
       const later = 12 * BLOCK
       const sung = voice(1, (t) => (t < 0.5 ? 47 : 50))
       const scale = (1 << 9) | (1 << 4) // A and E: down by 2 semitones first, then up by 2
-      const [now, waited] = [correct(sung, { scale }), correct(sung, { scale, wait: later / RATE })]
+      const [now, waited] = [late(0, sung, { scale }), late(later / RATE, sung, { scale })]
       // where in its cycle the voice is can differ, so allow for that
       let most = 0
       for (let off = -300; off <= 300; off += 2) {
@@ -492,7 +492,7 @@ describe('the corrector', () => {
       const listener = createListener(RATE)
       const singer = createSinger(RATE, listener, { behind: 1 })
       const output = new Float32Array(RATE)
-      const all = { amount: 0, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100, wait: 0 }
+      const all = { amount: 0, speed: 0, humanize: 0, flex: 0, vibrato: -1, breath: 1, gate: -100 }
       const rest = { harmony: 0, scale: 4095, target: -1, transpose: 0, formant: 0 }
       for (let i = 0; i + BLOCK <= output.length; i += BLOCK) {
         listener.hear(sung.subarray(i, i + BLOCK))

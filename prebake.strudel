@@ -476,7 +476,7 @@
       on: false
     }));
     function sing(output, settings) {
-      setWait(Math.round((settings.wait + LATEST * behind * settings.loose) * rate / HOP));
+      setWait(Math.round(LATEST * behind * settings.loose * rate / HOP));
       adjust(settings);
       const now = time() - waits * HOP;
       const start = now - output.length;
@@ -607,7 +607,6 @@
     "tunevibrato",
     "tunebreath",
     "tunegate",
-    "tunewait",
     "tuneharmony",
     "tunetranspose",
     "tuneloose",
@@ -621,7 +620,6 @@
     flex: 0,
     vibrato: -1,
     breath: 1,
-    wait: 0,
     gate: -100,
     harmony: 0,
     scale: ANY_NOTE,
@@ -777,7 +775,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       tuneflex: control("flex", between(0, 1), isCorrected),
       tunevibrato: control("vibrato", between(0, 3)),
       tunebreath: control("breath", between(0, 1)),
-      tunewait: control("wait", between(0, 0.1)),
       tunegate: control("gate", between(-100, 0)),
       tuneharmony: control("harmony", (v) => v),
       tunetranspose: control("transpose", between(-12, 12)),
@@ -817,7 +814,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
           gate: Math.min(0, Math.max(NAMES.gate, Number(v.tunegate ?? NAMES.gate))),
           harmony: Number(v.tuneharmony ?? NAMES.harmony),
-          wait: Math.min(0.1, Math.max(0, Number(v.tunewait ?? NAMES.wait))),
           breath: share(v.tunebreath ?? NAMES.breath),
           scale: notesOf(v.tunescale),
           target: targetOf(v),

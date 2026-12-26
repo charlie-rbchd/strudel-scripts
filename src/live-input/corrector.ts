@@ -29,7 +29,6 @@ export interface Settings {
   scale: number // the notes it can go to: a bit for each pitch class, the lowest one for C
   target: number // a MIDI note to go to instead, in the octave closest to the voice. Below 0 for none.
   breath: number // how loud sounds without a pitch are, from 0 to 1
-  wait: number // seconds to hold the sound back, so that the pitch of a note is known when it starts
   gate: number // dB, the level below which there is silence. At -100 there is no gate.
   harmony: number // steps of the scale on top of the note, up or down
   transpose: number // semitones on top of the correction
@@ -318,7 +317,7 @@ export function createSinger(
 
   // the block that the listener just heard
   function sing(output: Float32Array, settings: Settings) {
-    setWait(Math.round(((settings.wait + LATEST * behind * settings.loose) * rate) / HOP))
+    setWait(Math.round((LATEST * behind * settings.loose * rate) / HOP))
     adjust(settings)
     const now = time() - waits * HOP // the end of what is played
     const start = now - output.length
@@ -333,7 +332,7 @@ export function createSinger(
     }
   }
 
-  // The grains go on from where they are
+  // Hold the sound back. The grains go on from where they are.
   function setWait(looks: number) {
     const longer = Math.min(64, Math.max(0, looks)) - waits
     if (!longer) return
@@ -388,7 +387,7 @@ export function createSinger(
     softness = 10 ** ((-SOFTER * Math.max(0, interval + transposed)) / 20)
     if (settings.gate > -100) listen(settings.gate)
     voice = ago(waits)
-    // Before a note, go by its first pitch already, if that is known by now
+    // It takes 10 to 20 ms to find the pitch of a note. One that is late can go by it from its start.
     for (let i = waits - 1; !voice.pitch && i >= 0; i--) voice = ago(i)
     const { pitch, found, vibrato } = voice
     const starts = found && !hadPitch
