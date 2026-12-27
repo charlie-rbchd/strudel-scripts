@@ -8,6 +8,7 @@ export interface Extension {
   status?(isSilent: (orbit: number) => boolean): Status[] // texts for the mode line, while there is something to tell
   keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
   arms?: ArmBinding[] // keys that are held together with alt, and change what the others do
+  cancel?(): void // what alt+Esc cancels
   live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
   diag?(): Record<string, unknown> // for mixer.diag()
   // The other way around, from the mixer: makes notes that ring follow a signal, which `read` gives the value of

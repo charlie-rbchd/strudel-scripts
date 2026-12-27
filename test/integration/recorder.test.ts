@@ -9,7 +9,7 @@ test('records what you hear, as one file', async ({ strudel }) => {
   await strudel.expectAudible('a')
   await strudel.mixer((m) => m.setLaunchQuant(8)) // which it doesn't wait for
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('REC 0:01')
+  await expect(mode(strudel)).toContainText('rec 0:01')
   await strudel.mixer((m) => m.setLaunchQuant(0))
   await strudel.alt('Digit1')
   await strudel.expectSilent('a')
@@ -41,7 +41,7 @@ test('keeps a recording that was cut short by a reload', async ({ strudel }) => 
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('REC 0:05', { timeout: 10_000 })
+  await expect(mode(strudel)).toContainText('rec 0:05', { timeout: 10_000 })
   const parts = () =>
     page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve) => {
@@ -55,7 +55,7 @@ test('keeps a recording that was cut short by a reload', async ({ strudel }) => 
     })
   expect(await parts()).toBe(2)
   await strudel.reload()
-  await expect(mode(strudel)).toContainText(/REC 0:04 was cut short/)
+  await expect(mode(strudel)).toContainText(/rec 0:04 was cut short/)
   const downloading = page.waitForEvent('download')
   await strudel.alt('KeyC')
   const { seconds, loud } = await readWav(await downloading)
@@ -66,7 +66,7 @@ test('keeps a recording that was cut short by a reload', async ({ strudel }) => 
   // it was saved, so it doesn't come back
   await strudel.reload()
   await expect.poll(parts).toBe(0)
-  await expect(mode(strudel)).not.toContainText('REC')
+  await expect(mode(strudel)).not.toContainText('rec ')
 })
 
 test('saves a recording when the prebake is evaluated again', async ({ strudel }) => {
@@ -74,10 +74,10 @@ test('saves a recording when the prebake is evaluated again', async ({ strudel }
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('REC 0:03')
+  await expect(mode(strudel)).toContainText('rec 0:03')
   const downloading = page.waitForEvent('download')
   await strudel.evaluatePrebake()
   expect((await readWav(await downloading)).seconds).toBeGreaterThan(3)
   await page.waitForTimeout(300)
-  await expect(mode(strudel)).not.toContainText('REC')
+  await expect(mode(strudel)).not.toContainText('rec ')
 })

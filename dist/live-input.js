@@ -1168,7 +1168,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }) {
     const takes = /* @__PURE__ */ new Map();
     let recording = null;
-    let replaced = null;
+    let replaced = [];
+    let clears = false;
     let said = { text: "", until: 0 };
     const say = (text) => {
       said = { text, until: performance.now() + 4e3 };
@@ -1204,15 +1205,20 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (L.gain) globalThis.getSampleBufferSource?.({ s: nameOf2(n) }, [url]).catch(() => {
       });
     };
-    const keep = async (n, file) => {
-      replaced = { n, file: takes.get(n) };
-      put(n, file);
-      await saveTake(n, file).catch((err) => {
-        console.warn("live input: the take is only kept until you reload the page:", err);
+    const drop = (n) => {
+      takes.delete(n);
+      globalThis.soundMap?.setKey(nameOf2(n), void 0);
+    };
+    const change = async (files) => {
+      replaced = files.map(([n]) => [n, takes.get(n)]);
+      files.forEach(([n, file]) => file ? put(n, file) : drop(n));
+      await Promise.all(files.map(([n, file]) => saveTake(n, file))).catch((err) => {
+        console.warn("live input: the takes only stay like this until you reload the page:", err);
       });
     };
     const cancel = () => {
       if (!recording) return;
+      say(`take ${recording.n} canceled`);
       recording.canceled = true;
       void recording.capture?.stopAt(0);
       recording = null;
@@ -1224,7 +1230,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!slotOf(n)) return console.warn("live input: takes go from 1 to 9");
       const again = recording?.n === n;
       cancel();
-      if (again) return say(`take ${n} canceled`);
+      if (again) return;
       const r = { n, start: Infinity, end: Infinity, canceled: false };
       recording = r;
       try {
@@ -1252,7 +1258,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           samples[i] *= i / fade;
           samples[samples.length - 1 - i] *= i / fade;
         }
-        await keep(n, wav([samples], { channels: 1, rate }));
+        await change([[n, wav([samples], { channels: 1, rate })]]);
         say(`s("${nameOf2(n)}") is ready`);
       } catch (err) {
         if (recording === r) recording = null;
@@ -1261,11 +1267,18 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
     };
     const undo = async () => {
-      if (!replaced?.file) return say("no take to bring back");
-      const { n, file } = replaced;
-      await keep(n, file);
-      say(`the previous take ${n} is back`);
+      if (!replaced.length) return say("nothing to undo for the takes");
+      const names = replaced.map(([n, file]) => `take ${n} is ${file ? "back" : "gone"}`);
+      await change(replaced);
+      say(names.join(" · "));
     };
+    const clear = async (...numbers) => {
+      const there = numbers.filter((n) => takes.has(n));
+      if (!there.length) return say("no take to clear");
+      await change(there.map((n) => [n, void 0]));
+      say(there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`);
+    };
+    const clearAll = () => clear(...takes.keys());
     const exportAll = () => {
       if (!takes.size) return say("no takes to export");
       const typeOf = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
@@ -1274,15 +1287,18 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const importFiles = async () => {
       const files = await choose("audio/*", true);
-      const added = [];
+      const added = /* @__PURE__ */ new Map();
       for (const file of files) {
-        const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n2) => !takes.has(n2));
+        const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n2) => !takes.has(n2) && !added.has(n2));
         const n = Number(/^take([1-9])\b/i.exec(file.name)?.[1] ?? free);
-        if (!slotOf(n)) return say(`no room for ${files.length - added.length} of the files`);
-        await keep(n, file);
-        added.push(n);
+        if (slotOf(n)) added.set(n, file);
       }
-      if (added.length) say("ready: " + added.map((n) => `s("${nameOf2(n)}")`).join(" "));
+      if (added.size) await change([...added]);
+      const left = files.length - added.size;
+      const names = [...added.keys()].map((n) => `s("${nameOf2(n)}")`);
+      say(
+        [names.length && "ready: " + names.join(" "), left && `no room for ${left} of the files`].filter(Boolean).join(" · ")
+      );
     };
     const setLength = (cycles) => {
       L.takeLen = Math.min(64, Math.max(1, Math.round(cycles) || 1));
@@ -1291,23 +1307,41 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     loadTakes().then((all2) => all2.forEach(([n, file]) => !takes.has(n) && put(n, file))).catch(() => {
     });
     rt.onCleanup(cancel);
+    const clearStep = () => {
+      if (clears) void clearAll();
+      clears = !clears;
+    };
+    const keepAll = () => {
+      clears = false;
+    };
     const arm = {
       code: "KeyV",
       label: "V",
-      doc: "voice takes: +1-9 record, again to cancel · - = how many cycles · +Z bring back the one it replaced · +E export · +I import",
-      hint: () => `<b>TAKE</b> press 1-9 to record ${length()} cycles, - = to change`,
-      digit: (n) => n > 0 ? record(n) : void 0,
+      doc: "takes of the live input: +1-9 record, again to cancel · - = how many cycles · +Delete clear (twice = all) · +Z undo · +E export · +I import",
+      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records the input for ${length()} cycles, - = to change`,
+      digit(n) {
+        const clearing = clears;
+        clears = false;
+        if (n > 0) return clearing ? clear(n) : record(n);
+      },
       keys: {
         Minus: () => setLength(length() / 2),
         Equal: () => setLength(length() * 2),
+        Backspace: clearStep,
+        Delete: clearStep,
         KeyZ: () => void undo(),
         KeyE: exportAll,
         KeyI: () => void importFiles()
       },
+      up: keepAll,
+      reset: keepAll,
+      stray: keepAll,
+      // any other key cancels a pending clear
       toast: () => performance.now() < said.until ? said.text : null
     };
     return {
       arm,
+      cancel,
       lost,
       // for the mode line
       status() {
@@ -1316,11 +1350,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const { n, start, end } = recording;
         const cycles = (seconds) => (Math.max(0, seconds) * cps()).toFixed(1);
         if (start === Infinity) return `take ${n}`;
-        return now < start ? `take ${n} in ${cycles(start - now)}` : `TAKE ${n}: ${cycles(end - now)} left`;
+        return now < start ? `take ${n} in ${cycles(start - now)}` : `take ${n}: ${cycles(end - now)} left`;
       },
       api: {
         recordTake: record,
         setTakeLen: setLength,
+        clearTake: (n) => clear(n),
+        clearTakes: clearAll,
         undoTake: undo,
         exportTakes: exportAll,
         importTakes: importFiles,
@@ -1535,6 +1571,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           return [take || [], running() ? mic : []].flat();
         },
         arms: [takes.arm],
+        cancel: takes.cancel,
         keys: {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },

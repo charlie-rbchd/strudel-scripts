@@ -168,7 +168,14 @@ export function createKeyboard({
       },
     },
     Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
-    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
+    Escape: {
+      label: 'Esc',
+      doc: 'cancel queued changes and a take, and stop a morph',
+      run() {
+        actions.cancel()
+        extensions().forEach((x) => x.cancel?.())
+      },
+    },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',

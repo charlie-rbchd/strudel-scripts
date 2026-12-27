@@ -2482,7 +2482,14 @@
         }
       },
       Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
-      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
+      Escape: {
+        label: "Esc",
+        doc: "cancel queued changes and a take, and stop a morph",
+        run() {
+          actions.cancel();
+          extensions().forEach((x) => x.cancel?.());
+        }
+      },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
@@ -2896,8 +2903,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return {
       // for the mode line
       status() {
-        if (!now) return unsaved ? `REC ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : "";
-        return "REC " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
+        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : "";
+        return "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
       },
       toast: () => performance.now() < said.until ? said.text : ""
     };
@@ -3049,7 +3056,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
       const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
       const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
-      const statuses = [recorder.status() || [], ...extensions().map((x) => x.status?.(audio.isSilent) ?? [])].flat();
+      const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";

@@ -113,8 +113,8 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
   return {
     // for the mode line
     status() {
-      if (!now) return unsaved ? `REC ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : ''
-      return 'REC ' + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start))
+      if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : ''
+      return 'rec ' + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start))
     },
     toast: () => (performance.now() < said.until ? said.text : ''),
   }

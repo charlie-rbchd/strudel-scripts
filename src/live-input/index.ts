@@ -19,6 +19,8 @@ export interface LiveInput {
   devices(): Promise<{ id: string; label: string }[]>
   recordTake(n: number, cycles?: number): Promise<void>
   setTakeLen(cycles: number): void
+  clearTake(n: number): Promise<void>
+  clearTakes(): Promise<void>
   undoTake(): Promise<void>
   exportTakes(): void
   importTakes(): Promise<void>
@@ -257,6 +259,7 @@ export function installLiveInput(rt: FeatureContext) {
         return [take || [], running() ? mic : []].flat()
       },
       arms: [takes.arm],
+      cancel: takes.cancel,
       keys: {
         KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },
       },

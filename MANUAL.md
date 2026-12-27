@@ -93,11 +93,11 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Z | Undo the last change to the scenes: store, save, clear or import |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
 | Tab | Cycle the [mode](#modes): immediate, prepared, momentary |
-| Esc | Cancel queued changes, and stop a morph |
+| Esc | Cancel queued changes and a [take](#takes), and stop a morph |
 | C | Start or stop [recording](#9-recording) |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
-| V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Z brings back the take that was replaced. E downloads the takes as files, and I imports audio files as takes. |
+| V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Delete then a digit clears that take, and Delete twice clears all of them. Z undoes the last change to the takes. E downloads the takes as files, and I imports audio files as takes. |
 | / (hold) | Show the help panel |
 
 #### Modes
@@ -238,7 +238,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a recording, the live input, a restore marker, launch quantization, the fill grid, and always the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, the live input, a recording, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
@@ -332,7 +332,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-Other features can add five things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them one thing in return: `follow`, which makes notes that ring follow a signal. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, something for Esc to cancel, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them one thing in return: `follow`, which makes notes that ring follow a signal. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
@@ -438,7 +438,7 @@ high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 
 ### Takes
 
-A take is your voice, recorded in time with the pattern. There are nine, which play as the sounds `take1` to `take9`, in any pattern.
+A take is the live input, recorded in time with the pattern: your voice, or whatever you plug in. There are nine, which play as the sounds `take1` to `take9`, in any pattern.
 
 ```js
 // four cycles, as you sang them
@@ -453,9 +453,10 @@ With the mixer, hold Alt+V and press a digit. Without it, use the console:
 
 | Keys | Console | What it does |
 | --- | --- | --- |
-| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, and turns the live input on if needed. The same again cancels it. `recordTake(1, 8)` lasts 8 cycles this once. |
+| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, and turns the live input on if needed. The same again cancels it, and so does Alt+Esc. `recordTake(1, 8)` lasts 8 cycles this once. |
 | Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64. The keys halve and double it. It is 4 at first, and remembered. |
-| Alt+V, then Z | `liveInput.undoTake()` | Brings back the take that the last one replaced. The same again undoes that. |
+| Alt+V, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
+| Alt+V, then Z | `liveInput.undoTake()` | Undoes the last change: a take that was recorded, cleared or imported. The same again brings it back. |
 | Alt+V, then E | `liveInput.exportTakes()` | Downloads each take as a file, such as `take1.wav`. The browser may ask whether it can download several. |
 | Alt+V, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take, and others go where there is room. |
 | | `liveInput.takes()` | The takes there are, by number |

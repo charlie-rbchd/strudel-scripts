@@ -19,7 +19,7 @@ test('records a take with the keyboard, and keeps it after a reload', async ({ s
   await strudel.alt('KeyV', 'Minus') // half of 4 cycles. This also starts the microphone.
   await strudel.alt('KeyV', 'Digit1')
   await expect(mode(strudel)).toContainText(/take 1 in/)
-  await expect(mode(strudel)).toContainText(/TAKE 1: 1\.\d left/)
+  await expect(mode(strudel)).toContainText(/take 1: 1\.\d left/)
   await expect(mode(strudel)).toContainText('s("take1") is ready')
   for (let i = 0; i < 2; i++) {
     await strudel.evaluate('setcps(.5)\na: s("take1")')
@@ -100,6 +100,10 @@ test('cancels a take', async ({ strudel }) => {
   await expect(mode(strudel)).toContainText(/take 2 in/i)
   await strudel.alt('KeyV', 'Digit2')
   await expect(mode(strudel)).toContainText('take 2 canceled')
+  await strudel.alt('KeyV', 'Digit3')
+  await expect(mode(strudel)).toContainText(/take 3 in/)
+  await strudel.alt('Escape')
+  await expect(mode(strudel)).toContainText('take 3 canceled')
   await strudel.page.waitForTimeout(300)
   expect(await strudel.page.evaluate(() => liveInput.takes())).toEqual([])
 })
@@ -116,4 +120,28 @@ test('imports audio files as takes, and exports them', async ({ strudel }) => {
   await expect.poll(() => names.sort()).toEqual(['take1.wav', 'take4.wav'])
   await strudel.evaluate('setcps(1)\na: s("take4").note("c3")') // without the microphone
   await isAt(strudel, 523.25, 'corrected')
+})
+
+test('clears takes, and brings them back', async ({ strudel }) => {
+  const takes = () => strudel.page.evaluate(() => liveInput.takes())
+  const isThere = () => strudel.page.evaluate(() => !!getSound!('take2'))
+  const choosing = strudel.page.waitForEvent('filechooser')
+  await strudel.alt('KeyV', 'KeyI')
+  const files = ['take1.wav', 'take2.wav', 'take3.wav'].map((name) => ({
+    name,
+    mimeType: 'audio/wav',
+    buffer: toneWav(),
+  }))
+  await (await choosing).setFiles(files)
+  await expect.poll(takes).toEqual([1, 2, 3])
+  await strudel.alt('KeyV', 'Delete', 'Digit2')
+  await expect(mode(strudel)).toContainText('take 2 cleared')
+  expect(await takes()).toEqual([1, 3])
+  expect(await isThere()).toBe(false)
+  await strudel.reload()
+  await expect.poll(takes).toEqual([1, 3])
+  await strudel.alt('KeyV', 'Delete', 'Backspace')
+  await expect.poll(takes).toEqual([])
+  await strudel.alt('KeyV', 'KeyZ')
+  await expect.poll(takes).toEqual([1, 3])
 })
