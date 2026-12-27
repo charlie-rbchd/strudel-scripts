@@ -1,3 +1,4 @@
+import * as core from '@strudel/core'
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
 import { drawnValues, evaluate, key, state, useMixer, values, wait } from './helpers'
@@ -72,6 +73,28 @@ describe('fills', () => {
     tap()
     expect(notes(1).sort()).toEqual(['extra', 'main'])
     expect(values('b', 1)[0].note).toBe('locked')
+  })
+
+  it('can be made from the track, and follow it', () => {
+    evaluate(() => {
+      const main = (core as any).cat('c', 'e').note()
+      main
+        .fill((x: any) => x.fast(2))
+        .gain(0.5)
+        .p('a')
+      main.fillAdd((x: any) => x.s('extra')).p('b')
+    })
+    const heard = (id: string, cycle: number) => values(id, cycle).map(({ note, s, gain }) => [note, s, gain])
+    expect(heard('a', 0)).toEqual([['c', undefined, 0.5]])
+    expect(heard('b', 0)).toEqual([['c', undefined, undefined]])
+    tap()
+    expect(heard('a', 1).map(([note]) => note)).toEqual(['c', 'e']) // cycles 2 and 3 of the track, twice as fast
+    expect(heard('a', 1).map(([, , gain]) => gain)).toEqual([0.5, 0.5]) // what comes after goes for both
+    expect(heard('b', 1)).toEqual([
+      ['e', undefined, undefined],
+      ['e', 'extra', undefined],
+    ])
+    expect(heard('a', 2)).toEqual([['c', undefined, 0.5]])
   })
 
   it('follow the step grid', () => {

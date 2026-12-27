@@ -64,11 +64,11 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 
 | Method | Description |
 | --- | --- |
-| `.fill(alt)` | While a fill is on, replaces the main events with `alt`. `alt` must be a control pattern such as `note(...)` or `s(...)`. |
-| `.fillAdd(extra)` | While a fill is on, plays `extra` on top of the main events. |
+| `.fill(alt)` | While a fill is on, replaces the main events with `alt`. `alt` is a control pattern such as `note(...)` or `s(...)`, or a function that makes one from the track, as in Strudel's `every`: `.fill(x => x.ply(2))`. |
+| `.fillAdd(extra)` | While a fill is on, plays `extra` on top of the main events. It can be a function too: `.fillAdd(x => x.add(note(12)))` adds an octave above. |
 | `.fillSet(locks)` | While a fill is on, the control values in `locks` replace the event’s own (parameter locks). |
 
-Put `.fill(...)` before any chain that should apply to both versions. Do not set the same parameter inside `alt` and in a shared chain after it.
+Put `.fill(...)` before any chain that should apply to both versions. A function gets what comes before it. Do not set the same parameter inside `alt` and in a shared chain after it.
 
 ### 4. Keyboard
 

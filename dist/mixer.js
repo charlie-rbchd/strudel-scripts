@@ -1939,6 +1939,7 @@
     const isPattern = (x) => typeof x?.queryArc === "function";
     const asPattern = (x) => isPattern(x) ? x : reify(x);
     const mark = (pat, m) => asPattern(pat).withValue((v) => isControls(v) ? { ...v, _fill: m } : v);
+    const from = (pat, x) => typeof x === "function" ? x(pat) : x;
     const strip = (v) => {
       if (isControls(v) && ("_fill" in v || "_fillSet" in v)) {
         const { _fill, _fillSet, ...rest } = v;
@@ -1973,11 +1974,11 @@
     };
     defineMethod("fill", function(alt) {
       pending = true;
-      return stack(mark(this, "main"), mark(alt, "alt"));
+      return stack(mark(this, "main"), mark(from(this, alt), "alt"));
     });
     defineMethod("fillAdd", function(extra) {
       pending = true;
-      return stack(this, mark(extra, "alt"));
+      return stack(this, mark(from(this, extra), "alt"));
     });
     defineMethod("fillSet", function(locks2) {
       pending = true;

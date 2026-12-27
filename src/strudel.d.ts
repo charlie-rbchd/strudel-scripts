@@ -93,8 +93,8 @@ declare class Pattern {
   withHaps(fn: (haps: Strudel.Hap[], state: Strudel.QueryState) => Strudel.Hap[]): Pattern
   set(controls: unknown): Pattern
   // what the prebake adds
-  fill(alt: unknown): Pattern
-  fillAdd(extra: unknown): Pattern
+  fill(alt: unknown): Pattern // a pattern, or a function of this one
+  fillAdd(extra: unknown): Pattern // the same
   fillSet(locks: unknown): Pattern
 }
 declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern

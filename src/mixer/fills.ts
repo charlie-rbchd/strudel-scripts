@@ -100,6 +100,8 @@ export function createFills({
   const asPattern = (x: unknown): Pattern => (isPattern(x) ? x : reify(x))
   const mark = (pat: unknown, m: Controls['_fill']) =>
     asPattern(pat).withValue((v) => (isControls(v) ? { ...v, _fill: m } : v))
+  // a fill is a pattern, or a function that makes one from the track, as for Strudel's own every()
+  const from = (pat: Pattern, x: unknown): unknown => (typeof x === 'function' ? x(pat) : x)
   const strip = (v: unknown) => {
     if (isControls(v) && ('_fill' in v || '_fillSet' in v)) {
       const { _fill, _fillSet, ...rest } = v
@@ -140,11 +142,11 @@ export function createFills({
   }
   defineMethod('fill', function (alt) {
     pending = true
-    return stack(mark(this, 'main'), mark(alt, 'alt'))
+    return stack(mark(this, 'main'), mark(from(this, alt), 'alt'))
   })
   defineMethod('fillAdd', function (extra) {
     pending = true
-    return stack(this, mark(extra, 'alt'))
+    return stack(this, mark(from(this, extra), 'alt'))
   })
   defineMethod('fillSet', function (locks) {
     pending = true // the track declares a fill, so the badge and one-shots work
