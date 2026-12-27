@@ -1925,14 +1925,15 @@
       at: 0,
       t: 0
     };
-    const COUNT = "";
+    const ALL = "";
+    let hasOther = false;
     let counted = null;
     let pending = false;
     const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS;
     const fireShot = () => {
       const t = performance.now();
       M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t));
-      KS.shots.set(COUNT, t);
+      KS.shots.set(ALL, t);
     };
     const press = () => {
       KS.held = true;
@@ -2015,7 +2016,7 @@
       Object.assign(count, { steps, at: begin, t: now });
       const known = count.bySlot.get(slot);
       if (known !== void 0) return known;
-      const on = fillOn(COUNT, slot / steps, true);
+      const on = fillOn(ALL, slot / steps, true);
       if (on && (count.press !== KS.at || slot % steps === 0)) count.next++;
       count.press = on ? KS.at : null;
       const n = on ? count.next - 1 : count.next;
@@ -2043,6 +2044,17 @@
           counted = null;
         }
       });
+    });
+    const decide = (pat) => new Pattern((state) => {
+      if (state.controls?.cyclist) {
+        const [begin, end] = [state.span.begin.valueOf(), state.span.end.valueOf()];
+        const steps = stepsNow();
+        const first2 = slotAt(begin, steps);
+        for (let slot = first2; slot === first2 || slot < end * steps - 1e-9; slot++)
+          if (count.used) countIn(begin, slot, steps);
+          else fillOn(ALL, slot / steps, true);
+      }
+      return pat.query(state);
     });
     const countAt = (cycle) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next;
     const apply = (pat, key) => withCount(applyFills(pat, key));
@@ -2080,6 +2092,20 @@
         })
       );
     });
+    const applyOther = (make) => {
+      const before = pending;
+      pending = false;
+      try {
+        const pat = make();
+        if (pending) {
+          hasOther = true;
+          fillSeen.add(ALL);
+        }
+        return applyFills(pat, ALL);
+      } finally {
+        pending = before;
+      }
+    };
     const label = (k) => {
       if (!fillSeen.has(k)) return "&nbsp;";
       const st = fillState.get(k);
@@ -2092,11 +2118,12 @@
     };
     evaluation.onStart(() => {
       fillSeen.clear();
-      pending = false;
+      pending = hasOther = false;
     });
     evaluation.onSettled(() => {
+      if (!hasOther) fillSeen.delete(ALL);
       if (!M.tracks.length) return;
-      fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k));
+      fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k));
     });
     const followingGrid = ([quant, steps]) => {
       const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
@@ -2120,7 +2147,10 @@
       cancel,
       label,
       apply,
+      applyOther,
+      decide,
       fillSeen,
+      isUsed: () => fillSeen.has(ALL) || M.tracks.some((k) => fillSeen.has(k)),
       // called by the track hook as each track registers
       declare(key) {
         fillSeen.delete(key);
@@ -3264,8 +3294,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }).join(" ");
     const render = () => {
       const { launchQuant, fillGrid } = M.picked;
-      const hasFills = M.tracks.some((k) => fills.fillSeen.has(k));
-      const fill = fillGrid ? `fill ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : hasFills && `fill ${gridText([M.fillQuant, M.fillSteps])}`;
+      const fill = fillGrid ? `fill ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `fill ${gridText([M.fillQuant, M.fillSteps])}`;
       const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
@@ -3729,11 +3758,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
-    rt.onCleanup(extend("mixer", { follow: liveKnobs.mark }));
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
+    rt.onCleanup(extend("mixer", { follow: liveKnobs.mark, fills: fills.applyOther }));
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
-    evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
+    evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
     const recorder = createRecorder({ rt, mixer });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });

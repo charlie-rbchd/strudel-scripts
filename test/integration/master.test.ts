@@ -35,6 +35,22 @@ test('filters the whole mix, and a knob moves it while a note rings', async ({ s
   await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
 })
 
+test('fills the whole mix with the fill key, also when no track has a fill', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x.fill(x => x.lpf(50)))\nmaster(x => x.limit(0))`)
+  const open = await loudness(strudel)
+  expect(open).toBeGreaterThan(0.05)
+  await keyboard.down('Alt')
+  await keyboard.down('KeyF')
+  await listen(() => loudness(strudel)).toBeLessThan(open / 100)
+  await keyboard.up('KeyF')
+  await keyboard.up('Alt')
+  await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
+  await strudel.alt('KeyF') // a tap lasts one cycle
+  await listen(() => loudness(strudel)).toBeLessThan(open / 100)
+  await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
+})
+
 test('has every effect, and none of them stops in a silence', async ({ strudel }) => {
   const all =
     'x.gain(1).lpf(9000).hpf(100).bpf(2000).distort("1:1:hard").compressor("-20:4").postgain(1).djf(.5).limit(0)'

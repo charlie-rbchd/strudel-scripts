@@ -71,7 +71,8 @@ export function createFills({
     at: 0,
     t: 0,
   })
-  const COUNT = '' // the count has slots of its own, like a track, so that it goes for all tracks
+  const ALL = '' // has slots of its own, like a track: for the count, and for fills that aren't of a track
+  let hasOther = false // the code has fills that aren't of a track
   let counted: number | null = null // for the events being queried
   let pending = false // .fill() was called since the last .p()
 
@@ -79,7 +80,7 @@ export function createFills({
   const fireShot = () => {
     const t = performance.now()
     M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t))
-    KS.shots.set(COUNT, t)
+    KS.shots.set(ALL, t)
   }
   // the keyboard reports the fill key: a tap fires a one-shot, a hold fills until release
   const press = () => {
@@ -175,7 +176,7 @@ export function createFills({
     Object.assign(count, { steps, at: begin, t: now })
     const known = count.bySlot.get(slot)
     if (known !== undefined) return known
-    const on = fillOn(COUNT, slot / steps, true)
+    const on = fillOn(ALL, slot / steps, true)
     if (on && (count.press !== KS.at || slot % steps === 0)) count.next++ // not a held one within its cycle
     count.press = on ? KS.at : null
     const n = on ? count.next - 1 : count.next
@@ -206,6 +207,20 @@ export function createFills({
           counted = null
         }
       })
+    })
+  // Decides the slots for all tracks as the scheduler gets to them, also when no track needs it: what follows the
+  // sound, such as the effects of master(), asks later, and has to get the same answer as the tracks
+  const decide = (pat: Pattern): Pattern =>
+    new Pattern((state) => {
+      if (state.controls?.cyclist) {
+        const [begin, end] = [state.span.begin.valueOf(), state.span.end.valueOf()]
+        const steps = stepsNow()
+        const first = slotAt(begin, steps)
+        for (let slot = first; slot === first || slot < end * steps - 1e-9; slot++)
+          if (count.used) countIn(begin, slot, steps)
+          else fillOn(ALL, slot / steps, true)
+      }
+      return pat.query(state)
     })
   // outside of a track, such as in all() or while drawing, only its own time can tell
   const countAt = (cycle: number) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next
@@ -255,6 +270,22 @@ export function createFills({
     )
   })
 
+  // a pattern that isn't a track, with its fills applied. Its fills aren't of the track that comes next in the code.
+  const applyOther = (make: () => Pattern): Pattern => {
+    const before = pending
+    pending = false
+    try {
+      const pat = make()
+      if (pending) {
+        hasOther = true
+        fillSeen.add(ALL)
+      }
+      return applyFills(pat, ALL)
+    } finally {
+      pending = before
+    }
+  }
+
   const label = (k: string) => {
     if (!fillSeen.has(k)) return '&nbsp;'
     const st = fillState.get(k)
@@ -268,11 +299,12 @@ export function createFills({
 
   evaluation.onStart(() => {
     fillSeen.clear() // rebuilt by the declare() calls of this evaluation
-    pending = false
+    pending = hasOther = false
   })
   evaluation.onSettled(() => {
+    if (!hasOther) fillSeen.delete(ALL)
     if (!M.tracks.length) return // evaluation threw or declared nothing: don't forget everything
-    fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
+    fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k))
   })
 
   const followingGrid = ([quant, steps]: FillGrid) => {
@@ -299,7 +331,10 @@ export function createFills({
     cancel,
     label,
     apply,
+    applyOther,
+    decide,
     fillSeen,
+    isUsed: () => fillSeen.has(ALL) || M.tracks.some((k) => fillSeen.has(k)),
     // called by the track hook as each track registers
     declare(key: string) {
       fillSeen.delete(key)

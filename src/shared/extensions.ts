@@ -13,6 +13,8 @@ export interface Extension {
   diag?(): Record<string, unknown> // for mixer.diag()
   // The other way around, from the mixer: makes notes that ring follow a signal, which `read` gives the value of
   follow?(pat: Pattern, key: string, read: () => number): Pattern
+  // Also from the mixer: makes the fills work in a pattern that isn't a track. `make` is what calls fill() and the like.
+  fills?(make: () => Pattern): Pattern
 }
 
 // `faint` comes after the text, for what was true a moment ago

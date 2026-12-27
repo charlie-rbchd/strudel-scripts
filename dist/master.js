@@ -34,6 +34,10 @@
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
 
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
@@ -282,6 +286,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   var TICK = 15;
   var AHEAD = 0.04;
   var STEP = 5e-3;
+  var valuesOf = (haps) => {
+    const parts = haps.filter(({ value }) => isControls(value)).map(({ value, part }) => ({ value, from: part.begin.valueOf(), to: part.end.valueOf() }));
+    const times = [...new Set(parts.map(({ from }) => from))].sort((a, b) => a - b);
+    return times.map((at) => [
+      at,
+      Object.assign({}, ...parts.filter(({ from, to }) => from <= at && at < to).map(({ value }) => value))
+    ]);
+  };
   function installMaster(rt) {
     globalThis.registerControl?.("limit");
     const M = globalThis.__master ??= { effects: null, declared: null };
@@ -296,10 +308,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
     globalThis.master = (change) => {
       settle();
-      const effects = change(M.declared ?? signal(() => ({})));
-      if (!(effects instanceof Pattern))
+      const make = () => {
+        const effects = change(M.declared ?? signal(() => ({})));
+        if (effects instanceof Pattern) return effects;
         throw new Error("master needs a function that returns its pattern: x => x.lpf(800)");
-      M.declared = effects;
+      };
+      const fills = extensions().find((x) => x.fills)?.fills;
+      M.declared = fills ? fills(make) : make();
       return silence;
     };
     const warned = /* @__PURE__ */ new Set();
@@ -365,8 +380,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const begin = until;
       until = end;
       for (let i = 0; i < steps; i++) {
-        for (const { value, part } of M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true }))
-          if (isControls(value)) set(route, value, Math.max(now, s ? heardAt(s, part.begin.valueOf()) : now));
+        for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
+          set(route, value, Math.max(now, s ? heardAt(s, at) : now));
       }
     };
     const timer = setInterval(() => {

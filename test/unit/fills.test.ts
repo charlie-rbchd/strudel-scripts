@@ -1,6 +1,7 @@
 import * as core from '@strudel/core'
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
+import { extensions } from '../../src/shared/extensions'
 import { drawnValues, evaluate, key, overlay, press, releaseAlt, state, useMixer, values, wait } from './helpers'
 
 useMixer()
@@ -217,6 +218,68 @@ describe('fills', () => {
       tap()
       expect(sounds('a', 0, 1).flat()).toEqual(['x', 'main'])
       expect(drawnValues('a', 0)[0].note).toBe('x')
+    })
+  })
+
+  describe('of a pattern that is not a track, such as master()', () => {
+    const { lpf, s } = core as any
+    let effects: any
+    const other = (make: () => any) => (effects = extensions().find((x) => x.fills)!.fills!(make))
+    const heard = (cycle: number) =>
+      effects.queryArc(cycle, cycle + 0.01, { heard: true }).map((h: any) => h.value.cutoff)
+
+    it('go on and off with those of the tracks, also when no track has one', () => {
+      evaluate(() => {
+        other(() => lpf(1).fill(lpf(2)))
+        note('main').p('a')
+      })
+      expect(overlay().mode.textContent).toContain('fill cycle')
+      expect(overlay().cells[0].textContent).not.toContain('fill') // it isn't of the track after it
+      notes(0)
+      tap()
+      expect(heard(0.5)).toEqual([1]) // the scheduler has decided this cycle
+      notes(1)
+      expect(heard(1)).toEqual([2])
+      notes(2)
+      expect(heard(1.9)).toEqual([2])
+      expect(heard(2)).toEqual([1])
+    })
+
+    it('leave a fill that was made before to its track', () => {
+      evaluate(() => {
+        const pat = note('main').fill(note('alt'))
+        other(() => lpf(1))
+        pat.p('a')
+      })
+      expect(overlay().cells[0].textContent).toContain('fill')
+    })
+
+    it('go on after an evaluation, and are gone when the code no longer has them', () => {
+      const code = () => {
+        other(() => lpf(1).fill(lpf(2)))
+        s('x').p('a')
+      }
+      evaluate(code)
+      notes(0)
+      tap()
+      notes(1)
+      evaluate(code)
+      expect(heard(1.5)).toEqual([2])
+      evaluate(() => s('x').p('a'))
+      expect(overlay().mode.textContent).not.toContain('fill')
+    })
+
+    it('take turns with perFill, and lock values with fillSet', () => {
+      evaluate(() => {
+        other(() => lpf(1).fillSet(lpf((core as any).cat(2, 3).perFill())))
+        note('main').p('a')
+      })
+      const seen = [0, 1, 2, 3].map((cycle) => {
+        if (cycle % 2) tap()
+        notes(cycle)
+        return heard(cycle)[0]
+      })
+      expect(seen).toEqual([1, 2, 1, 3])
     })
   })
 

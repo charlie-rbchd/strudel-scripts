@@ -212,7 +212,7 @@ Fills are decided per grid slot, so they start and end on the grid.
 - **Badge.** Tracks that declare a fill show `fill` in their cell. It turns amber while waiting for the boundary and bold while active.
 - **Sustained notes** that started before a fill keep ringing. A fill only replaces events that start inside it.
 
-Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`.
+Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`. The [master effects](#master-effects) can have fills too.
 
 #### Fills that take turns
 
@@ -407,7 +407,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them one thing in return: `follow`, which makes notes that ring follow a signal. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them two things in return: `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
@@ -452,6 +452,7 @@ Except for `limit`, they mean the same as on a track, with the same defaults. Th
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
 - **Knobs** move it at once, also while notes ring, and follow scenes, morphs and launch quantization. Name them `master.` and something to group them on the overlay.
 - **Patterns** change it over time, such as `lpf("<800 2000>")`, `lpf(sine.range(200, 2000).slow(8))` or `x.every(4, x => x.hpf(500))`. Changes are smoothed over about 10 ms, so that they don't click.
+- **Fills** work here too, with the mixer: with `master(x => x.fill(x => x.hpf(800)))`, the lows of the whole mix are gone for as long as you hold Alt+F. A tap lasts one slot of the [fill grid](#6-fills), also when no track has a fill, and `fillAdd`, `fillSet` and `perFill` work as on a track. Everything in the code before `fill` stays: `x.compressor("-20:4").fill(x => x.djf(.8))` always compresses.
 - **Recordings** have the effects too, when you [record with the mixer](#9-recording). Strudel's own export to a file doesn't.
 - **The limiter** keeps the mix below a level in dB, from -40 to 0: with `limit(-1)`, no peak goes over -1 dB. Without it, the browser cuts off what is over 0 dB, which sounds harsh. It comes last, so `gain` and `postgain` set how hard you push into it: `postgain(1.5).limit(-1)` makes the mix louder. It delays everything by 2 ms. It only exists in `master`, and does nothing on a track.
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.

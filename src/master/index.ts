@@ -1,5 +1,6 @@
 import type { FeatureContext } from '../feature'
 import { isControls, type Controls } from '../shared/controls'
+import { extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { unknownIn } from './effects'
 import { prepareLimiter } from './limiter'
@@ -20,6 +21,18 @@ export interface Master {
   route?: Route
 }
 
+// The controls at each time they change. Events at the same time add up, such as those of fillAdd().
+const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
+  const parts = haps
+    .filter(({ value }) => isControls(value))
+    .map(({ value, part }) => ({ value: value as Controls, from: part.begin.valueOf(), to: part.end.valueOf() }))
+  const times = [...new Set(parts.map(({ from }) => from))].sort((a, b) => a - b)
+  return times.map((at) => [
+    at,
+    Object.assign({}, ...parts.filter(({ from, to }) => from <= at && at < to).map(({ value }) => value)) as Controls,
+  ])
+}
+
 export function installMaster(rt: FeatureContext) {
   globalThis.registerControl?.('limit') // Strudel has the others
   // survives evaluating the prebake again, so that the effects stay
@@ -38,10 +51,13 @@ export function installMaster(rt: FeatureContext) {
 
   globalThis.master = (change) => {
     settle()
-    const effects = change(M.declared ?? signal(() => ({})))
-    if (!(effects instanceof Pattern))
+    const make = () => {
+      const effects = change(M.declared ?? signal(() => ({})))
+      if (effects instanceof Pattern) return effects
       throw new Error('master needs a function that returns its pattern: x => x.lpf(800)')
-    M.declared = effects
+    }
+    const fills = extensions().find((x) => x.fills)?.fills // of the mixer
+    M.declared = fills ? fills(make) : make()
     return silence
   }
 
@@ -114,8 +130,8 @@ export function installMaster(rt: FeatureContext) {
     const begin = until
     until = end
     for (let i = 0; i < steps; i++) {
-      for (const { value, part } of M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true }))
-        if (isControls(value)) set(route, value, Math.max(now, s ? strudel.heardAt(s, part.begin.valueOf()) : now))
+      for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
+        set(route, value, Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
   const timer = setInterval(() => {

@@ -152,6 +152,15 @@ describe('master', () => {
     expect(effects().map((node) => node.frequency.value)).toEqual([800, 100])
   })
 
+  it('adds up what is there at the same time', () => {
+    evaluate(() => master((x: any) => core.stack(x.lpf(core.sequence(100, 200, 300)), x.hpf(50))))
+    const nodes = effects()
+    expect(nodes.map((node) => node.frequency.value)).toEqual([100, 50])
+    pass(0.3)
+    expect(effects()).toEqual(nodes)
+    expect(nodes.map((node) => node.frequency.value)).toEqual([200, 50])
+  })
+
   it('goes when the code no longer has it, and not when the code has an error', () => {
     evaluate(() => master((x: any) => x.lpf(800)))
     const [filter] = effects()

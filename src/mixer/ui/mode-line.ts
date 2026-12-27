@@ -43,10 +43,9 @@ export function createModeLine({
 
   const render = () => {
     const { launchQuant, fillGrid } = M.picked
-    const hasFills = M.tracks.some((k) => fills.fillSeen.has(k))
     const fill = fillGrid
       ? `fill ${menu(GRIDS.map(gridText), gridText(fillGrid))}`
-      : hasFills && `fill ${gridText([M.fillQuant, M.fillSteps])}`
+      : fills.isUsed() && `fill ${gridText([M.fillQuant, M.fillSteps])}`
     const launch =
       launchQuant !== undefined
         ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}`
