@@ -6,7 +6,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
-| [Effects](#effects) | `effects.js` | A chorus as in the Juno-106, for tracks and for the whole mix |
+| [Effects](#effects) | `effects.js` | A chorus as in the Juno-106, and a worn tape, for tracks and for the whole mix |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -446,12 +446,13 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
+| Worn tape | [`wow`, `flutter`](#effects) |
 | Chorus | [`juno`](#effects) |
 | Repeat | `stutter` |
 | Tape stop | `tapestop` |
 | Limiter | `limit` |
 
-The last three only exist in `master`, and do nothing on a track. The chorus also works on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+The last three only exist in `master`, and do nothing on a track. The worn tape and the chorus also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
@@ -465,7 +466,7 @@ The last three only exist in `master`, and do nothing on a track. The chorus als
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the controls `juno`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `stutter.ts`, `tape-stop.ts` and `limiter.ts` are the ones that aren't Strudel's. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `wow`, `flutter`, `juno`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `stutter.ts`, `tape-stop.ts` and `limiter.ts` are the ones that aren't Strudel's. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
@@ -473,20 +474,24 @@ More effects, for any sound. They also work on the whole mix in [`master`](#mast
 
 ```js
 pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).juno(1)
-master(x => x.juno(2))
+keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
+master(x => x.wow(.3).juno(2))
 ```
 
 | Control | What it does |
 | --- | --- |
+| `wow` | Bends the pitch slowly up and down, as a tape that doesn't run evenly. From 0 to 1, where it goes up to half a semitone off. |
+| `flutter` | Makes the pitch and the level tremble, faster than `wow`. From 0 to 1. |
 | `juno` | The chorus of the Juno-106. `juno(1)` and `juno(2)` are its buttons I and II: I is slow and wide, II is faster. 0 is off. |
 
 - **The chorus is stereo.** One slow movement goes through two short delays, left and right in opposite directions. The delayed sound is mono and has little above 10 kHz, as in the synth. The sound itself stays as it is, and it is about as loud with the chorus as without. The noise of the original is left out.
-- **Chords move together.** Strudel makes effects for each note, but these follow the clock of the audio, so it sounds like one chorus on the whole track.
+- **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 5 ms, and by 2.5 ms on average with `wow(1)`.
+- **Chords move together.** Strudel makes effects for each note, but these follow the clock of the audio, so it sounds like one effect on the whole track.
 - **Knobs** change it from the next note on a track, and at once in `master`.
-- **Order.** On a track it comes before the gain, filters and distortion of Strudel, whatever the order in the code. In `master` it comes after them.
-- **Strudel's own export** to a file doesn't have it. [Recording with the mixer](#9-recording) does.
+- **Order.** The tape comes before the chorus. On a track, both come before the gain, filters and distortion of Strudel, whatever the order in the code. In `master` they come after them.
+- **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
 
-**What it changes:** the control `juno`, through `registerControl` and `registerChainEffect`, and nothing else until you use it. It lives in `src/effects/`.
+**What it changes:** the controls `wow`, `flutter` and `juno`, through `registerControl` and `registerChainEffect`, and nothing else until you use it. It lives in `src/effects/`.
 
 ## Live input
 

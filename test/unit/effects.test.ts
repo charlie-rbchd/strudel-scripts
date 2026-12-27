@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createJuno } from '../../src/effects/juno'
 import { createLine } from '../../src/effects/line'
+import { createTape } from '../../src/effects/tape'
 import { RATE } from './voice'
 
 const BLOCK = 128
@@ -80,5 +81,59 @@ describe('the chorus', () => {
     const [left] = run(juno(), [input, input], (t) => (t < 0.5 ? 0 : t < 1 ? 1 : t < 1.5 ? 2 : 0))
     expect(steepest(left)).toBeLessThan(steepest(input) * 1.6)
     expect(left.subarray(1.6 * RATE)).toEqual(input.subarray(1.6 * RATE))
+  })
+})
+
+describe('the tape', () => {
+  const play = (input: Float32Array[], amounts: { wow?: number; flutter?: number }, until = Infinity) => {
+    const tape = createTape(RATE, createLine)
+    const set: Play = (from, to, on, frame) => tape(from, to, on ? { wow: 0, flutter: 0, ...amounts } : off, frame)
+    const off = { wow: 0, flutter: 0 }
+    return run(set, input, (time) => (time < until ? 1 : 0))
+  }
+  // the pitch of each period of a sine, in cents from what it was
+  const cents = (x: Float32Array, hz: number) => {
+    const zeros = [...x].flatMap((v, i) => (i && x[i - 1] <= 0 && v > 0 ? [i - v / (v - x[i - 1])] : []))
+    return zeros.slice(1).map((at, i) => 1200 * Math.log2(RATE / (at - zeros[i]) / hz))
+  }
+  const range = (x: number[]) => [Math.min(...x), Math.max(...x)]
+  const turns = (x: number[]) => x.filter((v, i) => i && v > 0 !== x[i - 1] > 0).length
+
+  it('only delays the sound by 2 samples at 0', () => {
+    const input = noise(0.2)
+    const [output] = play([input], {})
+    output.subarray(2).forEach((x, i) => expect(x).toBeCloseTo(input[i], 6))
+  })
+
+  it('bends the pitch both ways, slowly with wow and fast with flutter', () => {
+    const [wow, flutter] = [{ wow: 1 }, { flutter: 1 }].map((amounts) => cents(play([sine(8, 1000)], amounts)[0], 1000))
+    for (const [low, high] of [range(wow), range(flutter)]) {
+      expect(low).toBeGreaterThan(-60)
+      expect(low).toBeLessThan(-10)
+      expect(high).toBeGreaterThan(10)
+      expect(high).toBeLessThan(60)
+    }
+    expect(turns(wow) / 8).toBeLessThan(3)
+    expect(turns(flutter) / 8).toBeGreaterThan(8)
+    const [low, high] = range(cents(play([sine(8, 1000)], { wow: 0.2 })[0], 1000))
+    expect(high - low).toBeLessThan((range(wow)[1] - range(wow)[0]) / 4)
+  })
+
+  it('is the same for all the notes of a chord, and for both sides', () => {
+    const [a, b] = [sine(1, 440), sine(1, 660)]
+    const amounts = { wow: 0.7, flutter: 0.4 }
+    const [together, right] = play([a.map((x, i) => x + b[i]), a], amounts)
+    const apart = [a, b].map((x) => play([x], amounts)[0])
+    together.forEach((x, i) => expect(x).toBeCloseTo(apart[0][i] + apart[1][i], 4))
+    expect(right).toEqual(apart[0])
+  })
+
+  it('bends less than a semitone or so while an amount changes, without a click', () => {
+    const input = sine(3, 1000)
+    const [output] = play([input], { wow: 1, flutter: 1 }, 1)
+    const [low, high] = range(cents(output.subarray(0.9 * RATE), 1000))
+    expect(low).toBeGreaterThan(-110)
+    expect(high).toBeLessThan(110)
+    expect(steepest(output)).toBeLessThan(steepest(input) * 1.1)
   })
 })

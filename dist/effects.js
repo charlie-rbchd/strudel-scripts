@@ -10,7 +10,7 @@
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
     const code = `
-const [${functions.map((fn) => fn.name).join()}] = [${functions.map(String).join()}]
+${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 class Effect extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: "k-rate" })))}
   constructor({ processorOptions: options }) {
@@ -134,12 +134,59 @@ try {
   var juno = defineWorklet(
     "juno",
     [{ name: "mode", defaultValue: 0, minValue: 0, maxValue: 2 }],
-    [createLine, createJuno],
+    { createLine, createJuno },
     `(play => (input, output, { mode }, frame) => play(input, output, mode, frame))(createJuno(sampleRate, createLine))`
+  );
+
+  // src/effects/tape.ts
+  function createTape(rate, line) {
+    const [WOW, WOW_DEPTH] = [2, 5e-3];
+    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
+    const DIP = 0.25;
+    const LEAST = 2;
+    const settle = 1 - Math.exp(-1 / (0.5 * rate));
+    const random = (n) => {
+      const x = Math.sin(n * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const wander = (at, shift) => {
+      const n = Math.floor(at);
+      const part = at - n;
+      const from = random(n + shift);
+      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
+    };
+    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
+    const lines = [line(size), line(size)];
+    let [wow, flutter] = [-1, -1];
+    return function play(input, output, wanted, frame) {
+      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
+      for (let i = 0; i < output[0].length; i++) {
+        wow += (wanted.wow - wow) * settle;
+        flutter += (wanted.flutter - flutter) * settle;
+        const time = (frame + i) / rate;
+        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
+        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
+        for (let c = 0; c < 2; c++) {
+          lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
+          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
+        }
+      }
+    };
+  }
+  var tape = defineWorklet(
+    "tape",
+    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    { createLine, createTape },
+    `createTape(sampleRate, createLine)`
   );
 
   // src/effects/index.ts
   var EFFECTS = [
+    {
+      controls: ["wow", "flutter"],
+      prepare: tape.prepare,
+      make: (context, { wow = 0, flutter = 0 }) => Number(wow) > 0 || Number(flutter) > 0 ? tape.create(context, { parameterData: { wow: Number(wow), flutter: Number(flutter) } }) : void 0
+    },
     {
       controls: ["juno"],
       prepare: juno.prepare,

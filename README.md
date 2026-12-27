@@ -55,11 +55,12 @@ File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Effects
 
-More effects, for any track or for the whole mix. `juno` is the chorus of the Juno-106, with its two buttons:
+More effects, for any track or for the whole mix. `juno` is the chorus of the Juno-106, with its two buttons, and `wow` and `flutter` bend the pitch like a worn tape:
 
 <!-- prettier-ignore -->
 ```js
 pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).juno(1)
+keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 ```
 
 File: `effects.js`. More in the [manual](MANUAL.md#effects).

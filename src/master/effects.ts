@@ -1,5 +1,6 @@
 import type { Controls } from '../shared/controls'
 import { juno } from '../effects/juno'
+import { tape } from '../effects/tape'
 import { cps } from '../shared/strudel'
 import { limiter } from './limiter'
 import { stutter } from './stutter'
@@ -10,7 +11,7 @@ import { tapeStop } from './tape-stop'
 
 type Params = Record<string, AudioParam | undefined>
 interface Effect {
-  on: string // the control that turns it on
+  on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
   controls: Record<string, Control>
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
@@ -71,6 +72,12 @@ const EFFECTS: Effect[] = [
 const STEREO: AudioWorkletNodeOptions = { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] }
 const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
   {
+    on: ['wow', 'flutter'],
+    controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
+    make: (context) => tape.create(context, STEREO),
+    prepare: tape.prepare,
+  },
+  {
     on: 'juno',
     controls: { juno: { param: 'mode', def: 0, jumps: true } },
     make: (context) => juno.create(context, STEREO),
@@ -96,11 +103,11 @@ const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = 
   },
 ]
 EFFECTS.push(...OWN)
-export const OWN_CONTROLS = OWN.map(({ on }) => on)
+export const OWN_CONTROLS = OWN.flatMap(({ on }) => on)
 export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
 const KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]))
 
-const isOn = (v: Controls) => (effect: Effect) => v[effect.on] !== undefined
+const isOn = (v: Controls) => (effect: Effect) => [effect.on].flat().some((control) => v[control] !== undefined)
 // what needs other nodes when it changes
 export const kindOf = (v: Controls) =>
   EFFECTS.filter(isOn(v))

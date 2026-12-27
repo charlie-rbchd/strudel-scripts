@@ -64,6 +64,6 @@ export function createJuno(rate: number, line: typeof createLine) {
 export const juno = defineWorklet(
   'juno',
   [{ name: 'mode', defaultValue: 0, minValue: 0, maxValue: 2 }],
-  [createLine, createJuno],
+  { createLine, createJuno },
   `(play => (input, output, { mode }, frame) => play(input, output, mode, frame))(createJuno(sampleRate, createLine))`,
 )

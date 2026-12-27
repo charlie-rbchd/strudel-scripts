@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
 import { juno } from './juno'
+import { tape } from './tape'
 
 // Effects: more of them for any sound. master() has the same for the whole mix.
 
@@ -12,6 +13,14 @@ interface NoteEffect {
 }
 
 const EFFECTS: NoteEffect[] = [
+  {
+    controls: ['wow', 'flutter'],
+    prepare: tape.prepare,
+    make: (context, { wow = 0, flutter = 0 }) =>
+      Number(wow) > 0 || Number(flutter) > 0
+        ? tape.create(context, { parameterData: { wow: Number(wow), flutter: Number(flutter) } })
+        : undefined,
+  },
   {
     controls: ['juno'],
     prepare: juno.prepare,

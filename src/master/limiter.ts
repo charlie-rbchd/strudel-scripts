@@ -46,6 +46,6 @@ export function createLimiter(rate: number) {
 export const limiter = defineWorklet(
   'limiter',
   [{ name: 'ceiling', defaultValue: 0, minValue: -40, maxValue: 0 }],
-  [createLimiter],
+  { createLimiter },
   `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`,
 )

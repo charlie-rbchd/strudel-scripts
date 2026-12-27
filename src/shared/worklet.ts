@@ -16,11 +16,13 @@ const TAIL = 0.03 // seconds that an effect goes on after its input ended, for w
 export function defineWorklet(
   title: string,
   params: Param[],
-  functions: ((...args: never[]) => unknown)[],
+  functions: Record<string, (...args: never[]) => unknown>, // by name, as the build may give them another one
   make: string, // JavaScript that makes the Run, from those functions, `sampleRate` and the `options` of the node
 ) {
   const code = `
-const [${functions.map((fn) => fn.name).join()}] = [${functions.map(String).join()}]
+${Object.entries(functions)
+  .map(([name, fn]) => `const ${name} = ${fn}`)
+  .join('\n')}
 class Effect extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: 'k-rate' })))}
   constructor({ processorOptions: options }) {

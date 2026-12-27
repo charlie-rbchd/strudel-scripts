@@ -59,7 +59,7 @@
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
     const code = `
-const [${functions.map((fn) => fn.name).join()}] = [${functions.map(String).join()}]
+${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 class Effect extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: "k-rate" })))}
   constructor({ processorOptions: options }) {
@@ -183,8 +183,50 @@ try {
   var juno = defineWorklet(
     "juno",
     [{ name: "mode", defaultValue: 0, minValue: 0, maxValue: 2 }],
-    [createLine, createJuno],
+    { createLine, createJuno },
     `(play => (input, output, { mode }, frame) => play(input, output, mode, frame))(createJuno(sampleRate, createLine))`
+  );
+
+  // src/effects/tape.ts
+  function createTape(rate, line) {
+    const [WOW, WOW_DEPTH] = [2, 5e-3];
+    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
+    const DIP = 0.25;
+    const LEAST = 2;
+    const settle = 1 - Math.exp(-1 / (0.5 * rate));
+    const random = (n) => {
+      const x = Math.sin(n * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const wander = (at, shift) => {
+      const n = Math.floor(at);
+      const part = at - n;
+      const from = random(n + shift);
+      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
+    };
+    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
+    const lines = [line(size), line(size)];
+    let [wow, flutter] = [-1, -1];
+    return function play(input, output, wanted, frame) {
+      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
+      for (let i = 0; i < output[0].length; i++) {
+        wow += (wanted.wow - wow) * settle;
+        flutter += (wanted.flutter - flutter) * settle;
+        const time = (frame + i) / rate;
+        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
+        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
+        for (let c = 0; c < 2; c++) {
+          lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
+          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
+        }
+      }
+    };
+  }
+  var tape = defineWorklet(
+    "tape",
+    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    { createLine, createTape },
+    `createTape(sampleRate, createLine)`
   );
 
   // src/master/limiter.ts
@@ -225,7 +267,7 @@ try {
   var limiter = defineWorklet(
     "limiter",
     [{ name: "ceiling", defaultValue: 0, minValue: -40, maxValue: 0 }],
-    [createLimiter],
+    { createLimiter },
     `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`
   );
 
@@ -235,7 +277,7 @@ try {
     const EARLY = Math.round(5e-3 * rate);
     const FADE2 = Math.round(3e-3 * rate);
     const SIZE = LONGEST + 2 * (EARLY + FADE2);
-    const tape = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
     let at = -1;
@@ -257,9 +299,9 @@ try {
         at = to;
         for (let c = 0; c < output.length; c++) {
           const x = (input[c] ?? input[0])?.[i] ?? 0;
-          if (isWriting) tape[c][now % SIZE] = x;
-          const y = at === now ? x : tape[c][at % SIZE];
-          const old = before === now ? x : tape[c][before % SIZE];
+          if (isWriting) tape2[c][now % SIZE] = x;
+          const y = at === now ? x : tape2[c][at % SIZE];
+          const old = before === now ? x : tape2[c][before % SIZE];
           output[c][i] = y + (old - y) * fading / FADE2;
         }
         if (fading > 0) {
@@ -272,7 +314,7 @@ try {
   var stutter = defineWorklet(
     "stutter",
     [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
-    [createStutter],
+    { createStutter },
     `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
   );
@@ -282,7 +324,7 @@ try {
     const LONGEST = Math.ceil(16 * rate);
     const SIZE = LONGEST / 2 + 4;
     const FADE2 = Math.round(5e-3 * rate);
-    const tape = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
     let mix = 0;
@@ -301,8 +343,8 @@ try {
         const part = at - from;
         for (let c = 0; c < output.length; c++) {
           const x = (input[c] ?? input[0])?.[i] ?? 0;
-          if (since >= 0 && since < SIZE) tape[c][since] = x;
-          const y = tape[c][from] + (part ? (tape[c][from + 1] - tape[c][from]) * part : 0);
+          if (since >= 0 && since < SIZE) tape2[c][since] = x;
+          const y = tape2[c][from] + (part ? (tape2[c][from + 1] - tape2[c][from]) * part : 0);
           output[c][i] = y * level + x * (1 - mix);
         }
         if (since >= 0) {
@@ -315,7 +357,7 @@ try {
   var tapeStop = defineWorklet(
     "tape-stop",
     [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
-    [createTapeStop],
+    { createTapeStop },
     `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
     createTapeStop(sampleRate, (options.start || 0) * sampleRate))`
   );
@@ -366,6 +408,12 @@ try {
   var STEREO = { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] };
   var OWN = [
     {
+      on: ["wow", "flutter"],
+      controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
+      make: (context) => tape.create(context, STEREO),
+      prepare: tape.prepare
+    },
+    {
       on: "juno",
       controls: { juno: { param: "mode", def: 0, jumps: true } },
       make: (context) => juno.create(context, STEREO),
@@ -393,10 +441,10 @@ try {
     }
   ];
   EFFECTS.push(...OWN);
-  var OWN_CONTROLS = OWN.map(({ on }) => on);
+  var OWN_CONTROLS = OWN.flatMap(({ on }) => on);
   var prepareOwn = (context) => Promise.all(OWN.map(({ prepare }) => prepare(context)));
   var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
-  var isOn = (v) => (effect) => v[effect.on] !== void 0;
+  var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
   var kindOf = (v) => EFFECTS.filter(isOn(v)).map(({ on, is }) => on + (is ? ":" + (v[is] ?? "") : "")).join();
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;
