@@ -96,6 +96,27 @@ test('holding the fill key plays the fill', async ({ strudel }) => {
   await strudel.expectSilent('a')
 })
 
+test('a fill can be made from the track', async ({ strudel }) => {
+  await strudel.evaluate('setcps(2)\na: s("sine*4").gain(0).fill(x => x.ply("<2 3>").gain(1))')
+  await strudel.expectSilent('a')
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyF')
+  await strudel.expectAudible('a')
+  await strudel.page.keyboard.up('KeyF')
+  await strudel.page.keyboard.up('Alt')
+  await strudel.expectSilent('a')
+})
+
+test('perFill moves on after each fill', async ({ strudel }) => {
+  // silent until the first fill is over, and again after the second
+  await strudel.evaluate('setcps(2)\na: s("sine*4").gain("<0 1>".perFill())')
+  await strudel.expectSilent('a')
+  await strudel.alt('KeyF')
+  await strudel.expectAudible('a')
+  await strudel.alt('KeyF')
+  await strudel.expectSilent('a')
+})
+
 test('a fill can start in the first cycles', async ({ strudel }) => {
   await strudel.evaluate('a: s("sine*8").gain(0).fill(s("sine*8"))')
   await strudel.page.keyboard.down('Alt')

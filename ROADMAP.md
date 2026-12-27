@@ -8,58 +8,12 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For   | Size   | Builds on           |
-| --- | ----------------------------------------------------------------- | ----- | ------ | ------------------- |
-| 1   | [Fills made from the track](#1-fills-made-from-the-track)         | Fills | Small  |                     |
-| 2   | [Fills that alternate](#2-fills-that-alternate)                   | Fills | Small  |                     |
-| 3   | [Fills that lead into a launch](#3-fills-that-lead-into-a-launch) | Fills | Medium | Launch quantization |
-| 4   | [Master effects](#4-master-effects)                               | Sound | Medium | Live knobs          |
-| 5   | [MIDI controllers](#5-midi-controllers)                           | Mixer | Large  |                     |
+| #   | Feature                                 | For   | Size   | Builds on  |
+| --- | --------------------------------------- | ----- | ------ | ---------- |
+| 1   | [Master effects](#1-master-effects)     | Sound | Medium | Live knobs |
+| 2   | [MIDI controllers](#2-midi-controllers) | Mixer | Large  |            |
 
-## 1. Fills made from the track
-
-`.fill()` also takes a function, which gets the track and returns the fill, as in Strudel's own `every(4, x => x.rev())`.
-
-<!-- prettier-ignore -->
-```js
-hats: s("hh*8").fill(x => x.ply(2))
-bass: note("c2 eb2 g2").s("sawtooth").fill(x => x.rev().lpf(4000))
-```
-
-- The fill follows the track: change its notes, and the fill changes with them.
-- Rolls, stutters and breakdowns are short to write, without keys or UI.
-- The function gets what comes before `.fill()` in the chain. What comes after applies to both, as now.
-- Patterns still work as before.
-
-**Today:** a fill is a pattern of its own, so the track is written twice, and both need the same changes.
-
-**To decide:** whether `.fillAdd` takes a function too, for example to add an octave on top. `.fillSet` only sets values, so it has no use for one.
-
-## 2. Fills that alternate
-
-`.fill(a, b)` plays `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`.
-
-- It takes any number of versions, patterns or [functions](#1-fills-made-from-the-track), and starts over after the last.
-- A held fill counts as one, however long it lasts.
-- With one version, everything stays as it is.
-
-**Today:** `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
-
-**To decide:** whether evaluating the code again starts over at `a`.
-
-## 3. Fills that lead into a launch
-
-While a change waits for its [launch boundary](MANUAL.md#launch-quantization), tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
-
-- It lasts one slot of the fill grid, like any one-shot, so the two grids stay separate.
-- Holding Alt+F still fills right away.
-- Esc cancels the queued fill along with the change.
-
-**The catch:** a tap means something different while a change is waiting, so the mode line has to show that the fill is queued.
-
-**To decide:** what a tap does when it is too late for the last slot before the boundary.
-
-## 4. Master effects
+## 1. Master effects
 
 Effects on the whole mix, such as a compressor that glues the tracks together, or a filter over everything. For example `master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))`.
 
@@ -74,7 +28,7 @@ Effects on the whole mix, such as a compressor that glues the tracks together, o
 
 **To decide:** which effects, whether it is part of the mixer or a feature of its own, and whether patterns can change its values over time or only knobs.
 
-## 5. MIDI controllers
+## 2. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -111,3 +65,4 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 - **Recognizing unnamed and renamed tracks by their code**, so that they keep their mutes and scenes. It took a lot of code, and naming a track already solves it. [How tracks are named](MANUAL.md#2-tracks) is the expected behavior.
 - **Code changes that wait for the launch boundary.** They would change what evaluating does in Strudel.
 - **Chains of scenes written in the code.** The mixer is played, not programmed.
+- **Fills that wait for a launch or the end of a morph.** Tapping Alt+F would mean something different while a change is waiting. Fills stay playable at any time, also during a morph.

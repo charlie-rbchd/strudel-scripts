@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
-import type { FillQuant, Mixer } from './types'
+import type { FillGrid, Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Evaluation } from './evaluation'
 import { type Controls, isControls } from '../shared/controls'
@@ -14,12 +14,32 @@ export interface FillKeys {
 
 // the slots of a track that are decided
 export interface FillSlots {
+  steps: number // in a cycle
   last: number | null
   hist: Map<number, boolean>
   t: number // when it was last queried
 }
 
-// Fills: .fill() / .fillAdd() / .fillSet(), grid, one-shots
+// the fills so far, for perFill()
+export interface FillCount {
+  used: boolean // some pattern asks for it
+  steps: number
+  bySlot: Map<number, number> // how many fills came before the one of a slot, or before the next one
+  next: number // the number of the next fill
+  press: number | null // which press of the key made the fill that is on
+  at: number // the cycle and the time it was last updated
+  t: number
+}
+
+// that alt+G goes through
+export const GRIDS: FillGrid[] = [
+  ['cycle', 1],
+  ['step', 4],
+  ['step', 8],
+  ['step', 16],
+]
+
+// Fills: .fill() / .fillAdd() / .fillSet(), .perFill(), grid, one-shots
 export function createFills({
   rt,
   M,
@@ -42,12 +62,24 @@ export function createFills({
 
   const fillSeen = (globalThis.__mixerFillSeen ??= new Set()) // tracks that declare a fill
   const fillState = (globalThis.__mixerFillState ??= new Map()) // track -> slot decisions
+  const count = (globalThis.__mixerFillCount ??= {
+    used: false,
+    steps: 1,
+    bySlot: new Map(),
+    next: 0,
+    press: null,
+    at: 0,
+    t: 0,
+  })
+  const COUNT = '' // the count has slots of its own, like a track, so that it goes for all tracks
+  let counted: number | null = null // for the events being queried
   let pending = false // .fill() was called since the last .p()
 
   const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS
   const fireShot = () => {
     const t = performance.now()
     M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t))
+    KS.shots.set(COUNT, t)
   }
   // the keyboard reports the fill key: a tap fires a one-shot, a hold fills until release
   const press = () => {
@@ -64,14 +96,25 @@ export function createFills({
 
   // The fill state is decided once per slot, the first time the scheduler queries it,
   // so a fill always starts and ends on a slot boundary.
-  const fillOn = (key: string, time: Strudel.Time, scheduling: boolean) => {
-    const steps = M.fillQuant === 'step' ? M.fillSteps : 1
-    const slot = Math.floor(time.valueOf() * steps + 1e-9)
+  const stepsNow = () => (M.fillQuant === 'step' ? M.fillSteps : 1)
+  const slotAt = (cycle: number, steps: number) => Math.floor(cycle * steps + 1e-9)
+  const fillOn = (key: string, time: number, scheduling: boolean) => {
+    const steps = stepsNow()
+    const slot = slotAt(time, steps)
     // Strudel's drawing code also queries, up to a few cycles ahead: it must not decide anything
     if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill()
     const now = performance.now()
     let st = fillState.get(key)
-    if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
+    if (!st || now - st.t > 1000) fillState.set(key, (st = { steps, last: null, hist: new Map(), t: now })) // stopped: start over
+    if (st.steps !== steps) {
+      // another grid: the slot of it that was reached stays as it is
+      if (st.last !== null) {
+        const on = st.hist.get(st.last)!
+        st.last = slotAt(st.last / st.steps, steps)
+        st.hist = new Map([[st.last, on]])
+      }
+      st.steps = steps
+    }
     st.t = now
     const known = st.hist.get(slot)
     if (known !== undefined) return known
@@ -100,6 +143,8 @@ export function createFills({
   const asPattern = (x: unknown): Pattern => (isPattern(x) ? x : reify(x))
   const mark = (pat: unknown, m: Controls['_fill']) =>
     asPattern(pat).withValue((v) => (isControls(v) ? { ...v, _fill: m } : v))
+  // a fill is a pattern, or a function that makes one from the track, as for Strudel's own every()
+  const from = (pat: Pattern, x: unknown): unknown => (typeof x === 'function' ? x(pat) : x)
   const strip = (v: unknown) => {
     if (isControls(v) && ('_fill' in v || '_fillSet' in v)) {
       const { _fill, _fillSet, ...rest } = v
@@ -111,7 +156,7 @@ export function createFills({
     const m = isControls(h.value) ? h.value._fill : undefined
     if (!m) return true
     fillSeen.add(key)
-    const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)
+    const on = fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)
     return m === 'alt' ? on : !on
   }
   // while the fill is on for this slot, the locked values replace the event's own
@@ -119,11 +164,55 @@ export function createFills({
     const event = h.value
     if (!isControls(event) || !isControls(event._fillSet)) return h
     const locked = { ...event, ...event._fillSet }
-    if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h
+    if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h
     return h.withValue(() => locked)
   }
+  // The count goes up when a fill ends, and with each cycle of a held one. It is decided slot by slot, like the fills.
+  const countIn = (begin: number, slot: number, steps: number) => {
+    const now = performance.now()
+    if (begin < count.at - 1) Object.assign(count, { next: 0, press: null }) // stopped: start over
+    if (begin < count.at - 1 || now - count.t > 1000 || count.steps !== steps) count.bySlot.clear()
+    Object.assign(count, { steps, at: begin, t: now })
+    const known = count.bySlot.get(slot)
+    if (known !== undefined) return known
+    const on = fillOn(COUNT, slot / steps, true)
+    if (on && (count.press !== KS.at || slot % steps === 0)) count.next++ // not a held one within its cycle
+    count.press = on ? KS.at : null
+    const n = on ? count.next - 1 : count.next
+    count.bySlot.set(slot, n)
+    count.bySlot.delete(slot - FILL_HISTORY)
+    return n
+  }
+  // The pattern can have its own speed, so perFill() can't tell its time inside of it: ask for the events that come
+  // before and after a change of the count separately.
+  const withCount = (pat: Pattern): Pattern =>
+    new Pattern((state) => {
+      if (!count.used || !state.controls?.cyclist) return pat.query(state)
+      const { begin, end } = state.span
+      const steps = stepsNow()
+      const parts: { from: Strudel.Time; n: number }[] = []
+      const first = slotAt(begin.valueOf(), steps)
+      for (let slot = first; slot === first || slot < end.valueOf() * steps - 1e-9; slot++) {
+        const n = countIn(begin.valueOf(), slot, steps)
+        if (parts.at(-1)?.n === n) continue
+        parts.push({ n, from: slot === first ? begin : begin.sub(begin).add(slot).div(steps) }) // as an exact fraction
+      }
+      return parts.flatMap(({ from, n }, i) => {
+        const to = parts[i + 1]?.from ?? end
+        counted = n
+        try {
+          return pat.query(state.withSpan((span) => span.withTime((t) => (t === begin ? from : to))))
+        } finally {
+          counted = null
+        }
+      })
+    })
+  // outside of a track, such as in all() or while drawing, only its own time can tell
+  const countAt = (cycle: number) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next
+
   // the events of a track, with its fills applied
-  const apply = (pat: Pattern, key: string): Pattern =>
+  const apply = (pat: Pattern, key: string): Pattern => withCount(applyFills(pat, key))
+  const applyFills = (pat: Pattern, key: string): Pattern =>
     pat
       .withHaps((haps, state) => {
         const scheduling = !!state.controls?.cyclist // only the scheduler's queries carry this
@@ -131,7 +220,10 @@ export function createFills({
       })
       .withValue(strip)
 
-  const defineMethod = (name: 'fill' | 'fillAdd' | 'fillSet', fn: (this: Pattern, arg: unknown) => Pattern) => {
+  const defineMethod = (
+    name: 'fill' | 'fillAdd' | 'fillSet' | 'perFill',
+    fn: (this: Pattern, arg?: unknown) => Pattern,
+  ) => {
     const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
     Pattern.prototype[name] = fn
     rt.onCleanup(() =>
@@ -140,15 +232,27 @@ export function createFills({
   }
   defineMethod('fill', function (alt) {
     pending = true
-    return stack(mark(this, 'main'), mark(alt, 'alt'))
+    return stack(mark(this, 'main'), mark(from(this, alt), 'alt'))
   })
   defineMethod('fillAdd', function (extra) {
     pending = true
-    return stack(this, mark(extra, 'alt'))
+    return stack(this, mark(from(this, extra), 'alt'))
   })
   defineMethod('fillSet', function (locks) {
     pending = true // the track declares a fill, so the badge and one-shots work
     return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
+  })
+  // A cycle of the pattern lasts one fill, or one cycle of a held fill: the nth plays the nth cycle, in time with the bar
+  defineMethod('perFill', function () {
+    count.used = true
+    return new Pattern((state) =>
+      state.span.spanCycles.flatMap((span) => {
+        const cycle = span.begin.sam()
+        const by = cycle.sub(countAt(span.begin.valueOf()))
+        const there = span.withTime((t) => t.sub(by))
+        return this.query(state.setSpan(there)).map((h) => h.withSpan((s) => s.withTime((t) => t.add(by))))
+      }),
+    )
   })
 
   const label = (k: string) => {
@@ -171,6 +275,11 @@ export function createFills({
     fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
   })
 
+  const followingGrid = ([quant, steps]: FillGrid) => {
+    const i = GRIDS.findIndex(([q, n]) => q === quant && (q === 'cycle' || n === steps))
+    return GRIDS[(i + 1) % GRIDS.length] // an unlisted grid such as 1/32 starts again at cycle
+  }
+
   Object.assign(mixer, {
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
@@ -178,21 +287,13 @@ export function createFills({
       prefs.save()
     },
     cycleFillGrid() {
-      const grids: [FillQuant, number][] = [
-        ['cycle', 1],
-        ['step', 4],
-        ['step', 8],
-        ['step', 16],
-      ]
-      const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
-      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/32 starts again at cycle
-      M.fillQuant = q
-      if (q === 'step') M.fillSteps = n
-      prefs.save()
+      const [quant, steps] = followingGrid([M.fillQuant, M.fillSteps])
+      mixer.setFillQuant(quant, quant === 'step' ? steps : undefined)
     },
   } satisfies Partial<Mixer>)
 
   return {
+    followingGrid,
     press,
     release,
     cancel,

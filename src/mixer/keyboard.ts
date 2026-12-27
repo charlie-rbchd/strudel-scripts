@@ -13,6 +13,7 @@ import type { Recorder } from './recorder'
 interface KeyBinding extends Binding {
   run(e: KeyboardEvent): unknown
   repeat?: boolean
+  picks?: boolean // leaves the settings that were picked as they are, instead of applying them first
 }
 
 // Keyboard
@@ -198,7 +199,7 @@ export function createKeyboard({
       doc: 'save into the active scene',
       run: () => mixer.save(), // never queued: it saves what you hear
     },
-    KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
+    KeyG: { label: 'G', doc: 'cycle the fill grid', picks: true, run: actions.pickFillGrid },
     Tab: { label: 'Tab', doc: 'switch between immediate and momentary mode', run: () => mixer.cycleMode() },
     KeyP: {
       label: 'P',
@@ -216,7 +217,7 @@ export function createKeyboard({
         last.run()
       },
     },
-    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
+    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', picks: true, run: actions.cancel },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -230,7 +231,8 @@ export function createKeyboard({
     KeyB: {
       label: 'B',
       doc: 'launch quantization: land every 1, 2, 4 or 8 cycles, or at once',
-      run: () => mixer.cycleLaunchQuant(),
+      picks: true,
+      run: actions.pickLaunchQuant,
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }
@@ -266,7 +268,9 @@ export function createKeyboard({
   const armedKeys = () => arms().filter((a) => down.has(a.code))
 
   // find what a keydown should do: { fn, repeat, owner } or undefined
-  const resolveKey = (e: KeyboardEvent): { fn: () => unknown; repeat?: boolean; owner?: ArmBinding } | undefined => {
+  const resolveKey = (
+    e: KeyboardEvent,
+  ): { fn: () => unknown; repeat?: boolean; picks?: boolean; owner?: ArmBinding } | undefined => {
     const digit = /^Digit(\d)$/.exec(e.code)
     const armed = armedKeys()
     if (digit) {
@@ -285,7 +289,7 @@ export function createKeyboard({
       }
     for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
-    return k && { fn: () => k.run(e), repeat: k.repeat }
+    return k && { fn: () => k.run(e), repeat: k.repeat, picks: k.picks }
   }
 
   const MODIFIERS = new Set(['Alt', 'Shift', 'Control', 'Meta'])
@@ -293,7 +297,7 @@ export function createKeyboard({
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
-      if (M.preparing) actions.finish() // the release of alt got lost
+      if (M.preparing || Object.keys(M.picked).length) actions.finish() // the release of alt got lost
       down.clear() // alt is not held, so nothing can be armed
       arms().forEach((a) => a.reset?.())
       return
@@ -303,7 +307,9 @@ export function createKeyboard({
     if (!hit) return
     e.preventDefault()
     e.stopPropagation()
-    if (!e.repeat || hit.repeat) hit.fn()
+    if (e.repeat && !hit.repeat) return
+    if (!hit.picks) actions.settle()
+    hit.fn()
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey

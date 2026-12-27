@@ -97,7 +97,7 @@ test('cancels a take', async ({ strudel }) => {
   await strudel.expectAudible('a')
   await strudel.alt('KeyV', 'Digit2')
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText(/take 2.*rec 0.*mic/s)
+  await expect(mode(strudel)).toContainText(/take 2.*mic.*rec 0/s)
   await strudel.alt('KeyV', 'Digit2')
   await expect(mode(strudel)).toContainText('take 2 canceled')
   await strudel.alt('KeyC', 'Delete')

@@ -3,6 +3,7 @@ import type { Range } from '../shared/range'
 export const MODES = ['immediate', 'momentary'] as const
 export type Mode = (typeof MODES)[number]
 export type FillQuant = 'cycle' | 'step'
+export type FillGrid = [quant: FillQuant, steps: number]
 
 // a track: its number (1 = first) or its key
 export type TrackRef = number | string

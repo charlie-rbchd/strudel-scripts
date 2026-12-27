@@ -334,10 +334,16 @@
       if (M.held) M.held.morph = null;
     };
     const start = (scene, to, cycles, restore = null) => {
+      const now = quantize.decided();
+      const before = M.morph && !M.morph.landed ? M.morph.since ?? M.morph.begin : now;
+      const replaces = before < now;
       stop();
-      const waits = quantize.active();
-      const begin = waits ? quantize.next() : quantize.decided();
-      store.morph({ scene, restore, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
+      const boundary = quantize.active() ? quantize.next() : null;
+      const begin = replaces ? now : boundary ?? now;
+      const since = replaces ? before : begin;
+      let end = boundary === null ? Math.round(since + cycles) : since + cycles;
+      if (end <= now) end = boundary ?? Math.floor(now) + 1;
+      store.morph({ scene, restore, to, begin, since, end });
     };
     const enter = (scene) => {
       if (!scheduler()) return store.enter(scene);
@@ -568,6 +574,7 @@
       sceneUndo: null,
       undoneAt: 0,
       mode: "immediate",
+      picked: {},
       preparing: false,
       launchQuant: 0,
       morphLen: 4,
@@ -588,6 +595,7 @@
     if (M.held) M.live = M.held.base;
     M.held = null;
     M.preparing = false;
+    M.picked = {};
     return M;
   }
 
@@ -660,6 +668,7 @@
   }
 
   // src/mixer/quantize.ts
+  var CYCLES = [0, 1, 2, 4, 8];
   function createQuantize({
     rt,
     M,
@@ -667,7 +676,7 @@
     store,
     prefs
   }) {
-    const CYCLES = [0, 1, 2, 4, 8];
+    const following = (cycles) => CYCLES[(CYCLES.indexOf(cycles) + 1) % CYCLES.length];
     const landFns = [];
     let queried = 0;
     let reading = null;
@@ -740,9 +749,10 @@
         if (active()) store.landOn(next());
         else store.apply();
       },
-      cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length])
+      cycleLaunchQuant: () => mixer.setLaunchQuant(following(M.launchQuant))
     });
     return {
+      following,
       active,
       decided,
       next,
@@ -1877,6 +1887,12 @@
   }
 
   // src/mixer/fills.ts
+  var GRIDS = [
+    ["cycle", 1],
+    ["step", 4],
+    ["step", 8],
+    ["step", 16]
+  ];
   function createFills({
     rt,
     M,
@@ -1891,11 +1907,23 @@
     const FILL_HISTORY = 64;
     const fillSeen = globalThis.__mixerFillSeen ??= /* @__PURE__ */ new Set();
     const fillState = globalThis.__mixerFillState ??= /* @__PURE__ */ new Map();
+    const count = globalThis.__mixerFillCount ??= {
+      used: false,
+      steps: 1,
+      bySlot: /* @__PURE__ */ new Map(),
+      next: 0,
+      press: null,
+      at: 0,
+      t: 0
+    };
+    const COUNT = "";
+    let counted = null;
     let pending = false;
     const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS;
     const fireShot = () => {
       const t = performance.now();
       M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t));
+      KS.shots.set(COUNT, t);
     };
     const press = () => {
       KS.held = true;
@@ -1908,13 +1936,23 @@
     const cancel = () => {
       KS.held = false;
     };
+    const stepsNow = () => M.fillQuant === "step" ? M.fillSteps : 1;
+    const slotAt = (cycle, steps) => Math.floor(cycle * steps + 1e-9);
     const fillOn = (key, time, scheduling) => {
-      const steps = M.fillQuant === "step" ? M.fillSteps : 1;
-      const slot = Math.floor(time.valueOf() * steps + 1e-9);
+      const steps = stepsNow();
+      const slot = slotAt(time, steps);
       if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill();
       const now = performance.now();
       let st = fillState.get(key);
-      if (!st || now - st.t > 1e3) fillState.set(key, st = { last: null, hist: /* @__PURE__ */ new Map(), t: now });
+      if (!st || now - st.t > 1e3) fillState.set(key, st = { steps, last: null, hist: /* @__PURE__ */ new Map(), t: now });
+      if (st.steps !== steps) {
+        if (st.last !== null) {
+          const on = st.hist.get(st.last);
+          st.last = slotAt(st.last / st.steps, steps);
+          st.hist = /* @__PURE__ */ new Map([[st.last, on]]);
+        }
+        st.steps = steps;
+      }
       st.t = now;
       const known = st.hist.get(slot);
       if (known !== void 0) return known;
@@ -1939,6 +1977,7 @@
     const isPattern = (x) => typeof x?.queryArc === "function";
     const asPattern = (x) => isPattern(x) ? x : reify(x);
     const mark = (pat, m) => asPattern(pat).withValue((v) => isControls(v) ? { ...v, _fill: m } : v);
+    const from = (pat, x) => typeof x === "function" ? x(pat) : x;
     const strip = (v) => {
       if (isControls(v) && ("_fill" in v || "_fillSet" in v)) {
         const { _fill, _fillSet, ...rest } = v;
@@ -1950,17 +1989,55 @@
       const m = isControls(h.value) ? h.value._fill : void 0;
       if (!m) return true;
       fillSeen.add(key);
-      const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling);
+      const on = fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling);
       return m === "alt" ? on : !on;
     };
     const locks = (key, h, scheduling) => {
       const event = h.value;
       if (!isControls(event) || !isControls(event._fillSet)) return h;
       const locked = { ...event, ...event._fillSet };
-      if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h;
+      if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h;
       return h.withValue(() => locked);
     };
-    const apply = (pat, key) => pat.withHaps((haps, state) => {
+    const countIn = (begin, slot, steps) => {
+      const now = performance.now();
+      if (begin < count.at - 1) Object.assign(count, { next: 0, press: null });
+      if (begin < count.at - 1 || now - count.t > 1e3 || count.steps !== steps) count.bySlot.clear();
+      Object.assign(count, { steps, at: begin, t: now });
+      const known = count.bySlot.get(slot);
+      if (known !== void 0) return known;
+      const on = fillOn(COUNT, slot / steps, true);
+      if (on && (count.press !== KS.at || slot % steps === 0)) count.next++;
+      count.press = on ? KS.at : null;
+      const n = on ? count.next - 1 : count.next;
+      count.bySlot.set(slot, n);
+      count.bySlot.delete(slot - FILL_HISTORY);
+      return n;
+    };
+    const withCount = (pat) => new Pattern((state) => {
+      if (!count.used || !state.controls?.cyclist) return pat.query(state);
+      const { begin, end } = state.span;
+      const steps = stepsNow();
+      const parts = [];
+      const first2 = slotAt(begin.valueOf(), steps);
+      for (let slot = first2; slot === first2 || slot < end.valueOf() * steps - 1e-9; slot++) {
+        const n = countIn(begin.valueOf(), slot, steps);
+        if (parts.at(-1)?.n === n) continue;
+        parts.push({ n, from: slot === first2 ? begin : begin.sub(begin).add(slot).div(steps) });
+      }
+      return parts.flatMap(({ from: from2, n }, i) => {
+        const to = parts[i + 1]?.from ?? end;
+        counted = n;
+        try {
+          return pat.query(state.withSpan((span) => span.withTime((t) => t === begin ? from2 : to)));
+        } finally {
+          counted = null;
+        }
+      });
+    });
+    const countAt = (cycle) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next;
+    const apply = (pat, key) => withCount(applyFills(pat, key));
+    const applyFills = (pat, key) => pat.withHaps((haps, state) => {
       const scheduling = !!state.controls?.cyclist;
       return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
     }).withValue(strip);
@@ -1973,15 +2050,26 @@
     };
     defineMethod("fill", function(alt) {
       pending = true;
-      return stack(mark(this, "main"), mark(alt, "alt"));
+      return stack(mark(this, "main"), mark(from(this, alt), "alt"));
     });
     defineMethod("fillAdd", function(extra) {
       pending = true;
-      return stack(this, mark(extra, "alt"));
+      return stack(this, mark(from(this, extra), "alt"));
     });
     defineMethod("fillSet", function(locks2) {
       pending = true;
       return this.set(asPattern(locks2).withValue((v) => ({ _fillSet: v })));
+    });
+    defineMethod("perFill", function() {
+      count.used = true;
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const cycle = span.begin.sam();
+          const by = cycle.sub(countAt(span.begin.valueOf()));
+          const there = span.withTime((t) => t.sub(by));
+          return this.query(state.setSpan(there)).map((h) => h.withSpan((s) => s.withTime((t) => t.add(by))));
+        })
+      );
     });
     const label = (k) => {
       if (!fillSeen.has(k)) return "&nbsp;";
@@ -2001,6 +2089,10 @@
       if (!M.tracks.length) return;
       fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k));
     });
+    const followingGrid = ([quant, steps]) => {
+      const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
+      return GRIDS[(i + 1) % GRIDS.length];
+    };
     Object.assign(mixer, {
       setFillQuant(mode, steps) {
         M.fillQuant = mode === "step" ? "step" : "cycle";
@@ -2008,20 +2100,12 @@
         prefs.save();
       },
       cycleFillGrid() {
-        const grids = [
-          ["cycle", 1],
-          ["step", 4],
-          ["step", 8],
-          ["step", 16]
-        ];
-        const i = grids.findIndex(([q2, n2]) => q2 === M.fillQuant && (q2 === "cycle" || n2 === M.fillSteps));
-        const [q, n] = grids[(i + 1) % grids.length];
-        M.fillQuant = q;
-        if (q === "step") M.fillSteps = n;
-        prefs.save();
+        const [quant, steps] = followingGrid([M.fillQuant, M.fillSteps]);
+        mixer.setFillQuant(quant, quant === "step" ? steps : void 0);
       }
     });
     return {
+      followingGrid,
       press,
       release,
       cancel,
@@ -2285,7 +2369,20 @@
       () => store.queue(fn)
     );
     const goTo = (queue) => change(() => store.now(queue), queue);
+    const settle = () => {
+      const { launchQuant = M.launchQuant, fillGrid } = M.picked;
+      M.picked = {};
+      if (launchQuant !== M.launchQuant) mixer.setLaunchQuant(launchQuant);
+      if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === "step" ? fillGrid[1] : void 0);
+    };
     return {
+      settle,
+      pickLaunchQuant() {
+        M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant);
+      },
+      pickFillGrid() {
+        M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps]);
+      },
       // mute or solo track n, 1 = first
       track(n, kind, source) {
         const key = mutes.resolve(n);
@@ -2328,6 +2425,7 @@
       },
       restore: () => goTo(() => store.queueRestore()),
       cancel() {
+        M.picked = {};
         quantize.land();
         store.cancel();
         morph.stop();
@@ -2356,11 +2454,13 @@
       finish() {
         M.preparing = false;
         releaseAll();
+        settle();
         launch();
       },
       // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
       abandon() {
         M.preparing = false;
+        M.picked = {};
         releaseAll();
         if (M.staged?.at === null) store.cancel();
       }
@@ -2526,7 +2626,7 @@
         run: () => mixer.save()
         // never queued: it saves what you hear
       },
-      KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
+      KeyG: { label: "G", doc: "cycle the fill grid", picks: true, run: actions.pickFillGrid },
       Tab: { label: "Tab", doc: "switch between immediate and momentary mode", run: () => mixer.cycleMode() },
       KeyP: {
         label: "P",
@@ -2544,7 +2644,7 @@
           last.run();
         }
       },
-      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
+      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", picks: true, run: actions.cancel },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
@@ -2558,7 +2658,8 @@
       KeyB: {
         label: "B",
         doc: "launch quantization: land every 1, 2, 4 or 8 cycles, or at once",
-        run: () => mixer.cycleLaunchQuant()
+        picks: true,
+        run: actions.pickLaunchQuant
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
     };
@@ -2609,13 +2710,13 @@
         };
       for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
-      return k && { fn: () => k.run(e), repeat: k.repeat };
+      return k && { fn: () => k.run(e), repeat: k.repeat, picks: k.picks };
     };
     const MODIFIERS = /* @__PURE__ */ new Set(["Alt", "Shift", "Control", "Meta"]);
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
       if (!e.altKey) {
-        if (M.preparing) actions.finish();
+        if (M.preparing || Object.keys(M.picked).length) actions.finish();
         down.clear();
         arms().forEach((a) => a.reset?.());
         return;
@@ -2625,7 +2726,9 @@
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat || hit.repeat) hit.fn();
+      if (e.repeat && !hit.repeat) return;
+      if (!hit.picks) actions.settle();
+      hit.fn();
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
@@ -3144,15 +3247,18 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     height:22px; white-space:nowrap; color:var(--mx-dim);
   `);
     const setHtml = ui.htmlSetter(el);
+    const launchText = (cycles) => String(cycles || "off");
+    const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
+    const menu = (choices, picked) => choices.map((x) => {
+      const css = x === picked ? "background:var(--mx-fg); color:var(--mx-bg);" : "color:var(--mx-dim);";
+      return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
+    }).join(" ");
     const render = () => {
-      const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
-      const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
-      const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
-      const statuses = [
-        ...extensions().map((x) => x.countdown?.() || []),
-        recorder.status() || [],
-        ...extensions().map((x) => x.status?.(audio.isSilent) ?? [])
-      ].flat();
+      const { launchQuant, fillGrid } = M.picked;
+      const hasFills = M.tracks.some((k) => fills.fillSeen.has(k));
+      const fill = fillGrid ? `fill ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : hasFills && `fill ${gridText([M.fillQuant, M.fillSteps])}`;
+      const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
+      const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
@@ -3163,8 +3269,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join("")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
-        ${item(launch, "color:var(--mx-fg)")}
-        ${item(fill)}
+        ${item(launch || "", "color:var(--mx-fg);")}
+        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
       </span>`);
     };
@@ -3582,6 +3688,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         "__mixerGates",
         "__mixerFillSeen",
         "__mixerFillState",
+        "__mixerFillCount",
         "__mixerFillKeys",
         "__mixerKnobSources"
       ];

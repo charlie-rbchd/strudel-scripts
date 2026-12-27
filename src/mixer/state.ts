@@ -1,5 +1,5 @@
 import type { Mixes } from './mixes'
-import type { FillQuant, KnobSpec, Mix, Mode, Snapshot } from './types'
+import type { FillGrid, FillQuant, KnobSpec, Mix, Mode, Snapshot } from './types'
 
 export type Mark = 'mute' | 'solo' | null
 export type Hold = 'mute' | 'solo' | 'open'
@@ -7,6 +7,12 @@ export type Hold = 'mute' | 'solo' | 'open'
 export interface KnobLink extends KnobSpec {
   leader: string
   label: string
+}
+
+// Settings that don't apply yet, so that going through some of them doesn't set anything off
+export interface Picked {
+  launchQuant?: number
+  fillGrid?: FillGrid
 }
 
 // Changes that are queued: until alt is released after alt+P, until a boundary when quantized
@@ -40,6 +46,7 @@ export interface Morph {
   to: Mix
   begin: number // cycle
   end: number
+  since?: number // when the first one began, if it replaced others
   landed: boolean // whether it has its mutes and solos
 }
 
@@ -65,6 +72,7 @@ export interface State {
   sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
   undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
+  picked: Picked // with alt+B and alt+G, until alt is released
   preparing: boolean // alt+P was pressed, and alt is still held: changes wait for its release
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles
@@ -100,6 +108,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     sceneUndo: null,
     undoneAt: 0,
     mode: 'immediate',
+    picked: {},
     preparing: false,
     launchQuant: 0,
     morphLen: 4,
@@ -123,5 +132,6 @@ export function createState({ mixes }: { mixes: Mixes }): State {
   if (M.held) M.live = M.held.base
   M.held = null
   M.preparing = false
+  M.picked = {}
   return M
 }

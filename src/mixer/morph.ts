@@ -56,11 +56,19 @@ export function createMorph({
   }
 
   const start = (scene: number, to: Mix, cycles: number, restore: Active | null = null) => {
+    const now = quantize.decided()
+    const before = M.morph && !M.morph.landed ? (M.morph.since ?? M.morph.begin) : now
+    const replaces = before < now // one that is under way
     stop() // the one before it
-    const waits = quantize.active()
-    const begin = waits ? quantize.next() : quantize.decided()
-    // without a boundary to start on, it still has to end on a cycle
-    store.morph({ scene, restore, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) })
+    const boundary = quantize.active() ? quantize.next() : null
+    // One that is under way turns to the new scene at once, so that the knobs don't stop until the boundary. The time
+    // it took so far counts, so that the end stays where it is.
+    const begin = replaces ? now : (boundary ?? now)
+    const since = replaces ? before : begin
+    // without a boundary, it has to be on a cycle
+    let end = boundary === null ? Math.round(since + cycles) : since + cycles
+    if (end <= now) end = boundary ?? Math.floor(now) + 1 // the length was made shorter than that
+    store.morph({ scene, restore, to, begin, since, end })
   }
   // For as long as a key is held. It starts at once, as everything in momentary mode.
   const enter = (scene: number) => {

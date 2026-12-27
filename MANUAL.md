@@ -64,11 +64,12 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 
 | Method | Description |
 | --- | --- |
-| `.fill(alt)` | While a fill is on, replaces the main events with `alt`. `alt` must be a control pattern such as `note(...)` or `s(...)`. |
-| `.fillAdd(extra)` | While a fill is on, plays `extra` on top of the main events. |
+| `.fill(alt)` | While a fill is on, replaces the main events with `alt`. `alt` is a control pattern such as `note(...)` or `s(...)`, or a function that makes one from the track, as in Strudel's `every`: `.fill(x => x.ply(2))`. |
+| `.fillAdd(extra)` | While a fill is on, plays `extra` on top of the main events. It can be a function too: `.fillAdd(x => x.add(note(12)))` adds an octave above. |
 | `.fillSet(locks)` | While a fill is on, the control values in `locks` replace the event’s own (parameter locks). |
+| `.perFill()` | Makes a cycle of this pattern last one [fill](#fills-that-take-turns): `.fill(x => x.ply("<2 4>".perFill()))`. |
 
-Put `.fill(...)` before any chain that should apply to both versions. Do not set the same parameter inside `alt` and in a shared chain after it.
+Put `.fill(...)` before any chain that should apply to both versions. A function gets what comes before it. Do not set the same parameter inside `alt` and in a shared chain after it.
 
 ### 4. Keyboard
 
@@ -89,8 +90,8 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Backspace | Snap the selected knob back to its saved value |
 | R | Revert to the active scene. With Shift, restore what you had before the last recall, revert or morph, and the scene that was active. |
 | S | Save what you hear into the active scene, at once in every mode |
-| G | Cycle the fill grid |
-| B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
+| G | Cycle the [fill grid](#6-fills), which changes when you release Alt |
+| B | Cycle [launch quantization](#launch-quantization): off, 1, 2, 4 or 8 cycles. It changes when you release Alt. |
 | Tab | Switch between immediate and momentary [mode](#modes) |
 | P | [Prepare](#preparing-changes) several changes: what you press next lands together, when you release Alt |
 | Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
@@ -120,12 +121,44 @@ To change several things at the same moment, hold Alt, press P, and then what yo
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
+Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then, the mode line shows all of them, with that one inverted. Alt+G does the same for the [fill grid](#6-fills). What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
+
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Momentary.** Not affected.
 - **[Prepared](#preparing-changes) changes** wait for the boundary once you release Alt, in both modes. Preparing more while they wait holds them all until you release Alt again.
 - **What waits.** Mutes, solos, scene recall, revert and restore, including the knob values they bring. Turning a knob, saving, storing a scene and the console API apply at once, and fills have their own grid.
 - **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
 - **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
+
+#### Which change wins
+
+The last thing you press wins, but it only replaces what it also controls. A scene, a revert, a restore or a [morph](#morphing) sets everything. A mute or a solo only changes its track.
+
+While changes wait for the boundary:
+
+| Waiting | Then you press | What happens |
+|---|---|---|
+| Mute or solo | Scene, revert or restore | Only the scene, revert or restore lands |
+| Scene, revert or restore | Mute or solo | Both land together |
+| Scene, revert or restore | Another one of them | The last one lands |
+| Scene, revert or restore | Morph | Only the morph starts |
+| Mute or solo | Morph | The mute lands as the morph starts, and stays after its end |
+| Morph | Mute or solo | The same |
+| Morph | Scene, revert or restore | It lands, and the morph never starts |
+| Morph | Another morph | The last one starts |
+
+During a morph:
+
+| You press | What happens |
+|---|---|
+| Scene, revert or restore | Ends the morph. With launch quantization, the morph goes on until the boundary. |
+| Mute or solo | Applies as usual, and stays after the end of the morph |
+| Another morph | Replaces the morph at once, from where the knobs are, and ends when that one would |
+
+- **Knobs.** One that you turn wins over a waiting change and over a morph. The other knobs carry on.
+- **Prepared changes** follow the same rules, except that a mute you prepare together with a morph lands at its end.
+- **A scene you hold** in momentary mode covers a morph, which carries on underneath. A waiting change that lands ends what you hold.
+- **Saving and storing a scene** take what you hear, not what is waiting.
 
 ### 5. Scenes
 
@@ -146,6 +179,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 
 - **Length.** 4 cycles to start with. While you hold W, - and = halve and double it, from 1 to 64. It is saved across page reloads.
 - **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. When you [prepare](#preparing-changes) it, it starts when you release Alt.
+- **Changing your mind.** Another morph replaces the one under way at once, also with launch quantization, so that the knobs don't stop. The time already spent counts, so the drop stays where it was: 3 cycles into a morph of 4, the new one takes 1. If you change the length in between, it counts from the start of the first morph. When that is already over, the new one ends on the next cycle, or on the next boundary with launch quantization.
 - **Knobs** follow their curve and their steps. Each note gets the value for its own time. Notes that ring follow too, where knobs are [live](#live-knobs).
 - **In the meantime,** you can go on playing. A knob you move or a track you mute stays as you leave it, also after the end. The mode line counts down, and the dials and tracks show where they are going.
 - **In momentary mode,** it lasts while the digit is down. The knobs glide for as long as you hold it, and letting go brings back at once what you had before, for a build-up that you end by hand. If you hold it to the end, the scene stays until you let go. It starts at once, also with launch quantization. Alt+W then R is not momentary.
@@ -157,7 +191,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 
 Fills are decided per grid slot, so they start and end on the grid.
 
-- **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
+- **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them, and the one you stop at applies when you release Alt or press another key). Any step count can be set with `mixer.setFillQuant('step', n)`.
 - **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for one slot. An unused one-shot expires after 8 seconds.
 - **Continuous.** Holding Alt+F longer than 200 ms fills until release.
 - **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.
@@ -165,6 +199,24 @@ Fills are decided per grid slot, so they start and end on the grid.
 - **Sustained notes** that started before a fill keep ringing. A fill only replaces events that start inside it.
 
 Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`.
+
+#### Fills that take turns
+
+Strudel's `<a b>` and `cat(a, b)` move on with each cycle, so in a fill, what you get depends on when you tap. With `.perFill()`, they move on with each fill instead, and with each cycle of a fill you hold:
+
+```js
+// a roll of 2, then one of 4
+hats: s("hh*8").fill(x => x.ply("<2 4>".perFill()))
+// two fills in turn
+bass: note("c2*4").s("sawtooth").fill(cat(note("c2*8"), note("c3 g2")).s("sawtooth").perFill())
+// no fill of its own: another groove after each one
+drums: s("<bd*4 [bd*3 sd]>".perFill())
+```
+
+- **What it covers.** Only the pattern that it is called on. In the first line, the notes of the track go on as usual, and only the roll takes turns.
+- **When it moves on.** At the end of a fill, so a fill leads into what comes next. A held fill also moves on with each new cycle, whatever the fill grid: `<2 4 8>` held for three cycles plays all three.
+- **For all tracks.** Every tap or hold of Alt+F counts, also for tracks without a fill.
+- **Starting over.** When playback stops. Evaluating code keeps the count.
 
 ### 7. Knobs
 
@@ -246,7 +298,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, a recording, the live input, a restore marker, launch quantization, the fill grid, and always the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, the live input, a recording, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
@@ -285,7 +337,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Where | What |
 | --- | --- |
 | `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
-| `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
+| `Pattern.prototype.fill`, `fillAdd`, `fillSet`, `perFill` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
 | `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
@@ -345,7 +397,7 @@ Other features can add six things to the mixer, by giving them to `extend()` of 
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
-Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
+Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillCount`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
 ### 13. Limits and troubleshooting
 
