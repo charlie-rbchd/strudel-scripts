@@ -153,7 +153,7 @@ During a morph:
 |---|---|
 | Scene, revert or restore | Ends the morph. With launch quantization, the morph goes on until the boundary. |
 | Mute or solo | Applies as usual, and stays after the end of the morph |
-| Another morph | Replaces the morph at once, from where the knobs are, also with launch quantization |
+| Another morph | Replaces the morph at once, from where the knobs are, and ends when that one would |
 
 - **Knobs.** One that you turn wins over a waiting change and over a morph. The other knobs carry on.
 - **Prepared changes** follow the same rules, except that a mute you prepare together with a morph lands at its end.
@@ -178,7 +178,8 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 Alt+W then a digit goes to a scene over a number of cycles instead of at once, for a build-up. The knobs glide, and the mutes and solos of the scene come at the end, as the drop.
 
 - **Length.** 4 cycles to start with. While you hold W, - and = halve and double it, from 1 to 64. It is saved across page reloads.
-- **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. One that replaces a morph under way always starts at once, so that the knobs don't stop. With launch quantization, it ends when it would if it started on the boundary, so it takes a little longer. When you [prepare](#preparing-changes) it, it starts when you release Alt.
+- **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. When you [prepare](#preparing-changes) it, it starts when you release Alt.
+- **Changing your mind.** Another morph replaces the one under way at once, also with launch quantization, so that the knobs don't stop. The time already spent counts, so the drop stays where it was: 3 cycles into a morph of 4, the new one takes 1. If you change the length in between, it counts from the start of the first morph. When that is already over, the new one ends on the next cycle, or on the next boundary with launch quantization.
 - **Knobs** follow their curve and their steps. Each note gets the value for its own time. Notes that ring follow too, where knobs are [live](#live-knobs).
 - **In the meantime,** you can go on playing. A knob you move or a track you mute stays as you leave it, also after the end. The mode line counts down, and the dials and tracks show where they are going.
 - **In momentary mode,** it lasts while the digit is down. The knobs glide for as long as you hold it, and letting go brings back at once what you had before, for a build-up that you end by hand. If you hold it to the end, the scene stays until you let go. It starts at once, also with launch quantization. Alt+W then R is not momentary.

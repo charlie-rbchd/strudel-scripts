@@ -46,6 +46,7 @@ export interface Morph {
   to: Mix
   begin: number // cycle
   end: number
+  since?: number // when the first one began, if it replaced others
   landed: boolean // whether it has its mutes and solos
 }
 
