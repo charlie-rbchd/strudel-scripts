@@ -2,6 +2,24 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 2.3.0 (2026-12-27)
+
+**Master effects**
+
+- A new feature: `master(x => x.compressor("-20:4").limit(-1))` puts effects on the whole mix, after all your tracks. There are filters, distortion, a compressor, a DJ filter, and a limiter that keeps the mix from clipping. Knobs and patterns move them, and recordings have them too. To use it, add the line for `master.js` to your [prebake](README.md#install). See [Master effects](MANUAL.md#master-effects).
+
+**Mixer**
+
+- **Fills made from the track.** `fill` and `fillAdd` also take a function: `.fill(x => x.ply(2))` plays every note twice.
+- **Fills that take turns.** With `.perFill()`, a pattern such as `<2 4 8>` moves on with each fill, and with each cycle of a fill you hold. See [Fills that take turns](MANUAL.md#fills-that-take-turns).
+- **Preparing changes** is a key instead of a mode. Hold Alt, press P and then what you want to change, and it all lands together when you release Alt. It works in both modes, and Alt+Tab now switches between those two. See [Preparing changes](MANUAL.md#preparing-changes).
+- **Alt+B and Alt+G** show all their settings while you go through them, and only apply the one you stop at, when you release Alt.
+- **Another morph during a morph** takes over at once, also with launch quantization, and ends when the first one would have. So the drop stays where it was.
+- The manual tells [which change wins](MANUAL.md#which-change-wins) when several are waiting.
+- The help is shorter to read, and the live input is on the left of the recording on the mode line.
+- Removed: prepared mode, and with it `mixer.setMode('prepared')`.
+- Fixed: fills stopped for a while when you chose a coarser fill grid while playing.
+
 ## 2.2.0 (2026-12-26)
 
 **Mixer**
