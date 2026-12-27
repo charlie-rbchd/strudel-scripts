@@ -65,6 +65,46 @@ describe('scenes', () => {
     expect(Object.keys(state().scenes)).toEqual(['1', '2'])
   })
 
+  it('undoes storing over one, and goes back to the scene before it', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('a')
+    mixer.storeScene(2)
+    mixer.unmute('a')
+    mixer.storeScene(1)
+    mixer.mute('b')
+    mixer.storeScene(2) // that should have been 3
+    expect(overlay().mode.textContent).toContain('scene 2 replaced · alt+z to undo')
+    press('KeyZ')
+    expect(state().scenes[2].muted).toEqual(['a'])
+    expect(stored().default[2].muted).toEqual(['a'])
+    expect(state().scene).toBe(1)
+    expect(muted()).toEqual(['b']) // what you hear stays
+    mixer.revert()
+    expect(muted()).toEqual([])
+  })
+
+  it('undoes a save, also after going to another scene', () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(2)
+    mixer.storeScene(1)
+    mixer.mute('a')
+    press('KeyS')
+    mixer.recallScene(2)
+    press('KeyZ')
+    expect(state().scenes[1].muted).toEqual([])
+    expect(state().scene).toBe(2)
+  })
+
+  it('keeps the undo when a save changes nothing', () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(1)
+    mixer.storeScene(2)
+    mixer.clearScene(1)
+    press('KeyS')
+    press('KeyZ')
+    expect(Object.keys(state().scenes)).toEqual(['1', '2'])
+  })
+
   it('works from the keyboard: Q then a digit', () => {
     evaluate(tracks('a'))
     mixer.mute('a')

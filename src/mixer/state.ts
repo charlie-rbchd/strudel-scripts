@@ -20,6 +20,12 @@ export interface Staged {
   at: number | null // the cycle they land on, once it is known
 }
 
+// Storing a scene also makes it the active one: which one it was, and what was active before
+export interface Stored {
+  scene: number
+  before: { scene: number; saved: Mix }
+}
+
 // On the way to a scene
 export interface Morph {
   scene: number
@@ -49,7 +55,7 @@ export interface State {
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
-  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot> } | null // one level of undo for scene clears and imports
+  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
   mode: Mode
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles

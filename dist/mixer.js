@@ -918,8 +918,8 @@
       banks[M.bankId ?? "default"] = M.scenes;
       writeBanks(banks);
     };
-    const remember = () => {
-      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)) };
+    const remember = (stored = null) => {
+      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
     };
     const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
     const NOTICE_MS = 4e3;
@@ -983,17 +983,20 @@
     };
     const releaseAll = () => holds.map((h) => h.source).forEach(release);
     Object.assign(mixer, {
-      save() {
-        store.save();
-        M.scenes[M.scene] = toSnap(M.saved);
-        M.sceneUndo = null;
-        persist();
-      },
+      save: () => mixer.storeScene(M.scene),
       recallScene: (n) => store.now(() => store.queueScene(n)),
       prepareScene: store.queueScene,
       storeScene(n) {
+        const before = { scene: M.scene, saved: M.saved };
+        const old = M.scenes[n];
+        store.save();
         M.scene = n;
-        mixer.save();
+        const snap = toSnap(M.saved);
+        if (JSON.stringify(snap) === JSON.stringify(old)) return;
+        remember({ scene: n, before });
+        M.scenes[n] = snap;
+        persist();
+        say(`scene ${n} ${old ? "replaced" : "stored"}`, true);
       },
       clearScene(n) {
         if (!M.scenes[n]) return;
@@ -1014,7 +1017,10 @@
         if (!u || !canUndo()) return;
         M.scenes = u.scenes;
         M.sceneUndo = null;
-        if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]));
+        if (u.stored?.scene === M.scene) {
+          M.scene = u.stored.before.scene;
+          store.setSaved(u.stored.before.saved);
+        } else if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]));
         persist();
       },
       exportScenes() {
@@ -2375,7 +2381,7 @@
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
       KeyZ: {
         label: "Z",
-        doc: "undo the last scene clear or import",
+        doc: "undo the last change to the scenes: store, save, clear or import",
         run: () => mixer.undoClear(),
         toast() {
           const n = scenes.notice();

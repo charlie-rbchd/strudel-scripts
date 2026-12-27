@@ -1,4 +1,4 @@
-import type { State } from './state'
+import type { State, Stored } from './state'
 import type { Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -47,9 +47,9 @@ export function createScenes({
     banks[M.bankId ?? 'default'] = M.scenes
     writeBanks(banks)
   }
-  // one level of undo for scene clears and imports, kept per bank
-  const remember = () => {
-    M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)) }
+  // one level of undo for changes to the bank, kept per bank
+  const remember = (stored: Stored | null = null) => {
+    M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
   }
   const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId
 
@@ -130,17 +130,20 @@ export function createScenes({
   const releaseAll = () => holds.map((h) => h.source).forEach(release)
 
   Object.assign(mixer, {
-    save() {
-      store.save()
-      M.scenes[M.scene] = toSnap(M.saved)
-      M.sceneUndo = null
-      persist()
-    },
+    save: () => mixer.storeScene(M.scene),
     recallScene: (n) => store.now(() => store.queueScene(n)),
     prepareScene: store.queueScene,
     storeScene(n) {
+      const before = { scene: M.scene, saved: M.saved }
+      const old = M.scenes[n]
+      store.save()
       M.scene = n
-      mixer.save()
+      const snap = toSnap(M.saved)
+      if (JSON.stringify(snap) === JSON.stringify(old)) return
+      remember({ scene: n, before })
+      M.scenes[n] = snap
+      persist()
+      say(`scene ${n} ${old ? 'replaced' : 'stored'}`, true)
     },
     clearScene(n) {
       if (!M.scenes[n]) return // empty slot: nothing to clear
@@ -161,7 +164,10 @@ export function createScenes({
       if (!u || !canUndo()) return
       M.scenes = u.scenes
       M.sceneUndo = null
-      if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]))
+      if (u.stored?.scene === M.scene) {
+        M.scene = u.stored.before.scene
+        store.setSaved(u.stored.before.saved)
+      } else if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]))
       persist()
     },
     exportScenes() {

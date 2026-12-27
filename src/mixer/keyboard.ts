@@ -174,7 +174,7 @@ export function createKeyboard({
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last scene clear or import',
+      doc: 'undo the last change to the scenes: store, save, clear or import',
       run: () => mixer.undoClear(),
       toast() {
         const n = scenes.notice()
