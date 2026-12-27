@@ -47,9 +47,9 @@ export function createSession({
   Object.assign(mixer, {
     commit: () => (M.staged?.over ? morph.launch() : store.apply()), // applies whatever is queued, now
     revert: () => store.now(() => store.queueRevert()),
-    restore: () => store.now(store.queueRestore),
+    restore: () => store.now(() => store.queueRestore()),
     prepareRevert: () => store.queueRevert(),
-    prepareRestore: store.queueRestore,
+    prepareRestore: () => store.queueRestore(),
     setMode(mode: Mode) {
       if (mode === M.mode) return
       if (M.mode === 'prepared') launch() // leaving prepared applies anything queued

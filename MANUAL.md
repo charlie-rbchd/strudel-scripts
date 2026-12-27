@@ -79,7 +79,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | 0 | Clear all mutes. With Shift, clear all solos. |
 | . | Mute everything |
 | Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. E exports the scenes to a file, and I imports them. |
-| W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one. With - and =, set how many cycles it takes. |
+| W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one, and Shift+R to what you had before the last recall or revert. With - and =, set how many cycles it takes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
 | K, then 1-9 | Select a knob |
@@ -138,7 +138,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 - **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. In prepared mode, it starts when you release Alt.
 - **Knobs** follow their curve and their steps. Each note gets the value for its own time. Notes that ring follow too, where knobs are [live](#live-knobs).
 - **In the meantime,** you can go on playing. A knob you move or a track you mute stays as you leave it, also after the end. The mode line counts down, and the dials and tracks show where they are going.
-- **Going back.** Alt+W then R glides back to the active scene, after you changed things by hand.
+- **Going back.** Alt+W then R glides back to the active scene, after you changed things by hand. With Shift, it glides to what Alt+Shift+R restores: what you had before the last recall, revert or morph.
 - **Ending it early.** Esc stops the knobs where they are. Going to another scene, by morph or at once, goes on from there. Alt+Shift+R goes back to before the morph.
 - **When playback stops,** it goes to the scene at once.
 
@@ -248,7 +248,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
 | Overlay | `toggleOverlay` |

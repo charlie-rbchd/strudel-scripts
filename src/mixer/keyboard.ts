@@ -27,7 +27,7 @@ interface ArmBinding extends Binding {
   code: string
   hint(): string
   digit?(n: number, e: KeyboardEvent): unknown
-  keys?: Record<string, () => void>
+  keys?: Record<string, (e: KeyboardEvent) => void>
   down?(): void
   up?(): void
   reset?(): void
@@ -116,13 +116,14 @@ export function createKeyboard({
     {
       code: 'KeyW',
       label: 'W',
-      doc: 'morph: +1-9 glide to a scene · +R back to the active one · - = how many cycles it takes',
-      hint: () => `<b>MORPH</b> press 1-9, or R to go back · over ${M.morphLen} cycles, - = to change`,
+      doc: 'morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes',
+      hint: () =>
+        `<b>MORPH</b> press 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
       digit(n) {
         if (n > 0) actions.morphScene(n)
       },
       keys: {
-        KeyR: () => actions.morphBack(),
+        KeyR: (e) => (e.shiftKey ? actions.morphRestore() : actions.morphBack()),
         Minus: () => mixer.setMorphLen(M.morphLen / 2),
         Equal: () => mixer.setMorphLen(M.morphLen * 2),
       },
@@ -164,7 +165,9 @@ export function createKeyboard({
       run: (e) => (e.shiftKey ? actions.restore() : actions.revert()),
       queued() {
         const s = M.staged
-        return s?.params && !s.scene ? (s.restore ? 'restore' : s.over ? 'morph back' : 'revert') : null
+        return s?.params && !s.scene
+          ? (s.over ? 'morph ' : '') + (s.restore ? 'restore' : s.over ? 'back' : 'revert')
+          : null
       },
     },
     KeyS: {
@@ -251,7 +254,7 @@ export function createKeyboard({
           arm.down?.()
         },
       }
-    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] } // keys an armed key adds
+    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
@@ -310,7 +313,8 @@ export function createKeyboard({
     const left = morph.remaining()
     const waiting = [
       ...(wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued]),
-      left !== null && `<b>SCENE ${M.morph!.scene} in ${left.toFixed(1)}</b>`,
+      left !== null &&
+        `<b>${M.morph!.scene === null ? 'RESTORED' : 'SCENE ' + M.morph!.scene} in ${left.toFixed(1)}</b>`,
     ].filter(Boolean)
     // these can take a while, so an armed key keeps its hint
     if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')

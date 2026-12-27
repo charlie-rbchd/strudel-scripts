@@ -190,6 +190,33 @@ describe('a morph', () => {
     expect([x(), muted(), state().scene]).toEqual([100, [], 1])
   })
 
+  it('restores with shift+R what was there before, and back again', () => {
+    prepare(code)
+    mixer.set('x', 300)
+    mixer.mute('a')
+    mixer.recallScene(2)
+    const restore = () => {
+      key('keydown', 'KeyW')
+      press('KeyR', { shiftKey: true })
+      key('keyup', 'KeyW')
+    }
+    restore()
+    expect(overlay().mode.textContent).toContain('RESTORED in')
+    expect(lpf(4, 4.25)).toEqual([400])
+    reach(7)
+    expect([x(), muted(), state().scene]).toEqual([300, ['a'], 2])
+    expect([...state().saved.muted]).toEqual(['b']) // that of the scene
+    restore()
+    reach(12)
+    expect([x(), muted()]).toEqual([500, ['b']])
+  })
+
+  it('has nothing to restore at first', () => {
+    evaluate(code)
+    mixer.morphRestore()
+    expect(state().morph).toBeNull()
+  })
+
   it('goes back to what the code says when no scene was stored', () => {
     evaluate(code)
     mixer.set('x', 500)

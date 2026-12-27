@@ -326,8 +326,8 @@
       store.morph({ scene, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
     };
     const launch = () => {
-      const { scene, muted, soloed, params, over } = M.staged;
-      if (scheduler()) start(scene ?? M.scene, { muted, soloed, params }, over);
+      const { scene, restore, muted, soloed, params, over } = M.staged;
+      if (scheduler()) start(restore ? null : scene ?? M.scene, { muted, soloed, params }, over);
       else store.apply();
     };
     const advance = () => {
@@ -357,6 +357,11 @@
       morphBack(cycles = M.morphLen) {
         if (scheduler()) start(M.scene, mixes.clone(M.saved), Math.max(1, cycles));
         else mixer.revert();
+      },
+      morphRestore(cycles = M.morphLen) {
+        if (!M.prev) return;
+        if (scheduler()) start(null, mixes.clone(M.prev), Math.max(1, cycles));
+        else mixer.restore();
       },
       setMorphLen(cycles) {
         M.morphLen = Math.min(64, Math.max(1, Math.round(cycles) || 1));
@@ -399,8 +404,8 @@
     };
     const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from));
     const queueRevert = (over = null) => queueMix(M.saved, { over });
-    const queueRestore = () => {
-      if (M.prev) queueMix(M.prev, { restore: true });
+    const queueRestore = (over = null) => {
+      if (M.prev) queueMix(M.prev, { restore: true, over });
     };
     const queueScene = (n, over = null) => {
       if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n, over });
@@ -463,7 +468,7 @@
       const mix = lasting();
       if (M.staged && !M.staged.params) carry(mix, to, M.staged);
       Object.assign(mix, { muted: new Set(to.muted), soloed: new Set(to.soloed) });
-      settle(scene);
+      if (scene !== null) settle(scene);
       M.morph.landed = true;
     };
     const save = () => {
@@ -825,9 +830,9 @@
       commit: () => M.staged?.over ? morph.launch() : store.apply(),
       // applies whatever is queued, now
       revert: () => store.now(() => store.queueRevert()),
-      restore: () => store.now(store.queueRestore),
+      restore: () => store.now(() => store.queueRestore()),
       prepareRevert: () => store.queueRevert(),
-      prepareRestore: store.queueRestore,
+      prepareRestore: () => store.queueRestore(),
       setMode(mode) {
         if (mode === M.mode) return;
         if (M.mode === "prepared") launch();
@@ -2241,7 +2246,12 @@
         else mixer.morphBack();
       },
       revert: () => goTo(() => store.queueRevert()),
-      restore: () => goTo(store.queueRestore),
+      morphRestore() {
+        quantize.land();
+        if (prepared()) store.queueRestore(M.morphLen);
+        else mixer.morphRestore();
+      },
+      restore: () => goTo(() => store.queueRestore()),
       cancel() {
         quantize.land();
         store.cancel();
@@ -2336,13 +2346,13 @@
       {
         code: "KeyW",
         label: "W",
-        doc: "morph: +1-9 glide to a scene · +R back to the active one · - = how many cycles it takes",
-        hint: () => `<b>MORPH</b> press 1-9, or R to go back · over ${M.morphLen} cycles, - = to change`,
+        doc: "morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes",
+        hint: () => `<b>MORPH</b> press 1-9, or R to ${shiftNow ? "restore" : "go back"} · over ${M.morphLen} cycles, - = to change`,
         digit(n) {
           if (n > 0) actions.morphScene(n);
         },
         keys: {
-          KeyR: () => actions.morphBack(),
+          KeyR: (e) => e.shiftKey ? actions.morphRestore() : actions.morphBack(),
           Minus: () => mixer.setMorphLen(M.morphLen / 2),
           Equal: () => mixer.setMorphLen(M.morphLen * 2)
         }
@@ -2382,7 +2392,7 @@
         run: (e) => e.shiftKey ? actions.restore() : actions.revert(),
         queued() {
           const s = M.staged;
-          return s?.params && !s.scene ? s.restore ? "restore" : s.over ? "morph back" : "revert" : null;
+          return s?.params && !s.scene ? (s.over ? "morph " : "") + (s.restore ? "restore" : s.over ? "back" : "revert") : null;
         }
       },
       KeyS: {
@@ -2466,7 +2476,7 @@
             arm.down?.();
           }
         };
-      for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] };
+      for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
       return k && { fn: () => k.run(e), repeat: k.repeat };
     };
@@ -2521,7 +2531,7 @@
       const left = morph.remaining();
       const waiting = [
         ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
-        left !== null && `<b>SCENE ${M.morph.scene} in ${left.toFixed(1)}</b>`
+        left !== null && `<b>${M.morph.scene === null ? "RESTORED" : "SCENE " + M.morph.scene} in ${left.toFixed(1)}</b>`
       ].filter(Boolean);
       if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
       for (const b of OWN2) {

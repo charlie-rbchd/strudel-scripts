@@ -28,7 +28,7 @@ export interface Stored {
 
 // On the way to a scene
 export interface Morph {
-  scene: number
+  scene: number | null // null when it goes to what was there before
   from: Record<string, number> // the knobs that move, and where they were
   to: Mix
   begin: number // cycle

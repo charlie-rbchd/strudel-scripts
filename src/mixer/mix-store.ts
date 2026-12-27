@@ -57,8 +57,8 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from))
   // these do nothing when there is nothing to go to
   const queueRevert = (over: number | null = null) => queueMix(M.saved, { over })
-  const queueRestore = () => {
-    if (M.prev) queueMix(M.prev, { restore: true })
+  const queueRestore = (over: number | null = null) => {
+    if (M.prev) queueMix(M.prev, { restore: true, over })
   }
   const queueScene = (n: number, over: number | null = null) => {
     if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n, over })
@@ -131,7 +131,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const mix = lasting()
     if (M.staged && !M.staged.params) carry(mix, to, M.staged)
     Object.assign(mix, { muted: new Set(to.muted), soloed: new Set(to.soloed) })
-    settle(scene)
+    if (scene !== null) settle(scene)
     M.morph!.landed = true
   }
 

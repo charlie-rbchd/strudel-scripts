@@ -88,7 +88,12 @@ export function createActions({
       else mixer.morphBack()
     },
     revert: () => goTo(() => store.queueRevert()),
-    restore: () => goTo(store.queueRestore),
+    morphRestore() {
+      quantize.land()
+      if (prepared()) store.queueRestore(M.morphLen)
+      else mixer.morphRestore()
+    },
+    restore: () => goTo(() => store.queueRestore()),
     cancel() {
       quantize.land()
       store.cancel()
