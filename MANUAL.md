@@ -130,6 +130,36 @@ Alt+B goes through the settings, and the one you stop at applies when you releas
 - **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
 - **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
 
+#### Which change wins
+
+The last thing you press wins, but it only replaces what it also controls. A scene, a revert, a restore or a [morph](#morphing) sets everything. A mute or a solo only changes its track.
+
+While changes wait for the boundary:
+
+| Waiting | Then you press | What happens |
+|---|---|---|
+| Mute or solo | Scene, revert or restore | Only the scene, revert or restore lands |
+| Scene, revert or restore | Mute or solo | Both land together |
+| Scene, revert or restore | Another one of them | The last one lands |
+| Scene, revert or restore | Morph | Only the morph starts |
+| Mute or solo | Morph | The mute lands as the morph starts, and stays after its end |
+| Morph | Mute or solo | The same |
+| Morph | Scene, revert or restore | It lands, and the morph never starts |
+| Morph | Another morph | The last one starts |
+
+During a morph:
+
+| You press | What happens |
+|---|---|
+| Scene, revert or restore | Ends the morph. With launch quantization, the morph goes on until the boundary. |
+| Mute or solo | Applies as usual, and stays after the end of the morph |
+| Another morph | Replaces the morph, from where the knobs are. With launch quantization, they stay there until the boundary. |
+
+- **Knobs.** One that you turn wins over a waiting change and over a morph. The other knobs carry on.
+- **Prepared changes** follow the same rules, except that a mute you prepare together with a morph lands at its end.
+- **A scene you hold** in momentary mode covers a morph, which carries on underneath. A waiting change that lands ends what you hold.
+- **Saving and storing a scene** take what you hear, not what is waiting.
+
 ### 5. Scenes
 
 A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the overlay compares against, that Alt+R reverts to, and that Alt+S writes to.
