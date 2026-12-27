@@ -5,6 +5,7 @@ import './entries/vim-clipboard'
 import './entries/theme'
 import './entries/live-input'
 import './entries/mixer'
+import './entries/dco'
 import './entries/effects'
 import './entries/master'
 

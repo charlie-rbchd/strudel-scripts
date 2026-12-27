@@ -3,6 +3,12 @@
 // mini-off
 "use strict";
 (() => {
+  var __defProp = Object.defineProperty;
+  var __export = (target, all3) => {
+    for (var name in all3)
+      __defProp(target, name, { get: all3[name], enumerable: true });
+  };
+
   // src/feature.ts
   function installFeature(name, setup) {
     const key = "__" + name + "Cleanup";
@@ -151,8 +157,36 @@
   }
 
   // src/shared/strudel.ts
+  var strudel_exports = {};
+  __export(strudel_exports, {
+    activePatternId: () => activePatternId,
+    audioController: () => audioController,
+    codePane: () => codePane,
+    cps: () => cps,
+    dependencies: () => dependencies,
+    evaluationState: () => evaluationState,
+    freeLfo: () => freeLfo,
+    heardAt: () => heardAt,
+    heardNow: () => heardNow,
+    helpers: () => helpers,
+    hookRegister: () => hookRegister,
+    hookScheduler: () => hookScheduler,
+    nameWorkletParams: () => nameWorkletParams,
+    partName: () => partName,
+    partOf: () => partOf,
+    pitchPartName: () => pitchPartName,
+    playing: () => playing,
+    registerSound: () => registerSound,
+    scheduler: () => scheduler,
+    soundData: () => soundData,
+    startOf: () => startOf,
+    userPatternIds: () => userPatternIds,
+    watchLfo: () => watchLfo,
+    watchSound: () => watchSound
+  });
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
+  var helpers = () => globalThis;
   var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q", dc: "dcoffset" };
   function nameWorkletParams() {
     const proto = globalThis.AudioWorkletNode?.prototype;
@@ -174,7 +208,7 @@
     if (!(node instanceof AudioWorkletNode)) return;
     const [depth, offset, min, max] = ["depth", "dcoffset", "min", "max"].map((name) => node.parameters.get(name));
     if (!depth || !offset || !min || !max) return;
-    const isAt = (param, value) => Math.abs(param.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
+    const isAt = (param2, value) => Math.abs(param2.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
     if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return;
     const free = () => {
       min.value = -1e9;
@@ -183,7 +217,8 @@
     lfos.set(depth, free);
     lfos.set(offset, free);
   }
-  var freeLfo = (param) => lfos.get(param)?.();
+  var freeLfo = (param2) => lfos.get(param2)?.();
+  var partOf = (name, param2) => ({ parameters: /* @__PURE__ */ new Map([[name, param2]]) });
   var watched = /* @__PURE__ */ new WeakSet();
   function watchSound(name, see) {
     const sound = globalThis.getSound?.(name);
@@ -2852,7 +2887,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return v0 + (v1 - v0) * (time - t0) / (t1 - t0);
   };
   var GLIDE = 0.02;
-  function createDrawing(param, begin) {
+  function createDrawing(param2, begin) {
     let points = [];
     return (curve, now, at = now) => {
       const change = Math.max(now, at);
@@ -2862,9 +2897,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       points = [[now, valueAt(heard, now)], ...before];
       if (change > now && change > begin) points.push([change, valueAt(heard, change)]);
       points.push(...trace(curve, start - begin).map(([t, v]) => [begin + t, v]));
-      param.cancelScheduledValues(now);
-      param.setValueAtTime(points[0][1], now);
-      points.slice(1).forEach(([t, v]) => param.linearRampToValueAtTime(v, t));
+      param2.cancelScheduledValues(now);
+      param2.setValueAtTime(points[0][1], now);
+      points.slice(1).forEach(([t, v]) => param2.linearRampToValueAtTime(v, t));
     };
   }
 
@@ -2876,7 +2911,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var stages = (p) => ["attack", "decay", "sustain", "release"].map((stage) => p + stage);
   var has = (...controls) => (v) => controls.every((c) => v[c] !== void 0);
   var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
-  var FM_SYNTHS = [...OSCILLATORS, "supersaw", "pulse"];
+  var PULSES = ["pulse", "dco"];
+  var FM_SYNTHS = [...OSCILLATORS, "supersaw", ...PULSES];
   var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd"];
   var soundOf = (v) => {
     const name = String(v.s ?? "triangle").toLowerCase();
@@ -2888,6 +2924,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return type === "synth" && names.includes(name);
   };
   var isWavetable = (v) => soundOf(v).type === "wavetable";
+  var hasWarp = (v) => isWavetable(v) || isSynth(v, ["dco"]);
   var isSample = (v) => soundOf(v).type === "sample";
   var isSoundfont = (v) => soundOf(v).type === "soundfont" && !!soundOf(v).fonts;
   var toHz = (note) => 440 * 2 ** ((note - 69) / 12);
@@ -2917,10 +2954,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       [p + "dc"]: { scale: same, ready: hasLfo }
     };
   };
-  var wavetableLfo = (p) => {
-    const hasLfo = (v) => isWavetable(v) && num2(v[p + "depth"], 1) !== 0;
+  var tableTargets = (p, has2) => {
+    const hasLfo = (v) => has2(v) && num2(v[p + "depth"], 1) !== 0;
     return {
-      [p]: { scale: same, ready: isWavetable },
+      [p]: { scale: same, ready: has2 },
       [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
       [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
       [p + "skew"]: { scale: same, ready: hasLfo },
@@ -2950,9 +2987,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return source instanceof OscillatorNode ? source.frequency : void 0;
   };
   var fmNodes = (handle, v, { from, to }, { inputOf, inputsOf }) => {
-    const param = pitchOf(handle, to);
+    const param2 = pitchOf(handle, to);
     const others = fmEdges(v).filter((e) => e.to === to);
-    const frequency = param && inputsOf(param, others.length)[others.findIndex((e) => e.from === from)];
+    const frequency = param2 && inputsOf(param2, others.length)[others.findIndex((e) => e.from === from)];
     return { frequency, amount: inputOf(frequency) };
   };
   var modulatorPitch = (v, i, times) => {
@@ -3051,11 +3088,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     // synths
     detune: { scale: same, ready: (v) => isSynth(v, ["supersaw"]) || isWavetable(v) },
     spread: { scale: between2(0, 1), ready: (v) => (isSynth(v, ["supersaw"]) || isWavetable(v)) && num2(v.unison, 5) > 1 },
-    pw: { scale: same, ready: (v) => isSynth(v, ["pulse"]) },
-    pwrate: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
-    pwsweep: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
-    ...wavetableLfo("wt"),
-    ...wavetableLfo("warp"),
+    ...Object.fromEntries(
+      ["dcoramp", "dcopulse", "dcosub"].map((level) => [
+        level,
+        { scale: same, as: partName(level), ready: (v) => isSynth(v, ["dco"]) }
+      ])
+    ),
+    pw: { scale: same, ready: (v) => isSynth(v, PULSES) },
+    pwrate: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+    pwsweep: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+    ...tableTargets("wt", isWavetable),
+    ...tableTargets("warp", hasWarp),
     ...Object.assign({}, ...MODULATORS.map(fmTargets))
   };
   var lfosOf = (v) => {
@@ -3098,9 +3141,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets))).filter((control) => control.startsWith("fmi")).map((control) => [control, { ready: hasFm, unless: ["penv", ...stages("p")] }])
     ),
     vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
-    pwsweep: { ready: (v) => isSynth(v, ["pulse"]) },
+    pwsweep: { ready: (v) => isSynth(v, PULSES) },
     wtdepth: { ready: isWavetable },
-    warpdepth: { ready: isWavetable },
+    warpdepth: { ready: hasWarp },
     room: { ready: () => true },
     delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
     ...lfoStarts("cutoff", "lp"),
@@ -3117,13 +3160,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       curve: (v, seconds) => filterCurve(v, cutoff, p, seconds)
     };
   };
-  var heldTable = (v, seconds) => seconds * Math.min(1, num2(v.clip, 1));
-  var tableEnvelope = (p) => {
+  var heldTable = (v, seconds) => isWavetable(v) ? seconds * Math.min(1, num2(v.clip, 1)) : seconds;
+  var tableEnvelope = (p, has2) => {
     const own = [p + "env", ...stages(p)];
     return {
       controls: [p, ...own],
       as: p,
-      ready: (v) => isWavetable(v) && any(...own)(v),
+      ready: (v) => has2(v) && any(...own)(v),
       curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds))
     };
   };
@@ -3132,12 +3175,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var pitchEnvelope = {
     controls: [...pitchControls, "panchor"],
     as: "note",
-    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds)
+    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldTable(v, seconds))
   };
   var NOISES = ["pink", "blue", "white", "brown", "crackle"];
   var levelOf = (v) => {
     if (isSynth(v, ["supersaw"])) return [0.3 / Math.sqrt(between2(1, 100)(num2(v.unison, 5))), SYNTH_LEVEL];
-    if (isSynth(v, [...OSCILLATORS, ...NOISES, "pulse", "bytebeat"])) return [1, SYNTH_LEVEL];
+    if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, "bytebeat"])) return [1, SYNTH_LEVEL];
     if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL];
     return isSample(v) ? [1, PLAIN_LEVEL] : void 0;
   };
@@ -3151,11 +3194,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     controls: stages(""),
     as: partName("level"),
     ready: (v) => !!levelOf(v) && any(...stages(""))(v),
-    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldLevel(before, seconds)),
+    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldTable(before, seconds)),
     part: (handle, v, { inputOf }) => isSample(v) ? inputOf(handle.node) : handle.node
     // samples add a gain for cut
   };
-  var heldLevel = (v, seconds) => isWavetable(v) ? heldTable(v, seconds) : seconds;
   var fmEnvelope = (i) => {
     const suffix = i === 1 ? "" : String(i);
     const controls = stages("fm").map((stage) => stage + suffix);
@@ -3176,8 +3218,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     lpenv: filterEnvelope("cutoff", "lp"),
     hpenv: filterEnvelope("hcutoff", "hp"),
     bpenv: filterEnvelope("bandf", "bp"),
-    wtenv: tableEnvelope("wt"),
-    warpenv: tableEnvelope("warp"),
+    wtenv: tableEnvelope("wt", isWavetable),
+    warpenv: tableEnvelope("warp", hasWarp),
     // it is in cents, but of a synth only the frequency can be reached
     penvHz: {
       ...pitchEnvelope,
@@ -3520,9 +3562,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         });
       });
     };
-    const glide = (param, target, now, at) => {
-      param.cancelScheduledValues(now);
-      param.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
+    const glide = (param2, target, now, at) => {
+      param2.cancelScheduledValues(now);
+      param2.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
     };
     const sync = (at) => {
       const ctrl = audioController();
@@ -3542,7 +3584,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const target = orbitTargets()[f.control];
         const orbit = ctrl?.nodes[f.orbit];
         if (!orbit || !target) return;
-        target.params(orbit, f.orbit).forEach((param) => param && glide(param, target.scale(value), ctrl.audioContext.currentTime, at));
+        target.params(orbit, f.orbit).forEach((param2) => param2 && glide(param2, target.scale(value), ctrl.audioContext.currentTime, at));
       });
     };
     const timer = setInterval(() => sync(), 15);
@@ -3924,7 +3966,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const inputs = /* @__PURE__ */ new WeakMap();
     const inputOf = (node) => node && inputs.get(node);
     const paramInputs = /* @__PURE__ */ new WeakMap();
-    const inputsOf = (param, count) => count ? (paramInputs.get(param) ?? []).slice(-count) : [];
+    const inputsOf = (param2, count) => count ? (paramInputs.get(param2) ?? []).slice(-count) : [];
     const connectFns = [];
     const connect = function(dest, ...rest) {
       connectFns.forEach((fn) => fn(this, dest));
@@ -5348,8 +5390,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function defineWorklet(title, params, functions, make) {
     const code = `
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
+const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -5358,12 +5401,12 @@ class Effect extends AudioWorkletProcessor {
     this.left = 0
     this.port.onmessage = () => (this.waiting = false)
   }
-  process([input], [output], parameters) {
+  process([input = []], [output], parameters) {
     if (input.length) {
       this.waiting = false
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
-    for (const name in parameters) this.values[name] = parameters[name][0]
+    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
     this.run(input, output, this.values, currentFrame)
     return this.waiting || this.left > 0 // false ends it for good
   }
@@ -5391,6 +5434,248 @@ try {
     };
     return { create, prepare };
   }
+
+  // src/dco/oscillator.ts
+  function createDco(rate, start) {
+    const LEVEL = 0.255;
+    let note = 0;
+    let phase = 0;
+    let high = true;
+    let below = 1;
+    const smooth = (t) => {
+      if (t > 0) return 1 - smooth(-t);
+      if (t < -1) return Math.max(0, t + 2) ** 4 / 24;
+      const u = t + 1;
+      return 1 / 24 + u / 6 + u * u / 4 + u ** 3 / 6 - u ** 4 / 8;
+    };
+    const next = [0, 0, 0, 0];
+    const jump = (height, ago) => {
+      next[0] += height * smooth(ago - 2);
+      next[1] += height * smooth(ago - 1);
+      next[2] += height * (smooth(ago) - 1);
+      next[3] += height * (smooth(ago + 1) - 1);
+    };
+    let [last, before] = [0, 0];
+    let [ramp, pulse, sub] = [0, 0, 0];
+    let width = 0.5;
+    let speed = 0;
+    const run = (part, ago) => {
+      let left = part;
+      while (left > 0) {
+        const time = Math.max(0, ((high ? width : 1) - phase) / speed);
+        if (!(time <= left)) {
+          phase += left * speed;
+          return;
+        }
+        left -= time;
+        if (high) {
+          phase = Math.max(phase, width);
+          jump(-2 * pulse, ago + left);
+        } else {
+          phase = 0;
+          jump(-2 * ramp, ago + left);
+          jump(2 * pulse, ago + left);
+        }
+        high = !high;
+      }
+    };
+    return function play(_, [output], params, frame) {
+      const { frequency, detune, pulsewidth, warp } = params;
+      const each = (values) => values.length > 1 ? 1 : 0;
+      const [f, d, w, s] = [frequency, detune, pulsewidth, warp].map(each);
+      const [r, p, b] = [params.ramp, params.pulse, params.sub].map(each);
+      let [cents2, bend] = [NaN, 1];
+      let [sync, faster] = [NaN, 1];
+      for (let i = 0; i < output.length; i++) {
+        if (frame + i < start) {
+          output[i] = 0;
+          continue;
+        }
+        if (detune[i * d] !== cents2) bend = 2 ** ((cents2 = detune[i * d]) / 1200);
+        if (warp[i * s] !== sync) faster = 16 ** Math.min(1, (sync = warp[i * s]) ** 2 || 0);
+        const step = Math.min(0.45, Math.max(0, frequency[i * f] * bend / rate || 0));
+        speed = step * faster;
+        width = (1 - Math.min(0.96, Math.max(-0.96, pulsewidth[i * w] || 0))) / 2;
+        ramp = params.ramp[i * r];
+        pulse = params.pulse[i * p];
+        sub = params.sub[i * b];
+        const time = (1 - note) / step;
+        if (time <= 1) {
+          run(time, 1 - time);
+          jump(-2 * phase * ramp, 1 - time);
+          if (!high) jump(2 * pulse, 1 - time);
+          jump(-2 * below * sub, 1 - time);
+          phase = 0;
+          high = true;
+          below = -below;
+          run(1 - time, 0);
+          note = (1 - time) * step;
+        } else {
+          run(1, 0);
+          note += step;
+        }
+        next[2] += (2 * phase - 1) * ramp + ((high ? 1 : -1) - (2 * width - 1)) * pulse + below * sub;
+        const now = next[0];
+        next[0] = next[1];
+        next[1] = next[2];
+        next[2] = next[3];
+        next[3] = 0;
+        output[i] = LEVEL * (1.45 * last - 0.225 * (before + now));
+        before = last;
+        last = now;
+      }
+    };
+  }
+  var param = (name, defaultValue, minValue, maxValue) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue,
+    each: true
+  });
+  var dco = defineWorklet(
+    "dco",
+    [
+      param("frequency", 440, -1e5, 1e5),
+      // FM can take it anywhere
+      param("detune", 0, -1e5, 1e5),
+      param("pulsewidth", 0.5, -10, 10),
+      param("warp", 0, -10, 10),
+      param("ramp", 1, 0, 4),
+      param("pulse", 0, 0, 4),
+      param("sub", 0, 0, 4)
+    ],
+    { createDco },
+    `createDco(sampleRate, options.start * sampleRate)`
+  );
+
+  // src/dco/index.ts
+  var LEVELS = { dcoramp: "ramp", dcopulse: "pulse", dcosub: "sub" };
+  var number = (v, otherwise) => v === void 0 ? otherwise : Number(v);
+  function installDco(rt) {
+    const { helpers: helpers2 } = strudel_exports;
+    if (!globalThis.registerSound || !globalThis.registerControl) return;
+    Object.keys(LEVELS).forEach((name) => globalThis.registerControl(name));
+    const trigger = async (time, value, onended) => {
+      const context = audioController()?.audioContext;
+      if (!context) return;
+      await dco.prepare(context);
+      if (context.currentTime > time) return;
+      const v = value;
+      const {
+        applyFM,
+        applyParameterModulators,
+        getADSRValues,
+        getFrequencyFromValue,
+        getParamADSR,
+        getPitchEnvelope,
+        getVibratoOscillator,
+        webAudioTimeout
+      } = helpers2();
+      const [attack, decay, sustain, release] = getADSRValues(
+        [v.attack, v.decay, v.sustain, v.release],
+        "linear",
+        [1e-3, 0.05, 0.6, 0.01]
+      );
+      const held = time + v.duration;
+      const end = held + release + 0.01;
+      const source = dco.create(context, {
+        numberOfInputs: 0,
+        outputChannelCount: [1],
+        processorOptions: { start: time },
+        parameterData: {
+          frequency: getFrequencyFromValue(v),
+          pulsewidth: number(v.pw, 0.5),
+          warp: number(v.warp, 0),
+          ramp: number(v.dcoramp, 1),
+          pulse: number(v.dcopulse, 0),
+          sub: number(v.dcosub, 0)
+        }
+      });
+      const param2 = (name) => source.parameters.get(name);
+      const level = new GainNode(context, { gain: 0 });
+      source.connect(level);
+      getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
+      getPitchEnvelope(param2("detune"), v, time, held);
+      const vibrato = getVibratoOscillator(param2("detune"), v, time);
+      const fm = applyFM(param2("frequency"), v, time);
+      const lfos2 = {
+        pw_lfo: applyParameterModulators(
+          context,
+          param2("pulsewidth"),
+          time,
+          end,
+          { offset: number(v.pw, 0.5), values: [], holdEnd: held, defaultValues: [] },
+          { frequency: v.pwrate, depth: v.pwsweep, defaultDepth: 0.3 }
+        ),
+        warp_lfo: applyParameterModulators(
+          context,
+          param2("warp"),
+          time,
+          end,
+          {
+            offset: v.warp,
+            amount: v.warpenv,
+            defaultAmount: 0.5,
+            shape: "linear",
+            values: [v.warpattack, v.warpdecay, v.warpsustain, v.warprelease],
+            holdEnd: held,
+            defaultValues: [0, 0.5, 0, 0.1]
+          },
+          {
+            frequency: v.warpsync == null ? v.warprate : cps() * Number(v.warpsync),
+            depth: v.warpdepth,
+            defaultDepth: 0.5,
+            shape: v.warpshape,
+            skew: v.warpskew,
+            dcoffset: v.warpdc ?? 0
+          }
+        )
+      };
+      const timer = webAudioTimeout(
+        context,
+        () => {
+          source.port.postMessage(0);
+          [source, level, ...Object.values(lfos2)].forEach((node) => node?.disconnect());
+          vibrato?.stop();
+          fm?.stop();
+          onended?.();
+        },
+        time,
+        end
+      );
+      const levels = Object.entries(LEVELS).map(([control, name]) => [
+        partName(control),
+        [partOf("gain", param2(name))]
+      ]);
+      return {
+        node: level,
+        nodes: {
+          source: [source],
+          ...Object.fromEntries(
+            Object.entries(lfos2).filter(([, lfo]) => lfo).map(([name, lfo]) => [name, [lfo]])
+          ),
+          ...Object.fromEntries(levels),
+          ...fm?.nodes,
+          ...vibrato?.nodes
+        },
+        stop: (at) => timer.stop(at)
+      };
+    };
+    registerSound("dco", trigger, { type: "synth", prebake: true });
+    const timeout = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (context?.audioWorklet) dco.prepare(context).catch((err) => console.warn("dco:", err));
+    });
+    rt.onCleanup(() => {
+      clearTimeout(timeout);
+      Object.keys(LEVELS).forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+      globalThis.soundMap?.setKey("dco", void 0);
+    });
+  }
+
+  // src/entries/dco.ts
+  installFeature("dco", installDco);
 
   // src/effects/line.ts
   function createLine(size) {
@@ -5717,9 +6002,9 @@ try {
     controls: { [on]: { param: "gain", def: 1, curved: true } },
     make: (context) => new GainNode(context)
   });
-  var worklet = (on, name, param, def) => ({
+  var worklet = (on, name, param2, def) => ({
     on,
-    controls: { [on]: { param, def } },
+    controls: { [on]: { param: param2, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
   var EFFECTS2 = [
@@ -5807,16 +6092,16 @@ try {
       for (const { controls, node } of effects) {
         const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
         for (const [control, { param: name, def, curved: curved2, to = (x) => x, jumps }] of Object.entries(controls)) {
-          const param = params[name];
+          const param2 = params[name];
           const given = Number(v2[control] ?? def);
-          if (!param || !Number.isFinite(given)) continue;
+          if (!param2 || !Number.isFinite(given)) continue;
           const curve = curved2 ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-          const value = Math.min(param.maxValue, Math.max(param.minValue, curve(to(given))));
-          if (value === last.get(param)) continue;
-          if (last.has(param) && jumps) param.setValueAtTime(value, at);
-          else if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH);
-          else param.value = value;
-          last.set(param, value);
+          const value = Math.min(param2.maxValue, Math.max(param2.minValue, curve(to(given))));
+          if (value === last.get(param2)) continue;
+          if (last.has(param2) && jumps) param2.setValueAtTime(value, at);
+          else if (last.has(param2)) param2.setTargetAtTime(value, at, SMOOTH);
+          else param2.value = value;
+          last.set(param2, value);
         }
       }
     };

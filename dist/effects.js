@@ -11,8 +11,9 @@
   function defineWorklet(title, params, functions, make) {
     const code = `
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
+const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param }) => ({ ...param, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -21,12 +22,12 @@ class Effect extends AudioWorkletProcessor {
     this.left = 0
     this.port.onmessage = () => (this.waiting = false)
   }
-  process([input], [output], parameters) {
+  process([input = []], [output], parameters) {
     if (input.length) {
       this.waiting = false
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
-    for (const name in parameters) this.values[name] = parameters[name][0]
+    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
     this.run(input, output, this.values, currentFrame)
     return this.waiting || this.left > 0 // false ends it for good
   }

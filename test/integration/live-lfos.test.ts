@@ -40,6 +40,8 @@ const CASES: [string, number, number, { from?: number; to?: number; hz?: number 
   ['s("sawtooth").phaser(5).phasersweep(k)', 100, 2000, { from: -2000, to: 2000, hz: 5 }],
   ['s("sawtooth").lfo({ c: "s", r: k, da: 4 })', 3, 12, { from: -2, to: 2, hz: 12 }],
   ['s("sawtooth").lfo({ c: "s", s: k, da: 4 })', 8, 30, { hz: 15 }], // half a cycle each second
+  ['s("dco").lfo({ c: "warp", r: 5, da: k })', 0.1, 0.6, { from: -0.3, to: 0.3, hz: 5 }],
+  ['s("dco").lfo({ c: "s", r: 5, depth: k })', 0, 0.1, { from: -6.54, to: 6.54, hz: 5 }],
   // the second of two, which the code gave a name
   ['s("sawtooth").lpf(800).lfo({ c: "s", r: 3 }).lfo({ c: "lpf", r: k }, "my_lfo")', 3, 9, { hz: 9 }],
 ]

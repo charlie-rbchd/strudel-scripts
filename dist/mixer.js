@@ -1278,7 +1278,8 @@
   var stages = (p) => ["attack", "decay", "sustain", "release"].map((stage) => p + stage);
   var has = (...controls) => (v) => controls.every((c) => v[c] !== void 0);
   var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
-  var FM_SYNTHS = [...OSCILLATORS, "supersaw", "pulse"];
+  var PULSES = ["pulse", "dco"];
+  var FM_SYNTHS = [...OSCILLATORS, "supersaw", ...PULSES];
   var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd"];
   var soundOf = (v) => {
     const name = String(v.s ?? "triangle").toLowerCase();
@@ -1290,6 +1291,7 @@
     return type === "synth" && names.includes(name);
   };
   var isWavetable = (v) => soundOf(v).type === "wavetable";
+  var hasWarp = (v) => isWavetable(v) || isSynth(v, ["dco"]);
   var isSample = (v) => soundOf(v).type === "sample";
   var isSoundfont = (v) => soundOf(v).type === "soundfont" && !!soundOf(v).fonts;
   var toHz = (note) => 440 * 2 ** ((note - 69) / 12);
@@ -1319,10 +1321,10 @@
       [p + "dc"]: { scale: same, ready: hasLfo }
     };
   };
-  var wavetableLfo = (p) => {
-    const hasLfo = (v) => isWavetable(v) && num2(v[p + "depth"], 1) !== 0;
+  var tableTargets = (p, has2) => {
+    const hasLfo = (v) => has2(v) && num2(v[p + "depth"], 1) !== 0;
     return {
-      [p]: { scale: same, ready: isWavetable },
+      [p]: { scale: same, ready: has2 },
       [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
       [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
       [p + "skew"]: { scale: same, ready: hasLfo },
@@ -1453,11 +1455,17 @@
     // synths
     detune: { scale: same, ready: (v) => isSynth(v, ["supersaw"]) || isWavetable(v) },
     spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ["supersaw"]) || isWavetable(v)) && num2(v.unison, 5) > 1 },
-    pw: { scale: same, ready: (v) => isSynth(v, ["pulse"]) },
-    pwrate: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
-    pwsweep: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
-    ...wavetableLfo("wt"),
-    ...wavetableLfo("warp"),
+    ...Object.fromEntries(
+      ["dcoramp", "dcopulse", "dcosub"].map((level) => [
+        level,
+        { scale: same, as: partName(level), ready: (v) => isSynth(v, ["dco"]) }
+      ])
+    ),
+    pw: { scale: same, ready: (v) => isSynth(v, PULSES) },
+    pwrate: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+    pwsweep: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+    ...tableTargets("wt", isWavetable),
+    ...tableTargets("warp", hasWarp),
     ...Object.assign({}, ...MODULATORS.map(fmTargets))
   };
   var lfosOf = (v) => {
@@ -1500,9 +1508,9 @@
       Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets))).filter((control) => control.startsWith("fmi")).map((control) => [control, { ready: hasFm, unless: ["penv", ...stages("p")] }])
     ),
     vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
-    pwsweep: { ready: (v) => isSynth(v, ["pulse"]) },
+    pwsweep: { ready: (v) => isSynth(v, PULSES) },
     wtdepth: { ready: isWavetable },
-    warpdepth: { ready: isWavetable },
+    warpdepth: { ready: hasWarp },
     room: { ready: () => true },
     delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
     ...lfoStarts("cutoff", "lp"),
@@ -1519,13 +1527,13 @@
       curve: (v, seconds) => filterCurve(v, cutoff, p, seconds)
     };
   };
-  var heldTable = (v, seconds) => seconds * Math.min(1, num2(v.clip, 1));
-  var tableEnvelope = (p) => {
+  var heldTable = (v, seconds) => isWavetable(v) ? seconds * Math.min(1, num2(v.clip, 1)) : seconds;
+  var tableEnvelope = (p, has2) => {
     const own = [p + "env", ...stages(p)];
     return {
       controls: [p, ...own],
       as: p,
-      ready: (v) => isWavetable(v) && any(...own)(v),
+      ready: (v) => has2(v) && any(...own)(v),
       curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds))
     };
   };
@@ -1534,12 +1542,12 @@
   var pitchEnvelope = {
     controls: [...pitchControls, "panchor"],
     as: "note",
-    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds)
+    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldTable(v, seconds))
   };
   var NOISES = ["pink", "blue", "white", "brown", "crackle"];
   var levelOf = (v) => {
     if (isSynth(v, ["supersaw"])) return [0.3 / Math.sqrt(between(1, 100)(num2(v.unison, 5))), SYNTH_LEVEL];
-    if (isSynth(v, [...OSCILLATORS, ...NOISES, "pulse", "bytebeat"])) return [1, SYNTH_LEVEL];
+    if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, "bytebeat"])) return [1, SYNTH_LEVEL];
     if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL];
     return isSample(v) ? [1, PLAIN_LEVEL] : void 0;
   };
@@ -1553,11 +1561,10 @@
     controls: stages(""),
     as: partName("level"),
     ready: (v) => !!levelOf(v) && any(...stages(""))(v),
-    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldLevel(before, seconds)),
+    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldTable(before, seconds)),
     part: (handle, v, { inputOf }) => isSample(v) ? inputOf(handle.node) : handle.node
     // samples add a gain for cut
   };
-  var heldLevel = (v, seconds) => isWavetable(v) ? heldTable(v, seconds) : seconds;
   var fmEnvelope = (i) => {
     const suffix = i === 1 ? "" : String(i);
     const controls = stages("fm").map((stage) => stage + suffix);
@@ -1578,8 +1585,8 @@
     lpenv: filterEnvelope("cutoff", "lp"),
     hpenv: filterEnvelope("hcutoff", "hp"),
     bpenv: filterEnvelope("bandf", "bp"),
-    wtenv: tableEnvelope("wt"),
-    warpenv: tableEnvelope("warp"),
+    wtenv: tableEnvelope("wt", isWavetable),
+    warpenv: tableEnvelope("warp", hasWarp),
     // it is in cents, but of a synth only the frequency can be reached
     penvHz: {
       ...pitchEnvelope,

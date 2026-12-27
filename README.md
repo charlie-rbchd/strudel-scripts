@@ -13,6 +13,7 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/di
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/master.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/effects.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/live-input.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/dco.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/theme.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/strudel-fixes.js')
@@ -64,6 +65,18 @@ keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 ```
 
 File: `effects.js`. More in the [manual](MANUAL.md#effects).
+
+### Juno oscillator
+
+A sound with the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator. It has hard sync too, for the metallic sounds that a Juno can't make.
+
+<!-- prettier-ignore -->
+```js
+bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
+lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
+```
+
+File: `dco.js`. More in the [manual](MANUAL.md#juno-oscillator).
 
 ### Live input
 

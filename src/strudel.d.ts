@@ -80,6 +80,31 @@ declare namespace Strudel {
     onended?: () => void,
     cps?: number,
   ) => SoundHandle | undefined | Promise<SoundHandle | undefined>
+  type Envelope = [attack: number, decay: number, sustain: number, release: number]
+  interface Running {
+    nodes?: SoundHandle['nodes']
+    stop(when?: number): void
+  }
+  interface Helpers {
+    getFrequencyFromValue(value: object): number
+    getADSRValues(given: unknown[], curve: string, otherwise: Envelope): Envelope
+    getParamADSR(
+      param: AudioParam,
+      ...rest: [...Envelope, min: number, max: number, begin: number, end: number, curve: string]
+    ): void
+    getPitchEnvelope(param: AudioParam, value: object, begin: number, end: number): void
+    getVibratoOscillator(param: AudioParam, value: object, begin: number): Running | undefined
+    applyFM(param: AudioParam, value: object, begin: number): Running | undefined
+    applyParameterModulators(
+      context: BaseAudioContext,
+      param: AudioParam,
+      begin: number,
+      end: number,
+      envelope: object,
+      lfo: object,
+    ): AudioNode | undefined
+    webAudioTimeout(context: BaseAudioContext, done: () => void, begin: number, end: number): Running
+  }
   interface SoundHandle {
     node: AudioNode
     nodes?: Record<string, AudioNode | (AudioNode | undefined)[]>

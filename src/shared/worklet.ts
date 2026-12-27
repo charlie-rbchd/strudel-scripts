@@ -9,6 +9,7 @@ export interface Param {
   defaultValue: number
   minValue: number
   maxValue: number
+  each?: boolean // the effect gets a list with its value for each sample, or a single one while it stays the same
 }
 
 const TAIL = 0.03 // seconds that an effect goes on after its input ended, for what it still has to play
@@ -23,8 +24,9 @@ export function defineWorklet(
 ${Object.entries(functions)
   .map(([name, fn]) => `const ${name} = ${fn}`)
   .join('\n')}
+const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name }) => name))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: 'k-rate' })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param }) => ({ ...param, automationRate: each ? 'a-rate' : 'k-rate' })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -33,12 +35,12 @@ class Effect extends AudioWorkletProcessor {
     this.left = 0
     this.port.onmessage = () => (this.waiting = false)
   }
-  process([input], [output], parameters) {
+  process([input = []], [output], parameters) {
     if (input.length) {
       this.waiting = false
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
-    for (const name in parameters) this.values[name] = parameters[name][0]
+    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
     this.run(input, output, this.values, currentFrame)
     return this.waiting || this.left > 0 // false ends it for good
   }
