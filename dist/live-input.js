@@ -1566,11 +1566,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     rt.onCleanup(
       extend("live input", {
         status(isSilent) {
-          const take = takes.status();
           const { text, isSung } = tuner.pitch(isSilent);
-          const mic = !text ? "mic" : isSung ? "mic " + text : { text: "mic", faint: text };
-          return [take || [], running() ? mic : []].flat();
+          if (!running()) return [];
+          return [!text ? "mic" : isSung ? "mic " + text : { text: "mic", faint: text }];
         },
+        countdown: takes.status,
         arms: [takes.arm],
         undo: takes.undo,
         keys: {

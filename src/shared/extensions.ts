@@ -5,6 +5,7 @@ import type { Controls } from './controls'
 //
 // This isn't a plugin system: something is only added to it when a second feature needs it.
 export interface Extension {
+  countdown?(): string // for the mode line too, on the left of a recording
   status?(isSilent: (orbit: number) => boolean): Status[] // texts for the mode line, while there is something to tell
   keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
   arms?: ArmBinding[] // keys that are held together with alt, and change what the others do
