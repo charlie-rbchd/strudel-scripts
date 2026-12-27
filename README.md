@@ -11,6 +11,7 @@ In Strudel, open the settings, go to the prebake tab, and paste the lines of the
 ```js
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/mixer.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/master.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/effects.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/live-input.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/theme.js')
@@ -51,6 +52,17 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 It works on its own. With the mixer, knobs in it move at once, scenes and morphs included, and recordings have the effects too.
 
 File: `master.js`. More in the [manual](MANUAL.md#master-effects).
+
+### Effects
+
+More effects, for any track or for the whole mix. `juno` is the chorus of the Juno-106, with its two buttons:
+
+<!-- prettier-ignore -->
+```js
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).juno(1)
+```
+
+File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Live input
 

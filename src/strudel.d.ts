@@ -152,6 +152,7 @@ declare var knobLink: (
 declare var __extensions: Map<string, import('./shared/extensions').Extension>
 declare var __liveInput: import('./live-input').Input
 declare var __liveInputCleanup: ((reinstall?: boolean) => void) | undefined
+declare var __effectsCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __master: import('./master').Master
 declare var __masterCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined

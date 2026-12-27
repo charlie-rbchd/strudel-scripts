@@ -294,7 +294,7 @@ describe('master', () => {
     pass(0.2)
     expect(names()).toEqual(['Filter'])
     expect(vi.mocked(console.warn).mock.calls).toEqual([
-      ["master: stutter, tapestop, limit can't be used: Error: blocked"],
+      ["master: juno, stutter, tapestop, limit can't be used: Error: blocked"],
     ])
   })
 

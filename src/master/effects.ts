@@ -1,4 +1,5 @@
 import type { Controls } from '../shared/controls'
+import { juno } from '../effects/juno'
 import { cps } from '../shared/strudel'
 import { limiter } from './limiter'
 import { stutter } from './stutter'
@@ -69,6 +70,12 @@ const EFFECTS: Effect[] = [
 
 const STEREO: AudioWorkletNodeOptions = { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] }
 const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
+  {
+    on: 'juno',
+    controls: { juno: { param: 'mode', def: 0, jumps: true } },
+    make: (context) => juno.create(context, STEREO),
+    prepare: juno.prepare,
+  },
   {
     on: 'stutter', // repeats a cycle
     controls: { stutter: { param: 'seconds', def: 0, to: (n) => (n > 0 ? 1 / n / cps() : 0), jumps: true } },

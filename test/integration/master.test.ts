@@ -112,7 +112,7 @@ test('catches the attack of the beat it starts on, also in the first fill', asyn
 test('has every effect, and none of them stops in a silence', async ({ strudel }) => {
   const all =
     'x.gain(1).lpf(9000).hpf(100).bpf(2000).coarse(2).crush(12).distort("1:1:hard").compressor("-20:4").postgain(1)' +
-    '.djf(.5).stutter(0).tapestop(0).limit(0)'
+    '.djf(.5).juno(1).stutter(0).tapestop(0).limit(0)'
   await strudel.evaluate(`a: note("c7").s("sine").clip(.1).slow(2)\nmaster(x => ${all})`)
   const { page } = strudel
   await listen(() => loudness(strudel, 100)).toBeGreaterThan(0.05)
