@@ -52,3 +52,49 @@ test('is canceled when it stops before it starts', async ({ strudel }) => {
   await strudel.alt('KeyC')
   await expect(mode(strudel)).toContainText('recording canceled')
 })
+
+test('keeps a recording that was cut short by a reload', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate('a: s("sine*8")')
+  await strudel.expectAudible('a')
+  await strudel.alt('KeyC')
+  await expect(mode(strudel)).toContainText('REC 0:05', { timeout: 10_000 })
+  const parts = () =>
+    page.evaluate(async () => {
+      const db = await new Promise<IDBDatabase>((resolve) => {
+        const request = indexedDB.open('mixer-recording', 1)
+        request.onsuccess = () => resolve(request.result)
+      })
+      const request = db.transaction('parts').objectStore('parts').count()
+      await new Promise((resolve) => (request.onsuccess = resolve))
+      db.close()
+      return request.result
+    })
+  expect(await parts()).toBe(2)
+  await strudel.reload()
+  await expect(mode(strudel)).toContainText(/REC 0:04 was cut short/)
+  const downloading = page.waitForEvent('download')
+  await strudel.alt('KeyC')
+  const { seconds, loud } = await readWav(await downloading)
+  expect(seconds).toBeGreaterThan(3.9)
+  expect(loud(0, 1)).toBeGreaterThan(0.01)
+  expect(loud(3, 3.9)).toBeGreaterThan(0.01)
+  await expect(mode(strudel)).not.toContainText('cut short')
+  // it was saved, so it doesn't come back
+  await strudel.reload()
+  await expect.poll(parts).toBe(0)
+  await expect(mode(strudel)).not.toContainText('REC')
+})
+
+test('saves a recording when the prebake is evaluated again', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate('a: s("sine*8")')
+  await strudel.expectAudible('a')
+  await strudel.alt('KeyC')
+  await expect(mode(strudel)).toContainText('REC 0:03')
+  const downloading = page.waitForEvent('download')
+  await strudel.evaluatePrebake()
+  expect((await readWav(await downloading)).seconds).toBeGreaterThan(3)
+  await page.waitForTimeout(300)
+  await expect(mode(strudel)).not.toContainText('REC')
+})

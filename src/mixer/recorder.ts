@@ -3,10 +3,12 @@ import type { Quantize } from './quantize'
 import type { Mixer } from './types'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
 import { download, today, wav } from '../shared/files'
+import { createSafe, findUnsaved, type Unsaved } from './recording-store'
 import * as strudel from '../shared/strudel'
 
 // Recorder: what you hear, as one file
-// It listens to the output of Strudel, so everything is in it.
+// It listens to the output of Strudel, so everything is in it. What it hears is kept on disk every few seconds, so that
+// a crash or a reload doesn't lose it.
 
 const CHANNELS = 2
 const LARGEST = 3.9e9 // bytes. A WAV file can't hold much more.
@@ -16,7 +18,7 @@ interface Recording {
   start: number // audio time
   end: number
   size: number // bytes
-  samples: Blob[] // blobs, which the browser moves to disk when there are many
+  safe?: ReturnType<typeof createSafe> // where the sound goes
   tap: GainNode // what is recorded
   output?: AudioNode // what goes into it
   capture?: Capture
@@ -24,6 +26,7 @@ interface Recording {
 
 export function createRecorder({ rt, mixer, quantize }: { rt: FeatureContext; mixer: Mixer; quantize: Quantize }) {
   let now: Recording | null = null
+  let unsaved: Unsaved | null = null // a recording that was cut short, by a crash or a reload
   let said = { text: '', until: 0 }
   const say = (text: string, ms = 4000) => {
     said = { text, until: performance.now() + ms }
@@ -49,15 +52,16 @@ export function createRecorder({ rt, mixer, quantize }: { rt: FeatureContext; mi
     const context = strudel.audioController()?.audioContext
     if (!context) return
     const tap = new GainNode(context, { channelCount: CHANNELS, channelCountMode: 'explicit' })
-    const recording: Recording = { context, start: Infinity, end: Infinity, size: 0, samples: [], tap }
+    const recording: Recording = { context, start: Infinity, end: Infinity, size: 0, tap }
     now = recording
     try {
       listen(recording)
       await prepareCapture(context)
       if (now !== recording || recording.end < Infinity) return // stopped in the meantime
       recording.start = moment(context)
+      const safe = (recording.safe = createSafe(context.sampleRate, CHANNELS))
       const onSamples = (samples: Float32Array) => {
-        recording.samples.push(new Blob([samples as Float32Array<ArrayBuffer>]))
+        safe.add(samples)
         recording.size += samples.byteLength
         if (recording.size > LARGEST && recording.end === Infinity) {
           void stop(context.currentTime)
@@ -75,19 +79,35 @@ export function createRecorder({ rt, mixer, quantize }: { rt: FeatureContext; mi
   const stop = async (at: number) => {
     const recording = now
     if (!recording || recording.end < Infinity) return
-    const { start, samples, context, tap } = recording
+    const { start, safe, context, tap } = recording
     recording.end = at
     await recording.capture?.stopAt(at)
     try {
       recording.output?.disconnect(tap)
     } catch (_) {} // Strudel let go of it already
     if (now === recording) now = null
-    if (at <= start) return say('recording canceled') // it didn't start yet: there is nothing to keep
-    download(`recording-${today()}.wav`, wav(samples, { channels: CHANNELS, rate: context.sampleRate }))
-    say('recording saved')
+    if (!safe || at <= start) {
+      safe?.remove()
+      return say('recording canceled') // it didn't start yet: there is nothing to keep
+    }
+    save({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove })
   }
 
+  const save = ({ rate, parts, day, remove }: Omit<Unsaved, 'seconds'>) => {
+    download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }))
+    say('recording saved')
+    remove()
+  }
+  findUnsaved(CHANNELS)
+    .then((found) => (unsaved = found ?? null))
+    .catch(() => {}) // no storage: recordings are only in memory
+
   mixer.toggleRecording = () => {
+    if (!now && unsaved) {
+      save(unsaved)
+      unsaved = null
+      return
+    }
     if (!now) return void start()
     const { context } = now
     // one that is waiting to start or to stop does so right away
@@ -107,7 +127,7 @@ export function createRecorder({ rt, mixer, quantize }: { rt: FeatureContext; mi
   return {
     // for the mode line
     status() {
-      if (!now) return ''
+      if (!now) return unsaved ? `REC ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : ''
       const { currentTime } = now.context
       if (currentTime < now.start) return 'REC waits'
       return 'REC ' + clock(Math.min(currentTime, now.end) - now.start)

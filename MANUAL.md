@@ -251,7 +251,8 @@ Alt+C starts a recording of what you play, and stops it. You get a WAV file of e
 - **Length.** An hour takes about 1.4 GB at 48 kHz. It stops by itself just below 4 GB, the most that a WAV file can hold, which is after almost 3 hours.
 - **Format.** 32-bit floating point in stereo, so nothing clips.
 - **A single track.** Solo it first.
-- **It only listens.** It adds nothing to the sound, and goes on when you evaluate other code. Reloading the page loses it, and evaluating the prebake again ends and saves it.
+- **It only listens.** It adds nothing to the sound, and goes on when you evaluate other code. Evaluating the prebake again ends and saves it.
+- **After a crash or a reload,** the mode line says that a recording was cut short, and Alt+C saves it. Only the last 2 seconds or so are lost. Until it is saved, a recording is in the storage of the browser, so it needs that much room on the disk. Without it, it is kept in memory.
 
 ### 10. Console API
 
@@ -287,7 +288,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, one-shot length, overlay hidden) |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, one-shot length, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -315,7 +316,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
-| `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, and `files.ts` makes the WAV file. |
+| `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, `files.ts` makes the WAV file, and `recording-store.ts` keeps it on disk until then. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |

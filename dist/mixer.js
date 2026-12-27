@@ -910,15 +910,15 @@
     return Object.fromEntries(scenes);
   }
   function unknownNames(scenes, tracks, knobs) {
-    const all2 = Object.values(scenes);
+    const all3 = Object.values(scenes);
     const missing = (names, known) => [...new Set(names)].filter((name) => !known.includes(name));
     return {
       tracks: missing(
-        all2.flatMap((s) => [...s.muted, ...s.soloed]),
+        all3.flatMap((s) => [...s.muted, ...s.soloed]),
         tracks
       ),
       knobs: missing(
-        all2.flatMap((s) => Object.keys(s.params)),
+        all3.flatMap((s) => Object.keys(s.params)),
         knobs
       )
     };
@@ -1770,9 +1770,9 @@
         const { scale, as = control, times, parts } = variants[i];
         const bus = busFor(control + (i || ""), scale, from);
         if (!bus) return v;
-        const all2 = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }];
-        if (all2.some(({ find: find2 }) => find2)) watch(v);
-        all2.forEach(({ as: as2, times: times2, find: find2 }, n) => {
+        const all3 = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }];
+        if (all3.some(({ find: find2 }) => find2)) watch(v);
+        all3.forEach(({ as: as2, times: times2, find: find2 }, n) => {
           const see = find2 && ((handle) => nameNodes(handle, as2, find2(handle, audio.links)));
           const modulator = { control: as2, bus, dc: -scale(from.value), depthabs: UNIT * times2, ...see && { see } };
           modulators["knob_" + control + (n || "")] = modulator;
@@ -2724,11 +2724,117 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
   }
 
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+
+  // src/mixer/recording-store.ts
+  var SECONDS = 2;
+  var KEEP = 6e4;
+  var use = database("mixer-recording", "parts");
+  var lockOf = (id) => "mixer-recording-" + id;
+  var all2 = (id) => IDBKeyRange.bound([id, 0], [id, Infinity]);
+  var partsOf = (id) => use("readonly", (store) => {
+    const request = store.getAll(all2(id));
+    return () => request.result;
+  });
+  var SAVED2 = -1;
+  var removeAll = (id) => use("readwrite", (store) => {
+    store.delete(IDBKeyRange.bound([id, SAVED2], [id, Infinity]));
+    return () => {
+    };
+  }).catch(() => {
+  });
+  var removeLater = async (id) => {
+    const mark = use("readwrite", (store) => {
+      store.put(true, [id, SAVED2]);
+      return () => {
+      };
+    });
+    await mark.catch(() => {
+    });
+    await new Promise((resolve) => setTimeout(resolve, KEEP));
+    await removeAll(id);
+  };
+  function createSafe(rate, channels) {
+    const id = Date.now();
+    const day = today();
+    let held = [];
+    let frames = 0;
+    const written = [];
+    let unlock = () => {
+    };
+    void navigator.locks?.request(lockOf(id), () => new Promise((resolve) => unlock = resolve));
+    const write = () => {
+      if (!held.length) return;
+      const samples = new Blob(held);
+      const key = [id, written.length];
+      held = [];
+      frames = 0;
+      const done = use("readwrite", (store) => {
+        store.put({ rate, day, samples }, key);
+        return () => null;
+      });
+      written.push(done.catch(() => samples));
+    };
+    return {
+      add(samples) {
+        held.push(samples);
+        frames += samples.length / channels;
+        if (frames >= SECONDS * rate) write();
+      },
+      // the whole of it, in order
+      async parts() {
+        write();
+        const kept = await Promise.all(written);
+        const onDisk = kept.includes(null) ? await partsOf(id) : [];
+        return kept.map((part) => part ?? onDisk.shift().samples);
+      },
+      remove: () => void removeLater(id).then(unlock)
+    };
+  }
+  async function findUnsaved(channels) {
+    const keys = await use("readonly", (store) => {
+      const request = store.getAllKeys();
+      return () => request.result;
+    });
+    const { held = [] } = await navigator.locks?.query() ?? {};
+    const going = new Set(held.map(({ name }) => name));
+    const lost = keys.filter(([id2]) => !going.has(lockOf(id2)));
+    const saved = new Set(lost.filter(([, n]) => n === SAVED2).map(([id2]) => id2));
+    saved.forEach((id2) => void removeAll(id2));
+    const id = Math.max(...lost.map(([id2]) => id2).filter((id2) => !saved.has(id2)));
+    if (id === -Infinity) return;
+    const found = await partsOf(id);
+    const { rate, day } = found[0];
+    const parts = found.map(({ samples }) => samples);
+    const seconds = parts.reduce((sum, { size }) => sum + size, 0) / 4 / channels / rate;
+    return { rate, day, seconds, parts, remove: () => void removeLater(id) };
+  }
+
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
   function createRecorder({ rt, mixer, quantize }) {
     let now = null;
+    let unsaved = null;
     let said = { text: "", until: 0 };
     const say = (text, ms = 4e3) => {
       said = { text, until: performance.now() + ms };
@@ -2749,15 +2855,16 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const context = audioController()?.audioContext;
       if (!context) return;
       const tap = new GainNode(context, { channelCount: CHANNELS, channelCountMode: "explicit" });
-      const recording = { context, start: Infinity, end: Infinity, size: 0, samples: [], tap };
+      const recording = { context, start: Infinity, end: Infinity, size: 0, tap };
       now = recording;
       try {
         listen(recording);
         await prepareCapture(context);
         if (now !== recording || recording.end < Infinity) return;
         recording.start = moment(context);
+        const safe = recording.safe = createSafe(context.sampleRate, CHANNELS);
         const onSamples = (samples) => {
-          recording.samples.push(new Blob([samples]));
+          safe.add(samples);
           recording.size += samples.byteLength;
           if (recording.size > LARGEST && recording.end === Infinity) {
             void stop(context.currentTime);
@@ -2774,7 +2881,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const stop = async (at) => {
       const recording = now;
       if (!recording || recording.end < Infinity) return;
-      const { start: start2, samples, context, tap } = recording;
+      const { start: start2, safe, context, tap } = recording;
       recording.end = at;
       await recording.capture?.stopAt(at);
       try {
@@ -2782,11 +2889,25 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       } catch (_) {
       }
       if (now === recording) now = null;
-      if (at <= start2) return say("recording canceled");
-      download(`recording-${today()}.wav`, wav(samples, { channels: CHANNELS, rate: context.sampleRate }));
-      say("recording saved");
+      if (!safe || at <= start2) {
+        safe?.remove();
+        return say("recording canceled");
+      }
+      save({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove });
     };
+    const save = ({ rate, parts, day, remove }) => {
+      download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }));
+      say("recording saved");
+      remove();
+    };
+    findUnsaved(CHANNELS).then((found) => unsaved = found ?? null).catch(() => {
+    });
     mixer.toggleRecording = () => {
+      if (!now && unsaved) {
+        save(unsaved);
+        unsaved = null;
+        return;
+      }
       if (!now) return void start();
       const { context } = now;
       const waits = context.currentTime < now.start;
@@ -2803,7 +2924,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return {
       // for the mode line
       status() {
-        if (!now) return "";
+        if (!now) return unsaved ? `REC ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : "";
         const { currentTime } = now.context;
         if (currentTime < now.start) return "REC waits";
         return "REC " + clock(Math.min(currentTime, now.end) - now.start);

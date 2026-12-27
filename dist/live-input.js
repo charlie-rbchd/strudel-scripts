@@ -320,27 +320,29 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return new Blob([...parts, list, end], { type: "application/zip" });
   }
 
-  // src/live-input/take-store.ts
-  var STORE = "takes";
-  var open = () => new Promise((resolve, reject) => {
-    const request = indexedDB.open("live-input", 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
     request.onsuccess = () => resolve(request.result);
     request.onerror = () => reject(request.error);
   });
-  async function use(mode, fn) {
-    const db = await open();
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
     try {
       return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(STORE, mode);
-        const result = fn(transaction.objectStore(STORE));
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
         transaction.oncomplete = () => resolve(result());
         transaction.onerror = transaction.onabort = () => reject(transaction.error);
       });
     } finally {
       db.close();
     }
-  }
+  };
+
+  // src/live-input/take-store.ts
+  var use = database("live-input", "takes");
   var saveTake = (n, file) => use("readwrite", (store) => {
     if (file) store.put(file, n);
     else store.delete(n);
