@@ -5,6 +5,8 @@ import type { Mixer } from './types'
 import type { Actions } from './actions'
 import type { Knobs } from './knobs'
 import type { Quantize } from './quantize'
+import type { Morphs } from './morph'
+import type { Scenes } from './scenes'
 
 // one shortcut, or a family of them, as shown in the help panel
 interface Binding {
@@ -25,7 +27,7 @@ interface ArmBinding extends Binding {
   code: string
   hint(): string
   digit?(n: number, e: KeyboardEvent): unknown
-  keys?: Record<string, () => void>
+  keys?: Record<string, (e: KeyboardEvent) => void>
   down?(): void
   up?(): void
   reset?(): void
@@ -44,6 +46,8 @@ export function createKeyboard({
   actions,
   knobs,
   quantize,
+  morph,
+  scenes,
 }: {
   rt: FeatureContext
   M: State
@@ -51,6 +55,8 @@ export function createKeyboard({
   actions: Actions
   knobs: Knobs
   quantize: Quantize
+  morph: Morphs
+  scenes: Scenes
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
@@ -82,11 +88,11 @@ export function createKeyboard({
     {
       code: 'KeyQ',
       label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all)',
+      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key',
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> press 1-9`,
+          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> ${M.mode === 'momentary' && !shiftNow ? 'hold' : 'press'} 1-9`,
       digit(n, e) {
         if (clearArm) {
           clearArm = false
@@ -94,13 +100,33 @@ export function createKeyboard({
         }
         if (n === 0) return
         if (e.shiftKey) mixer.storeScene(n)
-        else actions.recallScene(n)
+        else actions.recallScene(n, e.code)
       },
-      keys: { Backspace: clearStep, Delete: clearStep },
-      queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),
+      keys: {
+        Backspace: clearStep,
+        Delete: clearStep,
+        KeyE: () => mixer.exportScenes(),
+        KeyI: () => mixer.importScenes(),
+      },
+      queued: () => (M.staged?.scene ? (M.staged.over ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
       up: clearReset,
       reset: clearReset,
       stray: clearReset, // any other key cancels a pending clear
+    },
+    {
+      code: 'KeyW',
+      label: 'W',
+      doc: 'morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes · momentary mode: hold the key',
+      hint: () =>
+        `<b>MORPH</b> ${M.mode === 'momentary' ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
+      digit(n, e) {
+        if (n > 0) actions.morphScene(n, e.code)
+      },
+      keys: {
+        KeyR: (e) => (e.shiftKey ? actions.morphRestore() : actions.morphBack()),
+        Minus: () => mixer.setMorphLen(M.morphLen / 2),
+        Equal: () => mixer.setMorphLen(M.morphLen * 2),
+      },
     },
     {
       code: 'KeyT',
@@ -139,7 +165,9 @@ export function createKeyboard({
       run: (e) => (e.shiftKey ? actions.restore() : actions.revert()),
       queued() {
         const s = M.staged
-        return s?.params && !s.scene ? (s.restore ? 'restore' : 'revert') : null
+        return s?.params && !s.scene
+          ? (s.over ? 'morph ' : '') + (s.restore ? 'restore' : s.over ? 'back' : 'revert')
+          : null
       },
     },
     KeyS: {
@@ -150,17 +178,15 @@ export function createKeyboard({
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last scene clear',
+      doc: 'undo the last change to the scenes: store, save, clear or import',
       run: () => mixer.undoClear(),
       toast() {
-        const u = M.sceneUndo
-        return u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000
-          ? u.what + ' cleared · ' + chord(KEYS.KeyZ) + ' to undo'
-          : null
+        const n = scenes.notice()
+        return n && n.text + (n.canUndo ? ' · ' + chord(KEYS.KeyZ) + ' to undo' : '')
       },
     },
     Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
-    Escape: { label: 'Esc', doc: 'cancel queued changes', run: actions.cancel },
+    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -228,7 +254,7 @@ export function createKeyboard({
           arm.down?.()
         },
       }
-    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: a.keys[e.code] } // keys an armed key adds
+    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
@@ -282,12 +308,15 @@ export function createKeyboard({
   const hint = () => {
     const queued = OWN.map((b) => b.queued?.()).filter(Boolean)
     const armed = armedKeys()[0]?.hint()
-    if (M.staged) {
-      const wait = quantize.remaining()
-      // a change can wait for a while, so an armed key keeps its hint
-      if (wait !== null) return [armed, `<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued].filter(Boolean).join(' · ')
-      return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
-    }
+    const wait = quantize.remaining()
+    if (M.staged && wait === null) return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
+    const left = morph.remaining()
+    const waiting = [
+      ...(wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued]),
+      left !== null && `<b>${left.restore ? 'RESTORED' : 'SCENE ' + left.scene} in ${left.cycles.toFixed(1)}</b>`,
+    ].filter(Boolean)
+    // these can take a while, so an armed key keeps its hint
+    if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')
     for (const b of OWN) {
       const t = b.toast?.()
       if (t) return t

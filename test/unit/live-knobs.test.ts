@@ -201,6 +201,17 @@ describe('live knobs', () => {
       expect(sound.onTrigger).toBe(onTrigger)
     })
 
+    it('is made once for a long note, not for every part of it', () => {
+      Object.assign(scheduler, held)
+      const v = play(() => note().slow(4).lpf(k()).lpenv(2))
+      const rest = [...values(1), ...values(2)]
+      expect(rest.map(({ cutoff, bmod }) => [cutoff, bmod])).toEqual([
+        [800, undefined],
+        [800, undefined],
+      ])
+      expect(Object.keys(buses)).toEqual([v.bmod.knob_lpenv.bus])
+    })
+
     it('leave it alone when there is no telling when the note starts', () => {
       expect(play(() => note().lpf(100).lpenv(k())).bmod).toBeUndefined()
     })

@@ -14,9 +14,33 @@ export interface Staged {
   muted: Set<string>
   soloed: Set<string>
   params: Record<string, number> | null // set when a revert, restore or scene recall is queued
-  restore: boolean // set when a restore is queued
+  restore: Active | null // set when a restore is queued
   scene: number | null // set when a scene recall is queued
+  over: number | null // set when a morph is queued: how many cycles it takes
   at: number | null // the cycle they land on, once it is known
+}
+
+// The active scene, and what it holds: one that was never stored can't be looked up
+export interface Active {
+  scene: number
+  saved: Mix
+}
+
+// Storing a scene also makes it the active one: which one it was, and what was active before
+export interface Stored {
+  scene: number
+  before: Active
+}
+
+// On the way to a scene
+export interface Morph {
+  scene: number
+  restore: Active | null // set when it goes to what was there before
+  from: Record<string, number> // the knobs that move, and where they were
+  to: Mix
+  begin: number // cycle
+  end: number
+  landed: boolean // whether it has its mutes and solos
 }
 
 export interface State {
@@ -29,17 +53,19 @@ export interface State {
   nextOrbit: number // first auto-assigned orbit
   freeOrbits: number[] // auto orbits released by deleted tracks, reused before allocating new ones
   live: Mix // what you're editing
+  held: { scene: number; base: Mix; morph: Morph | null } | null // a scene that lasts while its key is down, and what to go back to
   saved: Mix // mirror of the active scene
-  prev: Mix | null // snapshot taken just before the last revert or restore
+  prev: (Mix & { active: Active }) | null // what was there just before the last recall, revert or restore
   staged: Staged | null
+  morph: Morph | null
   selected: string | null // name of the knob the keyboard controls
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
-  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; what: string } | null // one level of undo for scene clears
-  clearedAt: number // when the last clear happened, for the toast
+  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
   mode: Mode
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
+  morphLen: number // cycles
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   shotLen: number // slots a one-shot fill lasts
@@ -61,17 +87,19 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     nextOrbit: 20,
     freeOrbits: [],
     live: mixes.empty(),
+    held: null,
     saved: mixes.empty(),
     prev: null,
     staged: null,
+    morph: null,
     selected: null,
     scenes: {},
     scene: 1,
     bankId: null,
     sceneUndo: null,
-    clearedAt: 0,
     mode: 'immediate',
     launchQuant: 0,
+    morphLen: 4,
     fillQuant: 'cycle',
     fillSteps: 16,
     shotLen: 1,
@@ -87,7 +115,10 @@ export function createState({ mixes }: { mixes: Mixes }): State {
   for (const k in fields) if (!(k in d)) delete fields[k] // drop fields that no longer exist
   M.live = { ...mixes.empty(), ...M.live } // the nested mixes get the same treatment
   M.saved = { ...mixes.empty(), ...M.saved }
-  if (M.prev) M.prev = { ...mixes.empty(), ...M.prev }
-  M.hold = {} // holds belong to key handlers of the previous install
+  if (M.prev) M.prev = { ...mixes.empty(), ...M.prev, active: M.prev.active ?? { scene: M.scene, saved: M.saved } }
+  // holds belong to key handlers of the previous install
+  M.hold = {}
+  if (M.held) M.live = M.held.base
+  M.held = null
   return M
 }

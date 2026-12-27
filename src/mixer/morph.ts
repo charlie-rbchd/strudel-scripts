@@ -1,0 +1,128 @@
+import type { FeatureContext } from '../feature'
+import type { Active, Morph, State } from './state'
+import type { Mix, Mixer } from './types'
+import type { Mixes } from './mixes'
+import type { MixStore } from './mix-store'
+import type { Prefs } from './prefs'
+import type { Quantize } from './quantize'
+import { heardAt, heardNow, scheduler } from '../shared/strudel'
+import { posIn, snapTo, valIn } from './knobs'
+
+// the morph that is heard: that of a held scene covers any other
+export const morphOf = (M: State) => (M.held ? M.held.morph : M.morph)
+
+// a mix as it is at some point of a morph: the knobs are on their way, and the rest changes at the end
+export function glideAt({ from, to, begin, end, landed }: Morph, specs: State['knobs'], mix: Mix, cycle: number): Mix {
+  if (cycle < begin) return mix
+  const done = Math.min(1, (cycle - begin) / (end - begin))
+  const params = { ...mix.params }
+  for (const [name, start] of Object.entries(from)) {
+    const spec = specs[name]
+    if (!spec) continue
+    const target = to.params[name] ?? spec.def
+    const pos = posIn(spec, start) + done * (posIn(spec, target) - posIn(spec, start))
+    params[name] = done === 0 ? start : done === 1 ? target : snapTo(spec, valIn(spec, pos))
+  }
+  return { ...(done === 1 && !landed ? to : mix), params }
+}
+
+// Morph: go to a scene over a number of cycles
+// Events read the knobs for their own time (see quantize.ts). What you see, and notes that ring, follow the
+// time that is heard. The scheduler is ahead of that, so a morph ends in two steps: the mutes and solos once
+// the scheduler has passed the end, with the audio time at which to change them, and the knobs once it is heard.
+export function createMorph({
+  rt,
+  M,
+  mixer,
+  mixes,
+  store,
+  prefs,
+  quantize,
+}: {
+  rt: FeatureContext
+  M: State
+  mixer: Mixer
+  mixes: Mixes
+  store: MixStore
+  prefs: Prefs
+  quantize: Quantize
+}) {
+  // the knobs stay where the notes that are already planned have them
+  const stop = () => {
+    if (scheduler()) store.glide(quantize.decided())
+    M.morph = null
+    if (M.held) M.held.morph = null
+  }
+
+  const start = (scene: number, to: Mix, cycles: number, restore: Active | null = null) => {
+    stop() // the one before it
+    const waits = quantize.active()
+    const begin = waits ? quantize.next() : quantize.decided()
+    // without a boundary to start on, it still has to end on a cycle
+    store.morph({ scene, restore, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) })
+  }
+  // For as long as a key is held. It starts at once, as everything in momentary mode.
+  const enter = (scene: number) => {
+    if (!scheduler()) return store.enter(scene)
+    const begin = quantize.decided()
+    store.glide(begin)
+    store.enter(scene, { begin, end: Math.round(begin + M.morphLen) })
+  }
+  // the scene that was queued to morph to, with what was changed since
+  const launch = () => {
+    const { scene, restore, muted, soloed, params, over } = M.staged!
+    const to = { muted, soloed, params: params! }
+    if (scheduler()) start(restore?.scene ?? scene ?? M.scene, to, over!, restore)
+    else store.apply() // nothing plays: go there at once
+  }
+
+  const advance = () => {
+    const morphs = [M.morph, M.held?.morph].filter((g) => !!g)
+    if (!morphs.length) return
+    const s = scheduler()
+    for (const g of morphs) {
+      if (g.landed || (s && quantize.decided() <= g.end)) continue
+      store.arrive(g)
+      quantize.landed(s ? heardAt(s, g.end) : 0)
+    }
+    const now = s ? heardNow(s) : Infinity // stopped: at once
+    store.glide(now)
+    if (M.morph && now >= M.morph.end) M.morph = null
+    if (M.held?.morph && now >= M.held.morph.end) M.held.morph = null
+  }
+  const timer = setInterval(advance, 15)
+  rt.onCleanup(() => clearInterval(timer))
+
+  // where it goes, and how long until that is heard
+  const remaining = () => {
+    const s = scheduler()
+    const g = morphOf(M)
+    return g && s ? { scene: g.scene, restore: !!g.restore, cycles: Math.max(0, g.end - heardNow(s)) } : null
+  }
+
+  Object.assign(mixer, {
+    morphScene(n, cycles = M.morphLen) {
+      if (!M.scenes[n]) return
+      if (scheduler()) start(n, mixes.fromSnap(M.scenes[n]), Math.max(1, cycles))
+      else mixer.recallScene(n)
+    },
+    morphBack(cycles = M.morphLen) {
+      if (scheduler()) start(M.scene, mixes.clone(M.saved), Math.max(1, cycles))
+      else mixer.revert()
+    },
+    morphRestore(cycles = M.morphLen) {
+      const { prev } = M
+      if (!prev) return
+      if (scheduler()) start(prev.active.scene, mixes.clone(prev), Math.max(1, cycles), prev.active)
+      else mixer.restore()
+    },
+    setMorphLen(cycles) {
+      M.morphLen = Math.min(64, Math.max(1, Math.round(cycles) || 1))
+      prefs.save()
+    },
+  } satisfies Partial<Mixer>)
+
+  return { enter, launch, stop, remaining }
+}
+
+export type Morphs = ReturnType<typeof createMorph>

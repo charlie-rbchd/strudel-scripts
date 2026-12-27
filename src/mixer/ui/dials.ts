@@ -2,6 +2,7 @@ import type { Component, Ui } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Knobs } from '../knobs'
+import { morphOf } from '../morph'
 
 interface KnobProps {
   index: number // the knob's place in display order
@@ -74,7 +75,8 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     const render = ({ index, selected }: KnobProps) => {
       const now = live(name)
       const was = saved(name)
-      const target = M.staged?.params ? (M.staged.params[name] ?? def(name)) : now
+      const next = M.staged?.params ?? morphOf(M)?.to.params
+      const target = next ? (next[name] ?? def(name)) : now
       const pending = target !== now
       const dirty = now !== was
       el.style.outline = selected ? '1px solid var(--mx-fg)' : '1px solid transparent'

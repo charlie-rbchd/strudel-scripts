@@ -8,53 +8,15 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For        | Size   | Builds on           |
-| --- | ----------------------------------------------------- | ---------- | ------ | ------------------- |
-| 1   | [Momentary scenes](#1-momentary-scenes)               | Mixer      | Small  |                     |
-| 2   | [Scene morphing](#2-scene-morphing)                   | Mixer      | Medium | Launch quantization |
-| 3   | [Scene import and export](#3-scene-import-and-export) | Mixer      | Small  |                     |
-| 4   | [Recording a performance](#4-recording-a-performance) | Mixer      | Medium |                     |
-| 5   | [Voice takes](#5-voice-takes)                         | Live input | Large  | Pitch correction    |
-| 6   | [Voice as a control](#6-voice-as-a-control)           | Live input | Medium | Live knobs          |
-| 7   | [Vocoder](#7-vocoder)                                 | Live input | Large  |                     |
-| 8   | [MIDI controllers](#8-midi-controllers)               | Mixer      | Large  |                     |
+| #   | Feature                                               | For        | Size   | Builds on        |
+| --- | ----------------------------------------------------- | ---------- | ------ | ---------------- |
+| 1   | [Recording a performance](#1-recording-a-performance) | Mixer      | Medium |                  |
+| 2   | [Voice takes](#2-voice-takes)                         | Live input | Large  | Pitch correction |
+| 3   | [Voice as a control](#3-voice-as-a-control)           | Live input | Medium | Live knobs       |
+| 4   | [Vocoder](#4-vocoder)                                 | Live input | Large  |                  |
+| 5   | [MIDI controllers](#5-midi-controllers)               | Mixer      | Large  |                  |
 
-## 1. Momentary scenes
-
-In momentary mode, a scene only lasts while its key is down, for a breakdown or a drop. Letting go brings back the mutes, solos and knob values from before. Now, momentary mode only covers mutes and solos, and a scene recall stays.
-
-- The active scene doesn't change, so revert and save still go by the one you came from.
-- It applies at once, like the rest of momentary mode, and doesn't wait for launch quantization.
-- Pressing another scene while holding one goes to that one, and letting go of both goes back to the start.
-
-**To decide:** what happens to a knob you turn, or a track you mute, while a scene is held.
-
-**Limit:** held notes only change where knobs are [live](MANUAL.md#live-knobs).
-
-## 2. Scene morphing
-
-Knobs glide to a scene over a number of cycles instead of jumping, for build-ups without touching a dial.
-
-- Mutes and solos can't glide, so they land at the start or at the end.
-- Glides follow each knob's curve, and start on the launch boundary.
-- Moving a knob by hand takes it out of the glide. Recalling another scene starts from where the knobs are.
-- Each event reads the value for its own time, as launch quantization does, so a glide is exact and not tied to the screen's frame rate.
-
-**To decide:** the shortcut, and whether the length is a setting or part of the scene.
-
-**Limit:** held notes only glide where knobs are [live](MANUAL.md#live-knobs). Others keep the value they started with.
-
-## 3. Scene import and export
-
-Scenes only live in the browser's storage, so clearing it or changing computers loses them.
-
-- Export the scenes of the current pattern, and import them on another computer.
-- Validate what is imported, and say so when a scene refers to tracks or knobs the code doesn't have.
-- Importing replaces the bank, and can be undone like a scene clear.
-
-**To decide:** a file or the clipboard.
-
-## 4. Recording a performance
+## 1. Recording a performance
 
 One key starts and stops a recording of what you play, with your mutes, fills and knob moves in it. You get a WAV file per track, all of the same length, to mix elsewhere.
 
@@ -68,7 +30,7 @@ One key starts and stops a recording of what you play, with your mutes, fills an
 
 **To decide:** whether to also record the whole mix, and whether it starts at once or on the launch boundary.
 
-## 5. Voice takes
+## 2. Voice takes
 
 A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
 
@@ -83,7 +45,7 @@ A key records your voice for a number of cycles, in time with the pattern. `s("t
 
 **To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
 
-## 6. Voice as a control
+## 3. Voice as a control
 
 Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
 
@@ -95,7 +57,7 @@ Your voice moves other sounds: how loud you sing opens a filter, or a synth foll
 
 **To decide:** the names, and what plays while you don't sing.
 
-## 7. Vocoder
+## 4. Vocoder
 
 Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
 
@@ -107,7 +69,7 @@ Your voice shapes a synth, so that a pad sings your words. The choir of the live
 
 **To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
 
-## 8. MIDI controllers
+## 5. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -135,6 +97,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
+- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#5-midi-controllers).
+  - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Fills that alternate.** `.fill(a, b)` would play `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`. A held fill counts as one. Now `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
 - **Fills that lead into a launch.** While a change waits for its boundary, tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
   - It would last the usual one-shot length on the fill grid, so the two grids stay separate.

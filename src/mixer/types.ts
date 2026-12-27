@@ -52,11 +52,17 @@ export interface Mixer {
   cycleLaunchQuant(): void
 
   recallScene(n: number): void
+  morphScene(n: number, cycles?: number): void
+  morphBack(cycles?: number): void
+  morphRestore(cycles?: number): void
+  setMorphLen(cycles: number): void
   storeScene(n: number): void
   prepareScene(n: number): void
   clearScene(n: number): void
   clearScenes(): void
   undoClear(): void
+  exportScenes(): void
+  importScenes(): Promise<void>
 
   set(name: string, value: number): void
   nudge(name: string, delta: number): void

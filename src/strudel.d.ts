@@ -21,6 +21,7 @@ declare namespace Strudel {
     whole?: TimeSpan
     part: TimeSpan
     duration: Time // with clip applied
+    context?: { processParts?: boolean } // set for outputs that play every part of a note
     withValue(fn: (value: unknown) => unknown): Hap
   }
   interface QueryState {

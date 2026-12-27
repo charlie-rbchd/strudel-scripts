@@ -1,5 +1,6 @@
 import type { Component, Ui } from './shared'
 import type { State } from '../state'
+import { morphOf } from '../morph'
 import type { Mutes } from '../mutes'
 import type { Fills } from '../fills'
 
@@ -22,7 +23,7 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
   const trackLabel = (i: number) => (i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : '·')
 
   const trackCell = (k: string, i: number) => {
-    const target = M.staged ?? M.live
+    const target = M.staged ?? morphOf(M)?.to ?? M.live
     const heard = mutes.status(k, M.live)
     const queued = mutes.status(k, target)
     const pending = heard !== queued

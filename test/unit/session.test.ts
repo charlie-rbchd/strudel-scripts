@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluate, install, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { evaluate, install, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -17,6 +17,48 @@ describe('save, revert and restore', () => {
     expect(muted()).toEqual(['a', 'b'])
     mixer.restore() // and back
     expect(muted()).toEqual(['a'])
+  })
+
+  const active = () => [state().scene, muted(), [...state().saved.muted]]
+
+  it('restores the scene that was active too', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('a')
+    mixer.storeScene(1)
+    mixer.mute('b')
+    mixer.storeScene(2)
+    mixer.recallScene(1)
+    mixer.unmute('a')
+    mixer.recallScene(2)
+    press('KeyR', { shiftKey: true })
+    expect(active()).toEqual([1, [], ['a']]) // with what was changed by hand
+    press('KeyR', { shiftKey: true })
+    expect(active()).toEqual([2, ['a', 'b'], ['a', 'b']])
+  })
+
+  it('restores a scene that was never stored', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('b')
+    mixer.storeScene(2)
+    state().scene = 1
+    state().saved = { muted: new Set(), soloed: new Set(), params: {} }
+    mixer.recallScene(2)
+    mixer.restore()
+    expect(active()).toEqual([1, ['b'], []])
+    mixer.revert()
+    expect(muted()).toEqual([])
+  })
+
+  it('shows the scene that a queued restore goes to', () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(1)
+    mixer.storeScene(2)
+    mixer.recallScene(1)
+    mixer.setMode('prepared')
+    press('KeyR', { shiftKey: true })
+    expect(overlay().scenes.querySelectorAll('span')[1].style.outline).toContain('dashed')
+    releaseAlt()
+    expect(state().scene).toBe(2)
   })
 })
 

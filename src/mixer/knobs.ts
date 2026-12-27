@@ -14,6 +14,9 @@ export const posIn = ({ min, max, curve }: KnobSpec, v: number) => {
 }
 export const valIn = ({ min, max, curve }: KnobSpec, p: number) =>
   curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+// the closest value that the knob can have
+export const snapTo = ({ min, max, step }: KnobSpec, v: number) =>
+  step ? Math.min(max, min + Math.round((v - min) / step) * step) : v
 
 // Knobs: knob(), knobLink(), dial math, grouping, selection
 export function createKnobs({
@@ -32,10 +35,7 @@ export function createKnobs({
   liveKnobs: Pick<LiveKnobs, 'mark'>
 }) {
   const toPos = (n: string, v: number) => posIn(M.knobs[n], v)
-  const snap = (n: string, v: number) => {
-    const { min, max, step } = M.knobs[n]
-    return step ? Math.min(max, min + Math.round((v - min) / step) * step) : v
-  }
+  const snap = (n: string, v: number) => snapTo(M.knobs[n], v)
   const fromPos = (n: string, p: number) => snap(n, valIn(M.knobs[n], p))
 
   const def = (n: string) => M.knobs[n]?.def
