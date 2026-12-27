@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer and the live input, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer, the master effects and the live input, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rules**
 
@@ -8,9 +8,11 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                 | For   | Size  | Builds on |
-| --- | --------------------------------------- | ----- | ----- | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers) | Mixer | Large |           |
+| #   | Feature                                                                       | For            | Size   | Builds on |
+| --- | ----------------------------------------------------------------------------- | -------------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer          | Large  |           |
+| 2   | [Fills for the master effects](#2-fills-for-the-master-effects)               | Master effects | Small  |           |
+| 3   | [Sounds that play when a scene lands](#3-sounds-that-play-when-a-scene-lands) | Mixer          | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -25,6 +27,32 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the overlay. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
+
+## 2. Fills for the master effects
+
+Hold Alt+F and the whole mix changes, for as long as you hold it: the lows go, or everything is distorted.
+
+<!-- prettier-ignore -->
+```js
+master(x => x.fill(x => x.hpf(800)))
+```
+
+- It works as in a track: a tap lasts one slot of the fill grid, a hold until you release it, and `fillSet` and `perFill` work too.
+- It needs no key of its own. Tracks with a fill play theirs at the same time.
+- Without the mixer, there is no fill key, so only the main effects play.
+
+**Today,** `fill` in `master` doesn't work, and the console says that `_fill` can't be used on the whole mix. The mixer applies fills to tracks only, and `master` is a feature of its own.
+
+**To decide:** whether a tap should also work when no track has a fill.
+
+## 3. Sounds that play when a scene lands
+
+A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play.
+
+- It plays once, on the boundary where the change lands, and not again until the next one.
+- It is a track like any other, so it can be muted, and has its own effects.
+
+**To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
 
 ## To propose to Strudel
 
