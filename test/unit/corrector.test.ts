@@ -474,4 +474,16 @@ describe('the corrector', () => {
     const loud = (x: Float32Array) => Math.max(...x.subarray(0.005 * RATE, 0.03 * RATE).map(Math.abs))
     expect(loud(corrected)).toBeGreaterThan(0.5 * loud(sung))
   })
+
+  it.each([500, 700])('does not take the ringing of a vowel at %d Hz for the pitch of a low voice', (formant) => {
+    for (let note = 38; note <= 47; note++) {
+      const heard: number[] = []
+      correct(
+        voice(0.5, () => note, { formants: [formant, 1200, 2600] }),
+        {},
+        (t, c) => t > 0.2 && heard.push(c.pitch()),
+      )
+      expect(Math.max(...heard.map((pitch) => Math.abs(pitch - note)))).toBeLessThan(0.5)
+    }
+  })
 })

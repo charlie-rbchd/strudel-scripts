@@ -759,32 +759,33 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (energy / longest < 1e-6) return 0;
       const least = Math.round(rate / step * 6e-3);
       let highest = 0;
+      let best = 0;
       let below = false;
       for (let lag2 = 1; lag2 <= longest + 1; lag2++) {
         const m = alike(coarse, end, lag2, Math.max(least, lag2));
         match[lag2] = m;
         if (m < 0.3) below = true;
         if (!below) match[lag2] = 0;
-        else if (lag2 >= shortest && m > highest) highest = m;
+        else if (lag2 >= shortest && m > highest) [highest, best] = [m, lag2];
       }
       if (highest < 0.75) return 0;
+      const isAsGood = (lag2) => match[lag2] > highest * 0.92 && (lag2 >= best || alike(coarse, end, lag2, Math.max(least, best)) > highest * 0.92);
       let lag = shortest;
-      while (lag <= longest && !(match[lag] > highest * 0.92 && match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1]))
-        lag++;
+      while (lag <= longest && !(match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1] && isAsGood(lag))) lag++;
       if (lag > longest) return 0;
       const guess = Math.round((lag + top(match[lag - 1], match[lag], match[lag + 1])) * step);
       const length = Math.max(least * step, guess);
-      let best = guess;
+      let closest2 = guess;
       let [before, at, after] = [0, -1, 0];
       let previous = alike(recent, time, guess - step - 1, length);
       let current = alike(recent, time, guess - step, length);
       for (let l = guess - step; l <= guess + step; l++) {
         const following = alike(recent, time, l + 1, length);
-        if (current > at) [best, before, at, after] = [l, previous, current, following];
+        if (current > at) [closest2, before, at, after] = [l, previous, current, following];
         previous = current;
         current = following;
       }
-      return best + top(before, at, after);
+      return closest2 + top(before, at, after);
     }
     function follow(atOnce) {
       let [re, im, energy] = [0, 0, 1e-9];

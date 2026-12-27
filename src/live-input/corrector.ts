@@ -142,38 +142,38 @@ export function createListener(rate: number) {
     // compare about one period with the one before it, but at least 6 ms
     const least = Math.round((rate / step) * 0.006)
     let highest = 0
+    let best = 0 // the period of that
     let below = false // it always resembles itself right away, so start once it no longer does
     for (let lag = 1; lag <= longest + 1; lag++) {
       const m = alike(coarse, end, lag, Math.max(least, lag))
       match[lag] = m
       if (m < 0.3) below = true
       if (!below) match[lag] = 0
-      else if (lag >= shortest && m > highest) highest = m
+      else if (lag >= shortest && m > highest) [highest, best] = [m, lag]
     }
     if (highest < 0.75) return 0
-    // several periods resemble each other as well, so take the first that is about as good as the best
+    // Several periods resemble each other as well, so take the first that is about as good as the best. It has to be
+    // over as long a time too: within one period of a low voice, a vowel rings at a higher pitch.
+    const isAsGood = (lag: number) =>
+      match[lag] > highest * 0.92 && (lag >= best || alike(coarse, end, lag, Math.max(least, best)) > highest * 0.92)
     let lag = shortest
-    while (
-      lag <= longest &&
-      !(match[lag] > highest * 0.92 && match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1])
-    )
-      lag++
+    while (lag <= longest && !(match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1] && isAsGood(lag))) lag++
     if (lag > longest) return 0
 
     // look closer, in the input itself
     const guess = Math.round((lag + top(match[lag - 1], match[lag], match[lag + 1])) * step)
     const length = Math.max(least * step, guess)
-    let best = guess
+    let closest = guess
     let [before, at, after] = [0, -1, 0]
     let previous = alike(recent, time, guess - step - 1, length)
     let current = alike(recent, time, guess - step, length)
     for (let l = guess - step; l <= guess + step; l++) {
       const following = alike(recent, time, l + 1, length)
-      if (current > at) [best, before, at, after] = [l, previous, current, following]
+      if (current > at) [closest, before, at, after] = [l, previous, current, following]
       previous = current
       current = following
     }
-    return best + top(before, at, after)
+    return closest + top(before, at, after)
   }
 
   // Bring the mark to where the energy of the latest period is, which is at its pulse. A little at a time, since
