@@ -20,7 +20,7 @@ Effects on the whole mix, such as a compressor that glues the tracks together, o
 - It comes after all orbits, so mutes, solos, `room` and `delay` work as before.
 - It is a function in the code, without keys or UI. Knobs in it are live.
 - Evaluating code without it takes the effects away.
-- A [recording](MANUAL.md#9-recording) has them in `mix.wav`, since that is recorded at the output. The files of the tracks stay without, so they no longer add up to the mix.
+- A [recording](MANUAL.md#9-recording) has them too, since it is made at the output.
 
 **In Strudel:** orbits go straight to the output, with only a gain in between, which is where the effects would go. `all()` applies an effect to each note, so a compressor in it doesn't hear the sum. Playing the tracks through a bus does, but a bus skips the orbits, and so mutes, solos, `room` and `delay`.
 

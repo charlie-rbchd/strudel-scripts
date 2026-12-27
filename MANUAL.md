@@ -245,12 +245,12 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 
 ### 9. Recording
 
-Alt+C starts a recording of what you play, and stops it. You get a ZIP file with a WAV file for each track, and `mix.wav` with all of them together. Mutes, fills, knob moves, reverb and delay are all in it.
+Alt+C starts a recording of what you play, and stops it. You get a WAV file of everything you hear, with mutes, fills, knob moves and effects.
 
-- **Same length.** All files start and end at the same time, so you can put them next to each other in another program. The tracks add up to the mix.
 - **On the beat.** With launch quantization, it starts and ends on the boundary, so the recording is a loop. Alt+C while it waits to start cancels it. Without it, it does both at once.
-- **Per orbit.** Tracks that share an orbit share a file, as in `a + b.wav`. Tracks that made no sound have none.
-- **Format.** 32-bit floating point in stereo, so nothing clips. A minute takes about 23 MB for each file at 48 kHz. It stops by itself just below 4 GB, which is about 30 minutes with 5 tracks.
+- **Length.** An hour takes about 1.4 GB at 48 kHz. It stops by itself just below 4 GB, the most that a WAV file can hold, which is after almost 3 hours.
+- **Format.** 32-bit floating point in stereo, so nothing clips.
+- **A single track.** Solo it first.
 - **It only listens.** It adds nothing to the sound, and goes on when you evaluate other code. Reloading the page loses it, and evaluating the prebake again ends and saves it.
 
 ### 10. Console API
@@ -315,7 +315,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
-| `createRecorder` | Records the orbits and the mix. `src/shared/capture.ts` has the audio worklet that listens, and `files.ts` the WAV and ZIP files. |
+| `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, and `files.ts` makes the WAV file. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |

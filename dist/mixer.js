@@ -979,55 +979,6 @@
     for (let k = 0; k < 8; k++) n = n & 1 ? 3988292384 ^ n >>> 1 : n >>> 1;
     return n;
   });
-  async function checksum(file) {
-    const STEP = 1 << 19;
-    let crc = ~0;
-    for (let at = 0; at < file.size; at += STEP) {
-      const bytes = new Uint8Array(await file.slice(at, at + STEP).arrayBuffer());
-      for (const byte of bytes) crc = CRC[(crc ^ byte) & 255] ^ crc >>> 8;
-    }
-    return ~crc >>> 0;
-  }
-  async function zip(files) {
-    const parts = [];
-    const index = [];
-    let at = 0;
-    for (const { name, content } of files) {
-      const bytes = new TextEncoder().encode(name);
-      const about = [
-        [2, 20],
-        // version
-        [2, 2048],
-        // names are in UTF-8
-        [2, 0],
-        // no compression
-        [4, 1545666560],
-        // the date, which has to be one: 2026-01-01
-        [4, await checksum(content)],
-        [4, content.size],
-        [4, content.size],
-        [2, bytes.length],
-        [2, 0]
-      ];
-      const header = littleEndian([[4, 67324752], ...about]);
-      index.push(littleEndian([[4, 33639248], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), bytes);
-      parts.push(header, bytes, content);
-      at += header.byteLength + bytes.length + content.size;
-    }
-    const list = new Blob(index);
-    const count = files.length;
-    const end = littleEndian([
-      [4, 101010256],
-      [2, 0],
-      [2, 0],
-      [2, count],
-      [2, count],
-      [4, list.size],
-      [4, at],
-      [2, 0]
-    ]);
-    return new Blob([...parts, list, end], { type: "application/zip" });
-  }
 
   // src/mixer/scenes.ts
   function createScenes({
@@ -2561,7 +2512,7 @@
       },
       KeyC: {
         label: "C",
-        doc: "capture: start or stop recording what you hear, as a file for each track",
+        doc: "capture: start or stop recording what you hear",
         run: () => mixer.toggleRecording(),
         toast: recorder.toast
       },
@@ -2776,12 +2727,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
-  function createRecorder({
-    rt,
-    mixer,
-    audio,
-    quantize
-  }) {
+  function createRecorder({ rt, mixer, quantize }) {
     let now = null;
     let said = { text: "", until: 0 };
     const say = (text, ms = 4e3) => {
@@ -2793,81 +2739,52 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
     const listen = (r) => {
       const ctrl = audioController();
-      if (ctrl?.audioContext !== r.context) return;
-      const add = (node, name, orbit) => {
-        if (!node) return;
-        if (!r.tapes.has(node)) {
-          const tape = {
-            name,
-            mix: orbit === void 0,
-            tracks: /* @__PURE__ */ new Set(),
-            samples: [],
-            silent: true
-          };
-          const onSamples = (samples) => {
-            tape.silent &&= samples.every((x) => x === 0);
-            tape.samples.push(new Blob([samples]));
-            r.size += samples.byteLength;
-            if (r.size > LARGEST && r.end === Infinity) {
-              stop(r.context.currentTime);
-              say("recording is full");
-            }
-          };
-          const one = capture(node, { channels: CHANNELS, start: r.start, onSamples });
-          if (r.end < Infinity) r.ends.push(one.stopAt(r.end));
-          r.tapes.set(node, Object.assign(tape, { capture: one }));
-        }
-        if (orbit !== void 0) audio.tracksOn(orbit).forEach((track) => r.tapes.get(node).tracks.add(track));
-      };
-      add(ctrl.output?.destinationGain, "mix");
-      Object.entries(ctrl.nodes).forEach(([orbit, { output }]) => add(output, "orbit " + orbit, +orbit));
+      const output = ctrl?.output?.destinationGain;
+      if (ctrl?.audioContext !== r.context || !output || output === r.output) return;
+      output.connect(r.tap);
+      r.output = output;
     };
-    const timer = setInterval(() => now && now.start < Infinity && listen(now), 15);
+    const timer = setInterval(() => now && listen(now), 15);
     const start = async () => {
       const context = audioController()?.audioContext;
       if (!context) return;
-      const recording = { context, start: Infinity, end: Infinity, size: 0, tapes: /* @__PURE__ */ new Map(), ends: [] };
+      const tap = new GainNode(context, { channelCount: CHANNELS, channelCountMode: "explicit" });
+      const recording = { context, start: Infinity, end: Infinity, size: 0, samples: [], tap };
       now = recording;
       try {
-        await prepareCapture(context);
-        if (now !== recording) return;
-        recording.start = moment(context);
         listen(recording);
+        await prepareCapture(context);
+        if (now !== recording || recording.end < Infinity) return;
+        recording.start = moment(context);
+        const onSamples = (samples) => {
+          recording.samples.push(new Blob([samples]));
+          recording.size += samples.byteLength;
+          if (recording.size > LARGEST && recording.end === Infinity) {
+            void stop(context.currentTime);
+            say("recording is full");
+          }
+        };
+        recording.capture = capture(tap, { channels: CHANNELS, start: recording.start, onSamples });
       } catch (err) {
         now = null;
         console.warn("mixer: could not record:", err);
         say("could not record, see the console");
       }
     };
-    const files = ({ tapes, context }) => {
-      const names = /* @__PURE__ */ new Map();
-      return [...tapes.values()].filter((tape) => tape.mix || !tape.silent).map(({ name, tracks, samples }) => {
-        const own = ([...tracks].join(" + ") || name).replace(/[\\/:*?"<>|]/g, "-");
-        const count = (names.get(own) ?? 0) + 1;
-        names.set(own, count);
-        const content = wav(samples, { channels: CHANNELS, rate: context.sampleRate });
-        return { name: own + (count > 1 ? ` ${count}` : "") + ".wav", content };
-      });
-    };
     const stop = async (at) => {
       const recording = now;
       if (!recording || recording.end < Infinity) return;
-      const { start: start2, tapes, ends } = recording;
+      const { start: start2, samples, context, tap } = recording;
       recording.end = at;
-      const isEmpty = at <= start2;
-      tapes.forEach((tape) => ends.push(tape.capture.stopAt(at)));
-      await Promise.all(ends);
-      await Promise.all(ends);
-      if (now === recording) now = null;
-      if (isEmpty) return say("recording canceled");
-      say("saving the recording…", 6e4);
+      await recording.capture?.stopAt(at);
       try {
-        download(`recording-${today()}.zip`, await zip(files(recording)));
-        say("recording saved");
-      } catch (err) {
-        console.warn("mixer: could not save the recording:", err);
-        say("could not save the recording, see the console");
+        recording.output?.disconnect(tap);
+      } catch (_) {
       }
+      if (now === recording) now = null;
+      if (at <= start2) return say("recording canceled");
+      download(`recording-${today()}.wav`, wav(samples, { channels: CHANNELS, rate: context.sampleRate }));
+      say("recording saved");
     };
     mixer.toggleRecording = () => {
       if (!now) return void start();
@@ -2879,7 +2796,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       clearInterval(timer);
       if (now) void stop(now.context.currentTime);
     });
-    const clock = (seconds) => `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, "0")}`;
+    const clock = (seconds) => {
+      const [h, m, s] = [seconds / 3600, seconds / 60 % 60, seconds % 60].map((x) => String(Math.floor(x)));
+      return h === "0" ? `${m}:${s.padStart(2, "0")}` : `${h}:${m.padStart(2, "0")}:${s.padStart(2, "0")}`;
+    };
     return {
       // for the mode line
       status() {
@@ -3501,7 +3421,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
-    const recorder = createRecorder({ rt, mixer, audio, quantize });
+    const recorder = createRecorder({ rt, mixer, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });

@@ -187,7 +187,7 @@ export function createKeyboard({
     },
     KeyC: {
       label: 'C',
-      doc: 'capture: start or stop recording what you hear, as a file for each track',
+      doc: 'capture: start or stop recording what you hear',
       run: () => mixer.toggleRecording(),
       toast: recorder.toast,
     },
