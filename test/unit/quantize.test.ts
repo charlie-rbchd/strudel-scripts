@@ -45,6 +45,30 @@ afterEach(() => {
 
 const muted = () => [...state().live.muted]
 
+it('gives what follows the sound the knobs that are heard, also just before a change', () => {
+  let filter!: Pattern
+  evaluate(() => {
+    tracks('a')()
+    filter = knob('x', 100, 0, 1000)
+  })
+  const heard = (cycle: number) => filter.queryArc(cycle, cycle + 0.001, { heard: true })[0].value
+  mixer.set('x', 500)
+  mixer.storeScene(2)
+  mixer.set('x', 100)
+  mixer.setLaunchQuant(4)
+  key('keydown', 'KeyQ')
+  press('Digit2')
+  key('keyup', 'KeyQ')
+  expect(heard(5)).toBe(100)
+  scheduler.now = () => 3.9
+  reach(4.1) // planned, but not heard yet
+  expect(state().live.params.x).toBe(500)
+  expect([heard(3.95), heard(4)]).toEqual([100, 500])
+  scheduler.now = () => 4.2
+  wait(SYNC)
+  expect(heard(1)).toBe(500) // as after starting again
+})
+
 describe('immediate mode', () => {
   it('applies changes at once while quantize is off', () => {
     evaluate(tracks('a'))

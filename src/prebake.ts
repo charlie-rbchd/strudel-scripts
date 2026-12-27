@@ -5,6 +5,7 @@ import './entries/vim-clipboard'
 import './entries/theme'
 import './entries/live-input'
 import './entries/mixer'
+import './entries/master'
 
 // a steeper gain curve than Strudel's: this changes how loud every pattern is
 setGainCurve((x) => Math.pow(x, 2))

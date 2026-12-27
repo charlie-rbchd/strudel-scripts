@@ -8,27 +8,11 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                 | For   | Size   | Builds on  |
-| --- | --------------------------------------- | ----- | ------ | ---------- |
-| 1   | [Master effects](#1-master-effects)     | Sound | Medium | Live knobs |
-| 2   | [MIDI controllers](#2-midi-controllers) | Mixer | Large  |            |
+| #   | Feature                                 | For   | Size  | Builds on |
+| --- | --------------------------------------- | ----- | ----- | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers) | Mixer | Large |           |
 
-## 1. Master effects
-
-Effects on the whole mix, such as a compressor that glues the tracks together, or a filter over everything. For example `master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))`.
-
-- It comes after all orbits, so mutes, solos, `room` and `delay` work as before.
-- It is a function in the code, without keys or UI. Knobs in it are live.
-- Evaluating code without it takes the effects away.
-- A [recording](MANUAL.md#9-recording) has them too, since it is made at the output.
-
-**In Strudel:** orbits go straight to the output, with only a gain in between, which is where the effects would go. `all()` applies an effect to each note, so a compressor in it doesn't hear the sum. Playing the tracks through a bus does, but a bus skips the orbits, and so mutes, solos, `room` and `delay`.
-
-**Limit:** Strudel makes its effects for each note, so only a chosen few can be supported: a compressor, filters, saturation and a limiter, for example.
-
-**To decide:** which effects, whether it is part of the mixer or a feature of its own, and whether patterns can change its values over time or only knobs.
-
-## 2. MIDI controllers
+## 1. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -56,7 +40,7 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
-- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#5-midi-controllers).
+- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#1-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 
 ## Decided against

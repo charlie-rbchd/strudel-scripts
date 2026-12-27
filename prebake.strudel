@@ -199,6 +199,7 @@
     const s = repl()?.scheduler;
     return s?.started ? s : void 0;
   };
+  var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
@@ -533,15 +534,15 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       centers,
       // One band of a block, through two filters in a row, which separates the bands better
       split(b, input, output) {
-        const [gain, a1, a2] = parts[b];
+        const [gain2, a1, a2] = parts[b];
         const at = b * 4;
         let [s1, s2, t1, t2] = [state[at], state[at + 1], state[at + 2], state[at + 3]];
         for (let i = 0; i < input.length; i++) {
-          const x = gain * input[i];
+          const x = gain2 * input[i];
           const y = x + s1;
           s1 = s2 - a1 * y;
           s2 = -x - a2 * y;
-          const u = gain * y;
+          const u = gain2 * y;
           const z = u + t1;
           t1 = t2 - a1 * z;
           t2 = -u - a2 * z;
@@ -952,7 +953,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const [opening, closing, smooth] = [4e-3, 0.025, 0.01].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     let energy = 0;
     let left = 0;
-    let gain = 1;
+    let gain2 = 1;
     return function pass(input, output, level) {
       const least = level > -100 ? 10 ** (level / 10) : 0;
       for (let i = 0; i < input[0].length; i++) {
@@ -962,8 +963,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         if (energy >= (left > 0 ? least / 4 : least)) left = HOLD;
         else if (left > 0) left--;
         const wanted = left > 0 ? 1 : 0;
-        gain += (wanted - gain) * (wanted > gain ? opening : closing);
-        for (let c = 0; c < output.length; c++) output[c][i] = (input[c] ?? input[0])[i] * gain;
+        gain2 += (wanted - gain2) * (wanted > gain2 ? opening : closing);
+        for (let c = 0; c < output.length; c++) output[c][i] = (input[c] ?? input[0])[i] * gain2;
       }
     };
   }
@@ -1186,11 +1187,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const level = L.gateNode?.parameters.get("level");
       if (level) level.value = L.gate ?? NO_GATE;
     };
-    const addGate = (source, gain) => {
-      L.gateNode = new AudioWorkletNode(gain.context, NAME2 + "-gate");
+    const addGate = (source, gain2) => {
+      L.gateNode = new AudioWorkletNode(gain2.context, NAME2 + "-gate");
       setGate();
       source.disconnect();
-      source.connect(L.gateNode).connect(gain);
+      source.connect(L.gateNode).connect(gain2);
     };
     const prepare = (context) => {
       if (!ready2.has(context)) ready2.set(context, addTo(context));
@@ -1208,15 +1209,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       added.add(context);
     };
     const attach = async () => {
-      const { gain } = L;
-      if (!gain?.context.audioWorklet) return;
-      await prepare(gain.context);
-      if (L.gain !== gain) return;
+      const { gain: gain2 } = L;
+      if (!gain2?.context.audioWorklet) return;
+      await prepare(gain2.context);
+      if (L.gain !== gain2) return;
       release();
-      if (L.source) addGate(L.source, gain);
+      if (L.source) addGate(L.source, gain2);
       L.tuners = /* @__PURE__ */ new Map();
-      L.ear = createNode(gain.context, { isEar: true }, (now) => Object.assign(heard, now));
-      gain.connect(L.ear);
+      L.ear = createNode(gain2.context, { isEar: true }, (now) => Object.assign(heard, now));
+      gain2.connect(L.ear);
     };
     const singerOf = (orbit, n) => ({
       seed: Number(orbit ?? 0) + n * 0.618,
@@ -1359,11 +1360,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       pitch,
       // where a note takes the input from, set to what the note asks for. `n` counts the notes of a chord.
       inputFor(v, n, time) {
-        const { gain, tuners } = L;
-        if (!gain || !tuners || !isTuned(v)) return gain;
-        const { currentTime } = gain.context;
+        const { gain: gain2, tuners } = L;
+        if (!gain2 || !tuners || !isTuned(v)) return gain2;
+        const { currentTime } = gain2.context;
         tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key));
-        const tuner = tunerFor(v.orbit, n, gain);
+        const tuner = tunerFor(v.orbit, n, gain2);
         tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
         set(tuner.node, v, time);
         return tuner.node;
@@ -1452,9 +1453,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       recording = r;
       try {
         await turnOn();
-        const { gain } = L;
-        if (!gain) throw new Error("the live input is not running");
-        const { context } = gain;
+        const { gain: gain2 } = L;
+        if (!gain2) throw new Error("the live input is not running");
+        const { context } = gain2;
         await prepareCapture(context);
         if (r.canceled) return;
         const s = scheduler();
@@ -1463,7 +1464,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         r.end = r.start + cycles / cps();
         const late = (context.outputLatency || 0) + (latency() ?? 0);
         const blocks = [];
-        r.capture = capture(gain, { channels: 1, start: r.start + late, onSamples: (block) => blocks.push(block) });
+        r.capture = capture(gain2, { channels: 1, start: r.start + late, onSamples: (block) => blocks.push(block) });
         await r.capture.stopAt(r.end + late);
         if (r.canceled) return;
         recording = null;
@@ -1618,7 +1619,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/live-input/index.ts
   function installLiveInput(rt) {
-    const FADE2 = 5e-3;
+    const FADE3 = 5e-3;
     const L = globalThis.__liveInput ??= { stream: null, source: null, gain: null, ...loadPrefs() };
     const tuner = createTuner({ rt, L });
     const addTuner = () => tuner.attach().catch((err) => console.warn("live input: no pitch correction:", err));
@@ -1632,7 +1633,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const end = Math.max(ctx.currentTime, Math.min(voice.end, when));
       voice.end = end;
       voice.tap.gain.cancelScheduledValues(end);
-      voice.tap.gain.setTargetAtTime(0, end, FADE2);
+      voice.tap.gain.setTargetAtTime(0, end, FADE3);
       clearTimeout(voice.timer);
       voice.timer = setTimeout(
         () => {
@@ -1661,7 +1662,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const tap = ctx.createGain();
       tap.gain.value = 0;
       tap.gain.setValueAtTime(0, time);
-      tap.gain.linearRampToValueAtTime(1, time + FADE2);
+      tap.gain.linearRampToValueAtTime(1, time + FADE3);
       from.connect(tap);
       const voice = { tap, from, end: Infinity, done: false, timer: void 0, onended };
       if (before !== chord) before?.voices.forEach((other) => fade(other, time));
@@ -1882,15 +1883,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     });
     const keep = (names) => Object.keys(M.knobs).filter((n) => !names.has(n)).forEach(drop);
     const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
-    let playing = declared();
+    let playing2 = declared();
     evaluation.onSettled(() => {
       keep(seen);
-      playing = declared();
+      playing2 = declared();
     });
     evaluation.onFailed(() => {
-      keep(new Set(Object.keys(playing.knobs)));
-      Object.assign(M.knobs, playing.knobs);
-      M.links.splice(0, Infinity, ...playing.links);
+      keep(new Set(Object.keys(playing2.knobs)));
+      Object.assign(M.knobs, playing2.knobs);
+      M.links.splice(0, Infinity, ...playing2.links);
     });
     globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
       const step = typeof curve === "number" && curve > 0 ? curve : void 0;
@@ -2328,6 +2329,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const landFns = [];
     let queried = 0;
     let reading = null;
+    let before = null;
     const decided = () => scheduler().lastEnd ?? queried;
     const active = () => M.launchQuant > 0 && !!scheduler();
     const next = () => Math.ceil(decided() / M.launchQuant) * M.launchQuant;
@@ -2344,22 +2346,30 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const s = scheduler();
       if (s && decided() <= at) return;
       const time = s ? heardAt(s, at) : 0;
+      if (s) before = { mix: M.live, at };
       store.apply();
       landed(time);
     };
-    const timer = setInterval(land, 15);
+    const forget = () => {
+      const s = scheduler();
+      if (before && (!s || heardNow(s) >= before.at)) before = null;
+    };
+    const timer = setInterval(() => {
+      land();
+      forget();
+    }, 15);
     rt.onCleanup(() => clearInterval(timer));
     const upcoming = () => {
       const { muted, soloed, params } = M.staged;
       return { muted, soloed, params: params ?? M.live.params };
     };
     const read2 = (mix, fn) => {
-      const before = reading;
+      const before2 = reading;
       reading = mix;
       try {
         return fn();
       } finally {
-        reading = before;
+        reading = before2;
       }
     };
     const mixOn = (cycle) => {
@@ -2370,7 +2380,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!morph || isUpcoming && M.staged.params) return mix;
       return glideAt(morph, M.knobs, mix, cycle);
     };
-    const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : M.live);
+    const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : time && controls?.heard && before && time.valueOf() < before.at ? before.mix : M.live);
     const track = (pat) => new Pattern((state) => {
       if (!state.controls?.cyclist) return pat.query(state);
       const { begin, end } = state.span;
@@ -2742,7 +2752,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/mixer/ask-again.ts
   function createAskAgain({ M, quantize }) {
-    let playing;
+    let playing2;
     const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
     const nameOf3 = ({ value, whole }) => {
       const { orbit, s, bank } = value;
@@ -2766,7 +2776,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return { ...M.live, params };
     };
     const start = (pat) => {
-      playing = pat;
+      playing2 = pat;
     };
     const about = (pat, haps, { span, controls = {} }) => {
       if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
@@ -2795,7 +2805,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const other = pick(moved);
         if (other === void 0 || other === last) return;
         return (mix) => {
-          if (pat === playing) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          if (pat === playing2) last = pick(notesAt(h.whole.begin, mix)) ?? last;
           return last;
         };
       };
@@ -3885,9 +3895,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       anon = 0;
       M.tracks.length = 0;
     });
-    let playing = [...M.tracks];
-    evaluation.onSettled(() => playing = [...M.tracks]);
-    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
+    let playing2 = [...M.tracks];
+    evaluation.onSettled(() => playing2 = [...M.tracks]);
+    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing2));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
     const mute = (pat) => pat.withHaps((haps, { controls }) => {
       if (controls?.cyclist)
@@ -4086,7 +4096,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       } else clearArm = true;
     };
     const holds = () => M.mode === "momentary" && !M.preparing;
-    const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
+    const kindOf2 = (e) => e.shiftKey ? "soloed" : "muted";
     const DIGIT = {
       label: "1-9",
       doc: "mute a track",
@@ -4094,7 +4104,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         ["+Shift", "solo"],
         ["0", "clear"]
       ],
-      run: (n, e) => n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)
+      run: (n, e) => n === 0 ? actions.clear(kindOf2(e)) : actions.track(n, kindOf2(e), e.code)
     };
     const OWN_ARMS = [
       {
@@ -4164,7 +4174,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         ],
         hint: () => "<b>TRACKS 10-18</b> press 1-9",
         digit(n, e) {
-          if (n > 0) actions.track(n + 9, kindOf(e), e.code);
+          if (n > 0) actions.track(n + 9, kindOf2(e), e.code);
         }
       },
       {
@@ -5214,6 +5224,248 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/entries/mixer.ts
   installFeature("mixer", installPerformanceMixer);
+
+  // src/master/effects.ts
+  var filter2 = (type, on, q) => ({
+    on,
+    controls: { [on]: { param: "frequency", def: 0 }, [q]: { param: "Q", def: 1 } },
+    make: (context) => new BiquadFilterNode(context, { type })
+  });
+  var gain = (on) => ({
+    on,
+    controls: { [on]: { param: "gain", def: 1, curved: true } },
+    make: (context) => new GainNode(context)
+  });
+  var EFFECTS = [
+    gain("gain"),
+    filter2("lowpass", "cutoff", "resonance"),
+    filter2("highpass", "hcutoff", "hresonance"),
+    filter2("bandpass", "bandf", "bandq"),
+    {
+      on: "distort",
+      is: "distorttype",
+      controls: { distort: { param: "distort", def: 0 }, distortvol: { param: "postgain", def: 1, curved: true } },
+      make: (context, { distorttype: algorithm = 0 }) => new AudioWorkletNode(context, "distort-processor", { processorOptions: { algorithm } })
+    },
+    {
+      on: "compressor",
+      controls: {
+        compressor: { param: "threshold", def: -3 },
+        compressorRatio: { param: "ratio", def: 10 },
+        compressorKnee: { param: "knee", def: 10 },
+        compressorAttack: { param: "attack", def: 5e-3 },
+        compressorRelease: { param: "release", def: 0.05 }
+      },
+      make: (context) => new DynamicsCompressorNode(context)
+    },
+    gain("postgain"),
+    {
+      on: "djf",
+      controls: { djf: { param: "value", def: 0.5 } },
+      make: (context) => new AudioWorkletNode(context, "djf-processor")
+    }
+  ];
+  var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
+  var isOn = (v) => (effect) => v[effect.on] !== void 0;
+  var kindOf = (v) => EFFECTS.filter(isOn(v)).map(({ on, is }) => on + (is ? ":" + (v[is] ?? "") : "")).join();
+  var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
+  var SMOOTH = 0.01;
+  function createChain(context, v) {
+    const stereo = { channelCount: 2, channelCountMode: "explicit" };
+    const effects = EFFECTS.filter(isOn(v)).map((effect) => ({ ...effect, node: effect.make(context, v) }));
+    const input = new GainNode(context, stereo);
+    const output = new GainNode(context, { ...stereo, gain: 0 });
+    const awake = new ConstantSourceNode(context, { offset: 0 });
+    awake.connect(input);
+    awake.start();
+    const nodes = [input, ...effects.map(({ node }) => node), output];
+    nodes.slice(1).forEach((node, i) => nodes[i].connect(node));
+    const last = /* @__PURE__ */ new Map();
+    const set = (v2, at) => {
+      for (const { controls, node } of effects) {
+        const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
+        for (const [control, { param: name, def, curved: curved2 }] of Object.entries(controls)) {
+          const param = params[name];
+          const given = Number(v2[control] ?? def);
+          if (!param || !Number.isFinite(given)) continue;
+          const curve = curved2 ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
+          const value = Math.min(param.maxValue, Math.max(param.minValue, curve(given)));
+          if (value === last.get(param)) continue;
+          if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH);
+          else param.value = value;
+          last.set(param, value);
+        }
+      }
+    };
+    const dispose = () => {
+      awake.stop();
+      nodes.forEach((node) => node.disconnect());
+    };
+    return { kind: kindOf(v), input, output, set, dispose };
+  }
+
+  // src/master/route.ts
+  var FADE2 = 0.02;
+  var cut = (from, to) => {
+    try {
+      from.disconnect(to);
+    } catch (_) {
+    }
+  };
+  function createRoute(mix, output, channels) {
+    const { context } = mix;
+    let from = mix;
+    let to = output;
+    const own = [];
+    let chain = createChain(context, {});
+    chain.output.gain.value = 1;
+    if (channels > 2) {
+      const splitter = new ChannelSplitterNode(context, { numberOfOutputs: channels });
+      const pair = new ChannelMergerNode(context, { numberOfInputs: 2 });
+      const back = new ChannelSplitterNode(context, { numberOfOutputs: 2 });
+      const merger = new ChannelMergerNode(context, { numberOfInputs: channels });
+      for (let i = 0; i < channels; i++) splitter.connect(i < 2 ? pair : merger, i, i);
+      back.connect(merger, 0, 0);
+      back.connect(merger, 1, 1);
+      from = pair;
+      to = back;
+      own.push(splitter, pair, back, merger);
+      merger.connect(output);
+      mix.connect(splitter);
+    }
+    const add = ({ input, output: output2 }) => {
+      from.connect(input);
+      output2.connect(to);
+    };
+    add(chain);
+    cut(mix, output);
+    const leaving = /* @__PURE__ */ new Map();
+    const drop = (old) => {
+      clearTimeout(leaving.get(old));
+      leaving.delete(old);
+      cut(from, old.input);
+      old.dispose();
+    };
+    const fade = ({ output: { gain: gain2 } }, to2, at) => {
+      gain2.setValueAtTime(1 - to2, at);
+      gain2.linearRampToValueAtTime(to2, at + FADE2);
+    };
+    return {
+      mix,
+      set(v, at) {
+        if (chain.kind !== kindOf(v)) {
+          const next = createChain(context, v);
+          const old = chain;
+          add(next);
+          const start = Math.max(at, context.currentTime + 0.01);
+          fade(next, 1, start);
+          fade(old, 0, start);
+          const seconds = start + FADE2 - context.currentTime + 0.1;
+          leaving.set(
+            old,
+            setTimeout(() => drop(old), seconds * 1e3)
+          );
+          chain = next;
+        }
+        chain.set(v, at);
+      },
+      remove() {
+        mix.connect(output);
+        [...leaving.keys(), chain].forEach(drop);
+        if (own.length) cut(mix, own[0]);
+        own.forEach((node) => node.disconnect());
+      }
+    };
+  }
+
+  // src/master/index.ts
+  var TICK = 15;
+  var AHEAD = 0.04;
+  var STEP = 5e-3;
+  function installMaster(rt) {
+    const M = globalThis.__master ??= { effects: null, declared: null };
+    const settle = () => {
+      const playing2 = playing();
+      if (playing2 !== M.playing) {
+        M.playing = playing2;
+        M.effects = M.declared;
+        M.declared = null;
+        warned.clear();
+      } else if (evaluationState() === "failed") M.declared = null;
+    };
+    globalThis.master = (change) => {
+      settle();
+      const effects = change(M.declared ?? signal(() => ({})));
+      if (!(effects instanceof Pattern))
+        throw new Error("master needs a function that returns its pattern: x => x.lpf(800)");
+      M.declared = effects;
+      return silence;
+    };
+    const warned = /* @__PURE__ */ new Set();
+    const warn = (text) => {
+      if (!warned.has(text)) console.warn("master: " + text);
+      warned.add(text);
+    };
+    const routeNow = () => {
+      const ctrl = audioController();
+      const { channelMerger: mix, destinationGain: output } = ctrl?.output ?? {};
+      if (M.route && M.route.mix !== mix) {
+        M.route.remove();
+        M.route = void 0;
+      }
+      if (!ctrl || !mix || !output || ctrl.audioContext instanceof OfflineAudioContext) return;
+      if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount);
+      return M.route;
+    };
+    const set = (route, v, at) => {
+      const unknown = unknownIn(v);
+      if (unknown.length) warn(`${unknown.join(", ")} can't be used on the whole mix`);
+      try {
+        route.set(v, at);
+      } catch (err) {
+        warn(`the effects aren't there yet: ${err}`);
+      }
+    };
+    let until = 0;
+    const follow = () => {
+      settle();
+      const route = routeNow();
+      if (!route) return;
+      const now = route.mix.context.currentTime;
+      if (!M.effects) return set(route, {}, now);
+      const s = scheduler();
+      let end = s ? heardNow(s) + AHEAD * s.cps : until;
+      const step = STEP * cps();
+      if (!(until < end && end - until < 1)) {
+        until = Math.max(0, end - step);
+        end = until + step;
+      }
+      const steps = Math.ceil((end - until) / step);
+      const span = (end - until) / steps;
+      const begin = until;
+      until = end;
+      for (let i = 0; i < steps; i++) {
+        for (const { value, part } of M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true }))
+          if (isControls(value)) set(route, value, Math.max(now, s ? heardAt(s, part.begin.valueOf()) : now));
+      }
+    };
+    const timer = setInterval(() => {
+      try {
+        follow();
+      } catch (err) {
+        warn(String(err));
+      }
+    }, TICK);
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      M.route?.remove();
+      Reflect.deleteProperty(globalThis, "__master");
+    });
+  }
+
+  // src/entries/master.ts
+  installFeature("master", installMaster);
 
   // src/prebake.ts
   setGainCurve((x) => Math.pow(x, 2));
