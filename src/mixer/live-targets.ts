@@ -282,6 +282,48 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   ...(Object.assign({}, ...MODULATORS.map(fmTargets)) as Record<string, NoteTarget>),
 }
 
+// --- the settings of lfo({...}), which a note can have several of
+
+type Lfo = Record<string, unknown> & { control?: string; subControl?: string }
+const lfosOf = (v: Controls) => {
+  const lfos = v.lfo as (Record<string, Lfo> & { __ids?: Set<string | number> }) | undefined
+  return [...(lfos?.__ids ?? [])].map((id) => ({ id: String(id), lfo: lfos![id] }))
+}
+// The value of a control of a note, or of a setting of one of its LFOs, which go by a name such as lfo/0/rate
+export const settingOf = (v: Controls, name: string) => {
+  const [lfo, id, setting] = name.split('/')
+  return setting ? (v[lfo] as Record<string, Lfo> | undefined)?.[id]?.[setting] : v[name]
+}
+// what a relative depth is relative to: the value that the parameter starts with. Undefined when that isn't known.
+const startOf = (v: Controls, { control = '', subControl }: Lfo) => {
+  if (subControl) return
+  if (['s', 'note', 'freq'].includes(control)) return hasFm(v) ? startHz(v) : undefined
+  const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready }) => ready?.(v) ?? true)
+  if (!target || target.as || target.parts || typeof v[control] !== 'number') return
+  return target.scale(v[control]) * (target.times?.(v) ?? 1) || 1
+}
+export interface LfoTarget {
+  name: string // for settingOf
+  as: string
+  setting: string
+  times: number
+}
+export const lfoTargets = (v: Controls): LfoTarget[] =>
+  lfosOf(v).flatMap(({ id, lfo }) => {
+    const synced = lfo.sync !== undefined
+    const times: Record<string, number | undefined> = {
+      rate: synced ? undefined : 1,
+      sync: strudel.cps(),
+      depth: lfo.depthabs == null ? startOf(v, lfo) : undefined,
+      depthabs: 1,
+      skew: 1,
+      dcoffset: 1,
+    }
+    return Object.entries(times).flatMap(([setting, times]) =>
+      times === undefined ? [] : [{ name: `lfo/${id}/${setting}`, as: 'lfo_' + id, setting, times }],
+    )
+  })
+
 // --- effects that a note doesn't have at 0, so that there would be nothing to turn up
 
 const lfoStarts = (cutoff: string, p: string) => ({

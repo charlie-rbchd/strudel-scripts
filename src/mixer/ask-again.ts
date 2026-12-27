@@ -3,6 +3,7 @@ import type { Mix } from './types'
 import type { Quantize } from './quantize'
 import { isControls, type Controls } from '../shared/controls'
 import { posIn, valIn } from '../shared/range'
+import { settingOf } from './live-targets'
 
 // The value a control of a note has with a given mix
 export type Read = (mix: Mix) => number
@@ -71,10 +72,10 @@ export function createAskAgain({ M, quantize }: { M: State; quantize: Quantize }
       // with another number of notes, there is no telling which is which
       const pick = (notes: Map<string, Controls[]>) => {
         const found = notes.get(name)
-        const value = found?.length === same.length ? found[i][control] : undefined
+        const value = found?.length === same.length ? settingOf(found[i], control) : undefined
         return typeof value === 'number' ? value : undefined
       }
-      let last = same[i][control] as number
+      let last = settingOf(same[i], control) as number
       const other = pick(moved)
       if (other === undefined || other === last) return
       return (mix) => {

@@ -169,6 +169,21 @@
   }
   var partName = (part) => "busgain_" + part;
   var pitchPartName = (part) => "lfo_" + part;
+  var lfos = /* @__PURE__ */ new WeakMap();
+  function watchLfo(node) {
+    if (!(node instanceof AudioWorkletNode)) return;
+    const [depth, offset, min, max] = ["depth", "dcoffset", "min", "max"].map((name) => node.parameters.get(name));
+    if (!depth || !offset || !min || !max) return;
+    const isAt = (param, value) => Math.abs(param.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
+    if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return;
+    const free = () => {
+      min.value = -1e9;
+      max.value = 1e9;
+    };
+    lfos.set(depth, free);
+    lfos.set(offset, free);
+  }
+  var freeLfo = (param) => lfos.get(param)?.();
   var watched = /* @__PURE__ */ new WeakSet();
   function watchSound(name, see) {
     const sound = globalThis.getSound?.(name);
@@ -2754,69 +2769,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return { hold, release, releaseAll, notice, undo };
   }
 
-  // src/mixer/ask-again.ts
-  function createAskAgain({ M, quantize }) {
-    let playing2;
-    const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
-    const nameOf3 = ({ value, whole }) => {
-      const { orbit, s, bank } = value;
-      return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
-    };
-    const starts = (h) => isControls(h.value) && h.whole?.begin.valueOf() === h.part.begin.valueOf();
-    const byName = (haps) => {
-      const names = /* @__PURE__ */ new Map();
-      haps.filter(starts).forEach((h) => {
-        const name = nameOf3(h);
-        names.set(name, [...names.get(name) ?? [], h.value]);
-      });
-      return names;
-    };
-    const elsewhere = () => {
-      const params = { ...M.live.params };
-      for (const [name, spec] of Object.entries(M.knobs)) {
-        const pos = posIn(spec, params[name] ?? spec.def);
-        params[name] = valIn(spec, pos < 0.5 ? pos + 0.37 : pos - 0.37);
-      }
-      return { ...M.live, params };
-    };
-    const start = (pat) => {
-      playing2 = pat;
-    };
-    const about = (pat, haps, { span, controls = {} }) => {
-      if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
-      const now = byName(haps);
-      const moved = byName(ask(pat, span.begin, span.end, controls, elsewhere()));
-      const answers = /* @__PURE__ */ new Map();
-      const notesAt = (begin, mix) => {
-        const params = JSON.stringify(mix.params);
-        const known = answers.get(begin.valueOf());
-        if (known?.params === params) return known.notes;
-        const notes = byName(ask(pat, begin, begin.add(1e-4), controls, mix));
-        answers.set(begin.valueOf(), { params, notes });
-        return notes;
-      };
-      return (h, control) => {
-        if (!starts(h)) return;
-        const name = nameOf3(h);
-        const same2 = now.get(name);
-        const i = same2.indexOf(h.value);
-        const pick = (notes) => {
-          const found = notes.get(name);
-          const value = found?.length === same2.length ? found[i][control] : void 0;
-          return typeof value === "number" ? value : void 0;
-        };
-        let last = same2[i][control];
-        const other = pick(moved);
-        if (other === void 0 || other === last) return;
-        return (mix) => {
-          if (pat === playing2) last = pick(notesAt(h.whole.begin, mix)) ?? last;
-          return last;
-        };
-      };
-    };
-    return { start, about };
-  }
-
   // src/mixer/live-envelopes.ts
   var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
   var FLOOR = 1e-3;
@@ -3102,6 +3054,35 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     ...wavetableLfo("warp"),
     ...Object.assign({}, ...MODULATORS.map(fmTargets))
   };
+  var lfosOf = (v) => {
+    const lfos2 = v.lfo;
+    return [...lfos2?.__ids ?? []].map((id) => ({ id: String(id), lfo: lfos2[id] }));
+  };
+  var settingOf = (v, name) => {
+    const [lfo, id, setting] = name.split("/");
+    return setting ? v[lfo]?.[id]?.[setting] : v[name];
+  };
+  var startOf2 = (v, { control = "", subControl }) => {
+    if (subControl) return;
+    if (["s", "note", "freq"].includes(control)) return hasFm(v) ? startHz(v) : void 0;
+    const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready: ready2 }) => ready2?.(v) ?? true);
+    if (!target || target.as || target.parts || typeof v[control] !== "number") return;
+    return target.scale(v[control]) * (target.times?.(v) ?? 1) || 1;
+  };
+  var lfoTargets = (v) => lfosOf(v).flatMap(({ id, lfo }) => {
+    const synced = lfo.sync !== void 0;
+    const times = {
+      rate: synced ? void 0 : 1,
+      sync: cps(),
+      depth: lfo.depthabs == null ? startOf2(v, lfo) : void 0,
+      depthabs: 1,
+      skew: 1,
+      dcoffset: 1
+    };
+    return Object.entries(times).flatMap(
+      ([setting, times2]) => times2 === void 0 ? [] : [{ name: `lfo/${id}/${setting}`, as: "lfo_" + id, setting, times: times2 }]
+    );
+  });
   var lfoStarts = (cutoff, p) => ({
     [p + "depth"]: { ready: (v) => has(cutoff)(v) && v[p + "depthfrequency"] === void 0 },
     [p + "depthfrequency"]: { ready: has(cutoff) }
@@ -3211,6 +3192,69 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   };
   var orbitTargets = () => Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live));
 
+  // src/mixer/ask-again.ts
+  function createAskAgain({ M, quantize }) {
+    let playing2;
+    const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
+    const nameOf3 = ({ value, whole }) => {
+      const { orbit, s, bank } = value;
+      return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
+    };
+    const starts = (h) => isControls(h.value) && h.whole?.begin.valueOf() === h.part.begin.valueOf();
+    const byName = (haps) => {
+      const names = /* @__PURE__ */ new Map();
+      haps.filter(starts).forEach((h) => {
+        const name = nameOf3(h);
+        names.set(name, [...names.get(name) ?? [], h.value]);
+      });
+      return names;
+    };
+    const elsewhere = () => {
+      const params = { ...M.live.params };
+      for (const [name, spec] of Object.entries(M.knobs)) {
+        const pos = posIn(spec, params[name] ?? spec.def);
+        params[name] = valIn(spec, pos < 0.5 ? pos + 0.37 : pos - 0.37);
+      }
+      return { ...M.live, params };
+    };
+    const start = (pat) => {
+      playing2 = pat;
+    };
+    const about = (pat, haps, { span, controls = {} }) => {
+      if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
+      const now = byName(haps);
+      const moved = byName(ask(pat, span.begin, span.end, controls, elsewhere()));
+      const answers = /* @__PURE__ */ new Map();
+      const notesAt = (begin, mix) => {
+        const params = JSON.stringify(mix.params);
+        const known = answers.get(begin.valueOf());
+        if (known?.params === params) return known.notes;
+        const notes = byName(ask(pat, begin, begin.add(1e-4), controls, mix));
+        answers.set(begin.valueOf(), { params, notes });
+        return notes;
+      };
+      return (h, control) => {
+        if (!starts(h)) return;
+        const name = nameOf3(h);
+        const same2 = now.get(name);
+        const i = same2.indexOf(h.value);
+        const pick = (notes) => {
+          const found = notes.get(name);
+          const value = found?.length === same2.length ? settingOf(found[i], control) : void 0;
+          return typeof value === "number" ? value : void 0;
+        };
+        let last = settingOf(same2[i], control);
+        const other = pick(moved);
+        if (other === void 0 || other === last) return;
+        return (mix) => {
+          if (pat === playing2) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          return last;
+        };
+      };
+    };
+    return { start, about };
+  }
+
   // src/mixer/live-knobs.ts
   var DRAG = 0.015;
   var LAND = 5e-3;
@@ -3250,6 +3294,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const arriving = /* @__PURE__ */ new WeakSet();
     const held = /* @__PURE__ */ new WeakMap();
     audio.onConnect((node, dest) => {
+      if (dest instanceof AudioParam) watchLfo(node);
       if (arriving.delete(node) && dest instanceof GainNode) {
         held.set(dest, dest.gain.value);
         dest.gain.value = 0;
@@ -3258,6 +3303,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         node.gain.setValueAtTime(0, currentTime);
         node.gain.linearRampToValueAtTime(held.get(node), currentTime + FADE_IN);
         held.delete(node);
+        freeLfo(dest);
       }
     });
     const createSource = (context, offset, onConnect, onRelease) => {
@@ -3395,6 +3441,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           modulators["knob_" + control + (n || "")] = modulator;
         });
       }
+      for (const { name, as, setting, times } of lfoTargets(v)) {
+        const from = find(name);
+        const bus = from && busFor(name, (x) => x, from);
+        if (!bus) continue;
+        modulators["knob_" + name] = { control: as, subControl: setting, bus, dc: -from.value, depthabs: UNIT * times };
+      }
       const added = Object.keys(modulators);
       if (!added.length) return v;
       const own = v.bmod;
@@ -3442,7 +3494,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           const find = (control) => {
             const direct = knobOf(v, control, mix) ?? knobOf(v, control, quantize.mixAt(h.part.begin, controls));
             if (direct) return direct;
-            const value = v[control];
+            const value = settingOf(v, control);
             const read2 = typeof value === "number" && again(h, control);
             return read2 ? { key, read: read2, value, note: true } : null;
           };

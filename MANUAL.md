@@ -263,6 +263,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Pitch | `note`, `freq` | on synths, wavetables, samples and the `gm_` soundfonts |
 | | `octave` | on synths and wavetables, with a `note` or `freq` |
 | | `speed` | on samples. It can't change direction, and the sample still stops when it would have. |
+| LFOs | `rate`, `sync`, `depth`, `depthabs`, `skew` and `dcoffset` of [`lfo({...})`](#knobs-in-an-lfo) | `depth`: see there |
 | Vibrato | `vib`, `vibmod` | on synths, wavetables, samples and the `gm_` soundfonts |
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate` | on `pulse` |
@@ -283,7 +284,8 @@ These can't be live. They change at the next note:
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
 | `tremolodepth`, and the pitch envelope with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
-| Settings inside `lfo()`, `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
+| The other settings of `lfo()` | They choose the shape of the LFO, or what it moves, when the note starts. |
+| Settings inside `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
 
 A ringing note continues with the envelope it would have had, had it started with the new value. So a change to `lpattack` is only heard while the note is still in its attack or decay, and a change to `lpenv` for as long as the filter is away from where it started. With `.lpsustain(0)`, that is until the decay is over.
 
@@ -304,6 +306,17 @@ Each live knob adds a few audio nodes to each note. On an Apple M4, with 48 note
 
 - **Dragging a knob** took about 4% more of a core on the main thread. When the knob is on an envelope, it took about 10% more, because the envelope is drawn again for each ringing note.
 - **A knob at 0 on `room`** keeps a reverb running, which took about 4% of a core for each track, the same as a reverb you can hear.
+
+##### Knobs in an LFO
+
+`lfo` moves any control, and its settings can be knobs:
+
+```js
+pad: note("c3").s("sawtooth").lpf(800)
+  .lfo({ c: 'lpf', rate: knob('pad.rate', 1, .1, 8, 'log'), depthabs: knob('pad.depth', 200, 0, 800) })
+```
+
+`depth` is relative to the value of the control when the note starts, and `depthabs` is in the unit of the control. A `depth` is live for `s`, `note` and `freq` on synths and wavetables, and for controls that are set on the note. Use `depthabs` for the rest.
 
 ### 8. Overlay
 

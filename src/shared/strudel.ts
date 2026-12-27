@@ -31,6 +31,25 @@ export function nameWorkletParams() {
 export const partName = (part: string) => 'busgain_' + part
 export const pitchPartName = (part: string) => 'lfo_' + part // the same, for a frequency
 
+// An LFO of superdough cuts off what is outside of the depth it started with. These let one go further, for when
+// something changes that depth: watchLfo is for when it is connected, and freeLfo for when its depth or offset is.
+const lfos = new WeakMap<AudioParam, () => void>()
+export function watchLfo(node: AudioNode) {
+  if (!(node instanceof AudioWorkletNode)) return
+  const [depth, offset, min, max] = ['depth', 'dcoffset', 'min', 'max'].map((name) => node.parameters.get(name))
+  if (!depth || !offset || !min || !max) return
+  const isAt = (param: AudioParam, value: number) => Math.abs(param.value - value) <= 1e-6 * Math.abs(value) + 1e-9
+  // other limits are there for a reason, such as to keep a frequency above 0
+  if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return
+  const free = () => {
+    min.value = -1e9
+    max.value = 1e9
+  }
+  lfos.set(depth, free)
+  lfos.set(offset, free)
+}
+export const freeLfo = (param: AudioParam) => lfos.get(param)?.()
+
 type Sound = NonNullable<ReturnType<NonNullable<typeof globalThis.getSound>>>
 // Lets `see` look at each note of a sound right after it is made. Returns a function that undoes this.
 const watched = new WeakSet<Sound>()
