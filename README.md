@@ -13,6 +13,7 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.1.0/di
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.1.0/dist/live-input.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.1.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.1.0/dist/theme.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.1.0/dist/strudel-fixes.js')
 ```
 
 Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
@@ -62,6 +63,12 @@ File: `vim-clipboard.js`. More in the [manual](MANUAL.md#vim-clipboard).
 A red cursor that is easy to find on stage, also in Vim mode, and an active line in the color of your theme's selection.
 
 File: `theme.js`. More in the [manual](MANUAL.md#theme).
+
+### Strudel fixes
+
+Fixes for clear bugs in Strudel itself, until it has them. For now there is one: notes of `pulse` and a few other sounds that sometimes go missing. Patterns that already play as they should sound the same.
+
+File: `strudel-fixes.js`. More in the [manual](MANUAL.md#strudel-fixes).
 
 ## An example
 

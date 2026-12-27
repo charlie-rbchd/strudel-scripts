@@ -1,0 +1,61 @@
+// https://github.com/charlie-rbchd/strudel-scripts, AGPL-3.0-or-later
+// Generated from src/ by `pnpm build`: edit the sources, not this file.
+// mini-off
+"use strict";
+(() => {
+  // src/feature.ts
+  function installFeature(name, setup) {
+    const key = "__" + name + "Cleanup";
+    const cleanups = [];
+    const ctx = {
+      reinstalling: false,
+      onCleanup: (fn) => cleanups.push(fn),
+      listen: (type, fn, capture) => {
+        window.addEventListener(type, fn, capture);
+        cleanups.push(() => window.removeEventListener(type, fn, capture));
+      }
+    };
+    const registry = globalThis;
+    registry[key]?.(true);
+    registry[key] = (reinstall) => {
+      ctx.reinstalling = !!reinstall;
+      cleanups.splice(0).reverse().forEach((fn) => {
+        try {
+          fn();
+        } catch (err) {
+          console.warn(name + " cleanup:", err);
+        }
+      });
+    };
+    const own = setup(ctx);
+    if (typeof own === "function") cleanups.push(own);
+  }
+
+  // src/strudel-fixes.ts
+  var TIMED = [
+    "pulse-oscillator",
+    "byte-beat-processor",
+    "goabd-freq-env-processor",
+    "lfo-processor",
+    "envelope-processor"
+  ];
+  var LATER = 1e9;
+  function installStrudelFixes() {
+    const Original = globalThis.AudioWorkletNode;
+    const Fixed = new Proxy(Original, {
+      construct(target, [context, name, options], newTarget) {
+        const parameterData = { begin: LATER, end: LATER, ...options?.parameterData };
+        const args = [context, name, TIMED.includes(name) ? { ...options, parameterData } : options];
+        return Reflect.construct(target, args, newTarget);
+      }
+    });
+    globalThis.AudioWorkletNode = Fixed;
+    return () => {
+      if (globalThis.AudioWorkletNode === Fixed) globalThis.AudioWorkletNode = Original;
+    };
+  }
+
+  // src/entries/strudel-fixes.ts
+  installFeature("strudelFixes", installStrudelFixes);
+})();
+// mini-on

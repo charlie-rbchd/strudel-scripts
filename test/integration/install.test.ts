@@ -18,6 +18,7 @@ test.describe('the lines of the README', () => {
     expect(installed.sort()).toEqual([
       '__liveInputCleanup',
       '__mixerCleanup',
+      '__strudelFixesCleanup',
       '__themeOverridesCleanup',
       '__vimSystemClipboardCleanup',
     ])

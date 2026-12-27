@@ -8,6 +8,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, and sings harmonies |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
+| [Strudel fixes](#strudel-fixes) | `strudel-fixes.js` | Fixes for clear bugs in Strudel itself |
 
 Evaluating the prebake again first undoes what the previous run of a feature did, so nothing piles up.
 
@@ -463,3 +464,11 @@ Makes Strudel's Vim mode use the system clipboard, as `set clipboard=unnamedplus
 - **Active line.** Its background is the selection color of the current Strudel theme.
 
 **What it changes:** a `<style id='strudel-theme-overrides'>` element in the head, which also sets the `--cursor` variable. It is removed on teardown.
+
+## Strudel fixes
+
+Fixes for clear bugs in Strudel, until it has them itself. They don't change how a pattern sounds that already plays as it should. The other features don't need this one.
+
+- **Missing notes.** A note of `pulse`, `bytebeat` or `goabd`, an LFO or an envelope could stay silent when the browser was busy as it was made. Strudel makes these first and then tells them when to play, and until then they took it that they had already ended. Now they wait.
+
+**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown.

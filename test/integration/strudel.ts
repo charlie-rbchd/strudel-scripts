@@ -3,21 +3,6 @@ import { test as base, expect, type Page } from '@playwright/test'
 
 const PREBAKE = readFileSync(new URL('../../prebake.strudel', import.meta.url), 'utf8')
 
-// These worklets of Strudel end at 0 until they are told when to. If the browser is busy just then, they stop
-// before they begin, and the note is silent. Tests shouldn't fail on that, so here they wait from the start.
-const waitForTimes = () => {
-  const SOUNDS = ['pulse-oscillator', 'byte-beat-processor', 'goabd-freq-env-processor']
-  const NAMES = [...SOUNDS, 'lfo-processor', 'envelope-processor']
-  const LATER = 1e9
-  globalThis.AudioWorkletNode = new Proxy(AudioWorkletNode, {
-    construct(target, [context, name, options], newTarget) {
-      const parameterData = { begin: LATER, end: LATER, ...options?.parameterData }
-      const args = [context, name, NAMES.includes(name) ? { ...options, parameterData } : options]
-      return Reflect.construct(target, args, newTarget)
-    },
-  })
-}
-
 // A local Strudel with the built prebake in its settings, the way a user has it.
 export class Strudel {
   readonly problems: string[] = [] // warnings and errors of the page
@@ -48,7 +33,6 @@ export class Strudel {
         headers: { 'access-control-allow-origin': '*' },
       }),
     )
-    await this.page.addInitScript(waitForTimes)
     await this.page.addInitScript((code) => localStorage.setItem('strudel-settingsprebakeScript', code), prebake)
     await this.load()
   }
