@@ -435,6 +435,15 @@ What you hear is late by the sum of these. On a MacBook Air with its own microph
 
 - Avoid Bluetooth for both the microphone and the headphones: it can add far more than all of the above. Wired headphones or an audio interface may well be faster than the built-in speakers.
 - To hear yourself without any delay, use the direct monitoring of an audio interface, and play only the harmonies in Strudel.
+- To make the output faster, put these lines at the top of your prebake, and reload the page. The MacBook Air above goes from 40 to 32 ms. It applies to everything Strudel plays, and leaves the computer less time for it, so remove them if the sound crackles.
+
+```js
+globalThis.AudioContext = class extends AudioContext {
+  constructor(options) {
+    super({ latencyHint: 0, ...options })
+  }
+}
+```
 
 ### What it changes
 
