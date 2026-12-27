@@ -6,6 +6,7 @@ import { installFollow } from './follow'
 import { loadPrefs, savePrefs } from './prefs'
 import { createTakes } from './takes'
 import { createTuner, NO_GATE, type Tuner } from './tuner'
+import { installVocoder } from './vocoder-effect'
 
 // The console API, globalThis.liveInput
 export interface LiveInput {
@@ -219,6 +220,7 @@ export function installLiveInput(rt: FeatureContext) {
   const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) })
 
   installFollow({ rt, tuner })
+  installVocoder({ rt, L, tuner })
 
   if (running()) addTuner() // it was running before this version of the prebake
 

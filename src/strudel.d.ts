@@ -58,6 +58,7 @@ declare namespace Strudel {
   interface AudioController {
     nodes: Record<string, Orbit>
     buses?: Record<string, AudioNode>
+    getBus?(bus: number | string): AudioNode
     output?: { destinationGain?: AudioNode | null }
     audioContext: AudioContext
   }
@@ -114,6 +115,9 @@ declare var onTriggerSample:
   | undefined
 declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
+declare var registerChainEffect:
+  | ((name: string, effect: (note: { audioContext: BaseAudioContext; fx: object }) => AudioNode | undefined) => void)
+  | undefined
 declare var registerControl: ((name: string) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 

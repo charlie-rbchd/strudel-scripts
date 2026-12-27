@@ -568,6 +568,98 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return () => names.result.map((n, i) => [Number(n), files.result[i]]);
   });
 
+  // src/live-input/vocoder.ts
+  function createFilters(rate, count) {
+    const [LOW, HIGH] = [80, 8e3];
+    const apart = (HIGH / LOW) ** (1 / (count - 1));
+    const q = 1 / (Math.sqrt(apart) - 1 / Math.sqrt(apart));
+    const centers = Array.from({ length: count }, (_, b) => LOW * apart ** b);
+    const parts = centers.map((hz) => {
+      const w = 2 * Math.PI * hz / rate;
+      const alpha = Math.sin(w) / (2 * q);
+      return [alpha / (1 + alpha), -2 * Math.cos(w) / (1 + alpha), (1 - alpha) / (1 + alpha)];
+    });
+    const state = new Float64Array(count * 4);
+    return {
+      centers,
+      // One band of a block, through two filters in a row, which separates the bands better
+      split(b, input, output) {
+        const [gain, a1, a2] = parts[b];
+        const at = b * 4;
+        let [s1, s2, t1, t2] = [state[at], state[at + 1], state[at + 2], state[at + 3]];
+        for (let i = 0; i < input.length; i++) {
+          const x = gain * input[i];
+          const y = x + s1;
+          s1 = s2 - a1 * y;
+          s2 = -x - a2 * y;
+          const u = gain * y;
+          const z = u + t1;
+          t1 = t2 - a1 * z;
+          t2 = -u - a2 * z;
+          output[i] = z;
+        }
+        state[at] = s1;
+        state[at + 1] = s2;
+        state[at + 2] = t1;
+        state[at + 3] = t2;
+      }
+    };
+  }
+  function createEar(rate, { centers, split }) {
+    const HISS = 3e3;
+    const [rising, falling] = [4e-3, 0.02].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    const band = new Float32Array(128);
+    const levels = new Float32Array(centers.length);
+    const before = new Float32Array(centers.length);
+    const ear = {
+      levels,
+      before,
+      hiss: 0,
+      // how much of a consonant without a pitch it is, from 0 to 1
+      hear(input) {
+        before.set(levels);
+        let [high, all2] = [0, 1e-9];
+        for (let b = 0; b < centers.length; b++) {
+          split(b, input, band);
+          let level = levels[b];
+          for (let i = 0; i < band.length; i++) {
+            const x = Math.abs(band[i]);
+            level += (x - level) * (x > level ? rising : falling);
+          }
+          levels[b] = level;
+          all2 += level * level;
+          if (centers[b] > HISS) high += level * level;
+        }
+        const wanted = Math.min(1, Math.max(0, (high / all2 - 0.3) / 0.4));
+        ear.hiss += (wanted - ear.hiss) * 0.4;
+      }
+    };
+    return ear;
+  }
+  function createVocoder(rate, { centers, split }, ear) {
+    const HISS = 3e3;
+    const gains = centers.map((hz) => 65 * Math.sqrt(centers.length / 16) * Math.sqrt(hz / 1e3));
+    const smooth = 1 - Math.exp(-1 / rate / 0.01);
+    const hissing = new Float32Array(128);
+    const band = new Float32Array(128);
+    let loud = 0;
+    let seed = 1;
+    return function play(input, output) {
+      for (let i = 0; i < input.length; i++) {
+        loud += (Math.abs(input[i]) - loud) * smooth;
+        seed = seed * 16807 % 2147483647;
+        hissing[i] = input[i] * (1 - ear.hiss) + (seed / 10737418235e-1 - 1) * loud * ear.hiss;
+      }
+      output.fill(0);
+      for (let b = 0; b < centers.length; b++) {
+        split(b, centers[b] > HISS ? hissing : input, band);
+        let level = ear.before[b] * gains[b];
+        const step = (ear.levels[b] * gains[b] - level) / output.length;
+        for (let i = 0; i < output.length; i++) output[i] += band[i] * (level += step);
+      }
+    };
+  }
+
   // src/live-input/corrector.ts
   function createListener(rate) {
     const SIZE = 1 << 14;
@@ -987,6 +1079,9 @@ const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
 const createMeter = ${createMeter.toString()}
 const createSteady = ${createSteady.toString()}
+const createFilters = ${createFilters.toString()}
+const createEar = ${createEar.toString()}
+const createVocoder = ${createVocoder.toString()}
 const shared = createListener(sampleRate)
 const SILENCE = new Float32Array(128)
 let heard = -1
@@ -1048,6 +1143,38 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   process([input], [output], { level }) {
     if (input[0]) this.pass(input, output, level[0])
     return !this.stopped
+  }
+})
+// notes with the same voice and number of bands share an ear
+const ears = new Map()
+const earFor = (bands, from) => {
+  const key = from + ':' + bands
+  if (!ears.has(key)) ears.set(key, { ear: createEar(sampleRate, createFilters(sampleRate, bands)), at: -1 })
+  return ears.get(key)
+}
+registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
+  // superdough sets the end of a note to 0 once it is done with it
+  static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
+  constructor({ processorOptions: { bands, from } }) {
+    super()
+    this.voice = earFor(bands, from)
+    this.both = new Float32Array(128)
+    this.channels = [0, 1].map(() => createVocoder(sampleRate, createFilters(sampleRate, bands), this.voice.ear))
+  }
+  mono([left, right]) {
+    if (!right) return left ?? SILENCE
+    for (let i = 0; i < left.length; i++) this.both[i] = (left[i] + right[i]) / 2
+    return this.both
+  }
+  process([sound, voice], [output], { end }) {
+    if (end[0] <= 0) {
+      this.port.postMessage('done')
+      return false
+    }
+    if (this.voice.at !== currentFrame) this.voice.ear.hear(this.mono(voice))
+    this.voice.at = currentFrame
+    output.forEach((channel, c) => this.channels[c](sound[c] ?? sound[0] ?? SILENCE, channel))
+    return true
   }
 })`;
   var NAME2 = "live-tuner-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
@@ -1117,6 +1244,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       if (!ready2.has(context)) ready2.set(context, addTo(context));
       return ready2.get(context);
     };
+    const added = /* @__PURE__ */ new WeakSet();
     const addTo = async (context) => {
       try {
         new AudioWorkletNode(context, NAME2).port.postMessage("stop");
@@ -1125,6 +1253,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
         await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
       }
+      added.add(context);
     };
     const attach = async () => {
       const { gain } = L;
@@ -1225,6 +1354,18 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     return {
       heard,
       notesOf,
+      // makes a sound say what a voice says. `from` tells voices apart.
+      vocoder(context, voice, bands, from) {
+        const node = new AudioWorkletNode(context, NAME2 + "-vocoder", {
+          numberOfInputs: 2,
+          outputChannelCount: [2],
+          processorOptions: { bands, from }
+        });
+        voice.connect(node, 0, 1);
+        node.port.onmessage = () => voice.disconnect(node);
+        return node;
+      },
+      isReady: (context) => added.has(context),
       attach,
       prepare,
       isTuned,
@@ -1439,6 +1580,32 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
   }
 
+  // src/live-input/vocoder-effect.ts
+  var CONTROLS2 = ["vocoder", "vocoderbus"];
+  function installVocoder({
+    rt,
+    L,
+    tuner
+  }) {
+    const register = globalThis.registerChainEffect;
+    if (!register || !globalThis.registerControl) return;
+    CONTROLS2.forEach((name) => globalThis.registerControl(name));
+    register("vocoder", ({ audioContext, fx }) => {
+      const { vocoder, vocoderbus } = fx;
+      const bands = Math.round(Math.min(40, Math.max(4, Number(vocoder) || 16)));
+      const bus = vocoderbus === void 0 ? void 0 : audioController()?.getBus?.(vocoderbus);
+      const voice = bus ?? (vocoderbus === void 0 ? L.gain : void 0);
+      if (!tuner.isReady(audioContext)) tuner.prepare(audioContext).catch((err) => console.warn("live input:", err));
+      if (!voice || voice.context !== audioContext || !tuner.isReady(audioContext))
+        return new GainNode(audioContext, { gain: 0 });
+      return tuner.vocoder(audioContext, voice, bands, bus ? "bus" + String(vocoderbus) : "input");
+    });
+    rt.onCleanup(() => {
+      register("vocoder", () => void 0);
+      CONTROLS2.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+    });
+  }
+
   // src/live-input/index.ts
   function installLiveInput(rt) {
     const FADE2 = 5e-3;
@@ -1590,6 +1757,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
     const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
     installFollow({ rt, tuner });
+    installVocoder({ rt, L, tuner });
     if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });
     const api = {

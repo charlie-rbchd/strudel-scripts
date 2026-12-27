@@ -5,7 +5,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | Feature | File | What it does |
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
-| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, and records takes |
+| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
 | [Strudel fixes](#strudel-fixes) | `strudel-fixes.js` | Fixes for clear bugs in Strudel itself |
@@ -489,6 +489,35 @@ lead: s("supersaw*8").note(voicePitch("C:minor"))
 - **While you don't sing,** `voicePitch` plays no new notes, and a note that is held stays where it was. A long note that would have started then is skipped, so give the pattern enough of them: `s("sawtooth*4")` rather than `s("sawtooth").slow(8)`.
 - **One singer at a time,** as for the [pitch correction](#pitch-and-formants).
 
+### Vocoder
+
+`.vocoder(16)` makes any sound say what you say. The choir of the [pitch correction](#pitch-and-formants) is made of your own voice. Here, the sound is the synth's, and only the vowels and consonants are yours.
+
+```js
+// a pad that talks
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("supersaw").vocoder(20)
+// drums that move with your voice
+drums: s("hh*16").vocoder(8)
+// a take as the voice, which isn't heard itself
+words: s("take1").slow(4).bus(1).dry(0)
+robot: note("c2").s("sawtooth").vocoder(16).vocoderbus(1)
+```
+
+| Control | What it does |
+| --- | --- |
+| `vocoder` | Turns it on, with this number of bands, from 4 to 40. More are clearer, fewer more robotic. Start with 16. |
+| `vocoderbus` | Takes the voice from this bus of Strudel, instead of the live input. Any track can play into it, with `.bus(1)`, also a `s("liveinput")` with corrections or effects. |
+
+- **The voice doesn't have to be heard.** The live input only has to be on. Without a voice, the sound is silent.
+- **Use sounds with many harmonics,** such as `sawtooth`, `supersaw` and `pulse`. A band that is empty in the sound stays so. A `sine` has nothing to shape. Low notes have more harmonics than high ones, so they are easier to understand. An "s" is made of noise, which it adds to every sound.
+- **Long notes** are easier to understand than short ones, since each note only says what you say while it lasts.
+- **Too quiet?** It is about as loud as the sound itself for a voice at -20 dB, and quieter as you are. Use `liveInput.setBoost(dB)`.
+- **Its place.** It comes right after the sound, before `gain`, the filters and all other effects.
+- **It doesn't need a pitch,** so several people can sing at once, and speaking works as well as singing.
+- **Load.** With 16 bands, the voice takes about 0.3% of a processor core, and each note 0.4%, or twice that in stereo, as `supersaw` is. It grows with the number of bands.
+- **Knobs** change `vocoder` at the next note. Those on the other controls of the sound are [live](#live-knobs) as usual.
+- **The first notes** after the page loads can be silent, when the live input was never on.
+
 ### Latency
 
 What you hear is late by the sum of these. On a MacBook Air with its own microphone and speakers:
@@ -517,11 +546,12 @@ globalThis.AudioContext = class extends AudioContext {
 | Where | What |
 | --- | --- |
 | `registerSound('liveinput')`, `take1` to `take9` | Registers the sounds, and a take only once there is one |
-| `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant` | Added, and removed on teardown |
+| `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant`, `vocoder`, `vocoderbus` | Added, and removed on teardown |
+| `registerChainEffect('vocoder')` | Registers the vocoder. It does nothing after teardown. |
 | Globals | `liveInput`, `voiceLevel`, `voicePitch` |
 | Writes | `localStorage['live-input']`: whether it is on, its boost, its gate, the device you chose and the length of takes. The takes are in IndexedDB, in `live-input`. |
 
-It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the voice as a control. `takes.ts` records and plays takes, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the voice as a control. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 

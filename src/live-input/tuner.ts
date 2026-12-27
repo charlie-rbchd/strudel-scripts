@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import type { LiveControl } from '../shared/extensions'
 import type { Input } from '.'
+import { createEar, createFilters, createVocoder } from './vocoder'
 import { createListener, createSinger } from './corrector'
 import { createGate } from './gate'
 import { createMeter, createSteady } from './meter'
@@ -48,6 +49,9 @@ const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
 const createMeter = ${createMeter.toString()}
 const createSteady = ${createSteady.toString()}
+const createFilters = ${createFilters.toString()}
+const createEar = ${createEar.toString()}
+const createVocoder = ${createVocoder.toString()}
 const shared = createListener(sampleRate)
 const SILENCE = new Float32Array(128)
 let heard = -1
@@ -109,6 +113,38 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   process([input], [output], { level }) {
     if (input[0]) this.pass(input, output, level[0])
     return !this.stopped
+  }
+})
+// notes with the same voice and number of bands share an ear
+const ears = new Map()
+const earFor = (bands, from) => {
+  const key = from + ':' + bands
+  if (!ears.has(key)) ears.set(key, { ear: createEar(sampleRate, createFilters(sampleRate, bands)), at: -1 })
+  return ears.get(key)
+}
+registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
+  // superdough sets the end of a note to 0 once it is done with it
+  static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
+  constructor({ processorOptions: { bands, from } }) {
+    super()
+    this.voice = earFor(bands, from)
+    this.both = new Float32Array(128)
+    this.channels = [0, 1].map(() => createVocoder(sampleRate, createFilters(sampleRate, bands), this.voice.ear))
+  }
+  mono([left, right]) {
+    if (!right) return left ?? SILENCE
+    for (let i = 0; i < left.length; i++) this.both[i] = (left[i] + right[i]) / 2
+    return this.both
+  }
+  process([sound, voice], [output], { end }) {
+    if (end[0] <= 0) {
+      this.port.postMessage('done')
+      return false
+    }
+    if (this.voice.at !== currentFrame) this.voice.ear.hear(this.mono(voice))
+    this.voice.at = currentFrame
+    output.forEach((channel, c) => this.channels[c](sound[c] ?? sound[0] ?? SILENCE, channel))
+    return true
   }
 })`
 // another name for other code, since a processor can't be replaced
@@ -199,6 +235,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     if (!ready.has(context)) ready.set(context, addTo(context))
     return ready.get(context)!
   }
+  const added = new WeakSet<BaseAudioContext>()
   const addTo = async (context: BaseAudioContext) => {
     try {
       new AudioWorkletNode(context, NAME).port.postMessage('stop')
@@ -207,6 +244,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
       const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
       await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
     }
+    added.add(context)
   }
   // put the gate in front of the input, and get ready to put singers behind it
   const attach = async () => {
@@ -328,6 +366,18 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   return {
     heard: heard as Readonly<Heard>,
     notesOf,
+    // makes a sound say what a voice says. `from` tells voices apart.
+    vocoder(context: BaseAudioContext, voice: AudioNode, bands: number, from: string) {
+      const node = new AudioWorkletNode(context, NAME + '-vocoder', {
+        numberOfInputs: 2,
+        outputChannelCount: [2],
+        processorOptions: { bands, from },
+      })
+      voice.connect(node, 0, 1)
+      node.port.onmessage = () => voice.disconnect(node)
+      return node
+    },
+    isReady: (context: BaseAudioContext) => added.has(context),
     attach,
     prepare,
     isTuned,

@@ -50,7 +50,7 @@ choir: s("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>")
 
 Alt+V and a digit record a take, in time with the pattern, that plays like any sample: `s("take1").chop(8)`. The pitch controls work on it too, so the chords can change after you sang.
 
-Your voice can also move other sounds: `lpf(voiceLevel(200, 4000))` opens a filter as you sing louder, and `note(voicePitch("C:minor"))` plays your melody on a synth.
+Your voice can also move other sounds: `lpf(voiceLevel(200, 4000))` opens a filter as you sing louder, and `note(voicePitch("C:minor"))` plays your melody on a synth. With `.vocoder(16)`, any sound says what you say.
 
 With the mixer, Alt+L turns the input on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
 
