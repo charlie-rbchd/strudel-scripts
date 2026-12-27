@@ -113,19 +113,20 @@ export function createScenes({
   evaluation.onSettled(sync)
 
   // Momentary mode: the latest key that is still down decides which scene you hear
-  let holds: { source: string; scene: number }[] = []
-  const hold = (source: string, scene: number) => {
+  let holds: { source: string; enter: () => void }[] = []
+  const hold = (source: string, scene: number, enter: (scene: number) => void = store.enter) => {
     if (!M.scenes[scene]) return
-    holds.push({ source, scene })
-    store.enter(scene)
+    holds.push({ source, enter: () => enter(scene) })
+    enter(scene)
   }
   const release = (source: string) => {
     if (!holds.some((h) => h.source === source)) return
+    const wasLast = holds.at(-1)!.source === source
     holds = holds.filter((h) => h.source !== source)
-    if (!M.held) return // something else ended it, such as a revert
+    if (!M.held || !wasLast) return // or something else ended it, such as a revert
     const last = holds.at(-1)
-    if (!last) store.leave()
-    else if (last.scene !== M.held.scene) store.enter(last.scene)
+    if (last) last.enter()
+    else store.leave()
   }
   const releaseAll = () => holds.map((h) => h.source).forEach(release)
 

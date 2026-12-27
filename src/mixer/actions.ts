@@ -76,10 +76,11 @@ export function createActions({
       if (momentary()) scenes.hold(source, n)
       else goTo(() => store.queueScene(n))
     },
-    // it has its own boundaries, and lasts in every mode
-    morphScene(n: number) {
+    // a morph has its own boundaries
+    morphScene(n: number, source: string) {
       quantize.land()
-      if (prepared()) store.queueScene(n, M.morphLen)
+      if (momentary()) scenes.hold(source, n, morph.enter)
+      else if (prepared()) store.queueScene(n, M.morphLen)
       else mixer.morphScene(n)
     },
     morphBack() {

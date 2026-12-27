@@ -323,6 +323,92 @@ describe('with the modes', () => {
   })
 })
 
+describe('in momentary mode', () => {
+  const hold = (n: number) => {
+    key('keydown', 'KeyW')
+    key('keydown', 'Digit' + n)
+    key('keyup', 'KeyW')
+  }
+  const letGo = (n: number) => key('keyup', 'Digit' + n)
+  beforeEach(() => {
+    prepare(code)
+    mixer.set('x', 200)
+    mixer.setMode('momentary')
+  })
+
+  it('only lasts while the key is down, and starts at once', () => {
+    mixer.setLaunchQuant(4)
+    hold(2)
+    expect(lpf(2, 2.5)).toEqual([200, 218.75])
+    reach(4.5)
+    expect([x(), muted()]).toEqual([350, []])
+    expect(overlay().mode.textContent).toContain('SCENE 2 in 2.0')
+    letGo(2)
+    expect([x(), muted(), state().scene]).toEqual([200, [], 1])
+    expect(lpf(4.5, 4.75)).toEqual([200])
+    reach(8)
+    expect([x(), muted()]).toEqual([200, []])
+  })
+
+  it('stays at the end until you let go', () => {
+    play()
+    hold(2)
+    reach(6.1)
+    expect(muted()).toEqual(['b'])
+    expect(isOpen(21)).toBe(false)
+    reach(9)
+    expect([x(), muted(), state().scene]).toEqual([500, ['b'], 1])
+    letGo(2)
+    wait(SYNC)
+    expect([x(), muted()]).toEqual([200, []])
+    expect(isOpen(21)).toBe(true)
+  })
+
+  it('goes on from there to another one, and back', () => {
+    hold(2)
+    reach(4)
+    hold(1)
+    expect(lpf(4, 4.25)).toEqual([350])
+    expect(lpf(6, 6.25)).toEqual([225])
+    letGo(2) // not the one you hear
+    expect(lpf(6, 6.25)).toEqual([225])
+    hold(2)
+    letGo(2)
+    letGo(1)
+    expect(x()).toBe(200)
+  })
+
+  it('goes there at once while nothing plays', () => {
+    scheduler.started = false
+    hold(2)
+    expect([x(), muted()]).toEqual([500, ['b']])
+    letGo(2)
+    expect([x(), muted()]).toEqual([200, []])
+  })
+
+  it('leaves a knob you turn in the meantime to you, until you let go', () => {
+    hold(2)
+    reach(4)
+    mixer.set('x', 50)
+    reach(8)
+    expect(x()).toBe(50)
+    letGo(2)
+    expect(x()).toBe(200)
+  })
+
+  it('covers one that lasts, which goes on', () => {
+    mixer.setMode('immediate')
+    morph() // ends on 6
+    mixer.setMode('momentary')
+    reach(3)
+    hold(1)
+    reach(9)
+    expect([x(), muted()]).toEqual([100, []])
+    letGo(1)
+    expect([x(), muted(), state().scene]).toEqual([500, ['b'], 2])
+  })
+})
+
 describe('its length', () => {
   it('changes with - and = while W is down, and survives a page reload', () => {
     key('keydown', 'KeyW')

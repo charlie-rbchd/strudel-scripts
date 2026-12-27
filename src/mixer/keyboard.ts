@@ -116,11 +116,11 @@ export function createKeyboard({
     {
       code: 'KeyW',
       label: 'W',
-      doc: 'morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes',
+      doc: 'morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes · momentary mode: hold the key',
       hint: () =>
-        `<b>MORPH</b> press 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
-      digit(n) {
-        if (n > 0) actions.morphScene(n)
+        `<b>MORPH</b> ${M.mode === 'momentary' ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
+      digit(n, e) {
+        if (n > 0) actions.morphScene(n, e.code)
       },
       keys: {
         KeyR: (e) => (e.shiftKey ? actions.morphRestore() : actions.morphBack()),
@@ -314,7 +314,7 @@ export function createKeyboard({
     const waiting = [
       ...(wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued]),
       left !== null &&
-        `<b>${M.morph!.scene === null ? 'RESTORED' : 'SCENE ' + M.morph!.scene} in ${left.toFixed(1)}</b>`,
+        `<b>${left.scene === null ? 'RESTORED' : 'SCENE ' + left.scene} in ${left.cycles.toFixed(1)}</b>`,
     ].filter(Boolean)
     // these can take a while, so an armed key keeps its hint
     if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')

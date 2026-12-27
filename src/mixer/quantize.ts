@@ -4,7 +4,7 @@ import type { Mix, Mixer } from './types'
 import type { MixStore } from './mix-store'
 import type { Prefs } from './prefs'
 import { heardAt, scheduler } from '../shared/strudel'
-import { glideAt } from './morph'
+import { glideAt, morphOf } from './morph'
 
 type LandHook = (time: number) => void
 
@@ -76,8 +76,9 @@ export function createQuantize({
     const at = landsAt()
     const isUpcoming = at !== null && cycle >= at
     const mix = isUpcoming ? upcoming() : M.live
-    if (!M.morph || M.held || (isUpcoming && M.staged!.params)) return mix
-    return glideAt(M.morph, M.knobs, mix, cycle)
+    const morph = morphOf(M)
+    if (!morph || (isUpcoming && M.staged!.params)) return mix
+    return glideAt(morph, M.knobs, mix, cycle)
   }
   // the mix an event should use. Outside of a track, such as in all(), only its own time can tell.
   const mixAt = (time?: Strudel.Time, controls?: Strudel.QueryState['controls']): Mix =>
@@ -95,7 +96,7 @@ export function createQuantize({
       const cuts = new Map<number, Strudel.Time>()
       const at = landsAt()
       if (at !== null && isInside(at)) cuts.set(at, begin.sub(begin).add(at)) // as an exact fraction
-      if (M.morph && !M.held && M.morph.begin < queried)
+      if ((morphOf(M)?.begin ?? Infinity) < queried)
         for (const { whole } of read(mixOn(begin.valueOf()), () => pat.query(state)))
           if (whole && isInside(whole.begin.valueOf())) cuts.set(whole.begin.valueOf(), whole.begin)
       const times = [begin, ...[...cuts].sort(([a], [b]) => a - b).map(([, time]) => time), end]

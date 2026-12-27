@@ -1215,6 +1215,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   }
 
   // src/mixer/morph.ts
+  var morphOf = (M) => M.held ? M.held.morph : M.morph;
   function glideAt({ from, to, begin, end, landed }, specs, mix, cycle) {
     if (cycle < begin) return mix;
     const done = Math.min(1, (cycle - begin) / (end - begin));
@@ -1238,8 +1239,9 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     quantize
   }) {
     const stop = () => {
-      if (M.morph && scheduler()) store.glide(quantize.decided());
+      if (scheduler()) store.glide(quantize.decided());
       M.morph = null;
+      if (M.held) M.held.morph = null;
     };
     const start = (scene, to, cycles) => {
       stop();
@@ -1247,28 +1249,37 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const begin = waits ? quantize.next() : quantize.decided();
       store.morph({ scene, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
     };
+    const enter = (scene) => {
+      if (!scheduler()) return store.enter(scene);
+      const begin = quantize.decided();
+      store.glide(begin);
+      store.enter(scene, { begin, end: Math.round(begin + M.morphLen) });
+    };
     const launch = () => {
       const { scene, restore, muted, soloed, params, over } = M.staged;
       if (scheduler()) start(restore ? null : scene ?? M.scene, { muted, soloed, params }, over);
       else store.apply();
     };
     const advance = () => {
-      const { morph } = M;
-      if (!morph) return;
+      const morphs = [M.morph, M.held?.morph].filter((g) => !!g);
+      if (!morphs.length) return;
       const s = scheduler();
-      if (!morph.landed && (!s || quantize.decided() > morph.end)) {
-        store.arrive();
-        quantize.landed(s ? heardAt(s, morph.end) : 0);
+      for (const g of morphs) {
+        if (g.landed || s && quantize.decided() <= g.end) continue;
+        store.arrive(g);
+        quantize.landed(s ? heardAt(s, g.end) : 0);
       }
       const now = s ? heardNow(s) : Infinity;
       store.glide(now);
-      if (now >= morph.end) M.morph = null;
+      if (M.morph && now >= M.morph.end) M.morph = null;
+      if (M.held?.morph && now >= M.held.morph.end) M.held.morph = null;
     };
     const timer = setInterval(advance, 15);
     rt.onCleanup(() => clearInterval(timer));
     const remaining = () => {
       const s = scheduler();
-      return M.morph && s ? Math.max(0, M.morph.end - heardNow(s)) : null;
+      const g = morphOf(M);
+      return g && s ? { scene: g.scene, cycles: Math.max(0, g.end - heardNow(s)) } : null;
     };
     Object.assign(mixer, {
       morphScene(n, cycles = M.morphLen) {
@@ -1290,30 +1301,34 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         prefs.save();
       }
     });
-    return { launch, stop, remaining };
+    return { enter, launch, stop, remaining };
   }
 
   // src/mixer/mix-store.ts
   function createMixStore({ M, mixes }) {
     const { empty, clone, fromSnap } = mixes;
     const lasting = () => M.held?.base ?? M.live;
-    const edit = (change) => [M.live, M.staged, M.held ? null : M.morph?.to].forEach((s) => s && change(s));
-    const declare = (change) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged, M.morph?.to])).forEach((s) => s && change(s));
+    const edit = (change) => [M.live, M.staged, morphOf(M)?.to].forEach((s) => s && change(s));
+    const declare = (change) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged, M.morph?.to, M.held?.morph?.to])).forEach((s) => s && change(s));
     const setParam = (name, value) => {
       M.live.params[name] = value;
       if (M.staged?.params) M.staged.params[name] = value;
-      if (!M.morph || M.held) return;
-      delete M.morph.from[name];
-      M.morph.to.params[name] = value;
+      const morph2 = morphOf(M);
+      if (!morph2) return;
+      delete morph2.from[name];
+      morph2.to.params[name] = value;
     };
     const dropParam = (name) => {
-      for (const s of [M.live, lasting(), M.saved, M.staged, M.morph?.to]) delete s?.params?.[name];
-      delete M.morph?.from[name];
+      const morphs = [M.morph, M.held?.morph];
+      for (const s of [M.live, lasting(), M.saved, M.staged, ...morphs.map((g) => g?.to)]) delete s?.params?.[name];
+      morphs.forEach((g) => delete g?.from[name]);
     };
-    const enter = (n) => {
+    const enter = (n, span) => {
       if (!M.scenes[n]) return;
-      M.held = { scene: n, base: lasting() };
-      M.live = fromSnap(M.scenes[n]);
+      const to = fromSnap(M.scenes[n]);
+      const base = lasting();
+      M.live = span ? clone(M.live) : to;
+      M.held = { scene: n, base, morph: span ? glideFrom(M.live, { scene: n, to, ...span }) : null };
     };
     const leave = () => {
       M.live = lasting();
@@ -1373,25 +1388,29 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       if (M.staged) apply();
       else M.staged = before;
     };
+    const glideFrom = (mix, to) => {
+      const value = (mix2, name) => mix2.params[name] ?? M.knobs[name].def;
+      const moves = Object.keys(M.knobs).filter((name) => value(mix, name) !== value(to.to, name));
+      return { ...to, from: Object.fromEntries(moves.map((n) => [n, value(mix, n)])), landed: false };
+    };
     const morph = (to) => {
       leave();
       if (M.staged?.params) M.staged = null;
       M.prev = clone(M.live);
-      const value = (mix, name) => mix.params[name] ?? M.knobs[name].def;
-      const moves = Object.keys(M.knobs).filter((name) => value(M.live, name) !== value(to.to, name));
-      M.morph = { ...to, from: Object.fromEntries(moves.map((n) => [n, value(M.live, n)])), landed: false };
+      M.morph = glideFrom(M.live, to);
     };
     const glide = (cycle) => {
-      const mix = lasting();
-      if (M.morph) mix.params = glideAt(M.morph, M.knobs, mix, cycle).params;
+      const move = (g, mix) => mix.params = glideAt(g, M.knobs, mix, cycle).params;
+      if (M.morph) move(M.morph, lasting());
+      if (M.held?.morph) move(M.held.morph, M.live);
     };
-    const arrive = () => {
-      const { to, scene } = M.morph;
-      const mix = lasting();
-      if (M.staged && !M.staged.params) carry(mix, to, M.staged);
-      Object.assign(mix, { muted: new Set(to.muted), soloed: new Set(to.soloed) });
-      if (scene !== null) settle(scene);
-      M.morph.landed = true;
+    const arrive = (g) => {
+      const lasts = g === M.morph;
+      const mix = lasts ? lasting() : M.live;
+      if (lasts && M.staged && !M.staged.params) carry(mix, g.to, M.staged);
+      Object.assign(mix, { muted: new Set(g.to.muted), soloed: new Set(g.to.soloed) });
+      if (lasts && g.scene !== null) settle(g.scene);
+      g.landed = true;
     };
     const save = () => {
       M.saved = clone(lasting());
@@ -1589,8 +1608,9 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const at = landsAt();
       const isUpcoming = at !== null && cycle >= at;
       const mix = isUpcoming ? upcoming() : M.live;
-      if (!M.morph || M.held || isUpcoming && M.staged.params) return mix;
-      return glideAt(M.morph, M.knobs, mix, cycle);
+      const morph = morphOf(M);
+      if (!morph || isUpcoming && M.staged.params) return mix;
+      return glideAt(morph, M.knobs, mix, cycle);
     };
     const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : M.live);
     const track = (pat) => new Pattern((state) => {
@@ -1601,7 +1621,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const cuts = /* @__PURE__ */ new Map();
       const at = landsAt();
       if (at !== null && isInside(at)) cuts.set(at, begin.sub(begin).add(at));
-      if (M.morph && !M.held && M.morph.begin < queried) {
+      if ((morphOf(M)?.begin ?? Infinity) < queried) {
         for (const { whole } of read2(mixOn(begin.valueOf()), () => pat.query(state)))
           if (whole && isInside(whole.begin.valueOf())) cuts.set(whole.begin.valueOf(), whole.begin);
       }
@@ -1902,18 +1922,19 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     prune();
     evaluation.onSettled(sync);
     let holds = [];
-    const hold = (source, scene) => {
+    const hold = (source, scene, enter = store.enter) => {
       if (!M.scenes[scene]) return;
-      holds.push({ source, scene });
-      store.enter(scene);
+      holds.push({ source, enter: () => enter(scene) });
+      enter(scene);
     };
     const release = (source) => {
       if (!holds.some((h) => h.source === source)) return;
+      const wasLast = holds.at(-1).source === source;
       holds = holds.filter((h) => h.source !== source);
-      if (!M.held) return;
+      if (!M.held || !wasLast) return;
       const last = holds.at(-1);
-      if (!last) store.leave();
-      else if (last.scene !== M.held.scene) store.enter(last.scene);
+      if (last) last.enter();
+      else store.leave();
     };
     const releaseAll = () => holds.map((h) => h.source).forEach(release);
     Object.assign(mixer, {
@@ -3149,10 +3170,11 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         if (momentary()) scenes.hold(source, n);
         else goTo(() => store.queueScene(n));
       },
-      // it has its own boundaries, and lasts in every mode
-      morphScene(n) {
+      // a morph has its own boundaries
+      morphScene(n, source) {
         quantize.land();
-        if (prepared()) store.queueScene(n, M.morphLen);
+        if (momentary()) scenes.hold(source, n, morph.enter);
+        else if (prepared()) store.queueScene(n, M.morphLen);
         else mixer.morphScene(n);
       },
       morphBack() {
@@ -3261,10 +3283,10 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       {
         code: "KeyW",
         label: "W",
-        doc: "morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes",
-        hint: () => `<b>MORPH</b> press 1-9, or R to ${shiftNow ? "restore" : "go back"} · over ${M.morphLen} cycles, - = to change`,
-        digit(n) {
-          if (n > 0) actions.morphScene(n);
+        doc: "morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes · momentary mode: hold the key",
+        hint: () => `<b>MORPH</b> ${M.mode === "momentary" ? "hold" : "press"} 1-9, or R to ${shiftNow ? "restore" : "go back"} · over ${M.morphLen} cycles, - = to change`,
+        digit(n, e) {
+          if (n > 0) actions.morphScene(n, e.code);
         },
         keys: {
           KeyR: (e) => e.shiftKey ? actions.morphRestore() : actions.morphBack(),
@@ -3446,7 +3468,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const left = morph.remaining();
       const waiting = [
         ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
-        left !== null && `<b>${M.morph.scene === null ? "RESTORED" : "SCENE " + M.morph.scene} in ${left.toFixed(1)}</b>`
+        left !== null && `<b>${left.scene === null ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
       if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
       for (const b of OWN2) {
@@ -3527,7 +3549,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     const setHtml = ui.htmlSetter(el);
     const trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
     const trackCell = (k, i) => {
-      const target = M.staged ?? (M.held ? null : M.morph?.to) ?? M.live;
+      const target = M.staged ?? morphOf(M)?.to ?? M.live;
       const heard = mutes.status(k, M.live);
       const queued = mutes.status(k, target);
       const pending = heard !== queued;
@@ -3704,7 +3726,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const render = ({ index, selected }) => {
         const now = live(name);
         const was = saved(name);
-        const next = M.staged?.params ?? (M.held ? null : M.morph?.to.params);
+        const next = M.staged?.params ?? morphOf(M)?.to.params;
         const target = next ? next[name] ?? def(name) : now;
         const pending = target !== now;
         const dirty = now !== was;

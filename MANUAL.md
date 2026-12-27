@@ -138,6 +138,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 - **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. In prepared mode, it starts when you release Alt.
 - **Knobs** follow their curve and their steps. Each note gets the value for its own time. Notes that ring follow too, where knobs are [live](#live-knobs).
 - **In the meantime,** you can go on playing. A knob you move or a track you mute stays as you leave it, also after the end. The mode line counts down, and the dials and tracks show where they are going.
+- **In momentary mode,** it lasts while the digit is down. The knobs glide for as long as you hold it, and letting go brings back at once what you had before, for a build-up that you end by hand. If you hold it to the end, the scene stays until you let go. It starts at once, also with launch quantization. Alt+W then R is not momentary.
 - **Going back.** Alt+W then R glides back to the active scene, after you changed things by hand. With Shift, it glides to what Alt+Shift+R restores: what you had before the last recall, revert or morph.
 - **Ending it early.** Esc stops the knobs where they are. Going to another scene, by morph or at once, goes on from there. Alt+Shift+R goes back to before the morph.
 - **When playback stops,** it goes to the scene at once.
