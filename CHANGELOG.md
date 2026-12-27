@@ -2,6 +2,27 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 2.2.0 (2026-12-26)
+
+**Mixer**
+
+- **Recording.** Alt+C records everything you hear to a WAV file, for up to almost 3 hours at 48 kHz. A crash or a reload only loses the last few seconds. Alt+C then Delete stops without saving. See [Recording](MANUAL.md#9-recording).
+- **Undo.** Alt+Z undoes your very last change, whether to a scene or a take, or a recording you deleted. Pressing it again does nothing.
+- Removed: the keys Alt+I, Alt+P and Alt+M for the modes. Alt+Tab goes through them.
+- Removed: `mixer.setShotLen`. A one-shot fill always lasts one slot of the fill grid.
+
+**Live input**
+
+- **Takes.** Alt+V and a digit records your voice in time with the pattern, and `s("take1")` plays it like any sample. The pitch controls work on it, so you can change the chords after you sang. See [Takes](MANUAL.md#takes).
+- **Your voice moves other sounds.** `inputLevel` follows how loud you sing, and `inputPitch` the note. See [Input as a control](MANUAL.md#input-as-a-control).
+- **Vocoder.** `.vocoder(16)` makes any sound say what you say. See [Vocoder](MANUAL.md#vocoder).
+- The note on the mode line stays still while you don't sing.
+- Fixed: the pitch of low voices was sometimes mistaken for a higher one.
+
+**Strudel fixes**
+
+- A new feature, for clear bugs in Strudel itself. The first fix is for notes of `pulse` and a few other sounds that sometimes go missing. To use it, add the line for `strudel-fixes.js` to your [prebake](README.md#install).
+
 ## 2.1.0 (2026-12-26)
 
 **Mixer**
