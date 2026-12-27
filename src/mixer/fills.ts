@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../feature'
 import type { State } from './state'
-import type { FillQuant, Mixer } from './types'
+import type { FillGrid, Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Evaluation } from './evaluation'
 import { type Controls, isControls } from '../shared/controls'
@@ -267,6 +267,17 @@ export function createFills({
     fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
   })
 
+  const GRIDS: FillGrid[] = [
+    ['cycle', 1],
+    ['step', 4],
+    ['step', 8],
+    ['step', 16],
+  ]
+  const followingGrid = ([quant, steps]: FillGrid) => {
+    const i = GRIDS.findIndex(([q, n]) => q === quant && (q === 'cycle' || n === steps))
+    return GRIDS[(i + 1) % GRIDS.length] // an unlisted grid such as 1/32 starts again at cycle
+  }
+
   Object.assign(mixer, {
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
@@ -274,21 +285,13 @@ export function createFills({
       prefs.save()
     },
     cycleFillGrid() {
-      const grids: [FillQuant, number][] = [
-        ['cycle', 1],
-        ['step', 4],
-        ['step', 8],
-        ['step', 16],
-      ]
-      const i = grids.findIndex(([q, n]) => q === M.fillQuant && (q === 'cycle' || n === M.fillSteps))
-      const [q, n] = grids[(i + 1) % grids.length] // an unlisted grid such as 1/32 starts again at cycle
-      M.fillQuant = q
-      if (q === 'step') M.fillSteps = n
-      prefs.save()
+      const [quant, steps] = followingGrid([M.fillQuant, M.fillSteps])
+      mixer.setFillQuant(quant, quant === 'step' ? steps : undefined)
     },
   } satisfies Partial<Mixer>)
 
   return {
+    followingGrid,
     press,
     release,
     cancel,

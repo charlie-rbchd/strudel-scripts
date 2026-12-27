@@ -568,6 +568,7 @@
       sceneUndo: null,
       undoneAt: 0,
       mode: "immediate",
+      picked: {},
       preparing: false,
       launchQuant: 0,
       morphLen: 4,
@@ -588,6 +589,7 @@
     if (M.held) M.live = M.held.base;
     M.held = null;
     M.preparing = false;
+    M.picked = {};
     return M;
   }
 
@@ -668,6 +670,7 @@
     prefs
   }) {
     const CYCLES = [0, 1, 2, 4, 8];
+    const following = (cycles) => CYCLES[(CYCLES.indexOf(cycles) + 1) % CYCLES.length];
     const landFns = [];
     let queried = 0;
     let reading = null;
@@ -740,9 +743,10 @@
         if (active()) store.landOn(next());
         else store.apply();
       },
-      cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length])
+      cycleLaunchQuant: () => mixer.setLaunchQuant(following(M.launchQuant))
     });
     return {
+      following,
       active,
       decided,
       next,
@@ -2073,6 +2077,16 @@
       if (!M.tracks.length) return;
       fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k));
     });
+    const GRIDS = [
+      ["cycle", 1],
+      ["step", 4],
+      ["step", 8],
+      ["step", 16]
+    ];
+    const followingGrid = ([quant, steps]) => {
+      const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
+      return GRIDS[(i + 1) % GRIDS.length];
+    };
     Object.assign(mixer, {
       setFillQuant(mode, steps) {
         M.fillQuant = mode === "step" ? "step" : "cycle";
@@ -2080,20 +2094,12 @@
         prefs.save();
       },
       cycleFillGrid() {
-        const grids = [
-          ["cycle", 1],
-          ["step", 4],
-          ["step", 8],
-          ["step", 16]
-        ];
-        const i = grids.findIndex(([q2, n2]) => q2 === M.fillQuant && (q2 === "cycle" || n2 === M.fillSteps));
-        const [q, n] = grids[(i + 1) % grids.length];
-        M.fillQuant = q;
-        if (q === "step") M.fillSteps = n;
-        prefs.save();
+        const [quant, steps] = followingGrid([M.fillQuant, M.fillSteps]);
+        mixer.setFillQuant(quant, quant === "step" ? steps : void 0);
       }
     });
     return {
+      followingGrid,
       press,
       release,
       cancel,
@@ -2357,7 +2363,20 @@
       () => store.queue(fn)
     );
     const goTo = (queue) => change(() => store.now(queue), queue);
+    const settle = () => {
+      const { launchQuant = M.launchQuant, fillGrid } = M.picked;
+      M.picked = {};
+      if (launchQuant !== M.launchQuant) mixer.setLaunchQuant(launchQuant);
+      if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === "step" ? fillGrid[1] : void 0);
+    };
     return {
+      settle,
+      pickLaunchQuant() {
+        M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant);
+      },
+      pickFillGrid() {
+        M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps]);
+      },
       // mute or solo track n, 1 = first
       track(n, kind, source) {
         const key = mutes.resolve(n);
@@ -2400,6 +2419,7 @@
       },
       restore: () => goTo(() => store.queueRestore()),
       cancel() {
+        M.picked = {};
         quantize.land();
         store.cancel();
         morph.stop();
@@ -2428,11 +2448,13 @@
       finish() {
         M.preparing = false;
         releaseAll();
+        settle();
         launch();
       },
       // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
       abandon() {
         M.preparing = false;
+        M.picked = {};
         releaseAll();
         if (M.staged?.at === null) store.cancel();
       }
@@ -2598,7 +2620,7 @@
         run: () => mixer.save()
         // never queued: it saves what you hear
       },
-      KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
+      KeyG: { label: "G", doc: "cycle the fill grid", picks: true, run: actions.pickFillGrid },
       Tab: { label: "Tab", doc: "switch between immediate and momentary mode", run: () => mixer.cycleMode() },
       KeyP: {
         label: "P",
@@ -2616,7 +2638,7 @@
           last.run();
         }
       },
-      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
+      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", picks: true, run: actions.cancel },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
@@ -2630,7 +2652,8 @@
       KeyB: {
         label: "B",
         doc: "launch quantization: land every 1, 2, 4 or 8 cycles, or at once",
-        run: () => mixer.cycleLaunchQuant()
+        picks: true,
+        run: actions.pickLaunchQuant
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
     };
@@ -2681,13 +2704,13 @@
         };
       for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
-      return k && { fn: () => k.run(e), repeat: k.repeat };
+      return k && { fn: () => k.run(e), repeat: k.repeat, picks: k.picks };
     };
     const MODIFIERS = /* @__PURE__ */ new Set(["Alt", "Shift", "Control", "Meta"]);
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
       if (!e.altKey) {
-        if (M.preparing) actions.finish();
+        if (M.preparing || Object.keys(M.picked).length) actions.finish();
         down.clear();
         arms().forEach((a) => a.reset?.());
         return;
@@ -2697,7 +2720,9 @@
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
-      if (!e.repeat || hit.repeat) hit.fn();
+      if (e.repeat && !hit.repeat) return;
+      if (!hit.picks) actions.settle();
+      hit.fn();
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
@@ -3217,9 +3242,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     const setHtml = ui.htmlSetter(el);
     const render = () => {
-      const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
-      const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
-      const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
+      const { launchQuant, fillGrid } = M.picked;
+      const [quant, steps] = fillGrid ?? [M.fillQuant, M.fillSteps];
+      const grid = quant === "step" ? `1/${steps}` : "cycle";
+      const fill = fillGrid || M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
+      const launch = launchQuant !== void 0 ? `launch ${launchQuant || "off"}` : M.launchQuant ? `launch ${M.launchQuant}` : "";
+      const picked = (is) => is ? "outline:1px dashed; outline-offset:2px;" : "";
       const statuses = [
         ...extensions().map((x) => x.countdown?.() || []),
         recorder.status() || [],
@@ -3235,8 +3263,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join("")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
-        ${item(launch, "color:var(--mx-fg)")}
-        ${item(fill)}
+        ${item(launch, "color:var(--mx-fg);" + picked(launchQuant !== void 0))}
+        ${item(fill, picked(!!fillGrid))}
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
       </span>`);
     };

@@ -1,7 +1,7 @@
 import * as core from '@strudel/core'
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
-import { drawnValues, evaluate, key, state, useMixer, values, wait } from './helpers'
+import { drawnValues, evaluate, key, overlay, press, releaseAlt, state, useMixer, values, wait } from './helpers'
 
 useMixer()
 
@@ -211,6 +211,19 @@ describe('fills', () => {
     mixer.setFillQuant('step', 4)
     tap()
     expect([12, 13].map(notes)).toEqual([['alt'], ['main']])
+  })
+
+  it('the grid you stop at applies when alt is released, or before another key', () => {
+    withFill()
+    press('KeyG')
+    press('KeyG')
+    expect(overlay().mode.textContent).toContain('fill 1/8')
+    expect(state().fillQuant).toBe('cycle')
+    releaseAlt()
+    expect([state().fillQuant, state().fillSteps]).toEqual(['step', 8])
+    press('KeyG')
+    key('keydown', 'KeyF')
+    expect(state().fillSteps).toBe(16)
   })
 
   it('the grid cycles through its presets', () => {

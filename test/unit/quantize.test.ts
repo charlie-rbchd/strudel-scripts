@@ -260,13 +260,49 @@ describe('the setting', () => {
   it('cycles with alt+b, and survives a page reload', () => {
     const seen = Array.from({ length: 5 }, () => {
       press('KeyB')
+      releaseAlt()
       return state().launchQuant
     })
     expect(seen).toEqual([1, 2, 4, 8, 0])
     press('KeyB')
+    releaseAlt()
     Reflect.deleteProperty(globalThis, '__mixerState')
     install()
     expect(state().launchQuant).toBe(1)
+  })
+
+  it('only applies the setting you stop at, when alt is released', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.setLaunchQuant(8)
+    press('Digit1')
+    releaseAlt()
+    press('KeyB') // off
+    expect(overlay().mode.textContent).toContain('launch off')
+    expect([state().launchQuant, muted()]).toEqual([8, []])
+    press('KeyB')
+    releaseAlt()
+    expect([state().launchQuant, state().staged!.at]).toEqual([1, 2]) // cycle 1 is decided
+    reach(2.1)
+    expect(muted()).toEqual(['a'])
+    press('Digit2')
+    for (let i = 0; i < 4; i++) press('KeyB') // off
+    expect(muted()).toEqual(['a'])
+    releaseAlt()
+    expect(muted()).toEqual(['a', 'b'])
+  })
+
+  it('applies it before another key, and forgets it with escape or without the focus', () => {
+    evaluate(tracks('a'))
+    press('KeyB')
+    press('Digit1')
+    expect([state().launchQuant, muted()]).toEqual([1, []])
+    press('KeyB')
+    press('Escape')
+    releaseAlt()
+    expect([state().launchQuant, state().staged]).toEqual([1, null])
+    press('KeyB')
+    window.dispatchEvent(new Event('blur'))
+    expect([state().launchQuant, state().picked]).toEqual([1, {}])
   })
 
   it('shows in the mode line, with a countdown', () => {

@@ -29,9 +29,13 @@ export function createModeLine({
   const setHtml = ui.htmlSetter(el)
 
   const render = () => {
-    const grid = M.fillQuant === 'step' ? `1/${M.fillSteps}` : 'cycle'
-    const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : ''
-    const launch = M.launchQuant ? `launch ${M.launchQuant}` : ''
+    const { launchQuant, fillGrid } = M.picked
+    const [quant, steps] = fillGrid ?? [M.fillQuant, M.fillSteps]
+    const grid = quant === 'step' ? `1/${steps}` : 'cycle'
+    const fill = fillGrid || M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : ''
+    const launch =
+      launchQuant !== undefined ? `launch ${launchQuant || 'off'}` : M.launchQuant ? `launch ${M.launchQuant}` : ''
+    const picked = (is: boolean) => (is ? 'outline:1px dashed; outline-offset:2px;' : '') // as for what is queued
     // a take, the recording, then the microphone
     const statuses = [
       ...extensions().map((x) => x.countdown?.() || []),
@@ -50,8 +54,8 @@ export function createModeLine({
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join('')}
         ${item(restore, '', 'title="Alt+Shift+R restores"')}
-        ${item(launch, 'color:var(--mx-fg)')}
-        ${item(fill)}
+        ${item(launch, 'color:var(--mx-fg);' + picked(launchQuant !== undefined))}
+        ${item(fill, picked(!!fillGrid))}
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
       </span>`)
   }

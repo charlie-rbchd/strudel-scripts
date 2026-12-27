@@ -26,6 +26,7 @@ export function createQuantize({
   prefs: Prefs
 }) {
   const CYCLES = [0, 1, 2, 4, 8] // 0 = off
+  const following = (cycles: number) => CYCLES[(CYCLES.indexOf(cycles) + 1) % CYCLES.length]
   const landFns: LandHook[] = []
   let queried = 0 // the cycle up to which the scheduler has asked for events
   let reading: Mix | null = null // the mix for the events being queried
@@ -116,10 +117,11 @@ export function createQuantize({
       if (active()) store.landOn(next())
       else store.apply()
     },
-    cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length]),
+    cycleLaunchQuant: () => mixer.setLaunchQuant(following(M.launchQuant)),
   } satisfies Partial<Mixer>)
 
   return {
+    following,
     active,
     decided,
     next,

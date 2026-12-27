@@ -90,8 +90,8 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Backspace | Snap the selected knob back to its saved value |
 | R | Revert to the active scene. With Shift, restore what you had before the last recall, revert or morph, and the scene that was active. |
 | S | Save what you hear into the active scene, at once in every mode |
-| G | Cycle the fill grid |
-| B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
+| G | Cycle the [fill grid](#6-fills), which changes when you release Alt |
+| B | Cycle [launch quantization](#launch-quantization): off, 1, 2, 4 or 8 cycles. It changes when you release Alt. |
 | Tab | Switch between immediate and momentary [mode](#modes) |
 | P | [Prepare](#preparing-changes) several changes: what you press next lands together, when you release Alt |
 | Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
@@ -120,6 +120,8 @@ To change several things at the same moment, hold Alt, press P, and then what yo
 #### Launch quantization
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
+
+Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then it has a dashed outline on the mode line. What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Momentary.** Not affected.
@@ -158,7 +160,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 
 Fills are decided per grid slot, so they start and end on the grid.
 
-- **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
+- **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them, and the one you stop at applies when you release Alt or press another key). Any step count can be set with `mixer.setFillQuant('step', n)`.
 - **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for one slot. An unused one-shot expires after 8 seconds.
 - **Continuous.** Holding Alt+F longer than 200 ms fills until release.
 - **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.

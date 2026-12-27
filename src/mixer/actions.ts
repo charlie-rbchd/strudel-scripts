@@ -53,7 +53,23 @@ export function createActions({
     )
   const goTo = (queue: () => void) => change(() => store.now(queue), queue)
 
+  // what was picked applies: alt was released, or another key was pressed
+  const settle = () => {
+    const { launchQuant = M.launchQuant, fillGrid } = M.picked
+    M.picked = {}
+    if (launchQuant !== M.launchQuant) mixer.setLaunchQuant(launchQuant)
+    if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === 'step' ? fillGrid[1] : undefined)
+  }
+
   return {
+    settle,
+    pickLaunchQuant() {
+      M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant)
+    },
+    pickFillGrid() {
+      M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps])
+    },
+
     // mute or solo track n, 1 = first
     track(n: number, kind: 'muted' | 'soloed', source: string) {
       const key = mutes.resolve(n)
@@ -96,6 +112,7 @@ export function createActions({
     },
     restore: () => goTo(() => store.queueRestore()),
     cancel() {
+      M.picked = {}
       quantize.land()
       store.cancel()
       morph.stop()
@@ -127,11 +144,13 @@ export function createActions({
     finish() {
       M.preparing = false
       releaseAll()
+      settle()
       launch()
     },
     // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
     abandon() {
       M.preparing = false
+      M.picked = {}
       releaseAll()
       if (M.staged?.at === null) store.cancel()
     },
