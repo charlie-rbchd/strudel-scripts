@@ -3,16 +3,16 @@ import { extensions } from '../shared/extensions'
 import { type Curve, valIn } from '../shared/range'
 import type { createTuner } from './tuner'
 
-// The voice as a control: signals that follow how loud and how high you sing.
+// The input as a control: signals that follow how loud and how high you sing.
 // By themselves, they are read when a note is planned. With the mixer, notes that ring follow them too.
 export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: ReturnType<typeof createTuner> }) {
   const { heard, notesOf } = tuner
   const live = (pat: Pattern, key: string, read: () => number) =>
-    extensions().find((x) => x.follow)?.follow!(pat, 'voice:' + key, read) ?? pat
+    extensions().find((x) => x.follow)?.follow!(pat, 'input:' + key, read) ?? pat
 
-  globalThis.voiceLevel = (min = 0, max = 1, curve = 'lin') => {
+  globalThis.inputLevel = (min = 0, max = 1, curve = 'lin') => {
     if (curve === 'log' && (min <= 0 || max <= 0)) {
-      console.warn('voiceLevel: log curve needs min > 0 and max > 0, using linear')
+      console.warn('inputLevel: log curve needs min > 0 and max > 0, using linear')
       curve = 'lin'
     }
     const range = { min, max, curve }
@@ -20,7 +20,7 @@ export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: Return
     return live(signal(read), ['level', min, max, curve].join(':'), read)
   }
 
-  globalThis.voicePitch = (scale) => {
+  globalThis.inputPitch = (scale) => {
     // mini notation can be in the scale, so it is a pattern too
     const scales = scale === undefined ? undefined : reify(scale)
     const scaleAt = (time: Strudel.Time | number) => scales?.queryArc(time, time)[0]?.value
@@ -40,8 +40,8 @@ export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: Return
 
   rt.onCleanup(() => {
     if (rt.reinstalling) return
-    Reflect.deleteProperty(globalThis, 'voiceLevel')
-    Reflect.deleteProperty(globalThis, 'voicePitch')
+    Reflect.deleteProperty(globalThis, 'inputLevel')
+    Reflect.deleteProperty(globalThis, 'inputPitch')
   })
 }
 
@@ -55,6 +55,6 @@ export function closest(pitch: number, notes: number, last: number) {
 }
 
 declare global {
-  var voiceLevel: (min?: number, max?: number, curve?: Curve) => Pattern
-  var voicePitch: (scale?: string | Pattern) => Pattern
+  var inputLevel: (min?: number, max?: number, curve?: Curve) => Pattern
+  var inputPitch: (scale?: string | Pattern) => Pattern
 }

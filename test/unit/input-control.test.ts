@@ -67,13 +67,13 @@ describe('the signals', () => {
   const events = (pat: any) => pat.queryArc(0, 1).map((h: any) => h.value)
 
   it('has the lowest level, and no notes, while nothing is sung', () => {
-    expect(events((core.s('sine*2') as any).lpf(voiceLevel(200, 4000)))[0].cutoff).toBe(200)
-    expect(events((core.s('sine') as any).note(voicePitch()))).toEqual([])
-    expect(events((core.s('sine') as any).note(voicePitch('C:minor')))).toEqual([])
+    expect(events((core.s('sine*2') as any).lpf(inputLevel(200, 4000)))[0].cutoff).toBe(200)
+    expect(events((core.s('sine') as any).note(inputPitch()))).toEqual([])
+    expect(events((core.s('sine') as any).note(inputPitch('C:minor')))).toEqual([])
   })
   it('warns about a range that a log curve can not have', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(events((core.s('sine') as any).lpf(voiceLevel(0, 4000, 'log')))[0].cutoff).toBe(0)
+    expect(events((core.s('sine') as any).lpf(inputLevel(0, 4000, 'log')))[0].cutoff).toBe(0)
     expect(warn).toHaveBeenCalledOnce()
   })
 })

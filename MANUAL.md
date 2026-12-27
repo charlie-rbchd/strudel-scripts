@@ -468,25 +468,25 @@ With the mixer, hold Alt+V and press a digit. Without it, use the console:
 - **Other recordings.** An imported file can be anything that the browser plays. The pitch correction is for one voice, and makes a stereo file mono.
 - **Where they are.** Takes stay in this browser, also after a page reload. They don't travel with a link that you share, so export them to keep or move them.
 
-### Voice as a control
+### Input as a control
 
-Your voice can move other sounds. The live input has to be on, but nothing has to play it.
+Your voice, or whatever you plug in, can move other sounds. The live input has to be on, but nothing has to play it.
 
 ```js
 // how loud you sing opens the filter
-pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(voiceLevel(200, 4000, 'log'))
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(inputLevel(200, 4000, 'log'))
 // a synth that sings your melody, in the scale
-lead: s("supersaw*8").note(voicePitch("C:minor"))
+lead: s("supersaw*8").note(inputPitch("C:minor"))
 ```
 
 | Function | What it gives |
 | --- | --- |
-| `voiceLevel(min, max, curve)` | How loud you sing: `min` up to -50 dB, and `max` from -10 dB. They are 0 and 1 by default. `curve` is `'lin'` or `'log'`, as for a [knob](#functions). A reversed range inverts it. It comes after the gate and the boost, so set those first. |
-| `voicePitch(scale)` | The note you sing: the closest one of the scale, or without a scale, exactly the pitch you sing. |
+| `inputLevel(min, max, curve)` | How loud you sing: `min` up to -50 dB, and `max` from -10 dB. They are 0 and 1 by default. `curve` is `'lin'` or `'log'`, as for a [knob](#functions). A reversed range inverts it. It comes after the gate and the boost, so set those first. |
+| `inputPitch(scale)` | The note you sing: the closest one of the scale, or without a scale, exactly the pitch you sing. |
 
-- **Notes that ring follow your voice** with the mixer, for the same controls as [live knobs](#live-knobs), and `note` on the sounds listed there. As with those, the function has to be given to the control directly: `lpf(voiceLevel(1, 2).mul(400))` only changes at the next note. Without the mixer, everything does.
+- **Notes that ring follow your voice** with the mixer, for the same controls as [live knobs](#live-knobs), and `note` on the sounds listed there. As with those, the function has to be given to the control directly: `lpf(inputLevel(1, 2).mul(400))` only changes at the next note. Without the mixer, everything does.
 - **New notes are a little late.** Strudel plans notes up to about 0.3 seconds ahead, so a new note has the pitch and level from then. For a melody, use long notes, which catch up right away, or many short ones.
-- **While you don't sing,** `voicePitch` plays no new notes, and a note that is held stays where it was. A long note that would have started then is skipped, so give the pattern enough of them: `s("sawtooth*4")` rather than `s("sawtooth").slow(8)`.
+- **While you don't sing,** `inputPitch` plays no new notes, and a note that is held stays where it was. A long note that would have started then is skipped, so give the pattern enough of them: `s("sawtooth*4")` rather than `s("sawtooth").slow(8)`.
 - **One singer at a time,** as for the [pitch correction](#pitch-and-formants).
 
 ### Vocoder
@@ -548,10 +548,10 @@ globalThis.AudioContext = class extends AudioContext {
 | `registerSound('liveinput')`, `take1` to `take9` | Registers the sounds, and a take only once there is one |
 | `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant`, `vocoder`, `vocoderbus` | Added, and removed on teardown |
 | `registerChainEffect('vocoder')` | Registers the vocoder. It does nothing after teardown. |
-| Globals | `liveInput`, `voiceLevel`, `voicePitch` |
+| Globals | `liveInput`, `inputLevel`, `inputPitch` |
 | Writes | `localStorage['live-input']`: whether it is on, its boost, its gate, the device you chose and the length of takes. The takes are in IndexedDB, in `live-input`. |
 
-It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the voice as a control. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the input as a control. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 

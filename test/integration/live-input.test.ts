@@ -191,14 +191,14 @@ test.describe('with permission for the microphone', () => {
       ['"C:minor:pentatonic"', 466.16],
       ["'C:minor:pentatonic'", 466.16],
     ] as const) {
-      await strudel.evaluate(`a: s("sawtooth*4").note(voicePitch(${scale}))`)
+      await strudel.evaluate(`a: s("sawtooth*4").note(inputPitch(${scale}))`)
       await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
     }
   })
 
   test('moves the pitch of a held note along with yours', async ({ strudel }) => {
     await expect(strudel.overlay()).toContainText('mic A4')
-    await strudel.evaluate('a: s("sawtooth").slow(64).note(voicePitch())')
+    await strudel.evaluate('a: s("sawtooth").slow(64).note(inputPitch())')
     await strudel.expectAudible('a')
     await expect.poll(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
     await strudel.page.evaluate(() => {
@@ -216,7 +216,7 @@ test.describe('with permission for the microphone', () => {
   })
 
   test('moves a control by how loud you sing, also while a note rings', async ({ strudel }) => {
-    await strudel.evaluate('a: s("sawtooth").slow(64).note("c3").gain(voiceLevel(0.05, 1))')
+    await strudel.evaluate('a: s("sawtooth").slow(64).note("c3").gain(inputLevel(0.05, 1))')
     await strudel.expectAudible('a')
     const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
     const singing = await loud()
@@ -388,8 +388,8 @@ test.describe('without the mixer', () => {
     await strudel.page.evaluate(() => liveInput.start())
     await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
     await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
-    // the voice as a control needs a new note to be heard
-    await strudel.evaluate('a: s("sawtooth*8").note(voicePitch("C:minor")).gain(voiceLevel()).orbit(2)')
+    // the input as a control needs a new note to be heard
+    await strudel.evaluate('a: s("sawtooth*8").note(inputPitch("C:minor")).gain(inputLevel()).orbit(2)')
     await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     await strudel.page.evaluate(() => liveInput.stop())
     await expect.poll(() => strudel.peak(2, 200)).toBeLessThan(0.0001)
