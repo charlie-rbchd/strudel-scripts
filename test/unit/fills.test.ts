@@ -245,6 +245,31 @@ describe('fills', () => {
       expect(heard(2)).toEqual([1])
     })
 
+    it('show on the mode line whether they wait or play, but not those of tracks', () => {
+      const text = () => /fill cycle/i.exec(overlay().mode.textContent!)![0]
+      const amber = () => overlay().mode.innerHTML.includes('#e0b030')
+      evaluate(() => {
+        other(() => lpf(1).fill(lpf(2)))
+        note('main').p('a')
+      })
+      notes(0)
+      expect([text(), amber()]).toEqual(['fill cycle', false])
+      key('keydown', 'KeyF')
+      wait(250)
+      expect([text(), amber()]).toEqual(['fill cycle', true])
+      notes(1)
+      expect([text(), amber()]).toEqual(['FILL cycle', false])
+      key('keyup', 'KeyF')
+      expect([text(), amber()]).toEqual(['FILL cycle', true])
+      notes(2)
+      expect([text(), amber()]).toEqual(['fill cycle', false])
+      withFill()
+      notes(3)
+      tap()
+      notes(4)
+      expect([text(), amber()]).toEqual(['fill cycle', false])
+    })
+
     it('leave a fill that was made before to its track', () => {
       evaluate(() => {
         const pat = note('main').fill(note('alt'))

@@ -2106,16 +2106,27 @@
         pending = before;
       }
     };
-    const label = (k) => {
-      if (!fillSeen.has(k)) return "&nbsp;";
+    const stateOf = (k) => {
       const st = fillState.get(k);
       const on = !!st && st.last !== null && performance.now() - st.t < 1e3 && !!st.hist.get(st.last);
       const want = wantsFill() || KS.shots.has(k);
-      if (want && on) return '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>';
-      if (want) return '<span style="color:#e0b030">… fill</span>';
-      if (on) return '<span style="color:#e0b030">FILL …</span>';
-      return '<span style="opacity:.6">fill</span>';
+      return want ? on ? "on" : "waiting" : on ? "ending" : "off";
     };
+    const label = (k) => {
+      if (!fillSeen.has(k)) return "&nbsp;";
+      return {
+        on: '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>',
+        waiting: '<span style="color:#e0b030">… fill</span>',
+        ending: '<span style="color:#e0b030">FILL …</span>',
+        off: '<span style="opacity:.6">fill</span>'
+      }[stateOf(k)];
+    };
+    const otherLabel = () => ({
+      on: '<b style="color:var(--mx-fg);outline:1px solid;outline-offset:2px;border-radius:1px">FILL</b>',
+      waiting: '<span style="color:#e0b030">fill</span>',
+      ending: '<span style="color:#e0b030">FILL</span>',
+      off: "fill"
+    })[fillSeen.has(ALL) ? stateOf(ALL) : "off"];
     evaluation.onStart(() => {
       fillSeen.clear();
       pending = hasOther = false;
@@ -2146,6 +2157,7 @@
       release,
       cancel,
       label,
+      otherLabel,
       apply,
       applyOther,
       decide,
@@ -3294,7 +3306,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }).join(" ");
     const render = () => {
       const { launchQuant, fillGrid } = M.picked;
-      const fill = fillGrid ? `fill ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `fill ${gridText([M.fillQuant, M.fillSteps])}`;
+      const fill = fillGrid ? `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
       const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
