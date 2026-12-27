@@ -335,11 +335,15 @@
     };
     const start = (scene, to, cycles, restore = null) => {
       const now = quantize.decided();
-      const replaces = !!M.morph && !M.morph.landed && M.morph.begin < now;
+      const before = M.morph && !M.morph.landed ? M.morph.since ?? M.morph.begin : now;
+      const replaces = before < now;
       stop();
       const boundary = quantize.active() ? quantize.next() : null;
       const begin = replaces ? now : boundary ?? now;
-      store.morph({ scene, restore, to, begin, end: boundary === null ? Math.round(now + cycles) : boundary + cycles });
+      const since = replaces ? before : begin;
+      let end = boundary === null ? Math.round(since + cycles) : since + cycles;
+      if (end <= now) end = boundary ?? Math.floor(now) + 1;
+      store.morph({ scene, restore, to, begin, since, end });
     };
     const enter = (scene) => {
       if (!scheduler()) return store.enter(scene);
