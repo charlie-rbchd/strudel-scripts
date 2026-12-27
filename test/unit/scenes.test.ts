@@ -6,6 +6,12 @@ useMixer()
 const muted = () => [...state().live.muted]
 const stored = () => JSON.parse(localStorage.getItem('mixer-scenes') ?? '{}')
 
+const undo = () => {
+  key('keydown', 'KeyQ')
+  press('KeyZ')
+  key('keyup', 'KeyQ')
+}
+
 describe('scenes', () => {
   it('stores and recalls mutes, solos and knobs', () => {
     evaluate(() => {
@@ -73,8 +79,8 @@ describe('scenes', () => {
     mixer.storeScene(1)
     mixer.mute('b')
     mixer.storeScene(2) // that should have been 3
-    expect(overlay().mode.textContent).toContain('scene 2 replaced · alt+z to undo')
-    press('KeyZ')
+    expect(overlay().mode.textContent).toContain('scene 2 replaced · alt+q z to undo')
+    undo()
     expect(state().scenes[2].muted).toEqual(['a'])
     expect(stored().default[2].muted).toEqual(['a'])
     expect(state().scene).toBe(1)
@@ -90,9 +96,24 @@ describe('scenes', () => {
     mixer.mute('a')
     press('KeyS')
     mixer.recallScene(2)
-    press('KeyZ')
+    undo()
     expect(state().scenes[1].muted).toEqual([])
     expect(state().scene).toBe(2)
+  })
+
+  it('only undoes with the key for scenes, which also ends a clear that was started', () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(1)
+    mixer.storeScene(2)
+    mixer.clearScene(1)
+    press('KeyZ')
+    expect(Object.keys(state().scenes)).toEqual(['2'])
+    key('keydown', 'KeyQ')
+    press('Delete')
+    press('KeyZ')
+    press('Digit2')
+    key('keyup', 'KeyQ')
+    expect(Object.keys(state().scenes)).toEqual(['1', '2'])
   })
 
   it('keeps the undo when a save changes nothing', () => {
@@ -101,7 +122,7 @@ describe('scenes', () => {
     mixer.storeScene(2)
     mixer.clearScene(1)
     press('KeyS')
-    press('KeyZ')
+    undo()
     expect(Object.keys(state().scenes)).toEqual(['1', '2'])
   })
 
@@ -289,8 +310,8 @@ describe('files', () => {
     await importing(text)
     expect(state().scenes).toEqual(scenes)
     expect(stored().default).toEqual(JSON.parse(JSON.stringify(scenes)))
-    expect(state().mode).toBe('immediate') // Alt+I alone is a mode
-    expect(line()).toContain('1 scene imported · alt+z to undo')
+    expect(state().mode).toBe('immediate')
+    expect(line()).toContain('1 scene imported · alt+q z to undo')
   })
 
   it('replace the scenes there are, and can be undone', async () => {
@@ -302,7 +323,7 @@ describe('files', () => {
     expect(Object.keys(state().scenes)).toEqual(['1', '4'])
     expect(muted()).toEqual([]) // what you hear stays
     expect([...state().saved.muted]).toEqual(['a'])
-    press('KeyZ')
+    undo()
     expect(Object.keys(state().scenes)).toEqual(['1', '2'])
     expect([...state().saved.muted]).toEqual([])
   })

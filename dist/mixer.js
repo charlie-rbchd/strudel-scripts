@@ -2371,7 +2371,6 @@
     let held = 0;
     let shiftNow = false;
     let clearArm = false;
-    const chord = (b) => "alt+" + b.label.toLowerCase();
     const clearReset = () => {
       clearArm = false;
     };
@@ -2391,7 +2390,7 @@
       {
         code: "KeyQ",
         label: "Q",
-        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key",
+        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +Z undo · +E export · +I import · momentary mode: hold the key",
         hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${M.mode === "momentary" && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
           if (clearArm) {
@@ -2405,14 +2404,22 @@
         keys: {
           Backspace: clearStep,
           Delete: clearStep,
+          KeyZ() {
+            clearReset();
+            mixer.undoClear();
+          },
           KeyE: () => mixer.exportScenes(),
           KeyI: () => mixer.importScenes()
         },
         queued: () => M.staged?.scene ? (M.staged.over ? "morph to " : "") + "scene " + M.staged.scene : null,
         up: clearReset,
         reset: clearReset,
-        stray: clearReset
+        stray: clearReset,
         // any other key cancels a pending clear
+        toast() {
+          const n = scenes.notice();
+          return n && n.text + (n.canUndo ? " · alt+q z to undo" : "");
+        }
       },
       {
         code: "KeyW",
@@ -2472,15 +2479,6 @@
         // never queued: it saves what you hear
       },
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
-      KeyZ: {
-        label: "Z",
-        doc: "undo the last change to the scenes: store, save, clear or import",
-        run: () => mixer.undoClear(),
-        toast() {
-          const n = scenes.notice();
-          return n && n.text + (n.canUndo ? " · " + chord(KEYS.KeyZ) + " to undo" : "");
-        }
-      },
       Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
       Escape: {
         label: "Esc",

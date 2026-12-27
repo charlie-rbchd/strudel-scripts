@@ -46,8 +46,6 @@ export function createKeyboard({
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
 
-  const chord = (b: Binding) => 'alt+' + b.label.toLowerCase()
-
   const clearReset = () => {
     clearArm = false
   }
@@ -71,7 +69,7 @@ export function createKeyboard({
     {
       code: 'KeyQ',
       label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key',
+      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +Z undo · +E export · +I import · momentary mode: hold the key',
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
@@ -88,6 +86,10 @@ export function createKeyboard({
       keys: {
         Backspace: clearStep,
         Delete: clearStep,
+        KeyZ() {
+          clearReset()
+          mixer.undoClear()
+        },
         KeyE: () => mixer.exportScenes(),
         KeyI: () => mixer.importScenes(),
       },
@@ -95,6 +97,10 @@ export function createKeyboard({
       up: clearReset,
       reset: clearReset,
       stray: clearReset, // any other key cancels a pending clear
+      toast() {
+        const n = scenes.notice()
+        return n && n.text + (n.canUndo ? ' · alt+q z to undo' : '')
+      },
     },
     {
       code: 'KeyW',
@@ -158,15 +164,6 @@ export function createKeyboard({
       run: () => mixer.save(), // never queued: it saves what you hear
     },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
-    KeyZ: {
-      label: 'Z',
-      doc: 'undo the last change to the scenes: store, save, clear or import',
-      run: () => mixer.undoClear(),
-      toast() {
-        const n = scenes.notice()
-        return n && n.text + (n.canUndo ? ' · ' + chord(KEYS.KeyZ) + ' to undo' : '')
-      },
-    },
     Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
     Escape: {
       label: 'Esc',

@@ -79,7 +79,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | 1-9 | Mute track N. With Shift, solo it. |
 | 0 | Clear all mutes. With Shift, clear all solos. |
 | . | Mute everything |
-| Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. E exports the scenes to a file, and I imports them. |
+| Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. Z undoes the last change to the scenes: store, save, clear or import. E exports the scenes to a file, and I imports them. |
 | W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one, and Shift+R to what you had before the last recall or revert. With - and =, set how many cycles it takes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
@@ -90,7 +90,6 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | R | Revert to the active scene. With Shift, restore what you had before the last recall, revert or morph, and the scene that was active. |
 | S | Save what you hear into the active scene, at once in every mode |
 | G | Cycle the fill grid |
-| Z | Undo the last change to the scenes: store, save, clear or import |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
 | Tab | Cycle the [mode](#modes): immediate, prepared, momentary |
 | Esc | Cancel queued changes and a [take](#takes), and stop a morph |
@@ -128,7 +127,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
 - **Going back.** Alt+Shift+R returns to the scene you were in before the last recall, with what you had changed by hand. Pressing it again returns to the other one.
 - **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
-- **Undo.** Alt+Z undoes the last change to the scenes of the pattern: storing, saving, clearing or importing. What you hear stays as it is.
+- **Undo.** Alt+Q then Z undoes the last change to the scenes of the pattern: storing, saving, clearing or importing. What you hear stays as it is.
 - **Export and import.** Scenes only live in the browser, so clearing its data loses them. Alt+Q then E downloads the scenes of the pattern as a file. Alt+Q then I loads such a file into the pattern that is open, on this computer or another. It replaces all of its scenes, which Alt+Z undoes, and doesn't change what you hear. The mode line tells when the scenes have tracks or knobs that the code doesn't, and the console which ones.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
 

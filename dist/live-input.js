@@ -1276,7 +1276,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const there = numbers.filter((n) => takes.has(n));
       if (!there.length) return say("no take to clear");
       await change(there.map((n) => [n, void 0]));
-      say(there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`);
+      say((there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`) + " · alt+v z to undo");
     };
     const clearAll = () => clear(...takes.keys());
     const exportAll = () => {
@@ -1329,7 +1329,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         Equal: () => setLength(length() * 2),
         Backspace: clearStep,
         Delete: clearStep,
-        KeyZ: () => void undo(),
+        KeyZ() {
+          keepAll();
+          void undo();
+        },
         KeyE: exportAll,
         KeyI: () => void importFiles()
       },
