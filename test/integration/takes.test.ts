@@ -6,7 +6,10 @@ test.use({ permissions: ['microphone'] })
 
 const mode = (strudel: Strudel) => strudel.overlay().locator('> div').last()
 const isAt = (strudel: Strudel, hz: number, message: string) =>
-  expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message }).toBeLessThan(1)
+  expect
+    // often, or it may only ever hear where the take starts over
+    .poll(async () => Math.abs((await pitch(strudel)) - hz), { message, intervals: [100] })
+    .toBeLessThan(1)
 const record = async (strudel: Strudel, n = 1) => {
   await strudel.page.evaluate((n) => liveInput.recordTake(n, 1), n)
   await strudel.evaluate(`setcps(1)\na: s("take${n}")`)
@@ -89,7 +92,7 @@ test('brings back the take it replaced', async ({ strudel }) => {
     await liveInput.recordTake(1, 1)
   })
   await isAt(strudel, 300, 'the new one')
-  await strudel.alt('KeyV', 'KeyZ')
+  await strudel.alt('KeyZ')
   await isAt(strudel, 440, 'the one before')
 })
 
@@ -100,10 +103,6 @@ test('cancels a take', async ({ strudel }) => {
   await expect(mode(strudel)).toContainText(/take 2 in/i)
   await strudel.alt('KeyV', 'Digit2')
   await expect(mode(strudel)).toContainText('take 2 canceled')
-  await strudel.alt('KeyV', 'Digit3')
-  await expect(mode(strudel)).toContainText(/take 3 in/)
-  await strudel.alt('Escape')
-  await expect(mode(strudel)).toContainText('take 3 canceled')
   await strudel.page.waitForTimeout(300)
   expect(await strudel.page.evaluate(() => liveInput.takes())).toEqual([])
 })
@@ -142,6 +141,21 @@ test('clears takes, and brings them back', async ({ strudel }) => {
   await expect.poll(takes).toEqual([1, 3])
   await strudel.alt('KeyV', 'Delete', 'Backspace')
   await expect.poll(takes).toEqual([])
-  await strudel.alt('KeyV', 'KeyZ')
+  await strudel.alt('KeyZ')
   await expect.poll(takes).toEqual([1, 3])
+  // the latest change first, of the takes or the scenes
+  const scenes = () => strudel.page.evaluate(() => Object.keys(globalThis.__mixerState.scenes).length)
+  await strudel.mixer((m) => m.storeScene(1))
+  await strudel.alt('KeyV', 'Delete', 'Digit1')
+  await expect.poll(takes).toEqual([3])
+  await strudel.alt('KeyZ')
+  await expect.poll(takes).toEqual([1, 3])
+  expect(await scenes()).toBe(1)
+  // once more does nothing, rather than going back to an older change
+  await strudel.alt('KeyZ')
+  expect(await scenes()).toBe(1)
+  expect(await takes()).toEqual([1, 3])
+  await strudel.mixer((m) => m.storeScene(2))
+  await strudel.alt('KeyZ')
+  expect(await scenes()).toBe(1)
 })

@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
 import { download, today, wav } from '../shared/files'
-import { createSafe, findUnsaved, type Unsaved } from './recording-store'
+import { createSafe, findUnsaved, KEEP, type Unsaved } from './recording-store'
 import * as strudel from '../shared/strudel'
 
 // Recorder: what you hear, as one file
@@ -23,9 +23,12 @@ interface Recording {
   capture?: Capture
 }
 
+type Finished = Omit<Unsaved, 'seconds'>
+
 export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer }) {
   let now: Recording | null = null
   let unsaved: Unsaved | null = null // a recording that was cut short, by a crash or a reload
+  let deleted: { at: number; recording: Finished | null } | null = null // the last one, and its sound while that is there
   let said = { text: '', until: 0 }
   const say = (text: string, ms = 4000) => {
     said = { text, until: performance.now() + ms }
@@ -69,7 +72,25 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     }
   }
 
-  const stop = async () => {
+  const save = ({ rate, parts, day, remove }: Finished) => {
+    download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }))
+    say('recording saved')
+    remove()
+  }
+  const remove = (recording: Finished) => {
+    recording.remove()
+    const one: NonNullable<typeof deleted> = { at: performance.now(), recording }
+    deleted = one
+    setTimeout(() => (one.recording = null), KEEP - 10_000) // its parts go after that
+    say('recording deleted · alt+z to save it after all')
+  }
+  const undo = () => {
+    if (deleted?.recording) save(deleted.recording)
+    else say('the recording is gone')
+    deleted = null
+  }
+
+  const stop = async (then = save) => {
     const recording = now
     if (!recording || recording.end < Infinity) return
     const { safe, context, tap } = recording
@@ -80,26 +101,21 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     } catch (_) {} // Strudel let go of it already
     if (now === recording) now = null
     if (!safe) return // it was still getting ready
-    save({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove })
+    then({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove })
   }
 
-  const save = ({ rate, parts, day, remove }: Omit<Unsaved, 'seconds'>) => {
-    download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }))
-    say('recording saved')
-    remove()
-  }
   findUnsaved(CHANNELS)
     .then((found) => (unsaved = found ?? null))
     .catch(() => {}) // no storage: recordings are only in memory
 
-  mixer.toggleRecording = () => {
-    if (!now && unsaved) {
-      save(unsaved)
-      unsaved = null
-      return
-    }
-    void (now ? stop() : start())
+  // ends the recording, or else deals with the one that was cut short
+  const finish = (then: typeof save) => {
+    if (now) return void stop(then)
+    if (unsaved) then(unsaved)
+    unsaved = null
   }
+  mixer.toggleRecording = () => (now || unsaved ? finish(save) : void start())
+  mixer.deleteRecording = () => finish(remove)
 
   rt.onCleanup(() => {
     clearInterval(timer)
@@ -113,9 +129,10 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
   return {
     // for the mode line
     status() {
-      if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : ''
+      if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : ''
       return 'rec ' + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start))
     },
+    undo: () => deleted && { at: deleted.at, run: undo },
     toast: () => (performance.now() < said.until ? said.text : ''),
   }
 }

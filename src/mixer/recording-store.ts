@@ -4,7 +4,7 @@ import { today } from '../shared/files'
 // Where a recording is while it goes on: in IndexedDB, in parts of a few seconds, so that a crash only loses the last.
 
 const SECONDS = 2 // of a part
-const KEEP = 60_000 // ms after it was saved, since the browser still reads the parts for the download
+export const KEEP = 60_000 // ms after it was saved, since the browser still reads the parts for the download
 const use = database('mixer-recording', 'parts')
 
 interface Part {
@@ -33,14 +33,21 @@ const removeAll = (id: number) =>
     store.delete(IDBKeyRange.bound([id, SAVED], [id, Infinity]))
     return () => {}
   }).catch(() => {})
-const removeLater = async (id: number) => {
+const waiting = new Map<number, ReturnType<typeof setTimeout>>()
+const removeLater = (id: number, then?: () => void) => {
   const mark = use('readwrite', (store) => {
     store.put(true, [id, SAVED])
     return () => {}
   })
-  await mark.catch(() => {})
-  await new Promise((resolve) => setTimeout(resolve, KEEP))
-  await removeAll(id)
+  mark.catch(() => {})
+  clearTimeout(waiting.get(id)) // asked again: it is still needed for as long
+  waiting.set(
+    id,
+    setTimeout(() => {
+      waiting.delete(id)
+      void removeAll(id).then(then)
+    }, KEEP),
+  )
 }
 
 export function createSafe(rate: number, channels: number) {
@@ -78,7 +85,7 @@ export function createSafe(rate: number, channels: number) {
       const onDisk = kept.includes(null) ? await partsOf(id) : []
       return kept.map((part) => part ?? onDisk.shift()!.samples)
     },
-    remove: () => void removeLater(id).then(unlock),
+    remove: () => removeLater(id, unlock),
   }
 }
 
@@ -99,5 +106,5 @@ export async function findUnsaved(channels: number): Promise<Unsaved | undefined
   const { rate, day } = found[0]
   const parts = found.map(({ samples }) => samples)
   const seconds = parts.reduce((sum, { size }) => sum + size, 0) / 4 / channels / rate
-  return { rate, day, seconds, parts, remove: () => void removeLater(id) }
+  return { rate, day, seconds, parts, remove: () => removeLater(id) }
 }

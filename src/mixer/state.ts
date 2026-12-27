@@ -62,7 +62,8 @@ export interface State {
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
-  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
+  sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
+  undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles
@@ -96,6 +97,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     scene: 1,
     bankId: null,
     sceneUndo: null,
+    undoneAt: 0,
     mode: 'immediate',
     launchQuant: 0,
     morphLen: 4,

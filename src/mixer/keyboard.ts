@@ -69,7 +69,7 @@ export function createKeyboard({
     {
       code: 'KeyQ',
       label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +Z undo · +E export · +I import · momentary mode: hold the key',
+      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key',
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
@@ -86,10 +86,6 @@ export function createKeyboard({
       keys: {
         Backspace: clearStep,
         Delete: clearStep,
-        KeyZ() {
-          clearReset()
-          mixer.undoClear()
-        },
         KeyE: () => mixer.exportScenes(),
         KeyI: () => mixer.importScenes(),
       },
@@ -99,7 +95,7 @@ export function createKeyboard({
       stray: clearReset, // any other key cancels a pending clear
       toast() {
         const n = scenes.notice()
-        return n && n.text + (n.canUndo ? ' · alt+q z to undo' : '')
+        return n && n.text + (n.canUndo ? ' · alt+z to undo' : '')
       },
     },
     {
@@ -165,14 +161,18 @@ export function createKeyboard({
     },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
     Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
-    Escape: {
-      label: 'Esc',
-      doc: 'cancel queued changes and a take, and stop a morph',
+    KeyZ: {
+      label: 'Z',
+      doc: 'undo the last change to the scenes or takes, or a recording you deleted',
       run() {
-        actions.cancel()
-        extensions().forEach((x) => x.cancel?.())
+        const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
+        const last = all.sort((a, b) => b.at - a.at)[0]
+        if (!last?.run || last.at <= M.undoneAt) return // never further back than the last change
+        M.undoneAt = performance.now()
+        last.run()
       },
     },
+    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -190,8 +190,8 @@ export function createKeyboard({
     },
     KeyC: {
       label: 'C',
-      doc: 'capture: start or stop recording what you hear',
-      run: () => mixer.toggleRecording(),
+      doc: 'capture: start or stop recording what you hear · +Shift delete it instead of saving it',
+      run: (e) => (e.shiftKey ? mixer.deleteRecording() : mixer.toggleRecording()),
       toast: recorder.toast,
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },

@@ -81,3 +81,30 @@ test('saves a recording when the prebake is evaluated again', async ({ strudel }
   await page.waitForTimeout(300)
   await expect(mode(strudel)).not.toContainText('rec ')
 })
+
+test('deletes a recording instead of saving it, which can be undone', async ({ strudel }) => {
+  const { page } = strudel
+  const saved: string[] = []
+  page.on('download', (download) => saved.push(download.suggestedFilename()))
+  await strudel.evaluate('a: s("sine*8")')
+  await strudel.expectAudible('a')
+  await strudel.alt('KeyC')
+  await expect(mode(strudel)).toContainText('rec 0:03')
+  await strudel.alt('Shift', 'KeyC')
+  await expect(mode(strudel)).toContainText('recording deleted')
+  expect(saved).toEqual([])
+  const downloading = page.waitForEvent('download')
+  await strudel.alt('KeyZ')
+  expect((await readWav(await downloading)).seconds).toBeGreaterThan(3)
+  // one that was cut short can go too, and doesn't come back
+  await strudel.alt('KeyC')
+  await expect(mode(strudel)).toContainText('rec 0:03')
+  await strudel.reload()
+  await expect(mode(strudel)).toContainText('was cut short')
+  await strudel.alt('Shift', 'KeyC')
+  await expect(mode(strudel)).not.toContainText('cut short')
+  await strudel.reload()
+  await page.waitForTimeout(500)
+  await expect(mode(strudel)).not.toContainText('rec ')
+  expect(saved).toHaveLength(1)
+})

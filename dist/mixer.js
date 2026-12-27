@@ -566,6 +566,7 @@
       scene: 1,
       bankId: null,
       sceneUndo: null,
+      undoneAt: 0,
       mode: "immediate",
       launchQuant: 0,
       morphLen: 4,
@@ -1006,13 +1007,13 @@
       writeBanks(banks);
     };
     const remember = (stored = null) => {
-      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
+      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
     };
     const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
     const NOTICE_MS = 4e3;
     let said = null;
-    const say = (text, undo = false) => {
-      said = { text, undo, at: performance.now() };
+    const say = (text, undo2 = false) => {
+      said = { text, undo: undo2, at: performance.now() };
     };
     const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
     const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -1109,6 +1110,7 @@
           M.scene = u.stored.before.scene;
           store.setSaved(u.stored.before.saved);
         } else if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]));
+        say("scenes are as before");
         persist();
       },
       exportScenes() {
@@ -1126,7 +1128,8 @@
         }
       }
     });
-    return { hold, release, releaseAll, notice };
+    const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null };
+    return { hold, release, releaseAll, notice, undo };
   }
 
   // src/shared/controls.ts
@@ -2390,7 +2393,7 @@
       {
         code: "KeyQ",
         label: "Q",
-        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +Z undo · +E export · +I import · momentary mode: hold the key",
+        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key",
         hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${M.mode === "momentary" && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
           if (clearArm) {
@@ -2404,10 +2407,6 @@
         keys: {
           Backspace: clearStep,
           Delete: clearStep,
-          KeyZ() {
-            clearReset();
-            mixer.undoClear();
-          },
           KeyE: () => mixer.exportScenes(),
           KeyI: () => mixer.importScenes()
         },
@@ -2418,7 +2417,7 @@
         // any other key cancels a pending clear
         toast() {
           const n = scenes.notice();
-          return n && n.text + (n.canUndo ? " · alt+q z to undo" : "");
+          return n && n.text + (n.canUndo ? " · alt+z to undo" : "");
         }
       },
       {
@@ -2480,14 +2479,18 @@
       },
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
       Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
-      Escape: {
-        label: "Esc",
-        doc: "cancel queued changes and a take, and stop a morph",
+      KeyZ: {
+        label: "Z",
+        doc: "undo the last change to the scenes or takes, or a recording you deleted",
         run() {
-          actions.cancel();
-          extensions().forEach((x) => x.cancel?.());
+          const all3 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
+          const last = all3.sort((a, b) => b.at - a.at)[0];
+          if (!last?.run || last.at <= M.undoneAt) return;
+          M.undoneAt = performance.now();
+          last.run();
         }
       },
+      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
@@ -2505,8 +2508,8 @@
       },
       KeyC: {
         label: "C",
-        doc: "capture: start or stop recording what you hear",
-        run: () => mixer.toggleRecording(),
+        doc: "capture: start or stop recording what you hear · +Shift delete it instead of saving it",
+        run: (e) => e.shiftKey ? mixer.deleteRecording() : mixer.toggleRecording(),
         toast: recorder.toast
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
@@ -2608,11 +2611,11 @@
       const wait = quantize.remaining();
       if (M.staged && wait === null) return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
       const left = morph.remaining();
-      const waiting = [
+      const waiting2 = [
         ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
         left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
-      if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
+      if (waiting2.length) return [armed, ...waiting2].filter(Boolean).join(" · ");
       for (const b of bindings()) {
         const t = b.toast?.();
         if (t) return t;
@@ -2749,16 +2752,23 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
   }).catch(() => {
   });
-  var removeLater = async (id) => {
+  var waiting = /* @__PURE__ */ new Map();
+  var removeLater = (id, then) => {
     const mark = use("readwrite", (store) => {
       store.put(true, [id, SAVED2]);
       return () => {
       };
     });
-    await mark.catch(() => {
+    mark.catch(() => {
     });
-    await new Promise((resolve) => setTimeout(resolve, KEEP));
-    await removeAll(id);
+    clearTimeout(waiting.get(id));
+    waiting.set(
+      id,
+      setTimeout(() => {
+        waiting.delete(id);
+        void removeAll(id).then(then);
+      }, KEEP)
+    );
   };
   function createSafe(rate, channels) {
     const id = Date.now();
@@ -2794,7 +2804,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         const onDisk = kept.includes(null) ? await partsOf(id) : [];
         return kept.map((part) => part ?? onDisk.shift().samples);
       },
-      remove: () => void removeLater(id).then(unlock)
+      remove: () => removeLater(id, unlock)
     };
   }
   async function findUnsaved(channels) {
@@ -2813,7 +2823,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const { rate, day } = found[0];
     const parts = found.map(({ samples }) => samples);
     const seconds = parts.reduce((sum, { size }) => sum + size, 0) / 4 / channels / rate;
-    return { rate, day, seconds, parts, remove: () => void removeLater(id) };
+    return { rate, day, seconds, parts, remove: () => removeLater(id) };
   }
 
   // src/mixer/recorder.ts
@@ -2822,6 +2832,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createRecorder({ rt, mixer }) {
     let now = null;
     let unsaved = null;
+    let deleted = null;
     let said = { text: "", until: 0 };
     const say = (text, ms = 4e3) => {
       said = { text, until: performance.now() + ms };
@@ -2861,7 +2872,24 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         say("could not record, see the console");
       }
     };
-    const stop = async () => {
+    const save = ({ rate, parts, day, remove: remove2 }) => {
+      download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }));
+      say("recording saved");
+      remove2();
+    };
+    const remove = (recording) => {
+      recording.remove();
+      const one = { at: performance.now(), recording };
+      deleted = one;
+      setTimeout(() => one.recording = null, KEEP - 1e4);
+      say("recording deleted · alt+z to save it after all");
+    };
+    const undo = () => {
+      if (deleted?.recording) save(deleted.recording);
+      else say("the recording is gone");
+      deleted = null;
+    };
+    const stop = async (then = save) => {
       const recording = now;
       if (!recording || recording.end < Infinity) return;
       const { safe, context, tap } = recording;
@@ -2873,23 +2901,17 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       if (now === recording) now = null;
       if (!safe) return;
-      save({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove });
-    };
-    const save = ({ rate, parts, day, remove }) => {
-      download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }));
-      say("recording saved");
-      remove();
+      then({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove });
     };
     findUnsaved(CHANNELS).then((found) => unsaved = found ?? null).catch(() => {
     });
-    mixer.toggleRecording = () => {
-      if (!now && unsaved) {
-        save(unsaved);
-        unsaved = null;
-        return;
-      }
-      void (now ? stop() : start());
+    const finish = (then) => {
+      if (now) return void stop(then);
+      if (unsaved) then(unsaved);
+      unsaved = null;
     };
+    mixer.toggleRecording = () => now || unsaved ? finish(save) : void start();
+    mixer.deleteRecording = () => finish(remove);
     rt.onCleanup(() => {
       clearInterval(timer);
       void stop();
@@ -2901,9 +2923,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return {
       // for the mode line
       status() {
-        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : "";
+        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : "";
         return "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
       },
+      undo: () => deleted && { at: deleted.at, run: undo },
       toast: () => performance.now() < said.until ? said.text : ""
     };
   }

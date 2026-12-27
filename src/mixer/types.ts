@@ -72,6 +72,7 @@ export interface Mixer {
 
   toggleOverlay(): void
   toggleRecording(): void
+  deleteRecording(): void
 
   diag(): Record<string, unknown>
   hardReset(): void

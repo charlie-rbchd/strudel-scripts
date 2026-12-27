@@ -43,7 +43,7 @@ export function createTakes({
 }) {
   const takes = new Map<number, Blob>()
   let recording: Recording | null = null
-  let replaced: Changes = [] // what the last change took the place of
+  let last: { at: number; replaced: Changes } | null = null // the last change, until it is undone
   let clears = false // the next digit clears a take
   let said = { text: '', until: 0 }
   const say = (text: string) => {
@@ -92,7 +92,7 @@ export function createTakes({
     globalThis.soundMap?.setKey(nameOf(n), undefined)
   }
   const change = async (files: Changes) => {
-    replaced = files.map(([n]) => [n, takes.get(n)])
+    last = { at: performance.now(), replaced: files.map(([n]) => [n, takes.get(n)]) }
     files.forEach(([n, file]) => (file ? put(n, file) : drop(n)))
     await Promise.all(files.map(([n, file]) => saveTake(n, file))).catch((err) => {
       console.warn('live input: the takes only stay like this until you reload the page:', err)
@@ -160,16 +160,18 @@ export function createTakes({
   // --- the rest
 
   const undo = async () => {
-    if (!replaced.length) return say('nothing to undo for the takes')
-    const names = replaced.map(([n, file]) => `take ${n} is ${file ? 'back' : 'gone'}`)
-    await change(replaced)
-    say(names.join(' · '))
+    if (!last) return
+    const { replaced } = last
+    const done = change(replaced)
+    last = null
+    await done
+    say(replaced.map(([n, file]) => `take ${n} is ${file ? 'back' : 'gone'}`).join(' · '))
   }
   const clear = async (...numbers: number[]) => {
     const there = numbers.filter((n) => takes.has(n))
     if (!there.length) return say('no take to clear')
     await change(there.map((n) => [n, undefined]))
-    say((there.length > 1 ? 'all takes cleared' : `take ${there[0]} cleared`) + ' · alt+v z to undo')
+    say((there.length > 1 ? 'all takes cleared' : `take ${there[0]} cleared`) + ' · alt+z to undo')
   }
   const clearAll = () => clear(...takes.keys())
   // a file for each, named as importing them expects
@@ -217,7 +219,7 @@ export function createTakes({
   const arm: ArmBinding = {
     code: 'KeyV',
     label: 'V',
-    doc: 'takes of the live input: +1-9 record, again to cancel · - = how many cycles · +Delete clear (twice = all) · +Z undo · +E export · +I import',
+    doc: 'takes of the live input: +1-9 record, again to cancel · - = how many cycles · +Delete clear (twice = all) · +E export · +I import',
     hint: () =>
       clears
         ? '<b>CLEAR</b> press 1-9 · delete again: ALL takes'
@@ -232,10 +234,6 @@ export function createTakes({
       Equal: () => setLength(length() * 2),
       Backspace: clearStep,
       Delete: clearStep,
-      KeyZ() {
-        keepAll()
-        void undo()
-      },
       KeyE: exportAll,
       KeyI: () => void importFiles(),
     },
@@ -247,7 +245,7 @@ export function createTakes({
 
   return {
     arm,
-    cancel,
+    undo: () => last && { at: last.at, run: undo },
     lost,
     // for the mode line
     status() {

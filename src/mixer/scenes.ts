@@ -50,7 +50,7 @@ export function createScenes({
   }
   // one level of undo for changes to the bank, kept per bank
   const remember = (stored: Stored | null = null) => {
-    M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
+    M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
   }
   const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId
 
@@ -170,6 +170,7 @@ export function createScenes({
         M.scene = u.stored.before.scene
         store.setSaved(u.stored.before.saved)
       } else if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]))
+      say('scenes are as before')
       persist()
     },
     exportScenes() {
@@ -188,7 +189,8 @@ export function createScenes({
     },
   } satisfies Partial<Mixer>)
 
-  return { hold, release, releaseAll, notice }
+  const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null }
+  return { hold, release, releaseAll, notice, undo }
 }
 
 export type Scenes = ReturnType<typeof createScenes>

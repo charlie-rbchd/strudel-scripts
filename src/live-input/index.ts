@@ -259,7 +259,7 @@ export function installLiveInput(rt: FeatureContext) {
         return [take || [], running() ? mic : []].flat()
       },
       arms: [takes.arm],
-      cancel: takes.cancel,
+      undo: takes.undo,
       keys: {
         KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },
       },
