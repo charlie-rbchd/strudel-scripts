@@ -1,8 +1,8 @@
 import { pitch, test } from './microphone'
-import { expect, type Strudel } from './strudel'
+import { expect, type Strudel, listen } from './strudel'
 
 const at = (strudel: Strudel, hz: number, message = '') =>
-  expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message }).toBeLessThan(1)
+  listen(async () => Math.abs((await pitch(strudel)) - hz), { message }).toBeLessThan(1)
 
 test.describe('with the microphone', () => {
   test.use({ permissions: ['microphone'] })

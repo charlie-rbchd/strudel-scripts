@@ -1,6 +1,6 @@
 import { ENVELOPE_TARGETS } from '../../src/mixer/live-targets'
 import { prepare } from './sounds'
-import { expect, type Strudel, test } from './strudel'
+import { expect, type Strudel, test, listen } from './strudel'
 
 // Three notes that start together: one whose knob is moved while it rings, one that started with the new
 // value, and one that keeps the old one. The first has to become the second.
@@ -135,7 +135,6 @@ const pitch = async (strudel: Strudel, track: string) =>
     await strudel.orbitOf(track),
   )
 test('a pitch envelope follows its knobs', async ({ strudel }) => {
-  await prepare(strudel)
   const notes = [
     ['penv', 2, 9, 'note("c4").s("sine").pattack(.01).k'],
     ['psustain', 1, 0.4, 'note("c4").s("sine").penv(12).panchor(0).pdecay(.1).k'],
@@ -148,12 +147,14 @@ test('a pitch envelope follows its knobs', async ({ strudel }) => {
       ),
     )
     .join('\n')
-  // load the sample, or its first note is dropped. On an orbit of its own, because it rings on for a bit.
-  await strudel.evaluate('warm: s("tone").clip(1).orbit(20)')
-  await expect.poll(() => strudel.peak(20, 200), { timeout: 8000 }).toBeGreaterThan(0.01)
-  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
-  await strudel.evaluate(code)
-  for (const i of notes.keys()) for (const j of [0, 1]) await strudel.expectAudible(`t${i}_${j}`)
+  const load = async () => {
+    await prepare(strudel)
+    // load the sample, or its first note is dropped. On an orbit of its own, because it rings on for a bit.
+    await strudel.evaluate('warm: s("tone").clip(1).orbit(20)')
+    await listen(() => strudel.peak(20, 200), { timeout: 8000 }).toBeGreaterThan(0.01)
+    await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  }
+  await strudel.hold(code, { tracks: [...notes.keys()].flatMap((i) => [`t${i}_0`, `t${i}_1`]), prepare: load })
   await strudel.page.waitForTimeout(300)
   const all = () => Promise.all(notes.flatMap((_, i) => [0, 1].map((j) => pitch(strudel, `t${i}_${j}`))))
   const before = await all()

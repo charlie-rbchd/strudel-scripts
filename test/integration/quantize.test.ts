@@ -1,6 +1,7 @@
 import { AUDIBLE, expect, SILENT, type Strudel, test } from './strudel'
 
-const drone = (name: string, rest = '') => `${name}: note("c3").s("sine").clip(1.1)${rest}`
+// one long note, since a busy computer can leave gaps between short ones
+const drone = (name: string, rest = '') => `${name}: note("c3").s("sine").clip(1).slow(32)${rest}`
 
 // Listen to a track from now on. Returns the cycle you hear when it turns loud or silent.
 async function whenHeard(strudel: Strudel, track: string, becomes: 'loud' | 'silent') {
@@ -12,13 +13,14 @@ async function whenHeard(strudel: Strudel, track: string, becomes: 'loud' | 'sil
       const analyser: AnalyserNode = audioContext.createAnalyser()
       analyser.fftSize = 512 // 11 ms
       nodes[orbit].output.connect(analyser)
-      await new Promise((resolve) => setTimeout(resolve, 50)) // it is silent until it has samples
       const samples = new Float32Array(analyser.fftSize)
+      let ready = loud // it is silent until it has samples
       for (const end = performance.now() + 8000; performance.now() < end;) {
         await new Promise((resolve) => setTimeout(resolve, 2))
         analyser.getFloatTimeDomainData(samples)
         const peak = Math.max(...samples.map(Math.abs))
-        if (loud ? peak > limit : peak < limit) {
+        ready ||= peak > limit
+        if (ready && (loud ? peak > limit : peak < limit)) {
           nodes[orbit].output.disconnect(analyser)
           const { lastBegin, lastTick, latency, cps } = scheduler
           return lastBegin + (audioContext.currentTime - lastTick - latency) * cps
@@ -31,8 +33,7 @@ async function whenHeard(strudel: Strudel, track: string, becomes: 'loud' | 'sil
 }
 
 test('mutes on the boundary, and unmutes on the next one', async ({ strudel }) => {
-  await strudel.evaluate(drone('a') + '\n' + drone('b'))
-  await strudel.expectAudible('a')
+  await strudel.hold(drone('a') + '\n' + drone('b'), { tracks: ['a', 'b'] })
   await strudel.mixer((m) => m.setLaunchQuant(2))
   for (const becomes of ['silent', 'loud'] as const) {
     await strudel.waitForCycle(0.2, 0.6, 2) // at least 1.4 cycles, 2.8 seconds, to go
@@ -57,7 +58,7 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
     m.storeScene(2)
     m.set('a.gain', 0.1)
     m.set('pan', 0.1)
-    m.setLaunchQuant(2)
+    m.setLaunchQuant(4)
   })
   // what the scheduler gets
   await strudel.page.evaluate(() => {
@@ -76,12 +77,12 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
       },
     }
   })
-  await strudel.waitForCycle(0.1, 1.2, 2)
+  await strudel.waitForCycle(0.1, 1.2, 4) // with time to look at it before it lands
   await strudel.alt('KeyQ', 'Digit2')
   const at = await strudel.page.evaluate(() => (globalThis as any).__mixerState.staged.at as number)
   await strudel.page.waitForFunction((at) => (globalThis as any).strudelMirror.repl.scheduler.now() > at + 0.5, at)
   const events: number[][] = await strudel.page.evaluate(() => (globalThis as any).events)
-  expect(at % 2).toBe(0)
+  expect(at % 4).toBe(0)
   expect(events.filter(([begin]) => begin >= at).length).toBeGreaterThan(2)
   for (const [begin, gain, pan] of events) {
     expect([begin, gain]).toEqual([begin, begin < at ? 0.1 : 0.9])
@@ -94,11 +95,11 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
 })
 
 test('morphs to a scene: each note at its own time, and one that rings along with them', async ({ strudel }) => {
-  await strudel.evaluate(`setcps(1)
+  const code = `setcps(1)
 a: s("sine*8").gain(0.1).lpf(knob('x', 1000, 0, 4000))
 b: note("c3").s("sawtooth").clip(1).slow(16).lpf(knobLink('x', 0, 4000))
-${drone('c')}`)
-  await strudel.expectAudible('c')
+${drone('c')}`
+  await strudel.hold(code, { tracks: ['b', 'c'] })
   await strudel.mixer((m) => {
     m.set('x', 3000)
     m.mute('c')

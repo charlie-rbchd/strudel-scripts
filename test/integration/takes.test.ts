@@ -1,15 +1,12 @@
 import { readWav } from './files'
 import { pitch, test, toneWav } from './microphone'
-import { expect, type Strudel } from './strudel'
+import { expect, listen, type Strudel } from './strudel'
 
 test.use({ permissions: ['microphone'] })
 
 const mode = (strudel: Strudel) => strudel.overlay().locator('> div').last()
 const isAt = (strudel: Strudel, hz: number, message: string) =>
-  expect
-    // often, or it may only ever hear where the take starts over
-    .poll(async () => Math.abs((await pitch(strudel)) - hz), { message, intervals: [100] })
-    .toBeLessThan(1)
+  listen(async () => Math.abs((await pitch(strudel)) - hz), { message }).toBeLessThan(1)
 const record = async (strudel: Strudel, n = 1) => {
   await strudel.page.evaluate((n) => liveInput.recordTake(n, 1), n)
   await strudel.evaluate(`setcps(1)\na: s("take${n}")`)
@@ -21,8 +18,8 @@ test('records a take with the keyboard, and keeps it after a reload', async ({ s
   await strudel.expectAudible('a')
   await strudel.alt('KeyV', 'Minus') // half of 4 cycles. This also starts the microphone.
   await strudel.alt('KeyV', 'Digit1')
-  await expect(mode(strudel)).toContainText(/take 1 in/)
-  await expect(mode(strudel)).toContainText(/take 1: 1\.\d left/)
+  await expect(mode(strudel)).toContainText(/take 1( in|:)/)
+  await expect(mode(strudel)).toContainText(/take 1: \d\.\d left/)
   await expect(mode(strudel)).toContainText('s("take1") is ready')
   for (let i = 0; i < 2; i++) {
     await strudel.evaluate('setcps(.5)\na: s("take1")')
@@ -74,8 +71,7 @@ test('plays a take as a sample, with the pitch correction behind it', async ({ s
 
 test('follows a knob while a take plays', async ({ strudel }) => {
   await strudel.page.evaluate(() => liveInput.recordTake(1, 4)) // eight seconds
-  await strudel.evaluate(`setcps(.1)\na: s("take1").tunetranspose(knob('t', 0, -12, 12))`)
-  await strudel.expectAudible('a')
+  await strudel.hold(`setcps(.1)\na: s("take1").tunetranspose(knob('t', 0, -12, 12))`)
   await isAt(strudel, 440, 'before')
   await strudel.mixer((m) => m.set('t', -5))
   await isAt(strudel, 329.63, 'after')

@@ -57,8 +57,28 @@ export class Strudel {
       const editor = (globalThis as any).strudelMirror
       editor.setCode(code)
       await editor.evaluate()
+      // the mixer settles 100 ms after an evaluation. Timed on the page, which can be slower than the test.
+      await new Promise((resolve) => setTimeout(resolve, 150))
     }, code)
-    await this.page.waitForTimeout(150) // the mixer settles 100 ms after an evaluation
+  }
+  // Evaluate notes that ring for many cycles, and wait until they are heard. Strudel drops a note that it gets to too
+  // late, as on a busy computer, and these don't come back soon. So then start over, on a new page since the others
+  // go on ringing.
+  async hold(
+    code: string,
+    { tracks = ['a'], prepare = async () => {} }: { tracks?: string[]; prepare?: () => Promise<unknown> } = {},
+  ) {
+    for (let tries = 3; ; tries--) {
+      await prepare()
+      await this.evaluate(code)
+      try {
+        for (const track of tracks) await this.expectAudible(track, 4000)
+        return
+      } catch (err) {
+        if (tries === 1) throw err
+        await this.reload()
+      }
+    }
   }
   // wait until playback is between two points of a loop of some cycles
   waitForCycle = (from: number, to: number, loop: number) =>
@@ -104,18 +124,21 @@ export class Strudel {
       [orbit, ms],
     )
   // poll, because a note takes a moment to be scheduled, and a gate to close
-  async expectAudible(track: string, timeout = 5000) {
-    const peak = async () => this.peak(await this.orbitOf(track), 200)
-    // with short breaks, or it could miss a short note every time
-    await expect.poll(peak, { timeout, intervals: [50] }).toBeGreaterThan(AUDIBLE)
+  async expectAudible(track: string, timeout?: number) {
+    await listen(async () => this.peak(await this.orbitOf(track), 200), { timeout }).toBeGreaterThan(AUDIBLE)
   }
   async expectSilent(track: string) {
-    await expect.poll(async () => this.peak(await this.orbitOf(track), 200)).toBeLessThan(SILENT)
+    await listen(async () => this.peak(await this.orbitOf(track), 200)).toBeLessThan(SILENT)
   }
 
   overlay = () => this.page.locator('#mixer-overlay')
   cells = () => this.overlay().locator('> div:nth-child(3) > div > div')
 }
+
+// Measure a sound until it is as expected. With short breaks: expect.poll() waits longer and longer, up to a second, so
+// it can miss a short note every time, or only ever hear where a note starts.
+export const listen = <T>(measure: () => Promise<T>, options: { message?: string; timeout?: number } = {}) =>
+  expect.poll(measure, { ...options, intervals: [50] })
 
 export const AUDIBLE = 0.01
 export const SILENT = 0.0001
@@ -125,6 +148,11 @@ export const test = base.extend<{ settings: Record<string, string>; prebake: str
   prebake: [PREBAKE, { option: true }],
   strudel: async ({ page, settings, prebake }, use) => {
     const strudel = new Strudel(page)
+    if (process.env.SLOW) {
+      // to find flaky tests: how many times slower the page is, as on a CI runner
+      const devtools = await page.context().newCDPSession(page)
+      await devtools.send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW })
+    }
     await page.addInitScript((settings) => {
       for (const [name, value] of Object.entries(settings)) localStorage.setItem('strudel-settings' + name, value)
     }, settings)

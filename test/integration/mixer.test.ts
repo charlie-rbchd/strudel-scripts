@@ -1,4 +1,4 @@
-import { AUDIBLE, expect, SILENT, test } from './strudel'
+import { AUDIBLE, expect, SILENT, test, listen } from './strudel'
 
 // a note without gaps, so silence can only come from the mixer
 const drone = (name: string, rest = '') => `${name}: note("c3").s("sine").clip(1)${rest}`
@@ -34,8 +34,7 @@ test('mutes and solos what you hear, from the keyboard', async ({ strudel }) => 
 })
 
 test('a track can be muted during its very first note', async ({ strudel }) => {
-  await strudel.evaluate(drone('a', '.slow(8)'))
-  await strudel.expectAudible('a')
+  await strudel.hold(drone('a', '.slow(8)'))
   await strudel.mixer((m) => m.mute('a'))
   await strudel.expectSilent('a')
 })
@@ -187,12 +186,12 @@ test('scenes survive a page reload', async ({ strudel }) => {
 })
 
 test('mutes a ringing note on the orbit all() gives it', async ({ strudel }) => {
-  await strudel.evaluate('a: note("c3").s("sine").clip(1).slow(8)\nall((x) => x.orbit(3))')
-  await expect.poll(() => strudel.peak(3, 200)).toBeGreaterThan(AUDIBLE)
+  await strudel.evaluate('a: note("c3").s("sine").clip(1).slow(4)\nall((x) => x.orbit(3))')
+  await listen(() => strudel.peak(3, 200)).toBeGreaterThan(AUDIBLE)
   await strudel.alt('Digit1')
-  await expect.poll(() => strudel.peak(3, 200)).toBeLessThan(SILENT)
+  await listen(() => strudel.peak(3, 200)).toBeLessThan(SILENT)
   await strudel.alt('Digit1') // the note is still there
-  await expect.poll(() => strudel.peak(3, 200)).toBeGreaterThan(AUDIBLE)
+  await listen(() => strudel.peak(3, 200)).toBeGreaterThan(AUDIBLE)
 })
 
 test('soloing a track that plays a bus keeps what feeds it', async ({ strudel }) => {
@@ -210,18 +209,18 @@ test('mutes a track that shares its orbit from its next note', async ({ strudel 
   await strudel.evaluate(
     'a: note("c3*8").s("sawtooth").gain(.9)\nb: note("c5").s("sine").clip(1).gain(.4)\nall((x) => x.orbit(3))',
   )
-  await expect.poll(() => strudel.peak(3, 300)).toBeGreaterThan(0.1)
+  await listen(() => strudel.peak(3, 300)).toBeGreaterThan(0.1)
   await strudel.alt('Digit1')
-  await expect.poll(() => strudel.peak(3, 300)).toBeLessThan(0.06)
+  await listen(() => strudel.peak(3, 300)).toBeLessThan(0.06)
   expect(await strudel.peak(3, 600)).toBeGreaterThan(AUDIBLE) // b goes on
   await strudel.alt('Digit1')
-  await expect.poll(() => strudel.peak(3, 300)).toBeGreaterThan(0.1)
+  await listen(() => strudel.peak(3, 300)).toBeGreaterThan(0.1)
 })
 
 test('holds a scene in momentary mode, also for a note that rings', async ({ strudel }) => {
-  await strudel.evaluate(`a: note("c3").s("sine").clip(1).slow(16).gain(knob('g', 0.8, 0, 1))
-b: note("c4").s("sine").clip(1).slow(16)`)
-  await strudel.expectAudible('a')
+  const code = `a: note("c3").s("sine").clip(1).slow(16).gain(knob('g', 0.8, 0, 1))
+b: note("c4").s("sine").clip(1).slow(16)`
+  await strudel.hold(code, { tracks: ['a', 'b'] })
   await strudel.mixer((m) => {
     m.mute('b')
     m.set('g', 0)

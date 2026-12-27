@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { pitch, test } from './microphone'
-import { expect, type Strudel } from './strudel'
+import { expect, type Strudel, listen } from './strudel'
 
 const LIVE = 'a: s("liveinput").clip(1)'
 
@@ -39,12 +39,12 @@ test.describe('with permission for the microphone', () => {
     await strudel.expectAudible('a')
     const plain = await loud()
     await strudel.mixer(() => liveInput.setBoost(-12))
-    await expect.poll(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
+    await listen(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
     await strudel.reload()
     await expect.poll(() => running(strudel)).toBe(true)
     await strudel.evaluate(LIVE)
     await strudel.expectAudible('a')
-    await expect.poll(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
+    await listen(async () => (await loud()) / plain).toBeCloseTo(0.25, 1)
   })
 
   test('uses the device you chose, also after a reload', async ({ strudel }) => {
@@ -100,7 +100,7 @@ test.describe('with permission for the microphone', () => {
       ['', 440],
     ] as const) {
       await strudel.evaluate(LIVE + effect)
-      await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: effect }).toBeLessThan(0.5)
+      await listen(async () => Math.abs((await pitch(strudel)) - hz), { message: effect }).toBeLessThan(0.5)
     }
   })
 
@@ -115,37 +115,34 @@ test.describe('with permission for the microphone', () => {
       ['.formant(4)', 440],
     ] as const) {
       await strudel.evaluate(LIVE + effect)
-      await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: effect }).toBeLessThan(0.5)
+      await listen(async () => Math.abs((await pitch(strudel)) - hz), { message: effect }).toBeLessThan(0.5)
     }
   })
 
   test('follows a knob while a note rings', async ({ strudel }) => {
-    await strudel.evaluate(
+    await strudel.hold(
       LIVE + ".slow(16).tunescale('C:minor:pentatonic').tunespeed(knob('s', 0, 0, 5)).tuneamount(knob('k', 0, 0, 1))",
     )
-    await strudel.expectAudible('a')
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(440, 0)
+    await listen(() => pitch(strudel)).toBeCloseTo(440, 0)
     await strudel.mixer((m) => m.set('k', 1))
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(466.2, 0)
+    await listen(() => pitch(strudel)).toBeCloseTo(466.2, 0)
   })
 
   test('transposes and moves formants with a knob while a note rings', async ({ strudel }) => {
-    await strudel.evaluate(LIVE + ".slow(16).tunetranspose(knob('t', 0, -12, 12)).formant(knob('f', 0, -12, 12))")
-    await strudel.expectAudible('a')
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(440, 0)
+    await strudel.hold(LIVE + ".slow(16).tunetranspose(knob('t', 0, -12, 12)).formant(knob('f', 0, -12, 12))")
+    await listen(() => pitch(strudel)).toBeCloseTo(440, 0)
     await strudel.mixer((m) => m.set('t', -5))
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
+    await listen(() => pitch(strudel)).toBeCloseTo(329.6, 0)
     await strudel.mixer((m) => m.set('f', 3))
     await expect.poll(async () => (await tuners(strudel, 'a', 'formant'))[0]).toBeCloseTo(3, 1)
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
+    await listen(() => pitch(strudel)).toBeCloseTo(329.6, 0)
   })
 
   test('passes the other knobs on while a note rings', async ({ strudel }) => {
-    await strudel.evaluate(
+    await strudel.hold(
       LIVE +
         ".slow(16).tunescale('C:major').tunehumanize(knob('h', 0, 0, 1)).tuneflex(knob('f', 0, 0, 1)).tunevibrato(knob('v', 1, 0, 3)).tunebreath(knob('b', 1, 0, 1)).tunedrift(knob('l', 0, 0, 1))",
     )
-    await strudel.expectAudible('a')
     const value = async (name: string) => (await tuners(strudel, 'a', name))[0]
     expect(await value('humanize')).toBe(0)
     await strudel.mixer((m) => m.set('h', 0.5))
@@ -192,15 +189,14 @@ test.describe('with permission for the microphone', () => {
       ["'C:minor:pentatonic'", 466.16],
     ] as const) {
       await strudel.evaluate(`a: s("sawtooth*4").note(inputPitch(${scale}))`)
-      await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
+      await listen(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
     }
   })
 
   test('moves the pitch of a held note along with yours', async ({ strudel }) => {
     await expect(strudel.overlay()).toContainText('mic A4')
-    await strudel.evaluate('a: s("sawtooth").slow(64).note(inputPitch())')
-    await strudel.expectAudible('a')
-    await expect.poll(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
+    await strudel.hold('a: s("sawtooth").slow(64).note(inputPitch())')
+    await listen(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
     await strudel.page.evaluate(() => {
       const { gain, source, gateNode } = globalThis.__liveInput!
       source!.disconnect(gateNode!)
@@ -209,21 +205,20 @@ test.describe('with permission for the microphone', () => {
       tone.start()
       ;(globalThis as any).tone = tone
     })
-    await expect.poll(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2)
+    await listen(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2)
     await strudel.page.evaluate(() => (globalThis as any).tone.stop())
     await strudel.page.waitForTimeout(300)
-    await expect.poll(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2) // stays there
+    await listen(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2) // stays there
   })
 
   test('moves a control by how loud you sing, also while a note rings', async ({ strudel }) => {
-    await strudel.evaluate('a: s("sawtooth").slow(64).note("c3").gain(inputLevel(0.05, 1))')
-    await strudel.expectAudible('a')
+    await strudel.hold('a: s("sawtooth").slow(64).note("c3").gain(inputLevel(0.05, 1))')
     const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
     const singing = await loud()
     await strudel.mixer(() => liveInput.setGate(0))
-    await expect.poll(async () => (await loud()) / singing).toBeLessThan(0.2)
+    await listen(async () => (await loud()) / singing).toBeLessThan(0.2)
     await strudel.mixer(() => liveInput.setGate(-100))
-    await expect.poll(async () => (await loud()) / singing).toBeGreaterThan(0.9)
+    await listen(async () => (await loud()) / singing).toBeGreaterThan(0.9)
   })
 
   test('keeps the last note on the mode line, still and faint, while you do not sing', async ({ strudel }) => {
@@ -281,10 +276,9 @@ test.describe('with permission for the microphone', () => {
     )
 
   test('changes a harmony with a knob while a note rings', async ({ strudel }) => {
-    await strudel.evaluate(LIVE + ".slow(16).tunescale('C:major').tuneharmony(knob('h', 0, -7, 7, 1))")
-    await strudel.expectAudible('a')
+    await strudel.hold(LIVE + ".slow(16).tunescale('C:major').tuneharmony(knob('h', 0, -7, 7, 1))")
     await strudel.mixer((m) => m.set('h', -3))
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(329.6, 0)
+    await listen(() => pitch(strudel)).toBeCloseTo(329.6, 0)
   })
 
   test('is silent below the level of its gate, also after a reload', async ({ strudel }) => {
@@ -333,19 +327,20 @@ test.describe('with permission for the microphone', () => {
   })
 
   test('plays in several tracks at once, each with its own notes', async ({ strudel }) => {
-    await strudel.evaluate(`
+    await strudel.hold(
+      `
       a: s("liveinput").clip(1).slow(16)
-      b: s("liveinput*2").clip(1).tuneamount(1).note("c4")`)
-    await strudel.expectAudible('b')
-    await expect.poll(() => pitch(strudel, 'a')).toBeCloseTo(440, 0)
-    await expect.poll(async () => Math.abs((await pitch(strudel, 'b')) - 523.3)).toBeLessThan(1.5)
+      b: s("liveinput*2").clip(1).tuneamount(1).note("c4")`,
+      { tracks: ['a', 'b'] },
+    )
+    await listen(() => pitch(strudel, 'a')).toBeCloseTo(440, 0)
+    await listen(async () => Math.abs((await pitch(strudel, 'b')) - 523.3)).toBeLessThan(1.5)
   })
 
   test('moves a chord with a knob, unless its notes would become the same', async ({ strudel }) => {
-    await strudel.evaluate(
+    await strudel.hold(
       LIVE + ".slow(16).tunetranspose(\"[0,4,7]\".add(knob('t', 0, 0, 5))).formant(knob('f', 0, -12, 12))",
     )
-    await strudel.expectAudible('a')
     const sorted = async (name: string) => (await tuners(strudel, 'a', name)).map(Math.round).sort((a, b) => a - b)
     await expect.poll(() => sorted('transpose')).toEqual([0, 4, 7])
     await strudel.mixer((m) => m.set('t', 2))
@@ -364,7 +359,7 @@ test.describe('with permission for the microphone', () => {
     expect(await micRequests()).toBe(1)
     await strudel.expectAudible('a')
     await strudel.evaluate(LIVE + '.tuneamount(1).note("c3")')
-    await expect.poll(() => pitch(strudel)).toBeCloseTo(523.3, 0)
+    await listen(() => pitch(strudel)).toBeCloseTo(523.3, 0)
   })
 })
 
@@ -387,11 +382,11 @@ test.describe('without the mixer', () => {
     await expect(strudel.overlay()).toHaveCount(0)
     await strudel.page.evaluate(() => liveInput.start())
     await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
-    await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
+    await listen(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     // the input as a control needs a new note to be heard
     await strudel.evaluate('a: s("sawtooth*8").note(inputPitch("C:minor")).gain(inputLevel()).orbit(2)')
-    await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
+    await listen(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     await strudel.page.evaluate(() => liveInput.stop())
-    await expect.poll(() => strudel.peak(2, 200)).toBeLessThan(0.0001)
+    await listen(() => strudel.peak(2, 200)).toBeLessThan(0.0001)
   })
 })

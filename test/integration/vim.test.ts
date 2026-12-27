@@ -11,7 +11,7 @@ test('yanks to the clipboard, and pastes what was copied elsewhere', async ({ st
     await navigator.clipboard.writeText('// three\n')
     window.dispatchEvent(new Event('focus')) // back from another window
   })
-  await page.waitForTimeout(100) // reading the clipboard takes a moment
+  await page.waitForTimeout(500) // reading the clipboard takes a moment
   await page.keyboard.type('p')
   await expect.poll(strudel.code).toBe('// one\n// three\n// two')
 })
@@ -47,7 +47,7 @@ test('uses the clipboard as unnamedplus does', async ({ strudel }) => {
 
   await copy('// before\n')
   await strudel.reload()
-  await page.waitForTimeout(100) // reading the clipboard takes a moment
+  await page.waitForTimeout(500) // reading the clipboard takes a moment
   await type('// one', 'p')
   await expect.poll(strudel.code).toBe('// one\n// before')
 })

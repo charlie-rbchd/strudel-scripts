@@ -9,8 +9,7 @@ const set = async (strudel: Strudel, name: string, value: number) => {
 }
 
 test('a ringing note follows its gain, along the gain curve', async ({ strudel }) => {
-  await strudel.evaluate(held(".gain(knob('a.gain', 0.4, 0, 1))"))
-  await strudel.expectAudible('a')
+  await strudel.hold(held(".gain(knob('a.gain', 0.4, 0, 1))"))
   const start = await level(strudel)
   await set(strudel, 'a.gain', 0.8)
   expect((await level(strudel)) / start).toBeCloseTo(4, 1) // the prebake squares gains
@@ -36,16 +35,14 @@ for (const [name, chain, from, to] of [
   test(`${name}: a ringing note sounds like one started with the new value`, async ({ strudel }) => {
     const code =
       name === 'a linked knob' ? "knob('k', 0, 0, 1)\n" + held(".lpf(knobLink('k', 100, 4000, 'log'))") : held(chain)
-    await strudel.evaluate(code)
-    await strudel.expectAudible('a')
+    await strudel.hold(code)
     await strudel.page.waitForTimeout(200)
     const before = await level(strudel)
     await set(strudel, 'k', to)
     const ringing = await level(strudel)
     // the same note, started with that value. On a new page, because stopping doesn't end a ringing note.
     await strudel.reload()
-    await strudel.evaluate(code.replace(`knob('k', ${from},`, `knob('k', ${to},`))
-    await strudel.expectAudible('a')
+    await strudel.hold(code.replace(`knob('k', ${from},`, `knob('k', ${to},`))
     await strudel.page.waitForTimeout(200)
     const fresh = await level(strudel)
     expect(Math.abs(ringing / before - 1)).toBeGreaterThan(0.1)
@@ -54,14 +51,13 @@ for (const [name, chain, from, to] of [
 }
 
 test('a scene changes a ringing note on the launch boundary', async ({ strudel }) => {
-  await strudel.evaluate('setcps(1)\n' + held(".gain(knob('k', 0.9, 0, 1))"))
+  await strudel.hold('setcps(1)\n' + held(".gain(knob('k', 0.9, 0, 1))"))
   await strudel.mixer((m) => {
     m.set('k', 0)
     m.storeScene(2)
     m.set('k', 0.9)
     m.setLaunchQuant(2)
   })
-  await strudel.expectAudible('a')
   await strudel.waitForCycle(0.2, 0.6, 2)
   const silent = strudel.page.evaluate(
     async (orbit) => {
@@ -70,11 +66,13 @@ test('a scene changes a ringing note on the launch boundary', async ({ strudel }
       const analyser: AnalyserNode = audioContext.createAnalyser()
       analyser.fftSize = 512
       nodes[orbit].output.connect(analyser)
-      await new Promise((resolve) => setTimeout(resolve, 100)) // until it has samples
       const samples = new Float32Array(analyser.fftSize)
+      let heard = false // it is silent until it has samples
       for (const end = performance.now() + 5000; performance.now() < end;) {
         analyser.getFloatTimeDomainData(samples)
-        if (Math.max(...samples.map(Math.abs)) < 0.005) {
+        const peak = Math.max(...samples.map(Math.abs))
+        heard ||= peak > 0.005
+        if (heard && peak < 0.005) {
           const { lastBegin, lastTick, latency, cps } = scheduler
           return lastBegin + (audioContext.currentTime - lastTick - latency) * cps
         }
@@ -91,15 +89,13 @@ test('a scene changes a ringing note on the launch boundary', async ({ strudel }
 })
 
 test('a knob in all() reaches ringing notes', async ({ strudel }) => {
-  await strudel.evaluate(held('') + "\nall((x) => x.postgain(knob('k', 1, 0, 1)))")
-  await strudel.expectAudible('a')
+  await strudel.hold(held('') + "\nall((x) => x.postgain(knob('k', 1, 0, 1)))")
   await set(strudel, 'k', 0)
   expect(await level(strudel)).toBeLessThan(0.0001)
 })
 
 test('a knob that all() overrides leaves ringing notes alone', async ({ strudel }) => {
-  await strudel.evaluate(held(".lpf(knob('k', 3000, 60, 8000, 'log'))") + '\nall((x) => x.lpf(300))')
-  await strudel.expectAudible('a')
+  await strudel.hold(held(".lpf(knob('k', 3000, 60, 8000, 'log'))") + '\nall((x) => x.lpf(300))')
   await strudel.page.waitForTimeout(200)
   const before = await level(strudel)
   await set(strudel, 'k', 100)
@@ -112,8 +108,8 @@ test('the signals of single notes go when the notes do', async ({ strudel }) => 
     `setcps(1)\na: s("sawtooth*8").lpf(knob('k', 800, 100, 5000).mul(2)).gain(knob('g', .3, 0, 1))`,
   )
   await strudel.expectAudible('a')
-  await strudel.page.waitForTimeout(2000)
-  expect(await count()).toBeLessThan(8) // 16 notes have been played
+  await strudel.page.waitForTimeout(2000) // 16 notes
+  await expect.poll(count).toBeLessThan(8)
   await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
   await expect.poll(count, { timeout: 8000 }).toBe(1) // that of the gain is shared
 })

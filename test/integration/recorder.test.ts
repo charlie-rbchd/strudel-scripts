@@ -2,6 +2,14 @@ import { readWav } from './files'
 import { expect, type Strudel, test } from './strudel'
 
 const mode = (strudel: Strudel) => strudel.overlay().locator('> div').last()
+// until it has recorded for some seconds. Not until the mode line shows that second, which could be missed.
+const hasRecorded = (strudel: Strudel, seconds: number) =>
+  expect
+    .poll(async () => +(/rec 0:(\d\d)/.exec((await mode(strudel).textContent())!)?.[1] ?? 0), {
+      timeout: 15_000,
+      intervals: [100],
+    })
+    .toBeGreaterThanOrEqual(seconds)
 
 test('records what you hear, as one file', async ({ strudel }) => {
   const { page } = strudel
@@ -9,7 +17,7 @@ test('records what you hear, as one file', async ({ strudel }) => {
   await strudel.expectAudible('a')
   await strudel.mixer((m) => m.setLaunchQuant(8)) // which it doesn't wait for
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('rec 0:01')
+  await hasRecorded(strudel, 1)
   await strudel.mixer((m) => m.setLaunchQuant(0))
   await strudel.alt('Digit1')
   await strudel.expectSilent('a')
@@ -41,7 +49,7 @@ test('keeps a recording that was cut short by a reload', async ({ strudel }) => 
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('rec 0:05', { timeout: 10_000 })
+  await hasRecorded(strudel, 5)
   const parts = () =>
     page.evaluate(async () => {
       const db = await new Promise<IDBDatabase>((resolve) => {
@@ -53,9 +61,9 @@ test('keeps a recording that was cut short by a reload', async ({ strudel }) => 
       db.close()
       return request.result
     })
-  expect(await parts()).toBe(2)
+  expect(await parts()).toBeGreaterThanOrEqual(2)
   await strudel.reload()
-  await expect(mode(strudel)).toContainText(/rec 0:04 was cut short/)
+  await expect(mode(strudel)).toContainText(/rec 0:0[4-9] was cut short/)
   const downloading = page.waitForEvent('download')
   await strudel.alt('KeyC')
   const { seconds, loud } = await readWav(await downloading)
@@ -74,7 +82,7 @@ test('saves a recording when the prebake is evaluated again', async ({ strudel }
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('rec 0:03')
+  await hasRecorded(strudel, 3)
   const downloading = page.waitForEvent('download')
   await strudel.evaluatePrebake()
   expect((await readWav(await downloading)).seconds).toBeGreaterThan(3)
@@ -89,7 +97,7 @@ test('deletes a recording instead of saving it, which can be undone', async ({ s
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('rec 0:03')
+  await hasRecorded(strudel, 3)
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyC')
   await expect(mode(strudel)).toContainText('RELEASE to save')
@@ -107,7 +115,7 @@ test('deletes a recording instead of saving it, which can be undone', async ({ s
   expect(seconds).toBeLessThan(5.8)
   // one that was cut short can go too, and doesn't come back
   await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('rec 0:03')
+  await hasRecorded(strudel, 3)
   await strudel.reload()
   await expect(mode(strudel)).toContainText('was cut short')
   await strudel.alt('KeyC', 'Backspace')

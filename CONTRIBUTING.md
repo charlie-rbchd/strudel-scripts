@@ -29,6 +29,8 @@ The first run also downloads and builds Strudel into `.strudel/`. The version is
 
 GitHub Actions runs `pnpm check` and the integration tests on every push. When an integration test fails there, the run has a `test-results` download with a trace: open it with `pnpm exec playwright show-trace <trace.zip>`.
 
+GitHub's machines are slow, so a test that depends on timing can fail there and not on yours. To find out, slow the page down and repeat the test: `SLOW=8 pnpm exec playwright test takes --repeat-each 5`. In a test, use `strudel.hold()` for notes that ring for many cycles, and `listen()` to wait for a sound.
+
 ## Adding a feature
 
 1. Write a function that sets the feature up, and give it to `installFeature(name, setup)`. Evaluating the prebake again first undoes the previous run, so the setup has to clean up after itself: see `src/feature.ts`, and `src/theme.ts` for a short example.
