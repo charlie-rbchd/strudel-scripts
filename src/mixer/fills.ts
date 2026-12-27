@@ -159,7 +159,7 @@ export function createFills({
     if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h
     return h.withValue(() => locked)
   }
-  // The count goes up when a fill ends. It is decided slot by slot, like the fills.
+  // The count goes up when a fill ends, and with each cycle of a held one. It is decided slot by slot, like the fills.
   const countIn = (begin: number, slot: number, steps: number) => {
     const now = performance.now()
     if (begin < count.at - 1) Object.assign(count, { next: 0, press: null }) // stopped: start over
@@ -168,7 +168,7 @@ export function createFills({
     const known = count.bySlot.get(slot)
     if (known !== undefined) return known
     const on = fillOn(COUNT, slot / steps, true)
-    if (on && count.press !== KS.at) count.next++ // a new fill, and not one that goes on
+    if (on && (count.press !== KS.at || slot % steps === 0)) count.next++ // not a held one within its cycle
     count.press = on ? KS.at : null
     const n = on ? count.next - 1 : count.next
     count.bySlot.set(slot, n)
@@ -234,7 +234,7 @@ export function createFills({
     pending = true // the track declares a fill, so the badge and one-shots work
     return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
   })
-  // A cycle of the pattern lasts one fill: the nth fill plays the nth cycle, in time with the bar
+  // A cycle of the pattern lasts one fill, or one cycle of a held fill: the nth plays the nth cycle, in time with the bar
   defineMethod('perFill', function () {
     count.used = true
     return new Pattern((state) =>
