@@ -7,13 +7,16 @@ declare namespace Strudel {
   // a fraction of cycles
   interface Time {
     valueOf(): number
-    add(x: number): Time
-    sub(x: Time): Time
+    add(x: Time | number): Time
+    sub(x: Time | number): Time
+    div(x: number): Time
+    sam(): Time // the start of its cycle
   }
   interface TimeSpan {
     begin: Time
     end: Time
     withTime(fn: (time: Time) => Time): TimeSpan // both ends
+    spanCycles: TimeSpan[] // the part in each cycle
   }
   // an event. `whole` is missing for continuous signals.
   interface Hap {
@@ -23,11 +26,13 @@ declare namespace Strudel {
     duration: Time // with clip applied
     context?: { processParts?: boolean } // set for outputs that play every part of a note
     withValue(fn: (value: unknown) => unknown): Hap
+    withSpan(fn: (span: TimeSpan) => TimeSpan): Hap
   }
   interface QueryState {
     span: TimeSpan
     controls?: { cyclist?: string; [name: string]: unknown }
     withSpan(fn: (span: TimeSpan) => TimeSpan): QueryState
+    setSpan(span: TimeSpan): QueryState
   }
   // what asks the pattern for events, a little ahead of time
   interface Scheduler {
@@ -96,6 +101,7 @@ declare class Pattern {
   fill(alt: unknown): Pattern // a pattern, or a function of this one
   fillAdd(extra: unknown): Pattern // the same
   fillSet(locks: unknown): Pattern
+  perFill(): Pattern
 }
 declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern
 declare function stack(...patterns: Pattern[]): Pattern
@@ -147,6 +153,7 @@ declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerState: import('./mixer/state').State
 declare var __mixerFillKeys: import('./mixer/fills').FillKeys
 declare var __mixerFillSeen: Set<string>
+declare var __mixerFillCount: import('./mixer/fills').FillCount
 declare var __mixerFillState: Map<string, import('./mixer/fills').FillSlots>
 declare var __mixerOrbitsOf: Map<string, Set<number>>
 declare var __mixerUsers: Map<number, Set<string>>

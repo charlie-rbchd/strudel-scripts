@@ -104,6 +104,102 @@ describe('fills', () => {
     expect(notes(0).sort()).toEqual(['alt', 'main', 'main', 'main'])
   })
 
+  describe('perFill', () => {
+    const { cat, s } = core as any
+    const sounds = (id: string, ...cycles: number[]) => cycles.map((c) => values(id, c).map((v) => v.s ?? v.note))
+
+    it('moves on to the next cycle of a pattern with each fill', () => {
+      evaluate(() =>
+        note('main')
+          .fill(cat(note('x'), note('y'), note('z')).perFill())
+          .p('a'),
+      )
+      expect(sounds('a', 0)).toEqual([['main']])
+      const seen = [1, 3, 5, 7].map((cycle) => {
+        tap()
+        return sounds('a', cycle, cycle + 1).flat()
+      })
+      expect(seen).toEqual([
+        ['x', 'main'],
+        ['y', 'main'],
+        ['z', 'main'],
+        ['x', 'main'],
+      ])
+    })
+
+    it('counts a held fill once, and two taps in a row as two', () => {
+      evaluate(() =>
+        note('main')
+          .fill(cat(note('x'), note('y'), note('z')).perFill())
+          .p('a'),
+      )
+      key('keydown', 'KeyF')
+      wait(250)
+      expect(sounds('a', 0, 1, 2).flat()).toEqual(['x', 'x', 'x'])
+      key('keyup', 'KeyF')
+      tap()
+      expect(sounds('a', 3).flat()).toEqual(['y'])
+      tap()
+      expect(sounds('a', 4, 5).flat()).toEqual(['z', 'main'])
+    })
+
+    it('changes a track without fills after each one, and all tracks alike', () => {
+      evaluate(() => {
+        cat(s('x'), s('y')).perFill().p('a')
+        cat(s('x'), s('y')).perFill().p('b')
+        note('main').p('c')
+      })
+      expect([sounds('a', 0), sounds('b', 0)].flat(2)).toEqual(['x', 'x'])
+      tap()
+      expect([sounds('a', 1), sounds('b', 1)].flat(2)).toEqual(['x', 'x'])
+      expect([sounds('a', 2, 3), sounds('b', 2, 3)].flat(2)).toEqual(['y', 'y', 'y', 'y'])
+    })
+
+    it('works on a part of a fill, whatever its speed, and on a finer grid', () => {
+      mixer.setFillQuant('step', 4)
+      evaluate(() =>
+        (note('main') as any)
+          .fast(4)
+          .fill((x: any) => x.gain(cat(1, 2).perFill()).fast(2))
+          .p('a'),
+      )
+      const gains = (cycle: number) => values('a', cycle).map((v) => v.gain)
+      expect(gains(0)).toEqual(Array(4).fill(undefined))
+      tap()
+      expect(gains(1).filter(Boolean)).toEqual([1, 1]) // twice as fast, for a quarter
+      tap()
+      expect(gains(2).filter(Boolean)).toEqual([2, 2])
+    })
+
+    it('goes on after an evaluation, and starts over when playback does', () => {
+      const code = () =>
+        note('main')
+          .fill(cat(note('x'), note('y')).perFill())
+          .p('a')
+      evaluate(code)
+      notes(0)
+      tap()
+      expect(sounds('a', 1, 2).flat()).toEqual(['x', 'main'])
+      evaluate(code)
+      tap()
+      expect(sounds('a', 3, 4).flat()).toEqual(['y', 'main'])
+      wait(2000)
+      tap()
+      expect(sounds('a', 0, 1).flat()).toEqual(['x', 'main'])
+    })
+
+    it('draws what was played', () => {
+      evaluate(() =>
+        note('main')
+          .fill(cat(note('x'), note('y')).perFill())
+          .p('a'),
+      )
+      tap()
+      expect(sounds('a', 0, 1).flat()).toEqual(['x', 'main'])
+      expect(drawnValues('a', 0)[0].note).toBe('x')
+    })
+  })
+
   it('go on when the grid changes while it plays', () => {
     withFill()
     mixer.setFillQuant('step', 16)

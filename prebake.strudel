@@ -3488,11 +3488,23 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const FILL_HISTORY = 64;
     const fillSeen = globalThis.__mixerFillSeen ??= /* @__PURE__ */ new Set();
     const fillState = globalThis.__mixerFillState ??= /* @__PURE__ */ new Map();
+    const count = globalThis.__mixerFillCount ??= {
+      used: false,
+      steps: 1,
+      bySlot: /* @__PURE__ */ new Map(),
+      next: 0,
+      press: null,
+      at: 0,
+      t: 0
+    };
+    const COUNT = "";
+    let counted = null;
     let pending = false;
     const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS;
     const fireShot = () => {
       const t = performance.now();
       M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t));
+      KS.shots.set(COUNT, t);
     };
     const press = () => {
       KS.held = true;
@@ -3505,9 +3517,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const cancel = () => {
       KS.held = false;
     };
+    const stepsNow = () => M.fillQuant === "step" ? M.fillSteps : 1;
+    const slotAt = (cycle, steps) => Math.floor(cycle * steps + 1e-9);
     const fillOn = (key, time, scheduling) => {
-      const steps = M.fillQuant === "step" ? M.fillSteps : 1;
-      const slot = Math.floor(time.valueOf() * steps + 1e-9);
+      const steps = stepsNow();
+      const slot = slotAt(time, steps);
       if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill();
       const now = performance.now();
       let st = fillState.get(key);
@@ -3515,7 +3529,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (st.steps !== steps) {
         if (st.last !== null) {
           const on = st.hist.get(st.last);
-          st.last = Math.floor(st.last / st.steps * steps + 1e-9);
+          st.last = slotAt(st.last / st.steps, steps);
           st.hist = /* @__PURE__ */ new Map([[st.last, on]]);
         }
         st.steps = steps;
@@ -3556,17 +3570,55 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const m = isControls(h.value) ? h.value._fill : void 0;
       if (!m) return true;
       fillSeen.add(key);
-      const on = fillOn(key, h.whole?.begin ?? h.part.begin, scheduling);
+      const on = fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling);
       return m === "alt" ? on : !on;
     };
     const locks = (key, h, scheduling) => {
       const event = h.value;
       if (!isControls(event) || !isControls(event._fillSet)) return h;
       const locked = { ...event, ...event._fillSet };
-      if (!fillOn(key, h.whole?.begin ?? h.part.begin, scheduling)) return h;
+      if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h;
       return h.withValue(() => locked);
     };
-    const apply = (pat, key) => pat.withHaps((haps, state) => {
+    const countIn = (begin, slot, steps) => {
+      const now = performance.now();
+      if (begin < count.at - 1) Object.assign(count, { next: 0, press: null });
+      if (begin < count.at - 1 || now - count.t > 1e3 || count.steps !== steps) count.bySlot.clear();
+      Object.assign(count, { steps, at: begin, t: now });
+      const known = count.bySlot.get(slot);
+      if (known !== void 0) return known;
+      const on = fillOn(COUNT, slot / steps, true);
+      if (on && count.press !== KS.at) count.next++;
+      count.press = on ? KS.at : null;
+      const n = on ? count.next - 1 : count.next;
+      count.bySlot.set(slot, n);
+      count.bySlot.delete(slot - FILL_HISTORY);
+      return n;
+    };
+    const withCount = (pat) => new Pattern((state) => {
+      if (!count.used || !state.controls?.cyclist) return pat.query(state);
+      const { begin, end } = state.span;
+      const steps = stepsNow();
+      const parts = [];
+      const first2 = slotAt(begin.valueOf(), steps);
+      for (let slot = first2; slot === first2 || slot < end.valueOf() * steps - 1e-9; slot++) {
+        const n = countIn(begin.valueOf(), slot, steps);
+        if (parts.at(-1)?.n === n) continue;
+        parts.push({ n, from: slot === first2 ? begin : begin.sub(begin).add(slot).div(steps) });
+      }
+      return parts.flatMap(({ from: from2, n }, i) => {
+        const to = parts[i + 1]?.from ?? end;
+        counted = n;
+        try {
+          return pat.query(state.withSpan((span) => span.withTime((t) => t === begin ? from2 : to)));
+        } finally {
+          counted = null;
+        }
+      });
+    });
+    const countAt = (cycle) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next;
+    const apply = (pat, key) => withCount(applyFills(pat, key));
+    const applyFills = (pat, key) => pat.withHaps((haps, state) => {
       const scheduling = !!state.controls?.cyclist;
       return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
     }).withValue(strip);
@@ -3588,6 +3640,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     defineMethod("fillSet", function(locks2) {
       pending = true;
       return this.set(asPattern(locks2).withValue((v) => ({ _fillSet: v })));
+    });
+    defineMethod("perFill", function() {
+      count.used = true;
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const cycle = span.begin.sam();
+          const by = cycle.sub(countAt(span.begin.valueOf()));
+          const there = span.withTime((t) => t.sub(by));
+          return this.query(state.setSpan(there)).map((h) => h.withSpan((s) => s.withTime((t) => t.add(by))));
+        })
+      );
     });
     const label = (k) => {
       if (!fillSeen.has(k)) return "&nbsp;";
@@ -5078,6 +5141,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         "__mixerGates",
         "__mixerFillSeen",
         "__mixerFillState",
+        "__mixerFillCount",
         "__mixerFillKeys",
         "__mixerKnobSources"
       ];

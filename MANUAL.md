@@ -67,6 +67,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 | `.fill(alt)` | While a fill is on, replaces the main events with `alt`. `alt` is a control pattern such as `note(...)` or `s(...)`, or a function that makes one from the track, as in Strudel's `every`: `.fill(x => x.ply(2))`. |
 | `.fillAdd(extra)` | While a fill is on, plays `extra` on top of the main events. It can be a function too: `.fillAdd(x => x.add(note(12)))` adds an octave above. |
 | `.fillSet(locks)` | While a fill is on, the control values in `locks` replace the event’s own (parameter locks). |
+| `.perFill()` | Makes a cycle of this pattern last one [fill](#fills-that-take-turns): `.fill(x => x.ply("<2 4>".perFill()))`. |
 
 Put `.fill(...)` before any chain that should apply to both versions. A function gets what comes before it. Do not set the same parameter inside `alt` and in a shared chain after it.
 
@@ -165,6 +166,24 @@ Fills are decided per grid slot, so they start and end on the grid.
 - **Sustained notes** that started before a fill keep ringing. A fill only replaces events that start inside it.
 
 Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`.
+
+#### Fills that take turns
+
+Strudel's `<a b>` and `cat(a, b)` move on with each cycle, so in a fill, what you get depends on when you tap. With `.perFill()`, they move on with each fill instead:
+
+```js
+// a roll of 2, then one of 4
+hats: s("hh*8").fill(x => x.ply("<2 4>".perFill()))
+// two fills in turn
+bass: note("c2*4").s("sawtooth").fill(cat(note("c2*8"), note("c3 g2")).s("sawtooth").perFill())
+// no fill of its own: another groove after each one
+drums: s("<bd*4 [bd*3 sd]>".perFill())
+```
+
+- **What it covers.** Only the pattern that it is called on. In the first line, the notes of the track go on as usual, and only the roll takes turns.
+- **When it moves on.** At the end of a fill, so a fill leads into what comes next. A held fill counts as one, however long it lasts.
+- **For all tracks.** Every tap or hold of Alt+F counts, also for tracks without a fill.
+- **Starting over.** When playback stops. Evaluating code keeps the count.
 
 ### 7. Knobs
 
@@ -285,7 +304,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Where | What |
 | --- | --- |
 | `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
-| `Pattern.prototype.fill`, `fillAdd`, `fillSet` | Added, and removed on teardown |
+| `Pattern.prototype.fill`, `fillAdd`, `fillSet`, `perFill` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
 | `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
@@ -345,7 +364,7 @@ Other features can add six things to the mixer, by giving them to `extend()` of 
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
-Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
+Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillCount`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
 ### 13. Limits and troubleshooting
 

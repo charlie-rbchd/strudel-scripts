@@ -10,24 +10,11 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 
 | #   | Feature                                                           | For   | Size   | Builds on           |
 | --- | ----------------------------------------------------------------- | ----- | ------ | ------------------- |
-| 1   | [Fills that alternate](#1-fills-that-alternate)                   | Fills | Small  |                     |
-| 2   | [Fills that lead into a launch](#2-fills-that-lead-into-a-launch) | Fills | Medium | Launch quantization |
-| 3   | [Master effects](#3-master-effects)                               | Sound | Medium | Live knobs          |
-| 4   | [MIDI controllers](#4-midi-controllers)                           | Mixer | Large  |                     |
+| 1   | [Fills that lead into a launch](#1-fills-that-lead-into-a-launch) | Fills | Medium | Launch quantization |
+| 2   | [Master effects](#2-master-effects)                               | Sound | Medium | Live knobs          |
+| 3   | [MIDI controllers](#3-midi-controllers)                           | Mixer | Large  |                     |
 
-## 1. Fills that alternate
-
-`.fill(a, b)` plays `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`.
-
-- It takes any number of versions, patterns or functions, and starts over after the last.
-- A held fill counts as one, however long it lasts.
-- With one version, everything stays as it is.
-
-**Today:** `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
-
-**To decide:** whether evaluating the code again starts over at `a`.
-
-## 2. Fills that lead into a launch
+## 1. Fills that lead into a launch
 
 While a change waits for its [launch boundary](MANUAL.md#launch-quantization), tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
 
@@ -39,7 +26,7 @@ While a change waits for its [launch boundary](MANUAL.md#launch-quantization), t
 
 **To decide:** what a tap does when it is too late for the last slot before the boundary.
 
-## 3. Master effects
+## 2. Master effects
 
 Effects on the whole mix, such as a compressor that glues the tracks together, or a filter over everything. For example `master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))`.
 
@@ -54,7 +41,7 @@ Effects on the whole mix, such as a compressor that glues the tracks together, o
 
 **To decide:** which effects, whether it is part of the mixer or a feature of its own, and whether patterns can change its values over time or only knobs.
 
-## 4. MIDI controllers
+## 3. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 

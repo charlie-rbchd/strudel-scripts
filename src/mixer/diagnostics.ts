@@ -54,6 +54,7 @@ export function createDiagnostics({
       '__mixerGates',
       '__mixerFillSeen',
       '__mixerFillState',
+      '__mixerFillCount',
       '__mixerFillKeys',
       '__mixerKnobSources',
     ]
