@@ -1,7 +1,9 @@
+import { defineWorklet } from '../shared/worklet'
+
 // Keeps the mix below a level. The browser's compressor reacts to a peak, so the start of it gets through. This one
 // delays the sound a little, and turns it down before the peak is there.
 //
-// It runs in an audio worklet, which gets it as text. So this can't use anything from outside the function.
+// It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 export function createLimiter(rate: number) {
   const SIZE = Math.round(0.002 * rate) // samples it looks ahead
   const rising = 1 - Math.exp(-1 / rate / 0.1)
@@ -41,41 +43,9 @@ export function createLimiter(rate: number) {
   }
 }
 
-const CODE = `
-const createLimiter = ${createLimiter.toString()}
-registerProcessor(NAME, class extends AudioWorkletProcessor {
-  static parameterDescriptors = [
-    { name: 'ceiling', defaultValue: 0, minValue: -40, maxValue: 0, automationRate: 'k-rate' },
-  ]
-  constructor() {
-    super()
-    this.limit = createLimiter(sampleRate)
-    this.waiting = true // until it is connected, which may be a moment after it was made
-    this.port.onmessage = () => (this.waiting = false)
-  }
-  process([input], [output], { ceiling }) {
-    this.limit(input, output, ceiling[0])
-    if (input.length) this.waiting = false
-    return this.waiting || input.length > 0 // false ends it for good
-  }
-})`
-const NAME = 'limiter-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
-
-export const createLimiterNode = (context: BaseAudioContext) =>
-  new AudioWorkletNode(context, NAME, { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] })
-
-// Has to be done once for an audio context, before the first node
-const ready = new WeakMap<BaseAudioContext, Promise<void>>()
-export function prepareLimiter(context: BaseAudioContext) {
-  const add = async () => {
-    try {
-      // an earlier run of the prebake may have added it already. The message ends this one.
-      createLimiterNode(context).port.postMessage(0)
-    } catch (_) {
-      const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: 'text/javascript' }))
-      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
-    }
-  }
-  if (!ready.has(context)) ready.set(context, add())
-  return ready.get(context)!
-}
+export const limiter = defineWorklet(
+  'limiter',
+  [{ name: 'ceiling', defaultValue: 0, minValue: -40, maxValue: 0 }],
+  [createLimiter],
+  `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`,
+)

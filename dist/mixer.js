@@ -2056,6 +2056,16 @@
       }
       return pat.query(state);
     });
+    const bySlot = (pat) => new Pattern((state) => {
+      const { begin, end } = state.span;
+      const steps = stepsNow();
+      const cuts = [begin];
+      for (let slot = slotAt(begin.valueOf(), steps) + 1; slot < end.valueOf() * steps - 1e-9; slot++)
+        cuts.push(begin.sub(begin).add(slot).div(steps));
+      return cuts.flatMap(
+        (from2, i) => pat.query(state.withSpan((span) => span.withTime((t) => t === begin ? from2 : cuts[i + 1] ?? end)))
+      );
+    });
     const countAt = (cycle) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next;
     const apply = (pat, key) => withCount(applyFills(pat, key));
     const applyFills = (pat, key) => pat.withHaps((haps, state) => {
@@ -2101,7 +2111,7 @@
           hasOther = true;
           fillSeen.add(ALL);
         }
-        return applyFills(pat, ALL);
+        return applyFills(bySlot(pat), ALL);
       } finally {
         pending = before;
       }

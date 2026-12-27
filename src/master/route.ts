@@ -62,11 +62,11 @@ export function createRoute(mix: AudioNode, output: AudioNode, channels: number)
     mix,
     set(v, at) {
       if (chain.kind !== kindOf(v)) {
-        const next = createChain(context, v)
+        const soon = () => Math.max(at, context.currentTime + 0.01)
+        const next = createChain(context, v, soon())
         const old = chain
         add(next)
-        // from when both are there, so that neither fades by itself
-        const start = Math.max(at, context.currentTime + 0.01)
+        const start = soon() // from when both are there, so that neither fades by itself
         fade(next, 1, start)
         fade(old, 0, start)
         const seconds = start + FADE - context.currentTime + 0.1

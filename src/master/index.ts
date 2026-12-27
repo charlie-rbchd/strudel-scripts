@@ -2,8 +2,7 @@ import type { FeatureContext } from '../feature'
 import { isControls, type Controls } from '../shared/controls'
 import { extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
-import { unknownIn } from './effects'
-import { prepareLimiter } from './limiter'
+import { OWN_CONTROLS, prepareOwn, unknownIn } from './effects'
 import { createRoute, type Route } from './route'
 
 // Master: effects on the whole mix, as master(x => x.compressor("-20:4"))
@@ -34,7 +33,7 @@ const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
 }
 
 export function installMaster(rt: FeatureContext) {
-  globalThis.registerControl?.('limit') // Strudel has the others
+  OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name)) // Strudel has the others
   // survives evaluating the prebake again, so that the effects stay
   const M = (globalThis.__master ??= { effects: null, declared: null })
 
@@ -77,30 +76,33 @@ export function installMaster(rt: FeatureContext) {
     }
     // Strudel's export to a file renders faster than it plays, so these can't follow it
     if (!ctrl || !mix || !output || ctrl.audioContext instanceof OfflineAudioContext) return
-    if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount)
+    if (!M.route && M.effects) {
+      M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount)
+      ownOf(M.route) // now, since a fill has to start on the beat
+    }
     return M.route
   }
-  const limiters = new WeakMap<BaseAudioContext, 'loading' | 'ready' | 'missing'>()
-  const limiterOf = ({ mix: { context } }: Route) => {
-    if (!limiters.has(context)) {
-      limiters.set(context, 'loading')
-      prepareLimiter(context).then(
-        () => limiters.set(context, 'ready'),
+  const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready' | 'missing'>()
+  const ownOf = ({ mix: { context } }: Route) => {
+    if (!loaded.has(context)) {
+      loaded.set(context, 'loading')
+      prepareOwn(context).then(
+        () => loaded.set(context, 'ready'),
         (err) => {
-          limiters.set(context, 'missing')
-          warn(`limit can't be used: ${err}`)
+          loaded.set(context, 'missing')
+          warn(`${OWN_CONTROLS.join(', ')} can't be used: ${err}`)
         },
       )
     }
-    return limiters.get(context)
+    return loaded.get(context)
   }
   const set = (route: Route, v: Controls, at: number) => {
     const unknown = unknownIn(v)
     if (unknown.length) warn(`${unknown.join(', ')} can't be used on the whole mix`)
-    if (v.limit !== undefined) {
-      const limiter = limiterOf(route)
-      if (limiter === 'loading') return // for a moment, or the others would be too loud without it
-      if (limiter === 'missing') v = { ...v, limit: undefined }
+    if (OWN_CONTROLS.some((name) => v[name] !== undefined)) {
+      const own = ownOf(route)
+      if (own === 'loading') return // for a moment, or the others would be too loud without the limiter
+      if (own === 'missing') v = { ...v, ...Object.fromEntries(OWN_CONTROLS.map((name) => [name, undefined])) }
     }
     try {
       route.set(v, at)
@@ -146,7 +148,7 @@ export function installMaster(rt: FeatureContext) {
     clearInterval(timer)
     if (rt.reinstalling) return
     M.route?.remove()
-    Reflect.deleteProperty(Pattern.prototype, 'limit')
+    OWN_CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name))
     Reflect.deleteProperty(globalThis, '__master')
   })
 }

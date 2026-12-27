@@ -222,6 +222,18 @@ export function createFills({
       }
       return pat.query(state)
     })
+  // asks for each slot by itself, for a pattern without events that start on their own
+  const bySlot = (pat: Pattern): Pattern =>
+    new Pattern((state) => {
+      const { begin, end } = state.span
+      const steps = stepsNow()
+      const cuts = [begin]
+      for (let slot = slotAt(begin.valueOf(), steps) + 1; slot < end.valueOf() * steps - 1e-9; slot++)
+        cuts.push(begin.sub(begin).add(slot).div(steps)) // as an exact fraction
+      return cuts.flatMap((from, i) =>
+        pat.query(state.withSpan((span) => span.withTime((t) => (t === begin ? from : (cuts[i + 1] ?? end))))),
+      )
+    })
   // outside of a track, such as in all() or while drawing, only its own time can tell
   const countAt = (cycle: number) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next
 
@@ -280,7 +292,7 @@ export function createFills({
         hasOther = true
         fillSeen.add(ALL)
       }
-      return applyFills(pat, ALL)
+      return applyFills(bySlot(pat), ALL)
     } finally {
       pending = before
     }

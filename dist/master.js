@@ -55,6 +55,55 @@
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
+  // src/shared/worklet.ts
+  var TAIL = 0.03;
+  function defineWorklet(title, params, functions, make) {
+    const code = `
+const [${functions.map((fn) => fn.name).join()}] = [${functions.map(String).join()}]
+class Effect extends AudioWorkletProcessor {
+  static parameterDescriptors = ${JSON.stringify(params.map((param) => ({ ...param, automationRate: "k-rate" })))}
+  constructor({ processorOptions: options }) {
+    super()
+    this.run = ${make}
+    this.values = {}
+    this.waiting = true // until it is connected, which may be a moment after it was made
+    this.left = 0
+    this.port.onmessage = () => (this.waiting = false)
+  }
+  process([input], [output], parameters) {
+    if (input.length) {
+      this.waiting = false
+      this.left = ${TAIL} * sampleRate
+    } else this.left -= output[0].length
+    for (const name in parameters) this.values[name] = parameters[name][0]
+    this.run(input, output, this.values, currentFrame)
+    return this.waiting || this.left > 0 // false ends it for good
+  }
+}
+try {
+  registerProcessor(NAME, Effect)
+} catch (_) {
+  // another feature was adding it at the same time
+}`;
+    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+    const create = (context, options = {}) => new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} });
+    const add = async (context) => {
+      try {
+        create(context).port.postMessage(0);
+      } catch (_) {
+        const text = `const NAME = '${name}'` + code;
+        const url = URL.createObjectURL(new Blob([`{${text}}`], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    const ready = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (!ready.has(context)) ready.set(context, add(context));
+      return ready.get(context);
+    };
+    return { create, prepare };
+  }
+
   // src/master/limiter.ts
   function createLimiter(rate) {
     const SIZE = Math.round(2e-3 * rate);
@@ -90,39 +139,103 @@
       }
     };
   }
-  var CODE = `
-const createLimiter = ${createLimiter.toString()}
-registerProcessor(NAME, class extends AudioWorkletProcessor {
-  static parameterDescriptors = [
-    { name: 'ceiling', defaultValue: 0, minValue: -40, maxValue: 0, automationRate: 'k-rate' },
-  ]
-  constructor() {
-    super()
-    this.limit = createLimiter(sampleRate)
-    this.waiting = true // until it is connected, which may be a moment after it was made
-    this.port.onmessage = () => (this.waiting = false)
-  }
-  process([input], [output], { ceiling }) {
-    this.limit(input, output, ceiling[0])
-    if (input.length) this.waiting = false
-    return this.waiting || input.length > 0 // false ends it for good
-  }
-})`;
-  var NAME = "limiter-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
-  var createLimiterNode = (context) => new AudioWorkletNode(context, NAME, { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] });
-  var ready = /* @__PURE__ */ new WeakMap();
-  function prepareLimiter(context) {
-    const add = async () => {
-      try {
-        createLimiterNode(context).port.postMessage(0);
-      } catch (_) {
-        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+  var limiter = defineWorklet(
+    "limiter",
+    [{ name: "ceiling", defaultValue: 0, minValue: -40, maxValue: 0 }],
+    [createLimiter],
+    `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`
+  );
+
+  // src/master/stutter.ts
+  function createStutter(rate, start) {
+    const LONGEST = Math.ceil(4 * rate);
+    const EARLY = Math.round(5e-3 * rate);
+    const FADE2 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE2);
+    const tape = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let now = 0;
+    let begin = -1;
+    let at = -1;
+    let before = 0;
+    let fading = 0;
+    return function play(input, output, seconds, frame) {
+      const length = Math.min(LONGEST, Math.max(FADE2, seconds * rate));
+      for (let i = 0; i < output[0].length; i++, now++) {
+        const on = seconds > 0 && frame + i >= start;
+        if (!on) begin = -1;
+        else if (begin < 0) begin = Math.max(0, now - EARLY);
+        const since = now - begin;
+        const isWriting = !on || since < SIZE;
+        const to = on && since >= length ? begin + Math.floor(since % length) : now;
+        if (to !== at + 1) {
+          before = at + 1;
+          fading = at < 0 ? 0 : FADE2;
+        }
+        at = to;
+        for (let c = 0; c < output.length; c++) {
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          if (isWriting) tape[c][now % SIZE] = x;
+          const y = at === now ? x : tape[c][at % SIZE];
+          const old = before === now ? x : tape[c][before % SIZE];
+          output[c][i] = y + (old - y) * fading / FADE2;
+        }
+        if (fading > 0) {
+          fading--;
+          before++;
+        }
       }
     };
-    if (!ready.has(context)) ready.set(context, add());
-    return ready.get(context);
   }
+  var stutter = defineWorklet(
+    "stutter",
+    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
+    [createStutter],
+    `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
+    createStutter(sampleRate, (options.start || 0) * sampleRate))`
+  );
+
+  // src/master/tape-stop.ts
+  function createTapeStop(rate, start) {
+    const LONGEST = Math.ceil(16 * rate);
+    const SIZE = LONGEST / 2 + 4;
+    const FADE2 = Math.round(5e-3 * rate);
+    const tape = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let since = -1;
+    let at = 0;
+    let mix = 0;
+    return function play(input, output, seconds, frame) {
+      const length = Math.min(LONGEST, seconds * rate);
+      for (let i = 0; i < output[0].length; i++) {
+        const on = seconds > 0 && frame + i >= start;
+        if (on && since < 0) {
+          since = at = 0;
+          mix = 1;
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE2));
+        if (mix === 0) since = -1;
+        const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
+        const level = Math.min(1, speed * 4) * mix;
+        const from = Math.floor(at);
+        const part = at - from;
+        for (let c = 0; c < output.length; c++) {
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          if (since >= 0 && since < SIZE) tape[c][since] = x;
+          const y = tape[c][from] + (part ? (tape[c][from + 1] - tape[c][from]) * part : 0);
+          output[c][i] = y * level + x * (1 - mix);
+        }
+        if (since >= 0) {
+          at = Math.min(SIZE - 2, at + speed);
+          since++;
+        }
+      }
+    };
+  }
+  var tapeStop = defineWorklet(
+    "tape-stop",
+    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
+    [createTapeStop],
+    `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
+    createTapeStop(sampleRate, (options.start || 0) * sampleRate))`
+  );
 
   // src/master/effects.ts
   var filter = (type, on, q) => ({
@@ -135,11 +248,18 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     controls: { [on]: { param: "gain", def: 1, curved: true } },
     make: (context) => new GainNode(context)
   });
+  var worklet = (on, name, param, def) => ({
+    on,
+    controls: { [on]: { param, def } },
+    make: (context) => new AudioWorkletNode(context, name)
+  });
   var EFFECTS = [
     gain("gain"),
     filter("lowpass", "cutoff", "resonance"),
     filter("highpass", "hcutoff", "hresonance"),
     filter("bandpass", "bandf", "bandq"),
+    worklet("coarse", "coarse-processor", "coarse", 1),
+    worklet("crush", "crush-processor", "crush", 16),
     {
       on: "distort",
       is: "distorttype",
@@ -158,25 +278,42 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       make: (context) => new DynamicsCompressorNode(context)
     },
     gain("postgain"),
+    worklet("djf", "djf-processor", "value", 0.5)
+  ];
+  var STEREO = { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] };
+  var OWN = [
     {
-      on: "djf",
-      controls: { djf: { param: "value", def: 0.5 } },
-      make: (context) => new AudioWorkletNode(context, "djf-processor")
+      on: "stutter",
+      // repeats a cycle
+      controls: { stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true } },
+      make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
+      prepare: stutter.prepare
+    },
+    {
+      on: "tapestop",
+      // cycles
+      controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true } },
+      make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
+      prepare: tapeStop.prepare
     },
     {
       on: "limit",
       controls: { limit: { param: "ceiling", def: 0 } },
-      make: createLimiterNode
+      make: (context) => limiter.create(context, STEREO),
+      prepare: limiter.prepare
     }
   ];
+  EFFECTS.push(...OWN);
+  var OWN_CONTROLS = OWN.map(({ on }) => on);
+  var prepareOwn = (context) => Promise.all(OWN.map(({ prepare }) => prepare(context)));
   var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
   var isOn = (v) => (effect) => v[effect.on] !== void 0;
   var kindOf = (v) => EFFECTS.filter(isOn(v)).map(({ on, is }) => on + (is ? ":" + (v[is] ?? "") : "")).join();
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;
-  function createChain(context, v) {
+  function createChain(context, v, start = 0) {
     const stereo = { channelCount: 2, channelCountMode: "explicit" };
-    const effects = EFFECTS.filter(isOn(v)).map((effect) => ({ ...effect, node: effect.make(context, v) }));
+    const effects = EFFECTS.filter(isOn(v)).map((effect) => ({ ...effect, node: effect.make(context, v, start) }));
     const input = new GainNode(context, stereo);
     const output = new GainNode(context, { ...stereo, gain: 0 });
     const awake = new ConstantSourceNode(context, { offset: 0 });
@@ -188,14 +325,15 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const set = (v2, at) => {
       for (const { controls, node } of effects) {
         const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
-        for (const [control, { param: name, def, curved }] of Object.entries(controls)) {
+        for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
           const param = params[name];
           const given = Number(v2[control] ?? def);
           if (!param || !Number.isFinite(given)) continue;
           const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-          const value = Math.min(param.maxValue, Math.max(param.minValue, curve(given)));
+          const value = Math.min(param.maxValue, Math.max(param.minValue, curve(to(given))));
           if (value === last.get(param)) continue;
-          if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH);
+          if (last.has(param) && jumps) param.setValueAtTime(value, at);
+          else if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH);
           else param.value = value;
           last.set(param, value);
         }
@@ -258,10 +396,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       mix,
       set(v, at) {
         if (chain.kind !== kindOf(v)) {
-          const next = createChain(context, v);
+          const soon = () => Math.max(at, context.currentTime + 0.01);
+          const next = createChain(context, v, soon());
           const old = chain;
           add(next);
-          const start = Math.max(at, context.currentTime + 0.01);
+          const start = soon();
           fade(next, 1, start);
           fade(old, 0, start);
           const seconds = start + FADE - context.currentTime + 0.1;
@@ -295,7 +434,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     ]);
   };
   function installMaster(rt) {
-    globalThis.registerControl?.("limit");
+    OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name));
     const M = globalThis.__master ??= { effects: null, declared: null };
     const settle = () => {
       const playing2 = playing();
@@ -330,30 +469,33 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         M.route = void 0;
       }
       if (!ctrl || !mix || !output || ctrl.audioContext instanceof OfflineAudioContext) return;
-      if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount);
+      if (!M.route && M.effects) {
+        M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount);
+        ownOf(M.route);
+      }
       return M.route;
     };
-    const limiters = /* @__PURE__ */ new WeakMap();
-    const limiterOf = ({ mix: { context } }) => {
-      if (!limiters.has(context)) {
-        limiters.set(context, "loading");
-        prepareLimiter(context).then(
-          () => limiters.set(context, "ready"),
+    const loaded = /* @__PURE__ */ new WeakMap();
+    const ownOf = ({ mix: { context } }) => {
+      if (!loaded.has(context)) {
+        loaded.set(context, "loading");
+        prepareOwn(context).then(
+          () => loaded.set(context, "ready"),
           (err) => {
-            limiters.set(context, "missing");
-            warn(`limit can't be used: ${err}`);
+            loaded.set(context, "missing");
+            warn(`${OWN_CONTROLS.join(", ")} can't be used: ${err}`);
           }
         );
       }
-      return limiters.get(context);
+      return loaded.get(context);
     };
     const set = (route, v, at) => {
       const unknown = unknownIn(v);
       if (unknown.length) warn(`${unknown.join(", ")} can't be used on the whole mix`);
-      if (v.limit !== void 0) {
-        const limiter = limiterOf(route);
-        if (limiter === "loading") return;
-        if (limiter === "missing") v = { ...v, limit: void 0 };
+      if (OWN_CONTROLS.some((name) => v[name] !== void 0)) {
+        const own = ownOf(route);
+        if (own === "loading") return;
+        if (own === "missing") v = { ...v, ...Object.fromEntries(OWN_CONTROLS.map((name) => [name, void 0])) };
       }
       try {
         route.set(v, at);
@@ -395,7 +537,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
-      Reflect.deleteProperty(Pattern.prototype, "limit");
+      OWN_CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
       Reflect.deleteProperty(globalThis, "__master");
     });
   }
