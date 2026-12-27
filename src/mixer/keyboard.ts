@@ -313,8 +313,7 @@ export function createKeyboard({
     const left = morph.remaining()
     const waiting = [
       ...(wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued]),
-      left !== null &&
-        `<b>${left.scene === null ? 'RESTORED' : 'SCENE ' + left.scene} in ${left.cycles.toFixed(1)}</b>`,
+      left !== null && `<b>${left.restore ? 'RESTORED' : 'SCENE ' + left.scene} in ${left.cycles.toFixed(1)}</b>`,
     ].filter(Boolean)
     // these can take a while, so an armed key keeps its hint
     if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')

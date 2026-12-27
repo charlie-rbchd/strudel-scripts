@@ -204,11 +204,11 @@ describe('a morph', () => {
     expect(overlay().mode.textContent).toContain('RESTORED in')
     expect(lpf(4, 4.25)).toEqual([400])
     reach(7)
-    expect([x(), muted(), state().scene]).toEqual([300, ['a'], 2])
-    expect([...state().saved.muted]).toEqual(['b']) // that of the scene
+    expect([x(), muted(), state().scene]).toEqual([300, ['a'], 1])
+    expect([...state().saved.muted]).toEqual([]) // that of the scene
     restore()
     reach(12)
-    expect([x(), muted()]).toEqual([500, ['b']])
+    expect([x(), muted(), state().scene]).toEqual([500, ['b'], 2])
   })
 
   it('has nothing to restore at first', () => {

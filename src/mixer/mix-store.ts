@@ -1,4 +1,4 @@
-import type { Morph, Staged, State } from './state'
+import type { Active, Morph, Staged, State } from './state'
 import type { Mix } from './types'
 import type { Mixes } from './mixes'
 import { glideAt, morphOf } from './morph'
@@ -43,7 +43,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const to = fromSnap(M.scenes[n])
     const base = lasting()
     M.live = span ? clone(M.live) : to
-    M.held = { scene: n, base, morph: span ? glideFrom(M.live, { scene: n, to, ...span }) : null }
+    M.held = { scene: n, base, morph: span ? glideFrom(M.live, { scene: n, restore: null, to, ...span }) : null }
   }
   const leave = () => {
     M.live = lasting()
@@ -53,16 +53,16 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   // --- the queue
 
   const queue = (change: (s: Staged) => void) => {
-    M.staged ??= { ...clone(M.live), params: null, restore: false, scene: null, over: null, at: null }
+    M.staged ??= { ...clone(M.live), params: null, restore: null, scene: null, over: null, at: null }
     if (M.mode === 'prepared') M.staged.at = null // more changes: they all wait for alt again
     change(M.staged)
   }
   const queueMix = (mix: Mix, from: Partial<Pick<Staged, 'scene' | 'restore' | 'over'>> = {}) =>
-    queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from))
+    queue((s) => Object.assign(s, clone(mix), { scene: null, restore: null, over: null }, from))
   // these do nothing when there is nothing to go to
   const queueRevert = (over: number | null = null) => queueMix(M.saved, { over })
   const queueRestore = (over: number | null = null) => {
-    if (M.prev) queueMix(M.prev, { restore: true, over })
+    if (M.prev) queueMix(M.prev, { restore: M.prev.active, over })
   }
   const queueScene = (n: number, over: number | null = null) => {
     if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n, over })
@@ -88,10 +88,14 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     }
   }
   // the scene itself is the baseline, not the live state with extra toggles on top
-  const settle = (scene: number) => {
+  const settle = (scene: number, before?: Active | null) => {
     if (scene === M.scene && !M.scenes[scene]) return // it was never stored
     M.scene = scene
-    M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(lasting())
+    M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting())
+  }
+  // a revert, restore, recall or morph can be undone, and that includes which scene was active
+  const keepPrevious = () => {
+    M.prev = { ...clone(M.live), active: { scene: M.scene, saved: clone(M.saved) } }
   }
   const apply = () => {
     const s = M.staged
@@ -99,11 +103,12 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     M.staged = null
     leave()
     if (s.params) {
-      M.prev = clone(M.live) // a revert, restore or recall can be undone
+      keepPrevious()
       M.morph = null
     } else if (M.morph) carry(M.live, s, M.morph.to)
     M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params }
-    if (s.scene) settle(s.scene)
+    const scene = s.restore?.scene ?? s.scene
+    if (scene) settle(scene, s.restore)
   }
   // queue something and apply it at once, instead of what was queued before
   const now = (queueIt: () => void) => {
@@ -125,7 +130,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const morph = (to: Omit<Morph, 'from' | 'landed'>) => {
     leave()
     if (M.staged?.params) M.staged = null // it was going somewhere else
-    M.prev = clone(M.live)
+    keepPrevious()
     M.morph = glideFrom(M.live, to)
   }
   // bring the knobs to where they are at a cycle
@@ -140,7 +145,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const mix = lasts ? lasting() : M.live
     if (lasts && M.staged && !M.staged.params) carry(mix, g.to, M.staged)
     Object.assign(mix, { muted: new Set(g.to.muted), soloed: new Set(g.to.soloed) })
-    if (lasts && g.scene !== null) settle(g.scene)
+    if (lasts) settle(g.scene, g.restore)
     g.landed = true
   }
 

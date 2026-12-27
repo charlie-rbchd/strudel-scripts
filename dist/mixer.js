@@ -321,11 +321,11 @@
       M.morph = null;
       if (M.held) M.held.morph = null;
     };
-    const start = (scene, to, cycles) => {
+    const start = (scene, to, cycles, restore = null) => {
       stop();
       const waits = quantize.active();
       const begin = waits ? quantize.next() : quantize.decided();
-      store.morph({ scene, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
+      store.morph({ scene, restore, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
     };
     const enter = (scene) => {
       if (!scheduler()) return store.enter(scene);
@@ -335,7 +335,8 @@
     };
     const launch = () => {
       const { scene, restore, muted, soloed, params, over } = M.staged;
-      if (scheduler()) start(restore ? null : scene ?? M.scene, { muted, soloed, params }, over);
+      const to = { muted, soloed, params };
+      if (scheduler()) start(restore?.scene ?? scene ?? M.scene, to, over, restore);
       else store.apply();
     };
     const advance = () => {
@@ -357,7 +358,7 @@
     const remaining = () => {
       const s = scheduler();
       const g = morphOf(M);
-      return g && s ? { scene: g.scene, cycles: Math.max(0, g.end - heardNow(s)) } : null;
+      return g && s ? { scene: g.scene, restore: !!g.restore, cycles: Math.max(0, g.end - heardNow(s)) } : null;
     };
     Object.assign(mixer, {
       morphScene(n, cycles = M.morphLen) {
@@ -370,8 +371,9 @@
         else mixer.revert();
       },
       morphRestore(cycles = M.morphLen) {
-        if (!M.prev) return;
-        if (scheduler()) start(null, mixes.clone(M.prev), Math.max(1, cycles));
+        const { prev } = M;
+        if (!prev) return;
+        if (scheduler()) start(prev.active.scene, mixes.clone(prev), Math.max(1, cycles), prev.active);
         else mixer.restore();
       },
       setMorphLen(cycles) {
@@ -406,21 +408,21 @@
       const to = fromSnap(M.scenes[n]);
       const base = lasting();
       M.live = span ? clone(M.live) : to;
-      M.held = { scene: n, base, morph: span ? glideFrom(M.live, { scene: n, to, ...span }) : null };
+      M.held = { scene: n, base, morph: span ? glideFrom(M.live, { scene: n, restore: null, to, ...span }) : null };
     };
     const leave = () => {
       M.live = lasting();
       M.held = null;
     };
     const queue = (change) => {
-      M.staged ??= { ...clone(M.live), params: null, restore: false, scene: null, over: null, at: null };
+      M.staged ??= { ...clone(M.live), params: null, restore: null, scene: null, over: null, at: null };
       if (M.mode === "prepared") M.staged.at = null;
       change(M.staged);
     };
-    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from));
+    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: null, over: null }, from));
     const queueRevert = (over = null) => queueMix(M.saved, { over });
     const queueRestore = (over = null) => {
-      if (M.prev) queueMix(M.prev, { restore: true, over });
+      if (M.prev) queueMix(M.prev, { restore: M.prev.active, over });
     };
     const queueScene = (n, over = null) => {
       if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n, over });
@@ -442,10 +444,13 @@
         for (const k of after[kind]) if (!before[kind].has(k)) into[kind].add(k);
       }
     };
-    const settle = (scene) => {
+    const settle = (scene, before) => {
       if (scene === M.scene && !M.scenes[scene]) return;
       M.scene = scene;
-      M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(lasting());
+      M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting());
+    };
+    const keepPrevious = () => {
+      M.prev = { ...clone(M.live), active: { scene: M.scene, saved: clone(M.saved) } };
     };
     const apply = () => {
       const s = M.staged;
@@ -453,11 +458,12 @@
       M.staged = null;
       leave();
       if (s.params) {
-        M.prev = clone(M.live);
+        keepPrevious();
         M.morph = null;
       } else if (M.morph) carry(M.live, s, M.morph.to);
       M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params };
-      if (s.scene) settle(s.scene);
+      const scene = s.restore?.scene ?? s.scene;
+      if (scene) settle(scene, s.restore);
     };
     const now = (queueIt) => {
       const before = M.staged;
@@ -474,7 +480,7 @@
     const morph = (to) => {
       leave();
       if (M.staged?.params) M.staged = null;
-      M.prev = clone(M.live);
+      keepPrevious();
       M.morph = glideFrom(M.live, to);
     };
     const glide = (cycle) => {
@@ -487,7 +493,7 @@
       const mix = lasts ? lasting() : M.live;
       if (lasts && M.staged && !M.staged.params) carry(mix, g.to, M.staged);
       Object.assign(mix, { muted: new Set(g.to.muted), soloed: new Set(g.to.soloed) });
-      if (lasts && g.scene !== null) settle(g.scene);
+      if (lasts) settle(g.scene, g.restore);
       g.landed = true;
     };
     const save = () => {
@@ -564,7 +570,7 @@
     for (const k in fields) if (!(k in d)) delete fields[k];
     M.live = { ...mixes.empty(), ...M.live };
     M.saved = { ...mixes.empty(), ...M.saved };
-    if (M.prev) M.prev = { ...mixes.empty(), ...M.prev };
+    if (M.prev) M.prev = { ...mixes.empty(), ...M.prev, active: M.prev.active ?? { scene: M.scene, saved: M.saved } };
     M.hold = {};
     if (M.held) M.live = M.held.base;
     M.held = null;
@@ -2555,7 +2561,7 @@
       const left = morph.remaining();
       const waiting = [
         ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
-        left !== null && `<b>${left.scene === null ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
+        left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
       if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
       for (const b of OWN2) {
@@ -2677,7 +2683,7 @@
     const setHtml = ui.htmlSetter(el);
     const slot = (i) => {
       const filled = !!M.scenes[i];
-      const outline = M.staged?.scene === i || M.morph?.scene === i && !M.morph.landed ? "2px dashed var(--mx-fg)" : i === M.scene ? "2px solid var(--mx-fg)" : "2px solid transparent";
+      const outline = (M.staged?.restore?.scene ?? M.staged?.scene) === i || M.morph?.scene === i && !M.morph.landed ? "2px dashed var(--mx-fg)" : i === M.scene ? "2px solid var(--mx-fg)" : "2px solid transparent";
       const held = M.held?.scene === i;
       return `
       <span style="

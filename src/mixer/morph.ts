@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import type { Morph, State } from './state'
+import type { Active, Morph, State } from './state'
 import type { Mix, Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -54,12 +54,12 @@ export function createMorph({
     if (M.held) M.held.morph = null
   }
 
-  const start = (scene: number | null, to: Mix, cycles: number) => {
+  const start = (scene: number, to: Mix, cycles: number, restore: Active | null = null) => {
     stop() // the one before it
     const waits = quantize.active()
     const begin = waits ? quantize.next() : quantize.decided()
     // without a boundary to start on, it still has to end on a cycle
-    store.morph({ scene, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) })
+    store.morph({ scene, restore, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) })
   }
   // For as long as a key is held. It starts at once, as everything in momentary mode.
   const enter = (scene: number) => {
@@ -71,7 +71,8 @@ export function createMorph({
   // the scene that was queued to morph to, with what was changed since
   const launch = () => {
     const { scene, restore, muted, soloed, params, over } = M.staged!
-    if (scheduler()) start(restore ? null : (scene ?? M.scene), { muted, soloed, params: params! }, over!)
+    const to = { muted, soloed, params: params! }
+    if (scheduler()) start(restore?.scene ?? scene ?? M.scene, to, over!, restore)
     else store.apply() // nothing plays: go there at once
   }
 
@@ -96,7 +97,7 @@ export function createMorph({
   const remaining = () => {
     const s = scheduler()
     const g = morphOf(M)
-    return g && s ? { scene: g.scene, cycles: Math.max(0, g.end - heardNow(s)) } : null
+    return g && s ? { scene: g.scene, restore: !!g.restore, cycles: Math.max(0, g.end - heardNow(s)) } : null
   }
 
   Object.assign(mixer, {
@@ -110,8 +111,9 @@ export function createMorph({
       else mixer.revert()
     },
     morphRestore(cycles = M.morphLen) {
-      if (!M.prev) return
-      if (scheduler()) start(null, mixes.clone(M.prev), Math.max(1, cycles))
+      const { prev } = M
+      if (!prev) return
+      if (scheduler()) start(prev.active.scene, mixes.clone(prev), Math.max(1, cycles), prev.active)
       else mixer.restore()
     },
     setMorphLen(cycles) {

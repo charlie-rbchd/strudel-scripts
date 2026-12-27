@@ -9,7 +9,7 @@ export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
   const slot = (i: number) => {
     const filled = !!M.scenes[i]
     const outline =
-      M.staged?.scene === i || (M.morph?.scene === i && !M.morph.landed)
+      (M.staged?.restore?.scene ?? M.staged?.scene) === i || (M.morph?.scene === i && !M.morph.landed)
         ? '2px dashed var(--mx-fg)'
         : i === M.scene
           ? '2px solid var(--mx-fg)'
