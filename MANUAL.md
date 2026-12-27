@@ -150,7 +150,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 Fills are decided per grid slot, so they start and end on the grid.
 
 - **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
-- **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for `shotLen` slots (default 1, `mixer.setShotLen(n)`). An unused one-shot expires after 8 seconds.
+- **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for one slot. An unused one-shot expires after 8 seconds.
 - **Continuous.** Holding Alt+F longer than 200 ms fills until release.
 - **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.
 - **Badge.** Tracks that declare a fill show `fill` in their cell. It turns amber while waiting for the boundary and bold while active.
@@ -264,7 +264,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
-| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
+| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid` |
 | Overlay | `toggleOverlay` |
 | Recording | `toggleRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
@@ -287,7 +287,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, one-shot length, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 

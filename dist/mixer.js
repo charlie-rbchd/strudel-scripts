@@ -571,7 +571,6 @@
       morphLen: 4,
       fillQuant: "cycle",
       fillSteps: 16,
-      shotLen: 1,
       hidden: false,
       prefsLoaded: false
     });
@@ -590,7 +589,7 @@
   }
 
   // src/mixer/prefs.ts
-  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "shotLen", "hidden"];
+  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "hidden"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
@@ -1895,7 +1894,7 @@
     const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS;
     const fireShot = () => {
       const t = performance.now();
-      M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }));
+      M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t));
     };
     const press = () => {
       KS.held = true;
@@ -1921,11 +1920,9 @@
       let want = wantsFill();
       if (st.last !== null && slot < st.last) return want;
       const shot = KS.shots.get(key);
-      if (shot) {
-        if (now - shot.t < SHOT_TTL_MS) {
-          want = true;
-          if (--shot.n <= 0) KS.shots.delete(key);
-        } else KS.shots.delete(key);
+      if (shot !== void 0) {
+        if (now - shot < SHOT_TTL_MS) want = true;
+        KS.shots.delete(key);
       }
       if (st.last !== null) {
         const prev = st.hist.get(st.last);
@@ -2007,10 +2004,6 @@
       setFillQuant(mode, steps) {
         M.fillQuant = mode === "step" ? "step" : "cycle";
         if (steps && steps > 0) M.fillSteps = steps;
-        prefs.save();
-      },
-      setShotLen(n) {
-        if (n > 0) M.shotLen = n;
         prefs.save();
       },
       cycleFillGrid() {

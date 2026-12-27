@@ -68,7 +68,6 @@ export interface State {
   morphLen: number // cycles
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
-  shotLen: number // slots a one-shot fill lasts
   hidden: boolean // overlay hidden
   prefsLoaded: boolean // prefs are read from localStorage once per page load
 }
@@ -102,7 +101,6 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     morphLen: 4,
     fillQuant: 'cycle',
     fillSteps: 16,
-    shotLen: 1,
     hidden: false,
     prefsLoaded: false,
   })

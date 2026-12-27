@@ -69,7 +69,6 @@ export interface Mixer {
 
   setFillQuant(mode: FillQuant, steps?: number): void
   cycleFillGrid(): void
-  setShotLen(n: number): void
 
   toggleOverlay(): void
   toggleRecording(): void

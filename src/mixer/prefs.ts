@@ -1,7 +1,7 @@
 import type { State } from './state'
 
 // the fields of the state that survive a page reload: to save another one, add it here
-const SAVED = ['mode', 'launchQuant', 'morphLen', 'fillQuant', 'fillSteps', 'shotLen', 'hidden'] as const
+const SAVED = ['mode', 'launchQuant', 'morphLen', 'fillQuant', 'fillSteps', 'hidden'] as const
 
 type Stored = Pick<State, (typeof SAVED)[number]>
 
