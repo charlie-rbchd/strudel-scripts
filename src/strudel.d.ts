@@ -85,6 +85,7 @@ declare class Pattern {
   constructor(query: (state: Strudel.QueryState) => Strudel.Hap[])
   query(state: Strudel.QueryState): Strudel.Hap[]
   p?: Strudel.Register
+  filterValues(test: (value: unknown) => boolean): Pattern
   scale?(name: string): Pattern // missing without Strudel's tonal package
   queryArc(begin: number | Strudel.Time, end: number | Strudel.Time, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
@@ -124,13 +125,13 @@ declare var knob: (
   def: number,
   min?: number,
   max?: number,
-  curve?: import('./mixer/types').Curve | number, // a number is the size of its steps, as for slider()
+  curve?: import('./shared/range').Curve | number, // a number is the size of its steps, as for slider()
 ) => Pattern
 declare var knobLink: (
   leader: string,
   min: number,
   max: number,
-  curve?: import('./mixer/types').Curve,
+  curve?: import('./shared/range').Curve,
   label?: string,
 ) => Pattern
 

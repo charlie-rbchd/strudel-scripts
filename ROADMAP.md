@@ -8,25 +8,12 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                     | For        | Size   | Builds on  |
-| --- | ------------------------------------------- | ---------- | ------ | ---------- |
-| 1   | [Voice as a control](#1-voice-as-a-control) | Live input | Medium | Live knobs |
-| 2   | [Vocoder](#2-vocoder)                       | Live input | Large  |            |
-| 3   | [MIDI controllers](#3-midi-controllers)     | Mixer      | Large  |            |
+| #   | Feature                                 | For        | Size  | Builds on |
+| --- | --------------------------------------- | ---------- | ----- | --------- |
+| 1   | [Vocoder](#1-vocoder)                   | Live input | Large |           |
+| 2   | [MIDI controllers](#2-midi-controllers) | Mixer      | Large |           |
 
-## 1. Voice as a control
-
-Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
-
-- The live input already finds the pitch for all its tracks. How loud the voice is would be new.
-- The voice itself doesn't have to be heard.
-- `tunescale` has a counterpart for the notes, so that the synth stays in key.
-
-**Limit:** Strudel plans notes ahead, up to about 0.3 seconds, so a synth plays the note you sang a moment ago. Controls that are [live](MANUAL.md#live-knobs) can follow without that delay, also the pitch of a note that is held.
-
-**To decide:** the names, and what plays while you don't sing.
-
-## 2. Vocoder
+## 1. Vocoder
 
 Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
 
@@ -38,7 +25,7 @@ Your voice shapes a synth, so that a pad sings your words. The choir of the live
 
 **To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
 
-## 3. MIDI controllers
+## 2. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -66,7 +53,7 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
-- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#3-midi-controllers).
+- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#2-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Fills that alternate.** `.fill(a, b)` would play `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`. A held fill counts as one. Now `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
 - **Fills that lead into a launch.** While a change waits for its boundary, tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.

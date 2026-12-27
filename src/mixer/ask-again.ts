@@ -2,7 +2,7 @@ import type { State } from './state'
 import type { Mix } from './types'
 import type { Quantize } from './quantize'
 import { isControls, type Controls } from '../shared/controls'
-import { posIn, valIn } from './knobs'
+import { posIn, valIn } from '../shared/range'
 
 // The value a control of a note has with a given mix
 export type Read = (mix: Mix) => number

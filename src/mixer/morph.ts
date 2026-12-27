@@ -6,7 +6,8 @@ import type { MixStore } from './mix-store'
 import type { Prefs } from './prefs'
 import type { Quantize } from './quantize'
 import { heardAt, heardNow, scheduler } from '../shared/strudel'
-import { posIn, snapTo, valIn } from './knobs'
+import { snapTo } from './knobs'
+import { posIn, valIn } from '../shared/range'
 
 // the morph that is heard: that of a held scene covers any other
 export const morphOf = (M: State) => (M.held ? M.held.morph : M.morph)

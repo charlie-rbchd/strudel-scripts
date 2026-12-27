@@ -184,6 +184,48 @@ test.describe('with permission for the microphone', () => {
     await expect(mic).toHaveCount(0)
   })
 
+  test('plays a synth at the pitch you sing', async ({ strudel }) => {
+    await expect(strudel.overlay()).toContainText('mic A4') // no pitch, no note
+    for (const [scale, hz] of [
+      ['', 440],
+      ['"C:minor:pentatonic"', 466.16],
+      ["'C:minor:pentatonic'", 466.16],
+    ] as const) {
+      await strudel.evaluate(`a: s("sawtooth*4").note(voicePitch(${scale}))`)
+      await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
+    }
+  })
+
+  test('moves the pitch of a held note along with yours', async ({ strudel }) => {
+    await expect(strudel.overlay()).toContainText('mic A4')
+    await strudel.evaluate('a: s("sawtooth").slow(64).note(voicePitch())')
+    await strudel.expectAudible('a')
+    await expect.poll(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
+    await strudel.page.evaluate(() => {
+      const { gain, source, gateNode } = globalThis.__liveInput!
+      source!.disconnect(gateNode!)
+      const tone = new OscillatorNode(gain!.context, { type: 'sawtooth', frequency: 330 })
+      tone.connect(new GainNode(gain!.context, { gain: 0.3 })).connect(gain!)
+      tone.start()
+      ;(globalThis as any).tone = tone
+    })
+    await expect.poll(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2)
+    await strudel.page.evaluate(() => (globalThis as any).tone.stop())
+    await strudel.page.waitForTimeout(300)
+    await expect.poll(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2) // stays there
+  })
+
+  test('moves a control by how loud you sing, also while a note rings', async ({ strudel }) => {
+    await strudel.evaluate('a: s("sawtooth").slow(64).note("c3").gain(voiceLevel(0.05, 1))')
+    await strudel.expectAudible('a')
+    const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+    const singing = await loud()
+    await strudel.mixer(() => liveInput.setGate(0))
+    await expect.poll(async () => (await loud()) / singing).toBeLessThan(0.2)
+    await strudel.mixer(() => liveInput.setGate(-100))
+    await expect.poll(async () => (await loud()) / singing).toBeGreaterThan(0.9)
+  })
+
   // how loud a track is at some frequencies, in dB
   const levels = async (strudel: Strudel, track: string, hz: number[]) =>
     strudel.page.evaluate(
@@ -308,6 +350,9 @@ test.describe('without the mixer', () => {
     await expect(strudel.overlay()).toHaveCount(0)
     await strudel.page.evaluate(() => liveInput.start())
     await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
+    await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
+    // the voice as a control needs a new note to be heard
+    await strudel.evaluate('a: s("sawtooth*8").note(voicePitch("C:minor")).gain(voiceLevel()).orbit(2)')
     await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     await strudel.page.evaluate(() => liveInput.stop())
     await expect.poll(() => strudel.peak(2, 200)).toBeLessThan(0.0001)

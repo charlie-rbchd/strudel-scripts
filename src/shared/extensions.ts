@@ -1,6 +1,6 @@
 import type { Controls } from './controls'
 
-// What other features add to the mixer. Each works without the mixer, and the mixer without them. The list is on
+// What features add to each other, mostly to the mixer. Each works without the mixer, and the mixer without them. The list is on
 // globalThis, since every feature is a file of its own, and is only read when needed, so they can load in any order.
 //
 // This isn't a plugin system: something is only added to it when a second feature needs it.
@@ -10,6 +10,8 @@ export interface Extension {
   arms?: ArmBinding[] // keys that are held together with alt, and change what the others do
   live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
   diag?(): Record<string, unknown> // for mixer.diag()
+  // The other way around, from the mixer: makes notes that ring follow a signal, which `read` gives the value of
+  follow?(pat: Pattern, key: string, read: () => number): Pattern
 }
 
 // one shortcut, or a family of them, as shown in the help panel

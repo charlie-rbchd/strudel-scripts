@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import { isControls } from '../shared/controls'
 import { extend } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
+import { installFollow } from './follow'
 import { loadPrefs, savePrefs } from './prefs'
 import { createTakes } from './takes'
 import { createTuner, NO_GATE, type Tuner } from './tuner'
@@ -216,6 +217,8 @@ export function installLiveInput(rt: FeatureContext) {
   }
   const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency // seconds
   const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) })
+
+  installFollow({ rt, tuner })
 
   if (running()) addTuner() // it was running before this version of the prebake
 

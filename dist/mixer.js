@@ -31,6 +31,16 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
+
   // src/mixer/mixes.ts
   function createMixes() {
     const empty = () => ({ muted: /* @__PURE__ */ new Set(), soloed: /* @__PURE__ */ new Set(), params: {} });
@@ -159,7 +169,7 @@
     userPatterns: !!localStorage.getItem(USER_PATTERNS)
   });
 
-  // src/mixer/knobs.ts
+  // src/shared/range.ts
   var clamp01 = (x) => Math.min(1, Math.max(0, x));
   var posIn = ({ min, max, curve }, v) => {
     if (max === min) return 0;
@@ -167,6 +177,8 @@
     return clamp01((v - min) / (max - min));
   };
   var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/mixer/knobs.ts
   var snapTo = ({ min, max, step }, v) => step ? Math.min(max, min + Math.round((v - min) / step) * step) : v;
   function createKnobs({
     M,
@@ -1236,10 +1248,6 @@
     };
     return { start, about };
   }
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
 
   // src/mixer/live-envelopes.ts
   var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
@@ -3486,6 +3494,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
+    rt.onCleanup(extend("mixer", { follow: liveKnobs.mark }));
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });

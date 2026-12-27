@@ -36,6 +36,7 @@
 
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
   function extend(name, extension) {
     all().set(name, extension);
     return () => {
@@ -54,6 +55,49 @@
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
+
+  // src/shared/range.ts
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/live-input/follow.ts
+  function installFollow({ rt, tuner }) {
+    const { heard, notesOf } = tuner;
+    const live = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "voice:" + key, read2) ?? pat;
+    globalThis.voiceLevel = (min = 0, max = 1, curve = "lin") => {
+      if (curve === "log" && (min <= 0 || max <= 0)) {
+        console.warn("voiceLevel: log curve needs min > 0 and max > 0, using linear");
+        curve = "lin";
+      }
+      const range = { min, max, curve };
+      const read2 = () => valIn(range, heard.level);
+      return live(signal(read2), ["level", min, max, curve].join(":"), read2);
+    };
+    globalThis.voicePitch = (scale) => {
+      const scales = scale === void 0 ? void 0 : reify(scale);
+      const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
+      let notes = scales && notesOf(scaleAt(0));
+      let last = 0;
+      const read2 = () => {
+        const { pitch } = heard;
+        if (pitch) last = notes === void 0 ? pitch : closest(pitch, notes, last);
+        return last;
+      };
+      const pat = signal((time) => {
+        notes = scales && notesOf(scaleAt(time));
+        return heard.pitch ? read2() : void 0;
+      }).filterValues((v) => v !== void 0);
+      return live(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
+    };
+    rt.onCleanup(() => {
+      if (rt.reinstalling) return;
+      Reflect.deleteProperty(globalThis, "voiceLevel");
+      Reflect.deleteProperty(globalThis, "voicePitch");
+    });
+  }
+  function closest(pitch, notes, last) {
+    const distance = (note) => Math.abs(note - pitch) - (note === last ? 0.15 : 0);
+    return Array.from({ length: 14 }, (_, i) => Math.floor(pitch) - 6 + i).filter((note) => notes >> (note % 12 + 12) % 12 & 1).reduce((best, note) => distance(note) < distance(best) ? note : best, Infinity);
+  }
 
   // src/live-input/prefs.ts
   var KEY = "live-input";
@@ -553,14 +597,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     function noteFor(pitch, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch - target) / 12);
-      let closest = 0;
+      let closest2 = 0;
       let distance = Infinity;
       for (let note = Math.floor(pitch) - 6; note <= pitch + 7; note++) {
         if (!(scale >> (note % 12 + 12) % 12 & 1)) continue;
         const d = Math.abs(note - pitch) - (note === goal ? 0.15 : 0);
-        if (d < distance) [closest, distance] = [note, d];
+        if (d < distance) [closest2, distance] = [note, d];
       }
-      return closest || pitch;
+      return closest2 || pitch;
     }
     function stepsFrom(note, { scale, harmony }) {
       let left = Math.abs(Math.round(harmony));
@@ -666,6 +710,31 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
   }
 
+  // src/live-input/meter.ts
+  function createMeter(rate) {
+    const [rising, falling] = [5e-3, 0.1].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let energy = 0;
+    return function hear(input) {
+      for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling);
+      return Math.min(1, Math.max(0, (10 * Math.log10(energy + 1e-12) + 50) / 40));
+    };
+  }
+  function createSteady() {
+    let steady = 0;
+    let other = 0;
+    let looks = 0;
+    return function next(pitch) {
+      if (!pitch || Math.abs(pitch - steady) < 1) {
+        looks = 0;
+        return steady = pitch;
+      }
+      looks = Math.abs(pitch - other) < 1 ? looks + 1 : 1;
+      other = pitch;
+      if (looks >= 6) steady = pitch;
+      return steady;
+    };
+  }
+
   // src/live-input/tuner.ts
   var CONTROLS = [
     "tuneamount",
@@ -700,6 +769,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
+const createMeter = ${createMeter.toString()}
+const createSteady = ${createSteady.toString()}
 const shared = createListener(sampleRate)
 const SILENCE = new Float32Array(128)
 let heard = -1
@@ -709,7 +780,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   )}
   constructor({ processorOptions }) {
     super()
-    this.isEar = processorOptions?.isEar
+    this.meter = processorOptions?.isEar && createMeter(sampleRate)
+    this.steady = createSteady()
+    this.blocks = 0
     this.note = 0
     this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
     this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
@@ -727,8 +800,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
-    if (this.isEar) {
-      this.tell(shared.ago(0).pitch)
+    if (this.meter) {
+      const level = this.meter(input[0] ?? SILENCE)
+      const pitch = this.steady(shared.ago(0).pitch)
+      if (this.blocks++ % 4 === 0) this.port.postMessage({ pitch, level }) // each 10 ms
       return !this.stopped
     }
     return this.sing(output, parameters)
@@ -739,7 +814,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
     return !this.stopped
   }
-  // the note that is sung, or the one it goes to, when it is another one. 0 for none.
+  // the note that it goes to, when it is another one. 0 for none.
   tell(pitch) {
     const note = Math.round(pitch)
     if (note === this.note) return
@@ -775,18 +850,18 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   function createTuner({ rt, L }) {
     if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
     rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)));
-    let sung = 0;
+    const heard = { pitch: 0, level: 0 };
     const ofTakes = /* @__PURE__ */ new Map();
     let takes = 0;
     const ready2 = /* @__PURE__ */ new WeakMap();
-    const createNode = (context, processorOptions, onNote) => {
+    const createNode = (context, processorOptions, on) => {
       const node = new AudioWorkletNode(context, NAME2, {
         outputChannelCount: [1],
         channelCount: 1,
         channelCountMode: "explicit",
         processorOptions
       });
-      node.port.onmessage = ({ data }) => onNote(data);
+      node.port.onmessage = ({ data }) => on(data);
       return node;
     };
     const discard = (node) => {
@@ -810,7 +885,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       L.ear = null;
       if (L.gateNode) discard(L.gateNode);
       L.gateNode = null;
-      sung = 0;
+      heard.pitch = heard.level = 0;
     };
     const setGate = () => {
       const level = L.gateNode?.parameters.get("level");
@@ -843,7 +918,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       release();
       if (L.source) addGate(L.source, gain);
       L.tuners = /* @__PURE__ */ new Map();
-      L.ear = createNode(gain.context, { isEar: true }, (note) => sung = note);
+      L.ear = createNode(gain.context, { isEar: true }, (now) => Object.assign(heard, now));
       gain.connect(L.ear);
     };
     const singerOf = (orbit, n) => ({
@@ -922,6 +997,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     let last = { text: "", at: -Infinity };
     const pitch = (isSilent) => {
       const now = performance.now();
+      const sung = Math.round(heard.pitch);
       if (sung) {
         const time = L.gain?.context.currentTime ?? 0;
         const singing = [...L.tuners ?? []].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)));
@@ -931,6 +1007,8 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       return now - last.at < LINGER ? last.text : "";
     };
     return {
+      heard,
+      notesOf,
       attach,
       prepare,
       isTuned,
@@ -1295,6 +1373,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
     const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
     const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
+    installFollow({ rt, tuner });
     if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });
     const api = {

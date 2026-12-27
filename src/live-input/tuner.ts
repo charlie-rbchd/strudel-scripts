@@ -4,6 +4,7 @@ import type { LiveControl } from '../shared/extensions'
 import type { Input } from '.'
 import { createListener, createSinger } from './corrector'
 import { createGate } from './gate'
+import { createMeter, createSteady } from './meter'
 
 // Pitch and formants of the live input: s("liveinput").tunescale("C:minor").formant(-3)
 //
@@ -45,6 +46,8 @@ const CODE = `
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
+const createMeter = ${createMeter.toString()}
+const createSteady = ${createSteady.toString()}
 const shared = createListener(sampleRate)
 const SILENCE = new Float32Array(128)
 let heard = -1
@@ -54,7 +57,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   )}
   constructor({ processorOptions }) {
     super()
-    this.isEar = processorOptions?.isEar
+    this.meter = processorOptions?.isEar && createMeter(sampleRate)
+    this.steady = createSteady()
+    this.blocks = 0
     this.note = 0
     this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
     this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
@@ -72,8 +77,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
-    if (this.isEar) {
-      this.tell(shared.ago(0).pitch)
+    if (this.meter) {
+      const level = this.meter(input[0] ?? SILENCE)
+      const pitch = this.steady(shared.ago(0).pitch)
+      if (this.blocks++ % 4 === 0) this.port.postMessage({ pitch, level }) // each 10 ms
       return !this.stopped
     }
     return this.sing(output, parameters)
@@ -84,7 +91,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
     return !this.stopped
   }
-  // the note that is sung, or the one it goes to, when it is another one. 0 for none.
+  // the note that it goes to, when it is another one. 0 for none.
   tell(pitch) {
     const note = Math.round(pitch)
     if (note === this.note) return
@@ -119,6 +126,11 @@ export interface Tuner {
   goal: number // the note that the voice goes to now, or 0
 }
 
+interface Heard {
+  pitch: number // as a MIDI note, or 0
+  level: number // from 0 to 1
+}
+
 // without any of these, a note plays the input as it is
 const TUNING = CONTROLS.filter((control) => !['tunespeed', 'tunehumanize', 'tuneflex'].includes(control))
 const uses = (controls: string[]) => (v: Controls) => controls.some((control) => v[control] !== undefined)
@@ -133,19 +145,19 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl!(name))
   rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)))
 
-  let sung = 0 // the note that is sung now, or 0
+  const heard: Heard = { pitch: 0, level: 0 } // what is sung now
   const ofTakes = new Map<string, Tuner>() // one for each note that plays a take
   let takes = 0
   const ready = new WeakMap<BaseAudioContext, Promise<void>>()
 
-  const createNode = (context: BaseAudioContext, processorOptions: object, onNote: (note: number) => void) => {
+  const createNode = <T = number>(context: BaseAudioContext, processorOptions: object, on: (data: T) => void) => {
     const node = new AudioWorkletNode(context, NAME, {
       outputChannelCount: [1],
       channelCount: 1,
       channelCountMode: 'explicit',
       processorOptions,
     })
-    node.port.onmessage = ({ data }: MessageEvent<number>) => onNote(data)
+    node.port.onmessage = ({ data }: MessageEvent<T>) => on(data)
     return node
   }
   const discard = (node: AudioWorkletNode) => {
@@ -168,7 +180,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     L.ear = null
     if (L.gateNode) discard(L.gateNode)
     L.gateNode = null
-    sung = 0
+    heard.pitch = heard.level = 0
   }
 
   const setGate = () => {
@@ -206,7 +218,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     if (L.source) addGate(L.source, gain)
     L.tuners = new Map()
     // one that never sings, so that the pitch is known before the first note
-    L.ear = createNode(gain.context, { isEar: true }, (note) => (sung = note))
+    L.ear = createNode<Heard>(gain.context, { isEar: true }, (now) => Object.assign(heard, now))
     gain.connect(L.ear)
   }
 
@@ -303,6 +315,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   let last = { text: '', at: -Infinity }
   const pitch = (isSilent: (orbit: number) => boolean) => {
     const now = performance.now()
+    const sung = Math.round(heard.pitch)
     if (sung) {
       const time = L.gain?.context.currentTime ?? 0
       const singing = [...(L.tuners ?? [])].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)))
@@ -313,6 +326,8 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   }
 
   return {
+    heard: heard as Readonly<Heard>,
+    notesOf,
     attach,
     prepare,
     isTuned,

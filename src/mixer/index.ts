@@ -1,5 +1,6 @@
 import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
+import { extend } from '../shared/extensions'
 import { createMixes } from './mixes'
 import { createMixStore } from './mix-store'
 import { createState } from './state'
@@ -40,6 +41,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize })
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio })
+  rt.onCleanup(extend('mixer', { follow: liveKnobs.mark }))
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
