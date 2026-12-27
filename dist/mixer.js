@@ -10,9 +10,9 @@
     const ctx = {
       reinstalling: false,
       onCleanup: (fn) => cleanups.push(fn),
-      listen: (type, fn, capture) => {
-        window.addEventListener(type, fn, capture);
-        cleanups.push(() => window.removeEventListener(type, fn, capture));
+      listen: (type, fn, capture2) => {
+        window.addEventListener(type, fn, capture2);
+        cleanups.push(() => window.removeEventListener(type, fn, capture2));
       }
     };
     const registry = globalThis;
@@ -29,6 +29,16 @@
     };
     const own = setup(ctx);
     if (typeof own === "function") cleanups.push(own);
+  }
+
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
   }
 
   // src/mixer/mixes.ts
@@ -159,7 +169,7 @@
     userPatterns: !!localStorage.getItem(USER_PATTERNS)
   });
 
-  // src/mixer/knobs.ts
+  // src/shared/range.ts
   var clamp01 = (x) => Math.min(1, Math.max(0, x));
   var posIn = ({ min, max, curve }, v) => {
     if (max === min) return 0;
@@ -167,6 +177,8 @@
     return clamp01((v - min) / (max - min));
   };
   var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/mixer/knobs.ts
   var snapTo = ({ min, max, step }, v) => step ? Math.min(max, min + Math.round((v - min) / step) * step) : v;
   function createKnobs({
     M,
@@ -554,12 +566,12 @@
       scene: 1,
       bankId: null,
       sceneUndo: null,
+      undoneAt: 0,
       mode: "immediate",
       launchQuant: 0,
       morphLen: 4,
       fillQuant: "cycle",
       fillSteps: 16,
-      shotLen: 1,
       hidden: false,
       prefsLoaded: false
     });
@@ -578,7 +590,7 @@
   }
 
   // src/mixer/prefs.ts
-  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "shotLen", "hidden"];
+  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "hidden"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
@@ -898,33 +910,71 @@
     return Object.fromEntries(scenes);
   }
   function unknownNames(scenes, tracks, knobs) {
-    const all2 = Object.values(scenes);
+    const all3 = Object.values(scenes);
     const missing = (names, known) => [...new Set(names)].filter((name) => !known.includes(name));
     return {
       tracks: missing(
-        all2.flatMap((s) => [...s.muted, ...s.soloed]),
+        all3.flatMap((s) => [...s.muted, ...s.soloed]),
         tracks
       ),
       knobs: missing(
-        all2.flatMap((s) => Object.keys(s.params)),
+        all3.flatMap((s) => Object.keys(s.params)),
         knobs
       )
     };
   }
-  function download(name, text) {
+
+  // src/shared/files.ts
+  function download(name, content) {
     const link = document.createElement("a");
-    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.href = URL.createObjectURL(content);
     link.download = name;
     link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1e4);
+    setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
   }
-  var choose = () => new Promise((resolve, reject) => {
+  var choose = (accept, multiple = false) => new Promise((resolve) => {
     const input = document.createElement("input");
-    input.type = "file";
-    input.accept = ".json,application/json";
-    input.onchange = () => input.files?.[0]?.text().then(resolve, reject);
+    Object.assign(input, { type: "file", accept, multiple });
+    input.onchange = () => resolve([...input.files ?? []]);
     input.click();
   });
+  var today = () => (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA");
+  var littleEndian = (fields) => {
+    const view = new DataView(new ArrayBuffer(fields.reduce((sum, [size]) => sum + size, 0)));
+    let at = 0;
+    for (const [size, value] of fields) {
+      if (size === 2) view.setUint16(at, value, true);
+      else view.setUint32(at, value, true);
+      at += size;
+    }
+    return view.buffer;
+  };
+  var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
+  function wav(samples, { channels, rate }) {
+    const data = new Blob(samples);
+    const frame = channels * 4;
+    const header = littleEndian([
+      tag("RIFF"),
+      [4, 48 + data.size],
+      tag("WAVE"),
+      tag("fmt "),
+      [4, 16],
+      [2, 3],
+      // floating point
+      [2, channels],
+      [4, rate],
+      [4, rate * frame],
+      [2, frame],
+      [2, 32],
+      // bits
+      tag("fact"),
+      [4, 4],
+      [4, data.size / frame],
+      tag("data"),
+      [4, data.size]
+    ]);
+    return new Blob([header, data], { type: "audio/wav" });
+  }
 
   // src/mixer/scenes.ts
   function createScenes({
@@ -957,13 +1007,13 @@
       writeBanks(banks);
     };
     const remember = (stored = null) => {
-      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
+      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
     };
     const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
     const NOTICE_MS = 4e3;
     let said = null;
-    const say = (text, undo = false) => {
-      said = { text, undo, at: performance.now() };
+    const say = (text, undo2 = false) => {
+      said = { text, undo: undo2, at: performance.now() };
     };
     const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
     const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
@@ -1060,23 +1110,26 @@
           M.scene = u.stored.before.scene;
           store.setSaved(u.stored.before.saved);
         } else if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]));
+        say("scenes are as before");
         persist();
       },
       exportScenes() {
         if (!Object.keys(M.scenes).length) return say("no scenes to export");
-        download(`scenes-${(/* @__PURE__ */ new Date()).toLocaleDateString("en-CA")}.json`, toFile(M.scenes));
+        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: "application/json" }));
         say("scenes exported");
       },
       async importScenes() {
-        const text = await choose();
+        const [file] = await choose(".json,application/json");
+        if (!file) return;
         try {
-          load(text);
+          load(await file.text());
         } catch (err) {
           say("import failed: " + err.message);
         }
       }
     });
-    return { hold, release, releaseAll, notice };
+    const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null };
+    return { hold, release, releaseAll, notice, undo };
   }
 
   // src/shared/controls.ts
@@ -1144,10 +1197,6 @@
     };
     return { start, about };
   }
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
 
   // src/mixer/live-envelopes.ts
   var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
@@ -1691,15 +1740,15 @@
     rt.onCleanup(() => unwatch.forEach((undo) => undo()));
     const start = (v, find) => {
       const starts = Object.entries(STARTS).filter(
-        ([control, { ready, unless }]) => v[control] === 0 && ready(v) && find(control) && !unless?.some(find)
+        ([control, { ready: ready2, unless }]) => v[control] === 0 && ready2(v) && find(control) && !unless?.some(find)
       );
       return starts.length ? { ...v, ...Object.fromEntries(starts.map(([c]) => [c, TOO_LITTLE_TO_HEAR])) } : v;
     };
     const modulate = (v, find, note) => {
       const modulators = {};
       const done = /* @__PURE__ */ new Set();
-      for (const [name, { controls, as, ready }] of Object.entries(ENVELOPE_TARGETS)) {
-        if (!ready(v)) continue;
+      for (const [name, { controls, as, ready: ready2 }] of Object.entries(ENVELOPE_TARGETS)) {
+        if (!ready2(v)) continue;
         const reads = controls.flatMap((control) => {
           const from = find(control);
           return from ? [[control, from.read]] : [];
@@ -1714,14 +1763,14 @@
         const from = done.has(control) ? null : find(control);
         if (!from) continue;
         const variants = [targets].flat();
-        const i = variants.findIndex(({ ready }) => ready?.(v) ?? true);
+        const i = variants.findIndex(({ ready: ready2 }) => ready2?.(v) ?? true);
         if (i < 0) continue;
         const { scale, as = control, times, parts } = variants[i];
         const bus = busFor(control + (i || ""), scale, from);
         if (!bus) return v;
-        const all2 = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }];
-        if (all2.some(({ find: find2 }) => find2)) watch(v);
-        all2.forEach(({ as: as2, times: times2, find: find2 }, n) => {
+        const all3 = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }];
+        if (all3.some(({ find: find2 }) => find2)) watch(v);
+        all3.forEach(({ as: as2, times: times2, find: find2 }, n) => {
           const see = find2 && ((handle) => nameNodes(handle, as2, find2(handle, audio.links)));
           const modulator = { control: as2, bus, dc: -scale(from.value), depthabs: UNIT * times2, ...see && { see } };
           modulators["knob_" + control + (n || "")] = modulator;
@@ -1743,13 +1792,13 @@
     };
     const follow = (v, find, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready, each }] of Object.entries(orbitTargets())) {
+      for (const [control, { ready: ready2, each }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
           following.delete(id);
           continue;
         }
-        const from = ready?.(v) === false ? null : find(control);
+        const from = ready2?.(v) === false ? null : find(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
@@ -1844,7 +1893,7 @@
     const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS;
     const fireShot = () => {
       const t = performance.now();
-      M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }));
+      M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t));
     };
     const press = () => {
       KS.held = true;
@@ -1870,11 +1919,9 @@
       let want = wantsFill();
       if (st.last !== null && slot < st.last) return want;
       const shot = KS.shots.get(key);
-      if (shot) {
-        if (now - shot.t < SHOT_TTL_MS) {
-          want = true;
-          if (--shot.n <= 0) KS.shots.delete(key);
-        } else KS.shots.delete(key);
+      if (shot !== void 0) {
+        if (now - shot < SHOT_TTL_MS) want = true;
+        KS.shots.delete(key);
       }
       if (st.last !== null) {
         const prev = st.hist.get(st.last);
@@ -1956,10 +2003,6 @@
       setFillQuant(mode, steps) {
         M.fillQuant = mode === "step" ? "step" : "cycle";
         if (steps && steps > 0) M.fillSteps = steps;
-        prefs.save();
-      },
-      setShotLen(n) {
-        if (n > 0) M.shotLen = n;
         prefs.save();
       },
       cycleFillGrid() {
@@ -2047,7 +2090,7 @@
     };
     const TRACK = /* @__PURE__ */ Symbol("track");
     const trackOf = (v) => v[TRACK];
-    const tag = (pat, key) => pat.withValue((v) => {
+    const tag2 = (pat, key) => pat.withValue((v) => {
       if (!isControls(v)) return v;
       return { ...v, orbit: v.orbit ?? orbitFor(key), [TRACK]: key };
     });
@@ -2136,7 +2179,7 @@
       nativeConnect,
       links: { inputOf, inputsOf },
       onConnect: (fn) => connectFns.push(fn),
-      tag,
+      tag: tag2,
       trackOf,
       uses,
       tracksOn,
@@ -2324,13 +2367,13 @@
     knobs,
     quantize,
     morph,
-    scenes
+    scenes,
+    recorder
   }) {
     const down = /* @__PURE__ */ new Set();
     let held = 0;
     let shiftNow = false;
     let clearArm = false;
-    const chord = (b) => "alt+" + b.label.toLowerCase();
     const clearReset = () => {
       clearArm = false;
     };
@@ -2346,7 +2389,7 @@
       doc: "mute a track · +Shift solo · 0 clears · momentary mode: hold the key",
       run: (n, e) => n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)
     };
-    const ARMS = [
+    const OWN_ARMS = [
       {
         code: "KeyQ",
         label: "Q",
@@ -2370,8 +2413,12 @@
         queued: () => M.staged?.scene ? (M.staged.over ? "morph to " : "") + "scene " + M.staged.scene : null,
         up: clearReset,
         reset: clearReset,
-        stray: clearReset
+        stray: clearReset,
         // any other key cancels a pending clear
+        toast() {
+          const n = scenes.notice();
+          return n && n.text + (n.canUndo ? " · alt+z to undo" : "");
+        }
       },
       {
         code: "KeyW",
@@ -2412,9 +2459,23 @@
         hint: () => "<b>KNOB</b> press 1-9",
         digit: (n) => actions.selectKnob(n)
       },
+      {
+        code: "KeyC",
+        label: "C",
+        doc: "capture: start or stop recording what you hear · +Delete stop without saving it",
+        hint: () => recorder.isEnding() ? "<b>RELEASE to save</b> · delete: do not save" : "",
+        down: recorder.press,
+        up: recorder.release,
+        reset: recorder.release,
+        // it is never lost
+        keys: {
+          Backspace: () => mixer.deleteRecording(),
+          Delete: () => mixer.deleteRecording()
+        },
+        toast: recorder.toast
+      },
       { code: "Slash", label: "/", doc: "hold to show this help", hint: () => "<b>HELP</b>" }
     ];
-    const MODE_KEYS = { KeyI: "immediate", KeyP: "prepared", KeyM: "momentary" };
     const KEYS = {
       KeyR: {
         label: "R",
@@ -2432,16 +2493,18 @@
         // never queued: it saves what you hear
       },
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
+      Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
       KeyZ: {
         label: "Z",
-        doc: "undo the last change to the scenes: store, save, clear or import",
-        run: () => mixer.undoClear(),
-        toast() {
-          const n = scenes.notice();
-          return n && n.text + (n.canUndo ? " · " + chord(KEYS.KeyZ) + " to undo" : "");
+        doc: "undo the last change to the scenes or takes, or a recording you deleted",
+        run() {
+          const all3 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
+          const last = all3.sort((a, b) => b.at - a.at)[0];
+          if (!last?.run || last.at <= M.undoneAt) return;
+          M.undoneAt = performance.now();
+          last.run();
         }
       },
-      Tab: { label: "Tab", doc: "cycle mode", run: () => mixer.cycleMode() },
       Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
       Backspace: {
         label: "Backspace",
@@ -2460,12 +2523,6 @@
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
     };
-    const modeKey = {
-      label: "I P M",
-      doc: "immediate / prepared / momentary mode",
-      run: (e) => mixer.setMode(MODE_KEYS[e.code])
-    };
-    Object.keys(MODE_KEYS).forEach((c) => KEYS[c] = modeKey);
     const bracketKey = {
       label: "[ ]",
       doc: "previous / next knob",
@@ -2486,18 +2543,22 @@
       }
     };
     KEYS.Minus = KEYS.Equal = nudgeKey;
-    const OWN2 = [...ARMS, ...new Set(Object.values(KEYS))];
-    const bindings = () => [...OWN2, ...extensions().flatMap((x) => Object.values(x.keys ?? {}))];
-    const armedKeys = () => ARMS.filter((a) => down.has(a.code));
+    const OWN2 = [...OWN_ARMS, ...new Set(Object.values(KEYS))];
+    const arms = () => [...OWN_ARMS, ...extensions().flatMap((x) => x.arms ?? [])];
+    const bindings = () => [
+      ...OWN2,
+      ...extensions().flatMap((x) => [...x.arms ?? [], ...Object.values(x.keys ?? {})])
+    ];
+    const armedKeys = () => arms().filter((a) => down.has(a.code));
     const resolveKey = (e) => {
       const digit = /^Digit(\d)$/.exec(e.code);
-      const arms = armedKeys();
+      const armed = armedKeys();
       if (digit) {
         const n = +digit[1];
-        const owner = arms.find((a) => a.digit);
+        const owner = armed.find((a) => a.digit);
         return { owner, fn: () => owner ? owner.digit(n, e) : DIGIT.run(n, e) };
       }
-      const arm = ARMS.find((a) => a.code === e.code);
+      const arm = arms().find((a) => a.code === e.code);
       if (arm)
         return {
           owner: arm,
@@ -2506,7 +2567,7 @@
             arm.down?.();
           }
         };
-      for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
+      for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
       return k && { fn: () => k.run(e), repeat: k.repeat };
     };
@@ -2515,7 +2576,7 @@
       shiftNow = e.shiftKey;
       if (!e.altKey) {
         down.clear();
-        ARMS.forEach((a) => a.reset?.());
+        arms().forEach((a) => a.reset?.());
         return;
       }
       const hit = resolveKey(e);
@@ -2527,20 +2588,20 @@
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
-      const arm = ARMS.find((a) => a.code === e.code);
+      const arm = arms().find((a) => a.code === e.code);
       if (arm && down.delete(e.code)) arm.up?.();
       actions.release(e.code);
       if (e.key === "Alt") {
         armedKeys().forEach((a) => a.up?.());
         down.clear();
-        ARMS.forEach((a) => a.reset?.());
+        arms().forEach((a) => a.reset?.());
         actions.finish();
       }
     };
     const onBlur = () => {
       down.clear();
       shiftNow = false;
-      ARMS.forEach((a) => a.reset?.());
+      arms().forEach((a) => a.reset?.());
       actions.abandon();
     };
     const guard = (fn) => (e) => {
@@ -2559,18 +2620,344 @@
       const wait = quantize.remaining();
       if (M.staged && wait === null) return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
       const left = morph.remaining();
-      const waiting = [
+      const waiting2 = [
         ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
         left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
-      if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
-      for (const b of OWN2) {
+      if (waiting2.length) return [armed, ...waiting2].filter(Boolean).join(" · ");
+      for (const b of bindings()) {
         const t = b.toast?.();
         if (t) return t;
       }
       return armed ?? "";
     };
     return { bindings, DIGIT, hint, helpShown: () => down.has("Slash") };
+  }
+
+  // src/shared/capture.ts
+  function createTape(channels, start, send) {
+    const SIZE = 4096 * channels;
+    let block = new Float32Array(SIZE);
+    let used = 0;
+    let late = -1;
+    let end = Infinity;
+    const flush = () => {
+      if (used) send(block.slice(0, used), Math.max(0, late));
+      block = new Float32Array(SIZE);
+      used = late = 0;
+    };
+    return {
+      stopAt: (frame) => void (end = frame),
+      // a block of input, of which the first sample is at `frame`. Returns whether it goes on.
+      hear(input, frame, length) {
+        for (let i = 0; i < length; i++) {
+          const at = frame + i;
+          if (at >= end) {
+            flush();
+            send(null, 0);
+            return false;
+          }
+          if (at < start) continue;
+          if (late < 0) late = at - start;
+          for (let c = 0; c < channels; c++) block[used++] = (input[c] ?? input[0])?.[i] ?? 0;
+          if (used === SIZE) flush();
+        }
+        return true;
+      }
+    };
+  }
+  var CODE = `
+const createTape = ${createTape.toString()}
+registerProcessor(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { channels, start } }) {
+    super()
+    this.tape = createTape(channels, start, (samples, late) =>
+      this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
+    this.port.onmessage = ({ data }) => this.tape.stopAt(data)
+  }
+  process([input], [output]) {
+    return this.tape.hear(input, currentFrame, output[0].length)
+  }
+})`;
+  var NAME = "capture-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var ready = /* @__PURE__ */ new WeakMap();
+  function prepareCapture(context) {
+    const add = async () => {
+      try {
+        new AudioWorkletNode(context, NAME, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0);
+      } catch (_) {
+        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    if (!ready.has(context)) ready.set(context, add());
+    return ready.get(context);
+  }
+  function capture(source, { channels, start, onSamples }) {
+    const { context } = source;
+    const frame = (time) => Math.round(time * context.sampleRate);
+    const node = new AudioWorkletNode(context, NAME, {
+      channelCount: channels,
+      channelCountMode: "explicit",
+      processorOptions: { channels, start: frame(start) }
+    });
+    let finish = () => {
+    };
+    const finished = new Promise((resolve) => finish = resolve);
+    node.port.onmessage = ({ data }) => {
+      if (data.late) onSamples(new Float32Array(data.late * channels));
+      if (data.samples) return onSamples(data.samples);
+      try {
+        source.disconnect(node);
+      } catch (_) {
+      }
+      node.port.onmessage = null;
+      finish();
+    };
+    source.connect(node);
+    return {
+      stopAt(time) {
+        node.port.postMessage(frame(time));
+        return finished;
+      }
+    };
+  }
+
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+
+  // src/mixer/recording-store.ts
+  var SECONDS = 2;
+  var KEEP = 6e4;
+  var use = database("mixer-recording", "parts");
+  var lockOf = (id) => "mixer-recording-" + id;
+  var all2 = (id) => IDBKeyRange.bound([id, 0], [id, Infinity]);
+  var partsOf = (id) => use("readonly", (store) => {
+    const request = store.getAll(all2(id));
+    return () => request.result;
+  });
+  var SAVED2 = -1;
+  var removeAll = (id) => use("readwrite", (store) => {
+    store.delete(IDBKeyRange.bound([id, SAVED2], [id, Infinity]));
+    return () => {
+    };
+  }).catch(() => {
+  });
+  var waiting = /* @__PURE__ */ new Map();
+  var removeLater = (id, then) => {
+    const mark = use("readwrite", (store) => {
+      store.put(true, [id, SAVED2]);
+      return () => {
+      };
+    });
+    mark.catch(() => {
+    });
+    clearTimeout(waiting.get(id));
+    waiting.set(
+      id,
+      setTimeout(() => {
+        waiting.delete(id);
+        void removeAll(id).then(then);
+      }, KEEP)
+    );
+  };
+  function createSafe(rate, channels) {
+    const id = Date.now();
+    const day = today();
+    let held = [];
+    let frames = 0;
+    const written = [];
+    let unlock = () => {
+    };
+    void navigator.locks?.request(lockOf(id), () => new Promise((resolve) => unlock = resolve));
+    const write = () => {
+      if (!held.length) return;
+      const samples = new Blob(held);
+      const key = [id, written.length];
+      held = [];
+      frames = 0;
+      const done = use("readwrite", (store) => {
+        store.put({ rate, day, samples }, key);
+        return () => null;
+      });
+      written.push(done.catch(() => samples));
+    };
+    return {
+      add(samples) {
+        held.push(samples);
+        frames += samples.length / channels;
+        if (frames >= SECONDS * rate) write();
+      },
+      // the whole of it, in order
+      async parts() {
+        write();
+        const kept = await Promise.all(written);
+        const onDisk = kept.includes(null) ? await partsOf(id) : [];
+        return kept.map((part) => part ?? onDisk.shift().samples);
+      },
+      remove: () => removeLater(id, unlock)
+    };
+  }
+  async function findUnsaved(channels) {
+    const keys = await use("readonly", (store) => {
+      const request = store.getAllKeys();
+      return () => request.result;
+    });
+    const { held = [] } = await navigator.locks?.query() ?? {};
+    const going = new Set(held.map(({ name }) => name));
+    const lost = keys.filter(([id2]) => !going.has(lockOf(id2)));
+    const saved = new Set(lost.filter(([, n]) => n === SAVED2).map(([id2]) => id2));
+    saved.forEach((id2) => void removeAll(id2));
+    const id = Math.max(...lost.map(([id2]) => id2).filter((id2) => !saved.has(id2)));
+    if (id === -Infinity) return;
+    const found = await partsOf(id);
+    const { rate, day } = found[0];
+    const parts = found.map(({ samples }) => samples);
+    const seconds = parts.reduce((sum, { size }) => sum + size, 0) / 4 / channels / rate;
+    return { rate, day, seconds, parts, remove: () => removeLater(id) };
+  }
+
+  // src/mixer/recorder.ts
+  var CHANNELS = 2;
+  var LARGEST = 39e8;
+  function createRecorder({ rt, mixer }) {
+    let now = null;
+    let unsaved = null;
+    let ended = null;
+    let deleted = null;
+    let said = { text: "", until: 0 };
+    const say = (text, ms = 4e3) => {
+      said = { text, until: performance.now() + ms };
+    };
+    const listen = (r) => {
+      const ctrl = audioController();
+      const output = ctrl?.output?.destinationGain;
+      if (ctrl?.audioContext !== r.context || !output || output === r.output) return;
+      output.connect(r.tap);
+      r.output = output;
+    };
+    const timer = setInterval(() => now && listen(now), 15);
+    const start = async () => {
+      const context = audioController()?.audioContext;
+      if (!context) return;
+      const tap = new GainNode(context, { channelCount: CHANNELS, channelCountMode: "explicit" });
+      const recording = { context, start: Infinity, end: Infinity, size: 0, tap };
+      now = recording;
+      try {
+        listen(recording);
+        await prepareCapture(context);
+        if (now !== recording || recording.end < Infinity) return;
+        recording.start = context.currentTime;
+        const safe = recording.safe = createSafe(context.sampleRate, CHANNELS);
+        const onSamples = (samples) => {
+          safe.add(samples);
+          recording.size += samples.byteLength;
+          if (recording.size > LARGEST && recording.end === Infinity) {
+            void end().then((full) => full && save(full));
+            say("recording is full");
+          }
+        };
+        recording.capture = capture(tap, { channels: CHANNELS, start: recording.start, onSamples });
+      } catch (err) {
+        now = null;
+        console.warn("mixer: could not record:", err);
+        say("could not record, see the console");
+      }
+    };
+    const save = ({ rate, parts, day, remove: remove2 }) => {
+      download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }));
+      say("recording saved");
+      remove2();
+    };
+    const remove = (recording) => {
+      recording.remove();
+      const one = { at: performance.now(), recording };
+      deleted = one;
+      setTimeout(() => one.recording = null, KEEP - 1e4);
+      say("recording deleted · alt+z to save it after all");
+    };
+    const undo = () => {
+      if (deleted?.recording) save(deleted.recording);
+      else say("the recording is gone");
+      deleted = null;
+    };
+    const end = async () => {
+      const recording = now;
+      if (!recording || recording.end < Infinity) return null;
+      const { safe, context, tap } = recording;
+      const at = recording.end = context.currentTime;
+      await recording.capture?.stopAt(at);
+      try {
+        recording.output?.disconnect(tap);
+      } catch (_) {
+      }
+      if (now === recording) now = null;
+      if (!safe) return null;
+      return { rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove };
+    };
+    findUnsaved(CHANNELS).then((found) => unsaved = found ?? null).catch(() => {
+    });
+    const stop = () => {
+      if (now) ended = end();
+      else if (unsaved) ended = Promise.resolve(unsaved);
+      unsaved = null;
+    };
+    const finish = async (then) => {
+      const ending = ended;
+      ended = null;
+      const recording = await ending;
+      if (recording) then(recording);
+    };
+    const press = () => now || unsaved ? stop() : void start();
+    const release = () => void finish(save);
+    mixer.toggleRecording = () => {
+      press();
+      release();
+    };
+    mixer.deleteRecording = () => {
+      if (!ended) stop();
+      if (!ended) return say("no recording to delete");
+      void finish(remove);
+    };
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (now) ended ??= end();
+      release();
+    });
+    const clock = (seconds) => {
+      const [h, m, s] = [seconds / 3600, seconds / 60 % 60, seconds % 60].map((x) => String(Math.floor(x)));
+      return h === "0" ? `${m}:${s.padStart(2, "0")}` : `${h}:${m.padStart(2, "0")}:${s.padStart(2, "0")}`;
+    };
+    return {
+      press,
+      release,
+      isEnding: () => !!ended,
+      // for the mode line
+      status() {
+        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : "";
+        return "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
+      },
+      undo: () => deleted && { at: deleted.at, run: undo },
+      toast: () => performance.now() < said.until ? said.text : ""
+    };
   }
 
   // src/mixer/ui/shared.ts
@@ -2707,7 +3094,8 @@
     M,
     fills,
     keyboard,
-    audio
+    audio,
+    recorder
   }) {
     const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
@@ -2718,7 +3106,12 @@
       const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
       const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
       const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
-      const statuses = extensions().flatMap((x) => x.status?.(audio.isSilent) || []);
+      const statuses = [
+        ...extensions().map((x) => x.countdown?.() || []),
+        recorder.status() || [],
+        ...extensions().map((x) => x.status?.(audio.isSilent) ?? [])
+      ].flat();
+      const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
       const hint = keyboard.hint();
@@ -2726,7 +3119,7 @@
       setHtml(`
       ${item(hint, "color:var(--mx-fg)")}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((text) => item(`<span style="color:#e74c3c">●</span> ${ui.esc(text)}`)).join("")}
+        ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join("")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
         ${item(launch, "color:var(--mx-fg)")}
         ${item(fill)}
@@ -2987,7 +3380,8 @@
     knobs,
     keyboard,
     fills,
-    audio
+    audio,
+    recorder
   }) {
     const ui = createUi();
     const tracks = createTrackGrid({ ui, M, mutes, fills });
@@ -2997,7 +3391,7 @@
       // group headers show track numbers
       tracks,
       scenes: createSceneSlots({ ui, M }),
-      mode: createModeLine({ ui, M, fills, keyboard, audio })
+      mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
     const overlay = ui.box(`
     position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);
@@ -3173,13 +3567,15 @@
     const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
+    rt.onCleanup(extend("mixer", { follow: liveKnobs.mark }));
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
-    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes });
-    createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio });
+    const recorder = createRecorder({ rt, mixer });
+    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
+    createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
   }

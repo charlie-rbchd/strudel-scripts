@@ -4,7 +4,8 @@ import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import * as strudel from '../shared/strudel'
-import { choose, download, fromFile, toFile, unknownNames } from './scene-file'
+import { fromFile, toFile, unknownNames } from './scene-file'
+import { choose, download, today } from '../shared/files'
 
 type Bank = State['scenes']
 type Banks = Record<string, Bank> // by pattern id
@@ -49,7 +50,7 @@ export function createScenes({
   }
   // one level of undo for changes to the bank, kept per bank
   const remember = (stored: Stored | null = null) => {
-    M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
+    M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
   }
   const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId
 
@@ -169,24 +170,27 @@ export function createScenes({
         M.scene = u.stored.before.scene
         store.setSaved(u.stored.before.saved)
       } else if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]))
+      say('scenes are as before')
       persist()
     },
     exportScenes() {
       if (!Object.keys(M.scenes).length) return say('no scenes to export')
-      download(`scenes-${new Date().toLocaleDateString('en-CA')}.json`, toFile(M.scenes)) // as in 2026-12-31
+      download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: 'application/json' }))
       say('scenes exported')
     },
     async importScenes() {
-      const text = await choose()
+      const [file] = await choose('.json,application/json')
+      if (!file) return
       try {
-        load(text)
+        load(await file.text())
       } catch (err) {
         say('import failed: ' + (err as Error).message)
       }
     },
   } satisfies Partial<Mixer>)
 
-  return { hold, release, releaseAll, notice }
+  const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null }
+  return { hold, release, releaseAll, notice, undo }
 }
 
 export type Scenes = ReturnType<typeof createScenes>

@@ -1,14 +1,48 @@
 import type { Controls } from './controls'
 
-// What other features add to the mixer. Each works without the mixer, and the mixer without them. The list is on
+// What features add to each other, mostly to the mixer. Each works without the mixer, and the mixer without them. The list is on
 // globalThis, since every feature is a file of its own, and is only read when needed, so they can load in any order.
 //
 // This isn't a plugin system: something is only added to it when a second feature needs it.
 export interface Extension {
-  status?(isSilent: (orbit: number) => boolean): string // a text for the mode line, while there is something to tell
+  countdown?(): string // for the mode line too, on the left of a recording
+  status?(isSilent: (orbit: number) => boolean): Status[] // texts for the mode line, while there is something to tell
   keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
+  arms?: ArmBinding[] // keys that are held together with alt, and change what the others do
+  undo?(): Undo | null // its last change that can be undone
   live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
   diag?(): Record<string, unknown> // for mixer.diag()
+  // The other way around, from the mixer: makes notes that ring follow a signal, which `read` gives the value of
+  follow?(pat: Pattern, key: string, read: () => number): Pattern
+}
+
+// `faint` comes after the text, for what was true a moment ago
+export type Status = string | { text: string; faint: string }
+
+// alt+Z runs the latest of these
+export interface Undo {
+  at: number // when the change was made, by performance.now()
+  run: (() => unknown) | null // null while it can't be undone: a scene of another pattern
+}
+
+// one shortcut, or a family of them, as shown in the help panel
+export interface Binding {
+  label: string
+  doc: string
+  queued?(): string | null // what it has queued, for the mode line
+  toast?(): string | null // a message that overrides the hints for a while
+}
+
+// a key held together with alt, that changes what the other keys do
+export interface ArmBinding extends Binding {
+  code: string
+  hint(): string
+  digit?(n: number, e: KeyboardEvent): unknown
+  keys?: Record<string, (e: KeyboardEvent) => void>
+  down?(): void
+  up?(): void
+  reset?(): void
+  stray?(): void
 }
 
 // A control whose parameters belong to an orbit, not to a note

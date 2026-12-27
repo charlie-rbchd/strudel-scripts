@@ -30,14 +30,6 @@ describe('fills', () => {
     expect([1, 2, 3].map(notes)).toEqual([['alt'], ['main'], ['main']])
   })
 
-  it('a tap fills as many slots as asked', () => {
-    withFill()
-    mixer.setShotLen(2)
-    notes(0)
-    tap()
-    expect([1, 2, 3].map(notes)).toEqual([['alt'], ['alt'], ['main']])
-  })
-
   it('a hold fills until it is released', () => {
     withFill()
     key('keydown', 'KeyF')

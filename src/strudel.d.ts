@@ -57,6 +57,8 @@ declare namespace Strudel {
   interface AudioController {
     nodes: Record<string, Orbit>
     buses?: Record<string, AudioNode>
+    getBus?(bus: number | string): AudioNode
+    output?: { destinationGain?: AudioNode | null }
     audioContext: AudioContext
   }
   // with what only some browsers have
@@ -83,6 +85,7 @@ declare class Pattern {
   constructor(query: (state: Strudel.QueryState) => Strudel.Hap[])
   query(state: Strudel.QueryState): Strudel.Hap[]
   p?: Strudel.Register
+  filterValues(test: (value: unknown) => boolean): Pattern
   scale?(name: string): Pattern // missing without Strudel's tonal package
   queryArc(begin: number | Strudel.Time, end: number | Strudel.Time, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
@@ -106,7 +109,15 @@ declare var getSound:
   | ((name: string) => { data?: { type?: string; fonts?: unknown }; onTrigger?: Strudel.SoundTrigger } | undefined)
   | undefined
 declare var noteToMidi: ((note: string) => number) | undefined
+declare var onTriggerSample:
+  | ((time: number, value: unknown, onended: () => void, files: string[]) => Promise<Strudel.SoundHandle | undefined>)
+  | undefined
+declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
+declare var registerChainEffect:
+  | ((name: string, effect: (note: { audioContext: BaseAudioContext; fx: object }) => AudioNode | undefined) => void)
+  | undefined
+declare var soundMap: { setKey(name: string, sound: undefined): void } | undefined
 declare var registerControl: ((name: string) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
@@ -118,13 +129,13 @@ declare var knob: (
   def: number,
   min?: number,
   max?: number,
-  curve?: import('./mixer/types').Curve | number, // a number is the size of its steps, as for slider()
+  curve?: import('./shared/range').Curve | number, // a number is the size of its steps, as for slider()
 ) => Pattern
 declare var knobLink: (
   leader: string,
   min: number,
   max: number,
-  curve?: import('./mixer/types').Curve,
+  curve?: import('./shared/range').Curve,
   label?: string,
 ) => Pattern
 

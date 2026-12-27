@@ -1,5 +1,6 @@
+import type { Range } from '../shared/range'
+
 export type Mode = 'immediate' | 'prepared' | 'momentary'
-export type Curve = 'lin' | 'log'
 export type FillQuant = 'cycle' | 'step'
 
 // a track: its number (1 = first) or its key
@@ -19,10 +20,7 @@ export interface Snapshot {
   params: Record<string, number>
 }
 
-export interface KnobSpec {
-  min: number
-  max: number
-  curve: Curve
+export interface KnobSpec extends Range {
   step?: number // between two values it can have
 }
 
@@ -71,9 +69,10 @@ export interface Mixer {
 
   setFillQuant(mode: FillQuant, steps?: number): void
   cycleFillGrid(): void
-  setShotLen(n: number): void
 
   toggleOverlay(): void
+  toggleRecording(): void
+  deleteRecording(): void
 
   diag(): Record<string, unknown>
   hardReset(): void

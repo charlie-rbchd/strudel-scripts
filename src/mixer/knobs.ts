@@ -4,16 +4,8 @@ import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import type { LiveKnobs } from './live-knobs'
+import { clamp01, posIn, valIn } from '../shared/range'
 
-// dial position (0..1) <-> value, per curve
-export const clamp01 = (x: number) => Math.min(1, Math.max(0, x))
-export const posIn = ({ min, max, curve }: KnobSpec, v: number) => {
-  if (max === min) return 0
-  if (curve === 'log') return clamp01(Math.log(v / min) / Math.log(max / min))
-  return clamp01((v - min) / (max - min))
-}
-export const valIn = ({ min, max, curve }: KnobSpec, p: number) =>
-  curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
 // the closest value that the knob can have
 export const snapTo = ({ min, max, step }: KnobSpec, v: number) =>
   step ? Math.min(max, min + Math.round((v - min) / step) * step) : v

@@ -10,9 +10,9 @@
     const ctx = {
       reinstalling: false,
       onCleanup: (fn) => cleanups.push(fn),
-      listen: (type, fn, capture) => {
-        window.addEventListener(type, fn, capture);
-        cleanups.push(() => window.removeEventListener(type, fn, capture));
+      listen: (type, fn, capture2) => {
+        window.addEventListener(type, fn, capture2);
+        cleanups.push(() => window.removeEventListener(type, fn, capture2));
       }
     };
     const registry = globalThis;
@@ -36,6 +36,7 @@
 
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
   function extend(name, extension) {
     all().set(name, extension);
     return () => {
@@ -46,6 +47,57 @@
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
+  var repl = () => globalThis.strudelMirror?.repl;
+  var scheduler = () => {
+    const s = repl()?.scheduler;
+    return s?.started ? s : void 0;
+  };
+  var cps = () => repl()?.scheduler?.cps ?? 0.5;
+  var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
+
+  // src/shared/range.ts
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/live-input/follow.ts
+  function installFollow({ rt, tuner }) {
+    const { heard, notesOf } = tuner;
+    const live = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "input:" + key, read2) ?? pat;
+    globalThis.inputLevel = (min = 0, max = 1, curve = "lin") => {
+      if (curve === "log" && (min <= 0 || max <= 0)) {
+        console.warn("inputLevel: log curve needs min > 0 and max > 0, using linear");
+        curve = "lin";
+      }
+      const range = { min, max, curve };
+      const read2 = () => valIn(range, heard.level);
+      return live(signal(read2), ["level", min, max, curve].join(":"), read2);
+    };
+    globalThis.inputPitch = (scale) => {
+      const scales = scale === void 0 ? void 0 : reify(scale);
+      const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
+      let notes = scales && notesOf(scaleAt(0));
+      let last = 0;
+      const read2 = () => {
+        const { pitch } = heard;
+        if (pitch) last = notes === void 0 ? pitch : closest(pitch, notes, last);
+        return last;
+      };
+      const pat = signal((time) => {
+        notes = scales && notesOf(scaleAt(time));
+        return heard.pitch ? read2() : void 0;
+      }).filterValues((v) => v !== void 0);
+      return live(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
+    };
+    rt.onCleanup(() => {
+      if (rt.reinstalling) return;
+      Reflect.deleteProperty(globalThis, "inputLevel");
+      Reflect.deleteProperty(globalThis, "inputPitch");
+    });
+  }
+  function closest(pitch, notes, last) {
+    const distance = (note) => Math.abs(note - pitch) - (note === last ? 0.15 : 0);
+    return Array.from({ length: 14 }, (_, i) => Math.floor(pitch) - 6 + i).filter((note) => notes >> (note % 12 + 12) % 12 & 1).reduce((best, note) => distance(note) < distance(best) ? note : best, Infinity);
+  }
 
   // src/live-input/prefs.ts
   var KEY = "live-input";
@@ -58,19 +110,286 @@
   };
   function loadPrefs() {
     const old = read("mixer-prefs");
-    const { on = old.mic, boost = old.micBoost, gate, device } = read(KEY);
+    const { on = old.mic, boost = old.micBoost, gate, device, takeLen } = read(KEY);
     return {
       on: on === true,
       boost: typeof boost === "number" ? boost : 0,
       gate: typeof gate === "number" ? gate : void 0,
-      device: typeof device === "string" ? device : void 0
+      device: typeof device === "string" ? device : void 0,
+      takeLen: typeof takeLen === "number" ? takeLen : void 0
     };
   }
-  function savePrefs({ on, boost, gate, device }) {
+  function savePrefs({ on, boost, gate, device, takeLen }) {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ on, boost, gate, device }));
+      localStorage.setItem(KEY, JSON.stringify({ on, boost, gate, device, takeLen }));
     } catch (e) {
     }
+  }
+
+  // src/shared/capture.ts
+  function createTape(channels, start, send) {
+    const SIZE = 4096 * channels;
+    let block = new Float32Array(SIZE);
+    let used = 0;
+    let late = -1;
+    let end = Infinity;
+    const flush = () => {
+      if (used) send(block.slice(0, used), Math.max(0, late));
+      block = new Float32Array(SIZE);
+      used = late = 0;
+    };
+    return {
+      stopAt: (frame) => void (end = frame),
+      // a block of input, of which the first sample is at `frame`. Returns whether it goes on.
+      hear(input, frame, length) {
+        for (let i = 0; i < length; i++) {
+          const at = frame + i;
+          if (at >= end) {
+            flush();
+            send(null, 0);
+            return false;
+          }
+          if (at < start) continue;
+          if (late < 0) late = at - start;
+          for (let c = 0; c < channels; c++) block[used++] = (input[c] ?? input[0])?.[i] ?? 0;
+          if (used === SIZE) flush();
+        }
+        return true;
+      }
+    };
+  }
+  var CODE = `
+const createTape = ${createTape.toString()}
+registerProcessor(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { channels, start } }) {
+    super()
+    this.tape = createTape(channels, start, (samples, late) =>
+      this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
+    this.port.onmessage = ({ data }) => this.tape.stopAt(data)
+  }
+  process([input], [output]) {
+    return this.tape.hear(input, currentFrame, output[0].length)
+  }
+})`;
+  var NAME = "capture-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var ready = /* @__PURE__ */ new WeakMap();
+  function prepareCapture(context) {
+    const add = async () => {
+      try {
+        new AudioWorkletNode(context, NAME, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0);
+      } catch (_) {
+        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    if (!ready.has(context)) ready.set(context, add());
+    return ready.get(context);
+  }
+  function capture(source, { channels, start, onSamples }) {
+    const { context } = source;
+    const frame = (time) => Math.round(time * context.sampleRate);
+    const node = new AudioWorkletNode(context, NAME, {
+      channelCount: channels,
+      channelCountMode: "explicit",
+      processorOptions: { channels, start: frame(start) }
+    });
+    let finish = () => {
+    };
+    const finished = new Promise((resolve) => finish = resolve);
+    node.port.onmessage = ({ data }) => {
+      if (data.late) onSamples(new Float32Array(data.late * channels));
+      if (data.samples) return onSamples(data.samples);
+      try {
+        source.disconnect(node);
+      } catch (_) {
+      }
+      node.port.onmessage = null;
+      finish();
+    };
+    source.connect(node);
+    return {
+      stopAt(time) {
+        node.port.postMessage(frame(time));
+        return finished;
+      }
+    };
+  }
+
+  // src/shared/files.ts
+  function download(name, content) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(content);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
+  }
+  var choose = (accept, multiple = false) => new Promise((resolve) => {
+    const input = document.createElement("input");
+    Object.assign(input, { type: "file", accept, multiple });
+    input.onchange = () => resolve([...input.files ?? []]);
+    input.click();
+  });
+  var littleEndian = (fields) => {
+    const view = new DataView(new ArrayBuffer(fields.reduce((sum, [size]) => sum + size, 0)));
+    let at = 0;
+    for (const [size, value] of fields) {
+      if (size === 2) view.setUint16(at, value, true);
+      else view.setUint32(at, value, true);
+      at += size;
+    }
+    return view.buffer;
+  };
+  var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
+  function wav(samples, { channels, rate }) {
+    const data = new Blob(samples);
+    const frame = channels * 4;
+    const header = littleEndian([
+      tag("RIFF"),
+      [4, 48 + data.size],
+      tag("WAVE"),
+      tag("fmt "),
+      [4, 16],
+      [2, 3],
+      // floating point
+      [2, channels],
+      [4, rate],
+      [4, rate * frame],
+      [2, frame],
+      [2, 32],
+      // bits
+      tag("fact"),
+      [4, 4],
+      [4, data.size / frame],
+      tag("data"),
+      [4, data.size]
+    ]);
+    return new Blob([header, data], { type: "audio/wav" });
+  }
+
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+
+  // src/live-input/take-store.ts
+  var use = database("live-input", "takes");
+  var saveTake = (n, file) => use("readwrite", (store) => {
+    if (file) store.put(file, n);
+    else store.delete(n);
+    return () => {
+    };
+  });
+  var loadTakes = () => use("readonly", (store) => {
+    const [names, files] = [store.getAllKeys(), store.getAll()];
+    return () => names.result.map((n, i) => [Number(n), files.result[i]]);
+  });
+
+  // src/live-input/vocoder.ts
+  function createFilters(rate, count) {
+    const [LOW, HIGH] = [80, 8e3];
+    const apart = (HIGH / LOW) ** (1 / (count - 1));
+    const q = 1 / (Math.sqrt(apart) - 1 / Math.sqrt(apart));
+    const centers = Array.from({ length: count }, (_, b) => LOW * apart ** b);
+    const parts = centers.map((hz) => {
+      const w = 2 * Math.PI * hz / rate;
+      const alpha = Math.sin(w) / (2 * q);
+      return [alpha / (1 + alpha), -2 * Math.cos(w) / (1 + alpha), (1 - alpha) / (1 + alpha)];
+    });
+    const state = new Float64Array(count * 4);
+    return {
+      centers,
+      // One band of a block, through two filters in a row, which separates the bands better
+      split(b, input, output) {
+        const [gain, a1, a2] = parts[b];
+        const at = b * 4;
+        let [s1, s2, t1, t2] = [state[at], state[at + 1], state[at + 2], state[at + 3]];
+        for (let i = 0; i < input.length; i++) {
+          const x = gain * input[i];
+          const y = x + s1;
+          s1 = s2 - a1 * y;
+          s2 = -x - a2 * y;
+          const u = gain * y;
+          const z = u + t1;
+          t1 = t2 - a1 * z;
+          t2 = -u - a2 * z;
+          output[i] = z;
+        }
+        state[at] = s1;
+        state[at + 1] = s2;
+        state[at + 2] = t1;
+        state[at + 3] = t2;
+      }
+    };
+  }
+  function createEar(rate, { centers, split }) {
+    const HISS = 3e3;
+    const [rising, falling] = [4e-3, 0.02].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    const band = new Float32Array(128);
+    const levels = new Float32Array(centers.length);
+    const before = new Float32Array(centers.length);
+    const ear = {
+      levels,
+      before,
+      hiss: 0,
+      // how much of a consonant without a pitch it is, from 0 to 1
+      hear(input) {
+        before.set(levels);
+        let [high, all2] = [0, 1e-9];
+        for (let b = 0; b < centers.length; b++) {
+          split(b, input, band);
+          let level = levels[b];
+          for (let i = 0; i < band.length; i++) {
+            const x = Math.abs(band[i]);
+            level += (x - level) * (x > level ? rising : falling);
+          }
+          levels[b] = level;
+          all2 += level * level;
+          if (centers[b] > HISS) high += level * level;
+        }
+        const wanted = Math.min(1, Math.max(0, (high / all2 - 0.3) / 0.4));
+        ear.hiss += (wanted - ear.hiss) * 0.4;
+      }
+    };
+    return ear;
+  }
+  function createVocoder(rate, { centers, split }, ear) {
+    const HISS = 3e3;
+    const gains = centers.map((hz) => 65 * Math.sqrt(centers.length / 16) * Math.sqrt(hz / 1e3));
+    const smooth = 1 - Math.exp(-1 / rate / 0.01);
+    const hissing = new Float32Array(128);
+    const band = new Float32Array(128);
+    let loud = 0;
+    let seed = 1;
+    return function play(input, output) {
+      for (let i = 0; i < input.length; i++) {
+        loud += (Math.abs(input[i]) - loud) * smooth;
+        seed = seed * 16807 % 2147483647;
+        hissing[i] = input[i] * (1 - ear.hiss) + (seed / 10737418235e-1 - 1) * loud * ear.hiss;
+      }
+      output.fill(0);
+      for (let b = 0; b < centers.length; b++) {
+        split(b, centers[b] > HISS ? hissing : input, band);
+        let level = ear.before[b] * gains[b];
+        const step = (ear.levels[b] * gains[b] - level) / output.length;
+        for (let i = 0; i < output.length; i++) output[i] += band[i] * (level += step);
+      }
+    };
   }
 
   // src/live-input/corrector.ts
@@ -172,32 +491,33 @@
       if (energy / longest < 1e-6) return 0;
       const least = Math.round(rate / step * 6e-3);
       let highest = 0;
+      let best = 0;
       let below = false;
       for (let lag2 = 1; lag2 <= longest + 1; lag2++) {
         const m = alike(coarse, end, lag2, Math.max(least, lag2));
         match[lag2] = m;
         if (m < 0.3) below = true;
         if (!below) match[lag2] = 0;
-        else if (lag2 >= shortest && m > highest) highest = m;
+        else if (lag2 >= shortest && m > highest) [highest, best] = [m, lag2];
       }
       if (highest < 0.75) return 0;
+      const isAsGood = (lag2) => match[lag2] > highest * 0.92 && (lag2 >= best || alike(coarse, end, lag2, Math.max(least, best)) > highest * 0.92);
       let lag = shortest;
-      while (lag <= longest && !(match[lag] > highest * 0.92 && match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1]))
-        lag++;
+      while (lag <= longest && !(match[lag] >= match[lag - 1] && match[lag] >= match[lag + 1] && isAsGood(lag))) lag++;
       if (lag > longest) return 0;
       const guess = Math.round((lag + top(match[lag - 1], match[lag], match[lag + 1])) * step);
       const length = Math.max(least * step, guess);
-      let best = guess;
+      let closest2 = guess;
       let [before, at, after] = [0, -1, 0];
       let previous = alike(recent, time, guess - step - 1, length);
       let current = alike(recent, time, guess - step, length);
       for (let l = guess - step; l <= guess + step; l++) {
         const following = alike(recent, time, l + 1, length);
-        if (current > at) [best, before, at, after] = [l, previous, current, following];
+        if (current > at) [closest2, before, at, after] = [l, previous, current, following];
         previous = current;
         current = following;
       }
-      return best + top(before, at, after);
+      return closest2 + top(before, at, after);
     }
     function follow(atOnce) {
       let [re, im, energy] = [0, 0, 1e-9];
@@ -264,7 +584,7 @@
     }
     return { hear, ago, read: read2, time: () => time, lastSung: () => lastSung };
   }
-  function createSinger(rate, { ago, time, lastSung, read: read2 }, { seed = 0, behind = 0 } = {}) {
+  function createSinger(rate, { ago, time, lastSung, read: read2 }, { seed = 0, behind = 0, lead = 0 } = {}) {
     const HOP = 128;
     const HOLD = 0.08;
     const LATEST = 0.035;
@@ -298,7 +618,7 @@
       on: false
     }));
     function sing(output, settings) {
-      setWait(Math.round(LATEST * behind * settings.drift * rate / HOP));
+      setWait(Math.round((lead + LATEST * behind * settings.drift) * rate / HOP));
       adjust(settings);
       const now = time() - waits * HOP;
       const start = now - output.length;
@@ -318,14 +638,14 @@
     }
     function noteFor(pitch, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch - target) / 12);
-      let closest = 0;
+      let closest2 = 0;
       let distance = Infinity;
       for (let note = Math.floor(pitch) - 6; note <= pitch + 7; note++) {
         if (!(scale >> (note % 12 + 12) % 12 & 1)) continue;
         const d = Math.abs(note - pitch) - (note === goal ? 0.15 : 0);
-        if (d < distance) [closest, distance] = [note, d];
+        if (d < distance) [closest2, distance] = [note, d];
       }
-      return closest || pitch;
+      return closest2 || pitch;
     }
     function stepsFrom(note, { scale, harmony }) {
       let left = Math.abs(Math.round(harmony));
@@ -431,6 +751,31 @@
     };
   }
 
+  // src/live-input/meter.ts
+  function createMeter(rate) {
+    const [rising, falling] = [5e-3, 0.1].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let energy = 0;
+    return function hear(input) {
+      for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling);
+      return Math.min(1, Math.max(0, (10 * Math.log10(energy + 1e-12) + 50) / 40));
+    };
+  }
+  function createSteady() {
+    let steady = 0;
+    let other = 0;
+    let looks = 0;
+    return function next(pitch) {
+      if (!pitch || Math.abs(pitch - steady) < 1) {
+        looks = 0;
+        return steady = pitch;
+      }
+      looks = Math.abs(pitch - other) < 1 ? looks + 1 : 1;
+      other = pitch;
+      if (looks >= 6) steady = pitch;
+      return steady;
+    };
+  }
+
   // src/live-input/tuner.ts
   var CONTROLS = [
     "tuneamount",
@@ -461,11 +806,17 @@
     formant: 0
   };
   var NO_GATE = -100;
-  var CODE = `
+  var CODE2 = `
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
-const listener = createListener(sampleRate)
+const createMeter = ${createMeter.toString()}
+const createSteady = ${createSteady.toString()}
+const createFilters = ${createFilters.toString()}
+const createEar = ${createEar.toString()}
+const createVocoder = ${createVocoder.toString()}
+const shared = createListener(sampleRate)
+const SILENCE = new Float32Array(128)
 let heard = -1
 registerProcessor(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
@@ -473,29 +824,41 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   )}
   constructor({ processorOptions }) {
     super()
-    this.isEar = processorOptions?.isEar
+    this.meter = processorOptions?.isEar && createMeter(sampleRate)
+    this.steady = createSteady()
+    this.blocks = 0
     this.note = 0
-    this.singer = createSinger(sampleRate, listener, processorOptions)
+    this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
+    this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
   }
   process([input], [output], parameters) {
+    if (this.own) {
+      this.own.hear(input[0] ?? SILENCE)
+      return this.sing(output, parameters)
+    }
     // all of them get the same input, at the same time, so the first one to run listens for the others
     if (heard !== currentFrame && input[0]) {
-      listener.hear(input[0])
+      shared.hear(input[0])
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
-    if (this.isEar) {
-      this.tell(listener.ago(0).pitch)
+    if (this.meter) {
+      const level = this.meter(input[0] ?? SILENCE)
+      const pitch = this.steady(shared.ago(0).pitch)
+      if (this.blocks++ % 4 === 0) this.port.postMessage({ pitch, level }) // each 10 ms
       return !this.stopped
     }
+    return this.sing(output, parameters)
+  }
+  sing(output, parameters) {
     for (const name in parameters) this.settings[name] = parameters[name][0]
     this.singer.sing(output[0], this.settings)
     this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
     return !this.stopped
   }
-  // the note that is sung, or the one it goes to, when it is another one. 0 for none.
+  // the note that it goes to, when it is another one. 0 for none.
   tell(pitch) {
     const note = Math.round(pitch)
     if (note === this.note) return
@@ -514,30 +877,68 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     if (input[0]) this.pass(input, output, level[0])
     return !this.stopped
   }
+})
+// notes with the same voice and number of bands share an ear
+const ears = new Map()
+const earFor = (bands, from) => {
+  const key = from + ':' + bands
+  if (!ears.has(key)) ears.set(key, { ear: createEar(sampleRate, createFilters(sampleRate, bands)), at: -1 })
+  return ears.get(key)
+}
+registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
+  // superdough sets the end of a note to 0 once it is done with it
+  static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
+  constructor({ processorOptions: { bands, from } }) {
+    super()
+    this.voice = earFor(bands, from)
+    this.both = new Float32Array(128)
+    this.channels = [0, 1].map(() => createVocoder(sampleRate, createFilters(sampleRate, bands), this.voice.ear))
+  }
+  mono([left, right]) {
+    if (!right) return left ?? SILENCE
+    for (let i = 0; i < left.length; i++) this.both[i] = (left[i] + right[i]) / 2
+    return this.both
+  }
+  process([sound, voice], [output], { end }) {
+    if (end[0] <= 0) {
+      this.port.postMessage('done')
+      return false
+    }
+    if (this.voice.at !== currentFrame) this.voice.ear.hear(this.mono(voice))
+    this.voice.at = currentFrame
+    output.forEach((channel, c) => this.channels[c](sound[c] ?? sound[0] ?? SILENCE, channel))
+    return true
+  }
 })`;
-  var NAME = "live-tuner-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var NAME2 = "live-tuner-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var LEAD = 0.03;
   var IDLE = 10;
+  var LASTS = 80;
   var LINGER = 300;
   var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   var nameOf = (note) => NOTES[note % 12] + (Math.floor(note / 12) - 1);
   var TUNING = CONTROLS.filter((control) => !["tunespeed", "tunehumanize", "tuneflex"].includes(control));
   var uses = (controls) => (v) => controls.some((control) => v[control] !== void 0);
   var hasTarget = uses(["note", "freq"]);
-  var isTuned = (v) => uses(TUNING)(v) || v.s === "liveinput" && hasTarget(v);
+  var isVoice = (v) => /^(liveinput|take[1-9])$/.test(String(v.s));
+  var isTuned = (v) => uses(TUNING)(v) || isVoice(v) && hasTarget(v);
   var isCorrected = (v) => uses(["tuneamount", "tunescale"])(v) || hasTarget(v);
   var between = (min, max) => (v) => Math.min(max, Math.max(min, v));
   function createTuner({ rt, L }) {
     if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
     rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)));
-    let sung = 0;
-    const createNode = (context, processorOptions, onNote) => {
-      const node = new AudioWorkletNode(context, NAME, {
+    const heard = { pitch: 0, level: 0 };
+    const ofTakes = /* @__PURE__ */ new Map();
+    let takes = 0;
+    const ready2 = /* @__PURE__ */ new WeakMap();
+    const createNode = (context, processorOptions, on) => {
+      const node = new AudioWorkletNode(context, NAME2, {
         outputChannelCount: [1],
         channelCount: 1,
         channelCountMode: "explicit",
         processorOptions
       });
-      node.port.onmessage = ({ data }) => onNote(data);
+      node.port.onmessage = ({ data }) => on(data);
       return node;
     };
     const discard = (node) => {
@@ -561,38 +962,52 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       L.ear = null;
       if (L.gateNode) discard(L.gateNode);
       L.gateNode = null;
-      sung = 0;
+      heard.pitch = heard.level = 0;
+      forget();
     };
     const setGate = () => {
       const level = L.gateNode?.parameters.get("level");
       if (level) level.value = L.gate ?? NO_GATE;
     };
     const addGate = (source, gain) => {
-      L.gateNode = new AudioWorkletNode(gain.context, NAME + "-gate");
+      L.gateNode = new AudioWorkletNode(gain.context, NAME2 + "-gate");
       setGate();
       source.disconnect();
       source.connect(L.gateNode).connect(gain);
     };
+    const prepare = (context) => {
+      if (!ready2.has(context)) ready2.set(context, addTo(context));
+      return ready2.get(context);
+    };
+    const added = /* @__PURE__ */ new WeakSet();
+    const addTo = async (context) => {
+      try {
+        new AudioWorkletNode(context, NAME2).port.postMessage("stop");
+      } catch (_) {
+        const code = `const NAME = '${NAME2}'` + CODE2;
+        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+      added.add(context);
+    };
     const attach = async () => {
       const { gain } = L;
       if (!gain?.context.audioWorklet) return;
-      try {
-        new AudioWorkletNode(gain.context, NAME).port.postMessage("stop");
-      } catch (_) {
-        const code = `const NAME = '${NAME}'` + CODE;
-        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-        await gain.context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-        if (L.gain !== gain) return;
-      }
+      await prepare(gain.context);
+      if (L.gain !== gain) return;
       release();
       if (L.source) addGate(L.source, gain);
       L.tuners = /* @__PURE__ */ new Map();
-      L.ear = createNode(gain.context, { isEar: true }, (note) => sung = note);
+      L.ear = createNode(gain.context, { isEar: true }, (now) => Object.assign(heard, now));
       gain.connect(L.ear);
     };
+    const singerOf = (orbit, n) => ({
+      seed: Number(orbit ?? 0) + n * 0.618,
+      behind: n && 0.3 + 0.7 * (n * 0.618 % 1)
+    });
     const tunerFor = (orbit, n, { context }) => {
       const key = `${orbit}:${n}`;
-      const one = { seed: Number(orbit ?? 0) + n * 0.618, behind: n && 0.3 + 0.7 * (n * 0.618 % 1) };
+      const one = singerOf(orbit, n);
       const tuners = L.tuners;
       if (!tuners.has(key)) {
         const tuner = { node: createNode(context, one, (note) => tuner.goal = note), until: 0, goal: 0 };
@@ -622,11 +1037,30 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const midi = typeof note === "string" ? globalThis.noteToMidi?.(note) : note;
       return typeof midi === "number" ? midi : NAMES.target;
     };
-    const control = (name, scale, ready) => ({
+    const settingsOf = (v) => {
+      const target = targetOf(v);
+      const goes = v.tunescale !== void 0 || target >= 0;
+      return {
+        amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
+        speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
+        humanize: share(v.tunehumanize),
+        flex: share(v.tuneflex),
+        vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
+        harmony: Number(v.tuneharmony ?? NAMES.harmony),
+        breath: share(v.tunebreath ?? NAMES.breath),
+        scale: notesOf(v.tunescale),
+        target,
+        transpose: octave(v.tunetranspose),
+        drift: share(v.tunedrift),
+        formant: octave(v.formant)
+      };
+    };
+    const set = (node, v, time) => Object.entries(settingsOf(v)).forEach(([name, value]) => node.parameters.get(name).setValueAtTime(value, time));
+    const control = (name, scale, ready3) => ({
       scale,
-      ready,
+      ready: ready3,
       each: isTuned,
-      params: (_, orbit) => [...L.tuners ?? []].filter(([key]) => key.startsWith(orbit + ":")).map(([, { node }]) => node.parameters.get(name))
+      params: (_, orbit) => [...L.tuners ?? [], ...ofTakes].filter(([key]) => key.startsWith(orbit + ":")).map(([, { node }]) => node.parameters.get(name))
     });
     const live = {
       tuneamount: control("amount", between(0, 1)),
@@ -640,19 +1074,68 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       tunedrift: control("drift", between(0, 1)),
       formant: control("formant", between(-12, 12))
     };
-    let last = { text: "", at: -Infinity };
+    let shown = { text: "", at: -Infinity };
+    let next = { text: "", since: 0 };
+    const forget = () => {
+      shown = { text: "", at: -Infinity };
+      next = { text: "", since: 0 };
+    };
     const pitch = (isSilent) => {
       const now = performance.now();
+      const sung = heard.level > 0 ? Math.round(heard.pitch) : 0;
+      let text = "";
       if (sung) {
         const time = L.gain?.context.currentTime ?? 0;
         const singing = [...L.tuners ?? []].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)));
         const goals = new Set(singing.map(([, { goal }]) => goal).filter(Boolean));
-        last = { text: [sung, ...goals.size === 1 ? goals : []].map(nameOf).join(" → "), at: now };
+        const names = [sung, ...goals.size === 1 ? goals : []].map((note) => nameOf(note).padEnd(3, " "));
+        text = names.join(" → ");
       }
-      return now - last.at < LINGER ? last.text : "";
+      if (text !== next.text) next = { text, since: now };
+      if (text && (text === shown.text || now - next.since >= LASTS)) shown = { text, at: now };
+      return { text: shown.text, isSung: now - shown.at < LINGER };
     };
     return {
+      heard,
+      notesOf,
+      // makes a sound say what a voice says. `from` tells voices apart.
+      vocoder(context, voice, bands, from) {
+        const node = new AudioWorkletNode(context, NAME2 + "-vocoder", {
+          numberOfInputs: 2,
+          outputChannelCount: [2],
+          processorOptions: { bands, from }
+        });
+        voice.connect(node, 0, 1);
+        node.port.onmessage = () => {
+          node.port.onmessage = null;
+          try {
+            voice.disconnect(node);
+          } catch (_) {
+          }
+        };
+        return node;
+      },
+      isReady: (context) => added.has(context),
       attach,
+      prepare,
+      isTuned,
+      // A singer for a note that plays something else than the live input. `lead` is how much earlier it plays.
+      forNote(v, source, { n, lead }) {
+        const key = `${v.orbit}:take${takes++}`;
+        const node = createNode(source.context, { ...singerOf(v.orbit, n), isOwn: true, lead }, () => {
+        });
+        set(node, v, source.context.currentTime);
+        source.connect(node);
+        ofTakes.set(key, { node, until: Infinity, goal: 0 });
+        return {
+          node,
+          release() {
+            ofTakes.delete(key);
+            node.port.postMessage("stop");
+            node.disconnect();
+          }
+        };
+      },
       release,
       setGate,
       live,
@@ -665,31 +1148,253 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key));
         const tuner = tunerFor(v.orbit, n, gain);
         tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
-        const target = targetOf(v);
-        const goes = v.tunescale !== void 0 || target >= 0;
-        const settings = {
-          amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
-          speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
-          humanize: share(v.tunehumanize),
-          flex: share(v.tuneflex),
-          vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
-          harmony: Number(v.tuneharmony ?? NAMES.harmony),
-          breath: share(v.tunebreath ?? NAMES.breath),
-          scale: notesOf(v.tunescale),
-          target,
-          transpose: octave(v.tunetranspose),
-          drift: share(v.tunedrift),
-          formant: octave(v.formant)
-        };
-        Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name).setValueAtTime(value, time));
+        set(tuner.node, v, time);
         return tuner.node;
       }
     };
   }
 
+  // src/live-input/takes.ts
+  var FADE = 3e-3;
+  var nameOf2 = (n) => "take" + n;
+  var slotOf = (n) => Number.isInteger(n) && n >= 1 && n <= 9;
+  function createTakes({
+    rt,
+    L,
+    tuner,
+    turnOn,
+    latency,
+    save
+  }) {
+    const takes = /* @__PURE__ */ new Map();
+    let recording = null;
+    let last = null;
+    let clears = false;
+    let said = { text: "", until: 0 };
+    const say = (text) => {
+      said = { text, until: performance.now() + 4e3 };
+    };
+    const length = () => L.takeLen ?? 4;
+    const chords = /* @__PURE__ */ new Map();
+    const triggerFor = (url) => async (time, value, onended = () => {
+    }) => {
+      const v = isControls(value) ? value : {};
+      const play = globalThis.onTriggerSample;
+      const context = audioController()?.audioContext;
+      if (!play || !context) return;
+      if (!tuner.isTuned(v)) return play(time, v, onended, [url]);
+      const { note, freq, ...rest } = v;
+      await tuner.prepare(context);
+      const lead = time - LEAD > context.currentTime + 5e-3 ? LEAD : 0;
+      const handle = await play(time - lead, rest, () => setTimeout(done, (lead + 0.1) * 1e3), [url]);
+      if (!handle) return;
+      const before = chords.get(v.orbit);
+      const notes = before && Math.abs(before.time - time) < 1e-3 ? before.notes : 0;
+      chords.set(v.orbit, { time, notes: notes + 1 });
+      const singer = tuner.forNote({ ...rest, note, freq }, handle.node, { n: notes, lead });
+      const done = () => {
+        singer.release();
+        onended();
+      };
+      return { ...handle, node: singer.node };
+    };
+    const put = (n, file) => {
+      takes.set(n, file);
+      const url = URL.createObjectURL(file);
+      registerSound(nameOf2(n), triggerFor(url), { type: "take" });
+      if (L.gain) globalThis.getSampleBufferSource?.({ s: nameOf2(n) }, [url]).catch(() => {
+      });
+    };
+    const drop = (n) => {
+      takes.delete(n);
+      globalThis.soundMap?.setKey(nameOf2(n), void 0);
+    };
+    const change = async (files) => {
+      last = { at: performance.now(), replaced: files.map(([n]) => [n, takes.get(n)]) };
+      files.forEach(([n, file]) => file ? put(n, file) : drop(n));
+      await Promise.all(files.map(([n, file]) => saveTake(n, file))).catch((err) => {
+        console.warn("live input: the takes only stay like this until you reload the page:", err);
+      });
+    };
+    const cancel = () => {
+      if (!recording) return;
+      say(`take ${recording.n} canceled`);
+      recording.canceled = true;
+      void recording.capture?.stopAt(0);
+      recording = null;
+    };
+    const lost = () => {
+      if (recording?.capture) cancel();
+    };
+    const record = async (n, cycles = length()) => {
+      if (!slotOf(n)) return console.warn("live input: takes go from 1 to 9");
+      const again = recording?.n === n;
+      cancel();
+      if (again) return;
+      const r = { n, start: Infinity, end: Infinity, canceled: false };
+      recording = r;
+      try {
+        await turnOn();
+        const { gain } = L;
+        if (!gain) throw new Error("the live input is not running");
+        const { context } = gain;
+        await prepareCapture(context);
+        if (r.canceled) return;
+        const s = scheduler();
+        const first = s && Math.ceil((heardNow(s) + 0.02 * s.cps) / cycles) * cycles;
+        r.start = s ? heardAt(s, first) : context.currentTime + 0.05;
+        r.end = r.start + cycles / cps();
+        const late = (context.outputLatency || 0) + (latency() ?? 0);
+        const blocks = [];
+        r.capture = capture(gain, { channels: 1, start: r.start + late, onSamples: (block) => blocks.push(block) });
+        await r.capture.stopAt(r.end + late);
+        if (r.canceled) return;
+        recording = null;
+        const rate = context.sampleRate;
+        const samples = new Float32Array(blocks.reduce((sum, block) => sum + block.length, 0));
+        blocks.reduce((at, block) => (samples.set(block, at), at + block.length), 0);
+        const fade = Math.round(FADE * rate);
+        for (let i = 0; i < fade && i < samples.length; i++) {
+          samples[i] *= i / fade;
+          samples[samples.length - 1 - i] *= i / fade;
+        }
+        await change([[n, wav([samples], { channels: 1, rate })]]);
+        say(`s("${nameOf2(n)}") is ready`);
+      } catch (err) {
+        if (recording === r) recording = null;
+        console.warn("live input: could not record a take:", err);
+        say("could not record, see the console");
+      }
+    };
+    const undo = async () => {
+      if (!last) return;
+      const { replaced } = last;
+      const done = change(replaced);
+      last = null;
+      await done;
+      say(replaced.map(([n, file]) => `take ${n} is ${file ? "back" : "gone"}`).join(" · "));
+    };
+    const clear = async (...numbers) => {
+      const there = numbers.filter((n) => takes.has(n));
+      if (!there.length) return say("no take to clear");
+      await change(there.map((n) => [n, void 0]));
+      say((there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`) + " · alt+z to undo");
+    };
+    const clearAll = () => clear(...takes.keys());
+    const exportAll = () => {
+      if (!takes.size) return say("no takes to export");
+      const typeOf = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
+      takes.forEach((file, n) => download(nameOf2(n) + typeOf(file), file));
+      say("takes exported");
+    };
+    const importFiles = async () => {
+      const files = await choose("audio/*", true);
+      const added = /* @__PURE__ */ new Map();
+      for (const file of files) {
+        const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n2) => !takes.has(n2) && !added.has(n2));
+        const n = Number(/^take([1-9])\b/i.exec(file.name)?.[1] ?? free);
+        if (slotOf(n)) added.set(n, file);
+      }
+      if (added.size) await change([...added]);
+      const left = files.length - added.size;
+      const names = [...added.keys()].map((n) => `s("${nameOf2(n)}")`);
+      say(
+        [names.length && "ready: " + names.join(" "), left && `no room for ${left} of the files`].filter(Boolean).join(" · ")
+      );
+    };
+    const setLength = (cycles) => {
+      L.takeLen = Math.min(64, Math.max(1, Math.round(cycles) || 1));
+      save();
+    };
+    loadTakes().then((all2) => all2.forEach(([n, file]) => !takes.has(n) && put(n, file))).catch(() => {
+    });
+    rt.onCleanup(cancel);
+    const clearStep = () => {
+      if (clears) void clearAll();
+      clears = !clears;
+    };
+    const keepAll = () => {
+      clears = false;
+    };
+    const arm = {
+      code: "KeyV",
+      label: "V",
+      doc: "takes of the live input: +1-9 record, again to cancel · - = how many cycles · +Delete clear (twice = all) · +E export · +I import",
+      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records the input for ${length()} cycles, - = to change`,
+      digit(n) {
+        const clearing = clears;
+        clears = false;
+        if (n > 0) return clearing ? clear(n) : record(n);
+      },
+      keys: {
+        Minus: () => setLength(length() / 2),
+        Equal: () => setLength(length() * 2),
+        Backspace: clearStep,
+        Delete: clearStep,
+        KeyE: exportAll,
+        KeyI: () => void importFiles()
+      },
+      up: keepAll,
+      reset: keepAll,
+      stray: keepAll,
+      // any other key cancels a pending clear
+      toast: () => performance.now() < said.until ? said.text : null
+    };
+    return {
+      arm,
+      undo: () => last && { at: last.at, run: undo },
+      lost,
+      // for the mode line
+      status() {
+        if (!recording) return "";
+        const now = L.gain?.context.currentTime ?? 0;
+        const { n, start, end } = recording;
+        const cycles = (seconds) => (Math.max(0, seconds) * cps()).toFixed(1);
+        if (start === Infinity) return `take ${n}`;
+        return now < start ? `take ${n} in ${cycles(start - now)}` : `take ${n}: ${cycles(end - now)} left`;
+      },
+      api: {
+        recordTake: record,
+        setTakeLen: setLength,
+        clearTake: (n) => clear(n),
+        clearTakes: clearAll,
+        undoTake: undo,
+        exportTakes: exportAll,
+        importTakes: importFiles,
+        takes: () => [...takes.keys()].sort()
+      }
+    };
+  }
+
+  // src/live-input/vocoder-effect.ts
+  var CONTROLS2 = ["vocoder", "vocoderbus"];
+  function installVocoder({
+    rt,
+    L,
+    tuner
+  }) {
+    const register = globalThis.registerChainEffect;
+    if (!register || !globalThis.registerControl) return;
+    CONTROLS2.forEach((name) => globalThis.registerControl(name));
+    register("vocoder", ({ audioContext, fx }) => {
+      const { vocoder, vocoderbus } = fx;
+      const bands = Math.round(Math.min(40, Math.max(4, Number(vocoder) || 16)));
+      const bus = vocoderbus === void 0 ? void 0 : audioController()?.getBus?.(vocoderbus);
+      const voice = bus ?? (vocoderbus === void 0 ? L.gain : void 0);
+      if (!tuner.isReady(audioContext)) tuner.prepare(audioContext).catch((err) => console.warn("live input:", err));
+      if (!voice || voice.context !== audioContext || !tuner.isReady(audioContext))
+        return new GainNode(audioContext, { gain: 0 });
+      return tuner.vocoder(audioContext, voice, bands, bus ? "bus" + String(vocoderbus) : "input");
+    });
+    rt.onCleanup(() => {
+      register("vocoder", () => void 0);
+      CONTROLS2.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+    });
+  }
+
   // src/live-input/index.ts
   function installLiveInput(rt) {
-    const FADE = 5e-3;
+    const FADE2 = 5e-3;
     const L = globalThis.__liveInput ??= { stream: null, source: null, gain: null, ...loadPrefs() };
     const tuner = createTuner({ rt, L });
     const addTuner = () => tuner.attach().catch((err) => console.warn("live input: no pitch correction:", err));
@@ -703,7 +1408,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const end = Math.max(ctx.currentTime, Math.min(voice.end, when));
       voice.end = end;
       voice.tap.gain.cancelScheduledValues(end);
-      voice.tap.gain.setTargetAtTime(0, end, FADE);
+      voice.tap.gain.setTargetAtTime(0, end, FADE2);
       clearTimeout(voice.timer);
       voice.timer = setTimeout(
         () => {
@@ -732,7 +1437,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const tap = ctx.createGain();
       tap.gain.value = 0;
       tap.gain.setValueAtTime(0, time);
-      tap.gain.linearRampToValueAtTime(1, time + FADE);
+      tap.gain.linearRampToValueAtTime(1, time + FADE2);
       from.connect(tap);
       const voice = { tap, from, end: Infinity, done: false, timer: void 0, onended };
       if (before !== chord) before?.voices.forEach((other) => fade(other, time));
@@ -746,6 +1451,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       };
     };
     const release = () => {
+      takes.lost();
       tuner.release();
       try {
         L.source?.disconnect();
@@ -759,7 +1465,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       L.stream = L.source = L.gain = null;
       latest.clear();
     };
-    const open = (device) => navigator.mediaDevices.getUserMedia({
+    const open2 = (device) => navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
@@ -772,17 +1478,17 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     });
     const findChosen = async () => (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audioinput" && d.label === L.device);
     const openChosen = async () => {
-      if (!L.device) return open();
+      if (!L.device) return open2();
       let chosen = await findChosen();
-      if (chosen) return open(chosen.deviceId);
-      const other = await open();
+      if (chosen) return open2(chosen.deviceId);
+      const other = await open2();
       chosen = await findChosen();
       if (!chosen) {
         console.warn(`live input: "${L.device}" is not there, so this is the default device`);
         return other;
       }
       other.getTracks().forEach((t) => t.stop());
-      return open(chosen.deviceId);
+      return open2(chosen.deviceId);
     };
     const start = (deviceId) => {
       if (starting) return starting;
@@ -795,7 +1501,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         if (ctx.state === "suspended") await ctx.resume();
         if (deviceId) {
           const isDefault = deviceId === "default";
-          L.stream = await open(isDefault ? void 0 : deviceId);
+          L.stream = await open2(isDefault ? void 0 : deviceId);
           L.device = isDefault ? void 0 : L.stream.getAudioTracks()[0].label;
         } else L.stream = await openChosen();
         const source = ctx.createMediaStreamSource(L.stream);
@@ -834,9 +1540,12 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       release();
       remember(false);
     };
+    const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
+    const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
+    installFollow({ rt, tuner });
+    installVocoder({ rt, L, tuner });
     if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });
-    const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
     const api = {
       start: turnOn,
       stop: turnOff,
@@ -850,12 +1559,20 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         gate: L.gate ?? NO_GATE,
         latency: latency()
       }),
-      devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label }))
+      devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label })),
+      ...takes.api
     };
     globalThis.liveInput = api;
     rt.onCleanup(
       extend("live input", {
-        status: (isSilent) => running() ? `mic ${tuner.pitch(isSilent)}`.trim() : "",
+        status(isSilent) {
+          const { text, isSung } = tuner.pitch(isSilent);
+          if (!running()) return [];
+          return [!text ? "mic" : isSung ? "mic " + text : { text: "mic", faint: text }];
+        },
+        countdown: takes.status,
+        arms: [takes.arm],
+        undo: takes.undo,
         keys: {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },

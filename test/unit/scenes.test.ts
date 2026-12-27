@@ -95,6 +95,19 @@ describe('scenes', () => {
     expect(state().scene).toBe(2)
   })
 
+  it('ends a clear that was started', () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(1)
+    mixer.storeScene(2)
+    mixer.clearScene(1)
+    key('keydown', 'KeyQ')
+    press('Delete')
+    press('KeyZ')
+    press('Digit2')
+    key('keyup', 'KeyQ')
+    expect(Object.keys(state().scenes)).toEqual(['1', '2'])
+  })
+
   it('keeps the undo when a save changes nothing', () => {
     evaluate(tracks('a'))
     mixer.storeScene(1)
@@ -289,7 +302,7 @@ describe('files', () => {
     await importing(text)
     expect(state().scenes).toEqual(scenes)
     expect(stored().default).toEqual(JSON.parse(JSON.stringify(scenes)))
-    expect(state().mode).toBe('immediate') // Alt+I alone is a mode
+    expect(state().mode).toBe('immediate')
     expect(line()).toContain('1 scene imported · alt+z to undo')
   })
 

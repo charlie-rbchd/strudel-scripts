@@ -2,8 +2,11 @@ import type { FeatureContext } from '../feature'
 import { isControls } from '../shared/controls'
 import { extend } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
+import { installFollow } from './follow'
 import { loadPrefs, savePrefs } from './prefs'
+import { createTakes } from './takes'
 import { createTuner, NO_GATE, type Tuner } from './tuner'
+import { installVocoder } from './vocoder-effect'
 
 // The console API, globalThis.liveInput
 export interface LiveInput {
@@ -14,6 +17,14 @@ export interface LiveInput {
   setGate(dB: number): void
   status(): { running: boolean; starting: boolean; boost: number; gate: number; latency?: number }
   devices(): Promise<{ id: string; label: string }[]>
+  recordTake(n: number, cycles?: number): Promise<void>
+  setTakeLen(cycles: number): void
+  clearTake(n: number): Promise<void>
+  clearTakes(): Promise<void>
+  undoTake(): Promise<void>
+  exportTakes(): void
+  importTakes(): Promise<void>
+  takes(): number[]
 }
 
 // What survives a re-evaluation: the microphone, shared by every note
@@ -29,6 +40,7 @@ export interface Input {
   boost: number // dB
   gate?: number // dB, the level below which it is silent
   device?: string // the name of the one that was chosen, if any
+  takeLen?: number // cycles that a take lasts
 }
 
 // one note
@@ -108,6 +120,7 @@ export function installLiveInput(rt: FeatureContext) {
   }
 
   const release = () => {
+    takes.lost()
     tuner.release()
     try {
       L.source?.disconnect()
@@ -205,12 +218,16 @@ export function installLiveInput(rt: FeatureContext) {
     release()
     remember(false)
   }
+  const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency // seconds
+  const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) })
+
+  installFollow({ rt, tuner })
+  installVocoder({ rt, L, tuner })
 
   if (running()) addTuner() // it was running before this version of the prebake
 
   strudel.registerSound('liveinput', trigger, { type: 'synth', prebake: true })
 
-  const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency // seconds
   const api: LiveInput = {
     start: turnOn,
     stop: turnOff,
@@ -228,12 +245,20 @@ export function installLiveInput(rt: FeatureContext) {
       (await navigator.mediaDevices.enumerateDevices())
         .filter((d) => d.kind === 'audioinput')
         .map((d) => ({ id: d.deviceId, label: d.label })),
+    ...takes.api,
   }
 
   globalThis.liveInput = api
   rt.onCleanup(
     extend('live input', {
-      status: (isSilent) => (running() ? `mic ${tuner.pitch(isSilent)}`.trim() : ''),
+      status(isSilent) {
+        const { text, isSung } = tuner.pitch(isSilent)
+        if (!running()) return []
+        return [!text ? 'mic' : isSung ? 'mic ' + text : { text: 'mic', faint: text }]
+      },
+      countdown: takes.status,
+      arms: [takes.arm],
+      undo: takes.undo,
       keys: {
         KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },
       },

@@ -5,7 +5,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | Feature | File | What it does |
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
-| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, and sings harmonies |
+| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
 | [Strudel fixes](#strudel-fixes) | `strudel-fixes.js` | Fixes for clear bugs in Strudel itself |
@@ -90,13 +90,14 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | R | Revert to the active scene. With Shift, restore what you had before the last recall, revert or morph, and the scene that was active. |
 | S | Save what you hear into the active scene, at once in every mode |
 | G | Cycle the fill grid |
-| Z | Undo the last change to the scenes: store, save, clear or import |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
-| I, P, M | Immediate, prepared, momentary mode |
-| Tab | Cycle the mode |
+| Tab | Cycle the [mode](#modes): immediate, prepared, momentary |
+| Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
 | Esc | Cancel queued changes, and stop a morph |
+| C | Start or stop [recording](#9-recording). With Delete, stop without saving it. |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
+| V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Delete then a digit clears that take, and Delete twice clears all of them. E downloads the takes as files, and I imports audio files as takes. |
 | / (hold) | Show the help panel |
 
 #### Modes
@@ -127,7 +128,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
 - **Going back.** Alt+Shift+R returns to the scene you were in before the last recall, with what you had changed by hand. Pressing it again returns to the other one.
 - **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
-- **Undo.** Alt+Z undoes the last change to the scenes of the pattern: storing, saving, clearing or importing. What you hear stays as it is.
+- **Undo.** Alt+Z undoes the last change to the scenes of the pattern (storing, saving, clearing or importing), unless you changed a take after it. What you hear stays as it is.
 - **Export and import.** Scenes only live in the browser, so clearing its data loses them. Alt+Q then E downloads the scenes of the pattern as a file. Alt+Q then I loads such a file into the pattern that is open, on this computer or another. It replaces all of its scenes, which Alt+Z undoes, and doesn't change what you hear. The mode line tells when the scenes have tracks or knobs that the code doesn't, and the console which ones.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
 
@@ -149,7 +150,7 @@ Alt+W then a digit goes to a scene over a number of cycles instead of at once, f
 Fills are decided per grid slot, so they start and end on the grid.
 
 - **Grid.** `cycle`, `1/4`, `1/8` or `1/16` (Alt+G cycles them). Any step count can be set with `mixer.setFillQuant('step', n)`.
-- **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for `shotLen` slots (default 1, `mixer.setShotLen(n)`). An unused one-shot expires after 8 seconds.
+- **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for one slot. An unused one-shot expires after 8 seconds.
 - **Continuous.** Holding Alt+F longer than 200 ms fills until release.
 - **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.
 - **Badge.** Tracks that declare a fill show `fill` in their cell. It turns amber while waiting for the boundary and bold while active.
@@ -237,11 +238,23 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the live input, a restore marker, launch quantization, the fill grid, and always the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, a recording, the live input, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
-### 9. Console API
+### 9. Recording
+
+Alt+C starts a recording of what you play, and stops it. You get a WAV file of everything you hear, with mutes, fills, knob moves and effects.
+
+- **At once.** It starts and stops when you press the key, also with launch quantization.
+- **Length.** An hour takes about 1.4 GB at 48 kHz. It stops by itself just below 4 GB, the most that a WAV file can hold, which is after almost 3 hours.
+- **Format.** 32-bit floating point in stereo, so nothing clips.
+- **Deleting it.** Hold Alt+C and press Delete to stop without saving. The recording ends when you press C, and is saved when you let go of it. For the next 50 seconds, Alt+Z saves it after all.
+- **A single track.** Solo it first.
+- **It only listens.** It adds nothing to the sound, and goes on when you evaluate other code. Evaluating the prebake again ends and saves it.
+- **After a crash or a reload,** the mode line says that a recording was cut short, and Alt+C saves it, or Alt+C then Delete deletes it. Only the last 2 seconds or so are lost. Until it is saved, a recording is in the storage of the browser, so it needs that much room on the disk. Without it, it is kept in memory.
+
+### 10. Console API
 
 All methods are on `mixer`. Track arguments are a track number or a track key.
 
@@ -252,13 +265,14 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
-| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
+| Fills | `setFillQuant(mode, steps)`, `cycleFillGrid` |
 | Overlay | `toggleOverlay` |
+| Recording | `toggleRecording`, `deleteRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
 `mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
-### 10. What the mixer changes
+### 11. What the mixer changes
 
 | Where | What |
 | --- | --- |
@@ -274,11 +288,11 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, one-shot length, overlay hidden) |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
-### 11. Architecture
+### 12. Architecture
 
 The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `src/shared/controls.ts`, and the parts of Strudel it uses are declared in `src/strudel.d.ts`.
 
@@ -302,6 +316,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
+| `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, `files.ts` makes the WAV file, and `recording-store.ts` keeps it on disk until then. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
@@ -318,13 +333,13 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-Other features can add four things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them one thing in return: `follow`, which makes notes that ring follow a signal. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
-### 12. Limits and troubleshooting
+### 13. Limits and troubleshooting
 
 - **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
 - **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
@@ -349,7 +364,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **With the mixer,** its controls can follow knobs while a note rings, and each track has its own orbit, so that several can sing at once.
 - **Without it,** give each track that uses the input an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit take over from each other.
 - **Re-evaluation** keeps the stream open, so the microphone is not asked for again. A real teardown closes it.
-- **Indicator.** `● mic` shows on the mode line of the mixer while it is running, with the note you sing and the one it is corrected to, as in `● mic A4 → C5`. When tracks go to different notes, as with a chord or another scale, it only shows yours. Mute the others to see where one goes. Harmonies and transpositions come after the correction, so they don't count.
+- **Indicator.** `● mic` shows on the mode line of the mixer while it is running, with the note you sing and the one it is corrected to, as in `● mic A4 → C5`. When tracks go to different notes, as with a chord or another scale, it only shows yours. Mute the others to see where one goes. Harmonies and transpositions come after the correction, so they don't count. While you don't sing, the last note stays, but faint.
 - **Notes.** Echo cancellation, noise suppression and auto gain are off, so use headphones. See [latency](#latency).
 
 ### Pitch and formants
@@ -420,7 +435,90 @@ high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
 - **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Notes that `tunedrift` makes late enough are. Moving the formants up adds up to one more period.
 - **Knobs.** `tuneamount`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
-- **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
+- **For the live input and [takes](#takes).** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
+
+### Takes
+
+A take is the live input, recorded in time with the pattern: your voice, or whatever you plug in. There are nine, which play as the sounds `take1` to `take9`, in any pattern.
+
+```js
+// four cycles, as you sang them
+voice: s("take1").slow(4)
+// chopped, and every other part reversed
+voice: s("take1").chop(16).slow(4).speed("<1 -1>*8")
+// sung as chords, long after you sang it
+choir: s("take1").slow(4).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
+```
+
+With the mixer, hold Alt+V and press a digit. Without it, use the console:
+
+| Keys | Console | What it does |
+| --- | --- | --- |
+| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, and turns the live input on if needed. The same again cancels it. `recordTake(1, 8)` lasts 8 cycles this once. |
+| Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64. The keys halve and double it. It is 4 at first, and remembered. |
+| Alt+V, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
+| Alt+Z | `liveInput.undoTake()` | Undoes the last change: a take that was recorded, cleared or imported. The key does so when that was the last thing you changed. |
+| Alt+V, then E | `liveInput.exportTakes()` | Downloads each take as a file, such as `take1.wav`. The browser may ask whether it can download several. |
+| Alt+V, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take, and others go where there is room. |
+| | `liveInput.takes()` | The takes there are, by number |
+
+- **In time.** Recording starts at the next cycle that is a multiple of its length, and the mode line counts down to it. So `s("take1").slow(4)` plays four cycles where you sang them. When nothing plays, it starts at once. The take is moved back by the latency of the input and output, as far as the browser knows it. Bluetooth is often later than it says.
+- **Tempo.** A take lasts as long as its cycles did when you sang it. For another tempo, use `.loopAt(4)`, which also changes the pitch, or chop it.
+- **Recorded as you sang it,** after the gate and the boost, but without the pitch correction and the effects of any track.
+- **Pitch and formants.** All [controls](#pitch-and-formants) work on a take, and follow their knobs. With `note` or `freq`, the voice goes to that note, instead of playing faster or slower as other samples do. For that, use `speed`. Unlike the live input, a take is in tune from the start of each note, also when it is chopped, since it can play a little early to find the pitch.
+- **Load.** Each note of a take with these controls finds its own pitch, for about 1% of a processor core. Chords over many short parts add up.
+- **Other recordings.** An imported file can be anything that the browser plays. The pitch correction is for one voice, and makes a stereo file mono.
+- **Where they are.** Takes stay in this browser, also after a page reload. They don't travel with a link that you share, so export them to keep or move them.
+
+### Input as a control
+
+Your voice, or whatever you plug in, can move other sounds. The live input has to be on, but nothing has to play it.
+
+```js
+// how loud you sing opens the filter
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(inputLevel(200, 4000, 'log'))
+// a synth that sings your melody, in the scale
+lead: s("supersaw*8").note(inputPitch("C:minor"))
+```
+
+| Function | What it gives |
+| --- | --- |
+| `inputLevel(min, max, curve)` | How loud you sing: `min` up to -50 dB, and `max` from -10 dB. They are 0 and 1 by default. `curve` is `'lin'` or `'log'`, as for a [knob](#functions). A reversed range inverts it. It comes after the gate and the boost, so set those first. |
+| `inputPitch(scale)` | The note you sing: the closest one of the scale, or without a scale, exactly the pitch you sing. |
+
+- **Notes that ring follow your voice** with the mixer, for the same controls as [live knobs](#live-knobs), and `note` on the sounds listed there. As with those, the function has to be given to the control directly: `lpf(inputLevel(1, 2).mul(400))` only changes at the next note. Without the mixer, everything does.
+- **New notes are a little late.** Strudel plans notes up to about 0.3 seconds ahead, so a new note has the pitch and level from then. For a melody, use long notes, which catch up right away, or many short ones.
+- **While you don't sing,** `inputPitch` plays no new notes, and a note that is held stays where it was. A long note that would have started then is skipped, so give the pattern enough of them: `s("sawtooth*4")` rather than `s("sawtooth").slow(8)`.
+- **One singer at a time,** as for the [pitch correction](#pitch-and-formants).
+
+### Vocoder
+
+`.vocoder(16)` makes any sound say what you say. The choir of the [pitch correction](#pitch-and-formants) is made of your own voice. Here, the sound is the synth's, and only the vowels and consonants are yours.
+
+```js
+// a pad that talks
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("supersaw").vocoder(20)
+// drums that move with your voice
+drums: s("hh*16").vocoder(8)
+// a take as the voice, which isn't heard itself
+words: s("take1").slow(4).bus(1).dry(0)
+robot: note("c2").s("sawtooth").vocoder(16).vocoderbus(1)
+```
+
+| Control | What it does |
+| --- | --- |
+| `vocoder` | Turns it on, with this number of bands, from 4 to 40. More are clearer, fewer more robotic. Start with 16. |
+| `vocoderbus` | Takes the voice from this bus of Strudel, instead of the live input. Any track can play into it, with `.bus(1)`, also a `s("liveinput")` with corrections or effects. |
+
+- **The voice doesn't have to be heard.** The live input only has to be on. Without a voice, the sound is silent.
+- **Use sounds with many harmonics,** such as `sawtooth`, `supersaw` and `pulse`. A band that is empty in the sound stays so. A `sine` has nothing to shape. Low notes have more harmonics than high ones, so they are easier to understand. An "s" is made of noise, which it adds to every sound.
+- **Long notes** are easier to understand than short ones, since each note only says what you say while it lasts.
+- **Too quiet?** It is about as loud as the sound itself for a voice at -20 dB, and quieter as you are. Use `liveInput.setBoost(dB)`.
+- **Its place.** It comes right after the sound, before `gain`, the filters and all other effects.
+- **It doesn't need a pitch,** so several people can sing at once, and speaking works as well as singing.
+- **Load.** With 16 bands, the voice takes about 0.3% of a processor core, and each note 0.4%, or twice that in stereo, as `supersaw` is. It grows with the number of bands.
+- **Knobs** change `vocoder` at the next note. Those on the other controls of the sound are [live](#live-knobs) as usual.
+- **The first notes** after the page loads can be silent, when the live input was never on.
 
 ### Latency
 
@@ -449,12 +547,13 @@ globalThis.AudioContext = class extends AudioContext {
 
 | Where | What |
 | --- | --- |
-| `registerSound('liveinput')` | Registers the sound |
-| `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant` | Added, and removed on teardown |
-| Globals | `liveInput` |
-| Writes | `localStorage['live-input']`: whether it is on, its boost, its gate and the device you chose |
+| `registerSound('liveinput')`, `take1` to `take9` | Registers the sounds, and a take only once there is one |
+| `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant`, `vocoder`, `vocoderbus` | Added, and removed on teardown |
+| `registerChainEffect('vocoder')` | Registers the vocoder. It does nothing after teardown. |
+| Globals | `liveInput`, `inputLevel`, `inputPitch` |
+| Writes | `localStorage['live-input']`: whether it is on, its boost, its gate, the device you chose and the length of takes. The takes are in IndexedDB, in `live-input`. |
 
-It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts` the processing, which runs in an audio worklet. The microphone stays open in `__liveInput` when the prebake is evaluated again.
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the input as a control. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 

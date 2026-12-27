@@ -1,73 +1,6 @@
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { expect, type Strudel, test as base } from './strudel'
-
-// one second of a tone of 440 Hz with harmonics, as a voice has: the browser plays it in a loop as its microphone
-function toneWav() {
-  const rate = 48000
-  const wav = Buffer.alloc(44 + rate * 2)
-  wav.write('RIFF', 0)
-  wav.writeUInt32LE(wav.length - 8, 4)
-  wav.write('WAVEfmt ', 8)
-  wav.writeUInt32LE(16, 16) // size of the format chunk
-  wav.writeUInt16LE(1, 20) // PCM
-  wav.writeUInt16LE(1, 22) // mono
-  wav.writeUInt32LE(rate, 24)
-  wav.writeUInt32LE(rate * 2, 28) // bytes per second
-  wav.writeUInt16LE(2, 32) // bytes per sample
-  wav.writeUInt16LE(16, 34) // bits per sample
-  wav.write('data', 36)
-  wav.writeUInt32LE(rate * 2, 40)
-  for (let i = 0; i < rate; i++) {
-    let v = 0
-    for (let k = 1; k <= 8; k++) v += Math.cos((2 * Math.PI * 440 * k * i) / rate) / k
-    wav.writeInt16LE(v * 10000, 44 + i * 2)
-  }
-  return wav
-}
-
-const test = base.extend<{ micRequests: () => Promise<number> }, { microphone: string }>({
-  microphone: [
-    // eslint-disable-next-line no-empty-pattern
-    async ({}, use) => {
-      const dir = mkdtempSync(join(tmpdir(), 'mixer-microphone-'))
-      const file = join(dir, 'tone.wav')
-      writeFileSync(file, toneWav())
-      await use(file)
-      rmSync(dir, { recursive: true })
-    },
-    { scope: 'worker' },
-  ],
-  launchOptions: [
-    async ({ launchOptions, microphone }, use) => {
-      const fake = [
-        '--use-fake-device-for-media-stream',
-        '--use-file-for-fake-audio-capture=' + microphone,
-        '--use-fake-ui-for-media-stream', // accepts the permission prompt, which a headless browser can't show
-      ]
-      await use({ ...launchOptions, args: [...(launchOptions.args ?? []), ...fake] })
-    },
-    { scope: 'worker' },
-  ],
-  // how many times the page asked for the microphone since it loaded
-  micRequests: [
-    async ({ page }, use) => {
-      await page.addInitScript(() => {
-        const devices = navigator.mediaDevices
-        const getUserMedia = devices.getUserMedia.bind(devices)
-        const g = globalThis as any
-        g.micRequests = 0
-        devices.getUserMedia = (constraints) => {
-          g.micRequests++
-          return getUserMedia(constraints)
-        }
-      })
-      await use(() => page.evaluate(() => (globalThis as any).micRequests as number))
-    },
-    { auto: true }, // before the page opens
-  ],
-})
+import { readFileSync } from 'node:fs'
+import { pitch, test } from './microphone'
+import { expect, type Strudel } from './strudel'
 
 const LIVE = 'a: s("liveinput").clip(1)'
 
@@ -149,44 +82,6 @@ test.describe('with permission for the microphone', () => {
           .map(([, { node }]) => node.parameters.get(name)!.value),
       [await strudel.orbitOf(track), name] as const,
     )
-
-  // the pitch of a track in Hz, by how soon a third of a second of it repeats
-  const pitch = async (strudel: Strudel, track = 'a') => {
-    const { samples, rate } = await strudel.page.evaluate(
-      async (orbit) => {
-        const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
-        const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 16384 })
-        nodes[orbit].output.connect(analyser)
-        await new Promise((resolve) => setTimeout(resolve, 450))
-        const x = new Float32Array(analyser.fftSize)
-        analyser.getFloatTimeDomainData(x)
-        nodes[orbit].output.disconnect(analyser)
-        return { samples: [...x], rate: audioContext.sampleRate as number }
-      },
-      await strudel.orbitOf(track),
-    )
-    const alike = (lag: number) => {
-      let [product, energy] = [0, 1e-9]
-      for (let i = 0; i < 8000; i++) {
-        product += 2 * samples[i] * samples[i + lag]
-        energy += samples[i] ** 2 + samples[i + lag] ** 2
-      }
-      return product / energy
-    }
-    // the highest point near a lag, also between two samples
-    const top = (from: number, to: number) => {
-      let best = from
-      for (let lag = from; lag <= to; lag++) if (alike(lag) > alike(best)) best = lag
-      const [a, b, c] = [alike(best - 1), alike(best), alike(best + 1)]
-      return best + (0.5 * (a - c)) / (a - 2 * b + c)
-    }
-    let lag = Math.floor(rate / 1200)
-    while (lag < rate / 100 && !(alike(lag) > 0.9 && alike(lag) >= alike(lag + 1))) lag++
-    // then over more and more periods, to be precise
-    let period = top(lag - 1, lag + 1)
-    for (const n of [2, 4, 8, 16]) period = top(Math.round(period * n) - 2, Math.round(period * n) + 2) / n
-    return rate / period
-  }
 
   test('corrects the pitch to a scale, or to a melody', async ({ strudel }) => {
     // the microphone hears an A of 440 Hz
@@ -287,6 +182,85 @@ test.describe('with permission for the microphone', () => {
     await expect(mic).toHaveText('● mic A4 → C5')
     await strudel.mixer(() => liveInput.stop())
     await expect(mic).toHaveCount(0)
+  })
+
+  test('plays a synth at the pitch you sing', async ({ strudel }) => {
+    await expect(strudel.overlay()).toContainText('mic A4') // no pitch, no note
+    for (const [scale, hz] of [
+      ['', 440],
+      ['"C:minor:pentatonic"', 466.16],
+      ["'C:minor:pentatonic'", 466.16],
+    ] as const) {
+      await strudel.evaluate(`a: s("sawtooth*4").note(inputPitch(${scale}))`)
+      await expect.poll(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
+    }
+  })
+
+  test('moves the pitch of a held note along with yours', async ({ strudel }) => {
+    await expect(strudel.overlay()).toContainText('mic A4')
+    await strudel.evaluate('a: s("sawtooth").slow(64).note(inputPitch())')
+    await strudel.expectAudible('a')
+    await expect.poll(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
+    await strudel.page.evaluate(() => {
+      const { gain, source, gateNode } = globalThis.__liveInput!
+      source!.disconnect(gateNode!)
+      const tone = new OscillatorNode(gain!.context, { type: 'sawtooth', frequency: 330 })
+      tone.connect(new GainNode(gain!.context, { gain: 0.3 })).connect(gain!)
+      tone.start()
+      ;(globalThis as any).tone = tone
+    })
+    await expect.poll(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2)
+    await strudel.page.evaluate(() => (globalThis as any).tone.stop())
+    await strudel.page.waitForTimeout(300)
+    await expect.poll(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2) // stays there
+  })
+
+  test('moves a control by how loud you sing, also while a note rings', async ({ strudel }) => {
+    await strudel.evaluate('a: s("sawtooth").slow(64).note("c3").gain(inputLevel(0.05, 1))')
+    await strudel.expectAudible('a')
+    const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+    const singing = await loud()
+    await strudel.mixer(() => liveInput.setGate(0))
+    await expect.poll(async () => (await loud()) / singing).toBeLessThan(0.2)
+    await strudel.mixer(() => liveInput.setGate(-100))
+    await expect.poll(async () => (await loud()) / singing).toBeGreaterThan(0.9)
+  })
+
+  test('keeps the last note on the mode line, still and faint, while you do not sing', async ({ strudel }) => {
+    const mic = strudel
+      .overlay()
+      .locator('span', { hasText: /^● mic/ })
+      .last()
+    const note = mic.locator('span').last()
+    await strudel.evaluate(LIVE + '.tunescale("C:minor:pentatonic")')
+    await expect(mic).toHaveText('● mic A4 → A#4')
+    const left = async () => (await mic.boundingBox())!.x
+    const before = await left()
+    // short sounds with a pitch, as noise has at times
+    await strudel.page.evaluate(() => {
+      const { gain, source, gateNode } = globalThis.__liveInput!
+      source!.disconnect(gateNode!)
+      const g = globalThis as any
+      const line = document.querySelector('#mixer-overlay')!.lastElementChild!
+      g.seen = new Set()
+      new MutationObserver(() => g.seen.add(/mic[^●-]*/.exec(line.textContent!)?.[0].trim())).observe(line, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      })
+      const { currentTime } = gain!.context
+      for (let i = 0; i < 10; i++) {
+        const tone = new OscillatorNode(gain!.context, { type: 'sawtooth', frequency: 200 + 70 * i })
+        tone.connect(new GainNode(gain!.context, { gain: 0.1 })).connect(gain!)
+        tone.start(currentTime + 0.1 + i * 0.15)
+        tone.stop(currentTime + 0.13 + i * 0.15)
+      }
+    })
+    await strudel.page.waitForTimeout(2000)
+    await expect(note).toHaveCSS('opacity', '0.5')
+    await expect(mic).toHaveText('● mic A4 → A#4')
+    expect(Math.abs((await left()) - before)).toBeLessThan(0.5)
+    expect(await strudel.page.evaluate(() => (globalThis as any).seen.size)).toBe(1) // it only became faint
   })
 
   // how loud a track is at some frequencies, in dB
@@ -413,6 +387,9 @@ test.describe('without the mixer', () => {
     await expect(strudel.overlay()).toHaveCount(0)
     await strudel.page.evaluate(() => liveInput.start())
     await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
+    await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
+    // the input as a control needs a new note to be heard
+    await strudel.evaluate('a: s("sawtooth*8").note(inputPitch("C:minor")).gain(inputLevel()).orbit(2)')
     await expect.poll(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     await strudel.page.evaluate(() => liveInput.stop())
     await expect.poll(() => strudel.peak(2, 200)).toBeLessThan(0.0001)

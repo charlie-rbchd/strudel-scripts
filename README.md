@@ -34,7 +34,7 @@ bass: note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'
 hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 ```
 
-Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut.
+Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. Alt+C records what you play.
 
 File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
 
@@ -48,7 +48,11 @@ lead: s("liveinput").tunescale("C:minor").tunespeed(.1)
 choir: s("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>")
 ```
 
-With the mixer, Alt+L turns it on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
+Alt+V and a digit record a take, in time with the pattern, that plays like any sample: `s("take1").chop(8)`. The pitch controls work on it too, so the chords can change after you sang.
+
+Your voice can also move other sounds: `lpf(inputLevel(200, 4000))` opens a filter as you sing louder, and `note(inputPitch("C:minor"))` plays your melody on a synth. With `.vocoder(16)`, any sound says what you say.
+
+With the mixer, Alt+L turns the input on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
 
 File: `live-input.js`. More in the [manual](MANUAL.md#live-input).
 

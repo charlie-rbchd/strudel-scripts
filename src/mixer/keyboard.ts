@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import { extensions } from '../shared/extensions'
+import { extensions, type ArmBinding, type Binding } from '../shared/extensions'
 import type { State } from './state'
 import type { Mixer } from './types'
 import type { Actions } from './actions'
@@ -7,31 +7,12 @@ import type { Knobs } from './knobs'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
-
-// one shortcut, or a family of them, as shown in the help panel
-interface Binding {
-  label: string
-  doc: string
-  queued?(): string | null // what it has queued, for the mode line
-  toast?(): string | null // a message that overrides the hints for a while
-}
+import type { Recorder } from './recorder'
 
 // an alt+key shortcut
 interface KeyBinding extends Binding {
   run(e: KeyboardEvent): unknown
   repeat?: boolean
-}
-
-// a key held together with alt, that changes what the other keys do
-interface ArmBinding extends Binding {
-  code: string
-  hint(): string
-  digit?(n: number, e: KeyboardEvent): unknown
-  keys?: Record<string, (e: KeyboardEvent) => void>
-  down?(): void
-  up?(): void
-  reset?(): void
-  stray?(): void
 }
 
 // Keyboard
@@ -48,6 +29,7 @@ export function createKeyboard({
   quantize,
   morph,
   scenes,
+  recorder,
 }: {
   rt: FeatureContext
   M: State
@@ -57,13 +39,12 @@ export function createKeyboard({
   quantize: Quantize
   morph: Morphs
   scenes: Scenes
+  recorder: Recorder
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
   let clearArm = false // alt+q, Delete: the next digit clears that scene
-
-  const chord = (b: Binding) => 'alt+' + b.label.toLowerCase()
 
   const clearReset = () => {
     clearArm = false
@@ -84,7 +65,7 @@ export function createKeyboard({
 
   // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
   // the digits, and the first armed key supplies the mode-line hint.
-  const ARMS: ArmBinding[] = [
+  const OWN_ARMS: ArmBinding[] = [
     {
       code: 'KeyQ',
       label: 'Q',
@@ -112,6 +93,10 @@ export function createKeyboard({
       up: clearReset,
       reset: clearReset,
       stray: clearReset, // any other key cancels a pending clear
+      toast() {
+        const n = scenes.notice()
+        return n && n.text + (n.canUndo ? ' · alt+z to undo' : '')
+      },
     },
     {
       code: 'KeyW',
@@ -153,11 +138,24 @@ export function createKeyboard({
       hint: () => '<b>KNOB</b> press 1-9',
       digit: (n) => actions.selectKnob(n),
     },
+    {
+      code: 'KeyC',
+      label: 'C',
+      doc: 'capture: start or stop recording what you hear · +Delete stop without saving it',
+      hint: () => (recorder.isEnding() ? '<b>RELEASE to save</b> · delete: do not save' : ''),
+      down: recorder.press,
+      up: recorder.release,
+      reset: recorder.release, // it is never lost
+      keys: {
+        Backspace: () => mixer.deleteRecording(),
+        Delete: () => mixer.deleteRecording(),
+      },
+      toast: recorder.toast,
+    },
     { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => '<b>HELP</b>' },
   ]
 
   // Plain alt+key bindings. `repeat: true` lets key auto-repeat re-run the action.
-  const MODE_KEYS = { KeyI: 'immediate', KeyP: 'prepared', KeyM: 'momentary' } as const
   const KEYS: Record<string, KeyBinding> = {
     KeyR: {
       label: 'R',
@@ -176,16 +174,18 @@ export function createKeyboard({
       run: () => mixer.save(), // never queued: it saves what you hear
     },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
+    Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last change to the scenes: store, save, clear or import',
-      run: () => mixer.undoClear(),
-      toast() {
-        const n = scenes.notice()
-        return n && n.text + (n.canUndo ? ' · ' + chord(KEYS.KeyZ) + ' to undo' : '')
+      doc: 'undo the last change to the scenes or takes, or a recording you deleted',
+      run() {
+        const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
+        const last = all.sort((a, b) => b.at - a.at)[0]
+        if (!last?.run || last.at <= M.undoneAt) return // never further back than the last change
+        M.undoneAt = performance.now()
+        last.run()
       },
     },
-    Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
     Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
     Backspace: {
       label: 'Backspace',
@@ -204,12 +204,6 @@ export function createKeyboard({
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }
-  const modeKey: KeyBinding = {
-    label: 'I P M',
-    doc: 'immediate / prepared / momentary mode',
-    run: (e) => mixer.setMode(MODE_KEYS[e.code as keyof typeof MODE_KEYS]),
-  }
-  Object.keys(MODE_KEYS).forEach((c) => (KEYS[c] = modeKey))
   const bracketKey: KeyBinding = {
     label: '[ ]',
     doc: 'previous / next knob',
@@ -232,20 +226,24 @@ export function createKeyboard({
   KEYS.Minus = KEYS.Equal = nudgeKey
 
   // every distinct binding, in priority order: what hints and help are generated from
-  const OWN: Binding[] = [...ARMS, ...new Set(Object.values(KEYS))]
-  const bindings = () => [...OWN, ...extensions().flatMap((x) => Object.values(x.keys ?? {}))]
-  const armedKeys = () => ARMS.filter((a) => down.has(a.code))
+  const OWN: Binding[] = [...OWN_ARMS, ...new Set(Object.values(KEYS))]
+  const arms = () => [...OWN_ARMS, ...extensions().flatMap((x) => x.arms ?? [])]
+  const bindings = (): Binding[] => [
+    ...OWN,
+    ...extensions().flatMap((x) => [...(x.arms ?? []), ...Object.values(x.keys ?? {})]),
+  ]
+  const armedKeys = () => arms().filter((a) => down.has(a.code))
 
   // find what a keydown should do: { fn, repeat, owner } or undefined
   const resolveKey = (e: KeyboardEvent): { fn: () => unknown; repeat?: boolean; owner?: ArmBinding } | undefined => {
     const digit = /^Digit(\d)$/.exec(e.code)
-    const arms = armedKeys()
+    const armed = armedKeys()
     if (digit) {
       const n = +digit[1]
-      const owner = arms.find((a) => a.digit)
+      const owner = armed.find((a) => a.digit)
       return { owner, fn: () => (owner ? owner.digit!(n, e) : DIGIT.run(n, e)) }
     }
-    const arm = ARMS.find((a) => a.code === e.code)
+    const arm = arms().find((a) => a.code === e.code)
     if (arm)
       return {
         owner: arm,
@@ -254,7 +252,7 @@ export function createKeyboard({
           arm.down?.()
         },
       }
-    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
+    for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
@@ -265,7 +263,7 @@ export function createKeyboard({
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
-      ARMS.forEach((a) => a.reset?.())
+      arms().forEach((a) => a.reset?.())
       return
     }
     const hit = resolveKey(e)
@@ -277,20 +275,20 @@ export function createKeyboard({
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey
-    const arm = ARMS.find((a) => a.code === e.code)
+    const arm = arms().find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
     actions.release(e.code)
     if (e.key === 'Alt') {
       armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
       down.clear()
-      ARMS.forEach((a) => a.reset?.())
+      arms().forEach((a) => a.reset?.())
       actions.finish()
     }
   }
   const onBlur = () => {
     down.clear()
     shiftNow = false
-    ARMS.forEach((a) => a.reset?.())
+    arms().forEach((a) => a.reset?.())
     actions.abandon()
   }
   const guard = (fn: (e: KeyboardEvent) => void) => (e: KeyboardEvent) => {
@@ -317,7 +315,7 @@ export function createKeyboard({
     ].filter(Boolean)
     // these can take a while, so an armed key keeps its hint
     if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')
-    for (const b of OWN) {
+    for (const b of bindings()) {
       const t = b.toast?.()
       if (t) return t
     }

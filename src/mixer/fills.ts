@@ -9,7 +9,7 @@ import { type Controls, isControls } from '../shared/controls'
 export interface FillKeys {
   held: boolean
   at: number // when it went down
-  shots: Map<string, { n: number; t: number }> // by track: slots left to fill, and when it was fired
+  shots: Map<string, number> // by track: when it was fired
 }
 
 // the slots of a track that are decided
@@ -47,7 +47,7 @@ export function createFills({
   const wantsFill = () => KS.held && performance.now() - KS.at >= TAP_MS
   const fireShot = () => {
     const t = performance.now()
-    M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, { n: M.shotLen, t }))
+    M.tracks.forEach((k) => fillSeen.has(k) && KS.shots.set(k, t))
   }
   // the keyboard reports the fill key: a tap fires a one-shot, a hold fills until release
   const press = () => {
@@ -78,11 +78,9 @@ export function createFills({
     let want = wantsFill()
     if (st.last !== null && slot < st.last) return want // older than the history we keep
     const shot = KS.shots.get(key) // a one-shot starts at the first slot not yet decided
-    if (shot) {
-      if (now - shot.t < SHOT_TTL_MS) {
-        want = true
-        if (--shot.n <= 0) KS.shots.delete(key)
-      } else KS.shots.delete(key)
+    if (shot !== undefined) {
+      if (now - shot < SHOT_TTL_MS) want = true
+      KS.shots.delete(key)
     }
     if (st.last !== null) {
       // slots skipped since the last query keep the old state, so an out-of-order hap can't jump the gun
@@ -177,10 +175,6 @@ export function createFills({
     setFillQuant(mode, steps) {
       M.fillQuant = mode === 'step' ? 'step' : 'cycle'
       if (steps && steps > 0) M.fillSteps = steps
-      prefs.save()
-    },
-    setShotLen(n) {
-      if (n > 0) M.shotLen = n
       prefs.save()
     },
     cycleFillGrid() {
