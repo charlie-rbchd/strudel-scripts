@@ -121,7 +121,7 @@ To change several things at the same moment, hold Alt, press P, and then what yo
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
-Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then it has a dashed outline on the mode line. What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
+Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then, the mode line shows all of them, with that one inverted. Alt+G does the same for the [fill grid](#6-fills). What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Momentary.** Not affected.

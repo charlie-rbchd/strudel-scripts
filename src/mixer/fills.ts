@@ -31,6 +31,14 @@ export interface FillCount {
   t: number
 }
 
+// that alt+G goes through
+export const GRIDS: FillGrid[] = [
+  ['cycle', 1],
+  ['step', 4],
+  ['step', 8],
+  ['step', 16],
+]
+
 // Fills: .fill() / .fillAdd() / .fillSet(), .perFill(), grid, one-shots
 export function createFills({
   rt,
@@ -267,12 +275,6 @@ export function createFills({
     fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k))
   })
 
-  const GRIDS: FillGrid[] = [
-    ['cycle', 1],
-    ['step', 4],
-    ['step', 8],
-    ['step', 16],
-  ]
   const followingGrid = ([quant, steps]: FillGrid) => {
     const i = GRIDS.findIndex(([q, n]) => q === quant && (q === 'cycle' || n === steps))
     return GRIDS[(i + 1) % GRIDS.length] // an unlisted grid such as 1/32 starts again at cycle
