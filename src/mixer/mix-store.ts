@@ -56,7 +56,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const queueMix = (mix: Mix, from: Partial<Pick<Staged, 'scene' | 'restore' | 'over'>> = {}) =>
     queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from))
   // these do nothing when there is nothing to go to
-  const queueRevert = () => queueMix(M.saved)
+  const queueRevert = (over: number | null = null) => queueMix(M.saved, { over })
   const queueRestore = () => {
     if (M.prev) queueMix(M.prev, { restore: true })
   }
@@ -85,6 +85,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   }
   // the scene itself is the baseline, not the live state with extra toggles on top
   const settle = (scene: number) => {
+    if (scene === M.scene && !M.scenes[scene]) return // it was never stored
     M.scene = scene
     M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(lasting())
   }

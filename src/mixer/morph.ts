@@ -51,8 +51,7 @@ export function createMorph({
   }
 
   const start = (scene: number, to: Mix, cycles: number) => {
-    stop()
-    if (!scheduler()) return store.now(() => store.queueScene(scene)) // nothing plays: go there at once
+    stop() // the one before it
     const waits = quantize.active()
     const begin = waits ? quantize.next() : quantize.decided()
     // without a boundary to start on, it still has to end on a cycle
@@ -61,7 +60,8 @@ export function createMorph({
   // the scene that was queued to morph to, with what was changed since
   const launch = () => {
     const { scene, muted, soloed, params, over } = M.staged!
-    start(scene!, { muted, soloed, params: params! }, over!)
+    if (scheduler()) start(scene ?? M.scene, { muted, soloed, params: params! }, over!)
+    else store.apply() // nothing plays: go there at once
   }
 
   const advance = () => {
@@ -87,7 +87,13 @@ export function createMorph({
 
   Object.assign(mixer, {
     morphScene(n, cycles = M.morphLen) {
-      if (M.scenes[n]) start(n, mixes.fromSnap(M.scenes[n]), Math.max(1, cycles))
+      if (!M.scenes[n]) return
+      if (scheduler()) start(n, mixes.fromSnap(M.scenes[n]), Math.max(1, cycles))
+      else mixer.recallScene(n)
+    },
+    morphBack(cycles = M.morphLen) {
+      if (scheduler()) start(M.scene, mixes.clone(M.saved), Math.max(1, cycles))
+      else mixer.revert()
     },
     setMorphLen(cycles) {
       M.morphLen = Math.min(64, Math.max(1, Math.round(cycles) || 1))

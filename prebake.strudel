@@ -1243,14 +1243,14 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
     const start = (scene, to, cycles) => {
       stop();
-      if (!scheduler()) return store.now(() => store.queueScene(scene));
       const waits = quantize.active();
       const begin = waits ? quantize.next() : quantize.decided();
       store.morph({ scene, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
     };
     const launch = () => {
       const { scene, muted, soloed, params, over } = M.staged;
-      start(scene, { muted, soloed, params }, over);
+      if (scheduler()) start(scene ?? M.scene, { muted, soloed, params }, over);
+      else store.apply();
     };
     const advance = () => {
       const { morph } = M;
@@ -1272,7 +1272,13 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
     Object.assign(mixer, {
       morphScene(n, cycles = M.morphLen) {
-        if (M.scenes[n]) start(n, mixes.fromSnap(M.scenes[n]), Math.max(1, cycles));
+        if (!M.scenes[n]) return;
+        if (scheduler()) start(n, mixes.fromSnap(M.scenes[n]), Math.max(1, cycles));
+        else mixer.recallScene(n);
+      },
+      morphBack(cycles = M.morphLen) {
+        if (scheduler()) start(M.scene, mixes.clone(M.saved), Math.max(1, cycles));
+        else mixer.revert();
       },
       setMorphLen(cycles) {
         M.morphLen = Math.min(64, Math.max(1, Math.round(cycles) || 1));
@@ -1314,7 +1320,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       change(M.staged);
     };
     const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from));
-    const queueRevert = () => queueMix(M.saved);
+    const queueRevert = (over = null) => queueMix(M.saved, { over });
     const queueRestore = () => {
       if (M.prev) queueMix(M.prev, { restore: true });
     };
@@ -1339,6 +1345,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       }
     };
     const settle = (scene) => {
+      if (scene === M.scene && !M.scenes[scene]) return;
       M.scene = scene;
       M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(lasting());
     };
@@ -1739,9 +1746,9 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     Object.assign(mixer, {
       commit: () => M.staged?.over ? morph.launch() : store.apply(),
       // applies whatever is queued, now
-      revert: () => store.now(store.queueRevert),
+      revert: () => store.now(() => store.queueRevert()),
       restore: () => store.now(store.queueRestore),
-      prepareRevert: store.queueRevert,
+      prepareRevert: () => store.queueRevert(),
       prepareRestore: store.queueRestore,
       setMode(mode) {
         if (mode === M.mode) return;
@@ -3143,7 +3150,12 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         if (prepared()) store.queueScene(n, M.morphLen);
         else mixer.morphScene(n);
       },
-      revert: () => goTo(store.queueRevert),
+      morphBack() {
+        quantize.land();
+        if (prepared()) store.queueRevert(M.morphLen);
+        else mixer.morphBack();
+      },
+      revert: () => goTo(() => store.queueRevert()),
       restore: () => goTo(store.queueRestore),
       cancel() {
         quantize.land();
@@ -3239,12 +3251,13 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       {
         code: "KeyW",
         label: "W",
-        doc: "morph: +1-9 glide to a scene · - = how many cycles it takes",
-        hint: () => `<b>MORPH</b> press 1-9 · over ${M.morphLen} cycles, - = to change`,
+        doc: "morph: +1-9 glide to a scene · +R back to the active one · - = how many cycles it takes",
+        hint: () => `<b>MORPH</b> press 1-9, or R to go back · over ${M.morphLen} cycles, - = to change`,
         digit(n) {
           if (n > 0) actions.morphScene(n);
         },
         keys: {
+          KeyR: () => actions.morphBack(),
           Minus: () => mixer.setMorphLen(M.morphLen / 2),
           Equal: () => mixer.setMorphLen(M.morphLen * 2)
         }
@@ -3284,7 +3297,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         run: (e) => e.shiftKey ? actions.restore() : actions.revert(),
         queued() {
           const s = M.staged;
-          return s?.params && !s.scene ? s.restore ? "restore" : "revert" : null;
+          return s?.params && !s.scene ? s.restore ? "restore" : s.over ? "morph back" : "revert" : null;
         }
       },
       KeyS: {

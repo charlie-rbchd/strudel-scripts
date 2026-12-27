@@ -116,12 +116,13 @@ export function createKeyboard({
     {
       code: 'KeyW',
       label: 'W',
-      doc: 'morph: +1-9 glide to a scene · - = how many cycles it takes',
-      hint: () => `<b>MORPH</b> press 1-9 · over ${M.morphLen} cycles, - = to change`,
+      doc: 'morph: +1-9 glide to a scene · +R back to the active one · - = how many cycles it takes',
+      hint: () => `<b>MORPH</b> press 1-9, or R to go back · over ${M.morphLen} cycles, - = to change`,
       digit(n) {
         if (n > 0) actions.morphScene(n)
       },
       keys: {
+        KeyR: () => actions.morphBack(),
         Minus: () => mixer.setMorphLen(M.morphLen / 2),
         Equal: () => mixer.setMorphLen(M.morphLen * 2),
       },
@@ -163,7 +164,7 @@ export function createKeyboard({
       run: (e) => (e.shiftKey ? actions.restore() : actions.revert()),
       queued() {
         const s = M.staged
-        return s?.params && !s.scene ? (s.restore ? 'restore' : 'revert') : null
+        return s?.params && !s.scene ? (s.restore ? 'restore' : s.over ? 'morph back' : 'revert') : null
       },
     },
     KeyS: {

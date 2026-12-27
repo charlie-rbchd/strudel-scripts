@@ -178,6 +178,30 @@ describe('a morph', () => {
     expect([x(), muted()]).toEqual([100, []])
   })
 
+  it('goes back to the active scene with R', () => {
+    prepare(code)
+    mixer.set('x', 500)
+    mixer.mute('a')
+    key('keydown', 'KeyW')
+    press('KeyR')
+    key('keyup', 'KeyW')
+    expect(lpf(4, 4.25)).toEqual([300])
+    reach(7)
+    expect([x(), muted(), state().scene]).toEqual([100, [], 1])
+  })
+
+  it('goes back to what the code says when no scene was stored', () => {
+    evaluate(code)
+    mixer.set('x', 500)
+    mixer.morphBack()
+    reach(4)
+    mixer.mute('a')
+    reach(7)
+    expect([x(), muted()]).toEqual([100, ['a']])
+    mixer.revert()
+    expect(muted()).toEqual([])
+  })
+
   it('does nothing for an empty slot', () => {
     prepare(code)
     morph(5)
@@ -233,6 +257,23 @@ describe('with the modes', () => {
     releaseAlt()
     expect(state().staged).toBeNull()
     reach(7)
+    expect([x(), muted().sort()]).toEqual([500, ['a', 'b']])
+  })
+
+  it('waits for alt in prepared mode to go back, or to go there at once while nothing plays', () => {
+    prepare(code)
+    mixer.set('x', 500)
+    mixer.setMode('prepared')
+    key('keydown', 'KeyW')
+    press('KeyR')
+    expect(overlay().mode.textContent).toContain('morph back')
+    releaseAlt()
+    reach(7)
+    expect(x()).toBe(100)
+    scheduler.started = false
+    morph()
+    press('Digit1')
+    releaseAlt()
     expect([x(), muted().sort()]).toEqual([500, ['a', 'b']])
   })
 
