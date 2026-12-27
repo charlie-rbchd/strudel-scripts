@@ -227,6 +227,7 @@ try {
     let phase = 0;
     let high = true;
     let below = 1;
+    let flipped = false;
     const smooth = (t) => {
       if (t > 0) return 1 - smooth(-t);
       if (t < -1) return Math.max(0, t + 2) ** 4 / 24;
@@ -247,21 +248,28 @@ try {
     const run = (part, ago) => {
       let left = part;
       while (left > 0) {
-        const time = Math.max(0, ((high ? width : 1) - phase) / speed);
+        const edge = Math.min(high ? width : 1, flipped ? 1 : 0.5);
+        const time = Math.max(0, (edge - phase) / speed);
         if (!(time <= left)) {
           phase += left * speed;
           return;
         }
         left -= time;
-        if (high) {
-          phase = Math.max(phase, width);
+        phase = Math.max(phase, edge);
+        if (high && edge === width) {
           jump(-2 * pulse, ago + left);
+          high = false;
+        } else if (!flipped) {
+          jump(-2 * below * sub, ago + left);
+          below = -below;
+          flipped = true;
         } else {
-          phase = 0;
           jump(-2 * ramp, ago + left);
           jump(2 * pulse, ago + left);
+          phase = 0;
+          high = true;
+          flipped = false;
         }
-        high = !high;
       }
     };
     return function play(_, [output], params, frame) {
@@ -289,10 +297,9 @@ try {
           run(time, 1 - time);
           jump(-2 * phase * ramp, 1 - time);
           if (!high) jump(2 * pulse, 1 - time);
-          jump(-2 * below * sub, 1 - time);
           phase = 0;
           high = true;
-          below = -below;
+          flipped = false;
           run(1 - time, 0);
           note = (1 - time) * step;
         } else {

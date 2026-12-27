@@ -66,7 +66,27 @@ describe('the dco', () => {
     x.subarray(1000, 5000).forEach((v, i) => expect(v).toBeCloseTo(x[1000 + i + 367], 2))
     expect(at(x, 3 * HZ)).toBeGreaterThan(at(x, HZ))
     expect(at(x, 3 * HZ)).toBeGreaterThan(2 * at(plain, 3 * HZ))
-    expect(at(play({ sub: 1, warp: 0.6 }), HZ / 2)).toBeCloseTo(at(play({ sub: 1 }), HZ / 2), 4)
+  })
+
+  it('flips the sub once in each cycle of the ramp, also with hard sync', () => {
+    // how many times faster the ramp is, and how often the sub flips in a cycle of the note
+    for (const [faster, flips] of [
+      [1, 1],
+      [1.4, 1],
+      [1.6, 2],
+      [2.4, 2],
+      [2.6, 3],
+      [4, 4],
+    ]) {
+      const x = play({ sub: 1, warp: Math.sqrt(Math.log2(faster) / 4) }).subarray(1000, 1000 + 367 * 20)
+      const count = x.reduce((n, v, i) => n + (i && v > 0 !== x[i - 1] > 0 ? 1 : 0), 0)
+      expect(Math.abs(count - 20 * flips)).toBeLessThanOrEqual(1)
+    }
+    // an octave below the note for an odd number, and the note itself for an even one
+    const [odd, even] = [2.8, 2.2].map((faster) => play({ sub: 1, warp: Math.sqrt(Math.log2(faster) / 4) }))
+    expect(at(odd, HZ / 2)).toBeCloseTo(0.043, 3) // with flips at 0.18, 0.54 and 0.89 of a cycle
+    expect(at(even, HZ / 2)).toBeLessThan(0.001)
+    expect(at(even, HZ)).toBeGreaterThan(0.05)
   })
 
   it('locks the waves together, so that they add up the same way every time', () => {

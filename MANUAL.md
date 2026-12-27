@@ -527,7 +527,7 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 | `warp` | Hard sync, as `warpmode("sync")` does for wavetables. The note stays, and the sound gets brighter: `.5` is an octave up, `.71` is two and 1 is four. `warpenv`, `warprate` and the others that go with it work too. |
 
 - **The waves are locked together,** as in the synth, so they add up the same way in every note. It is also one sound for the computer, where a `stack` would be three.
-- **The sub doesn't sync.** It keeps the low end of the note, whatever `warp` does.
+- **The sub follows the sync,** as on Winterbloom's [Castor & Pollux](https://gemini.wntr.dev/). It flips once in every cycle of the ramp, so it leaves the low end when you turn `warp` up. To keep that, play a second `dco` without `warp` under it, which is what Castor does for Pollux.
 - **The levels are plain.** Your gain curve doesn't change them. They add up, so turn `gain` down when you use all three.
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).

@@ -2,6 +2,8 @@ import { defineWorklet } from '../shared/worklet'
 
 // The oscillator of a Juno: a ramp, a pulse made from that ramp, and a square an octave lower, locked together.
 // And the hard sync of Winterbloom's Castor & Pollux: the ramp can run faster than the note, which restarts it.
+// There, the square wave that drives the ramp also flips the sub, halfway between two restarts of the ramp. So the sub
+// follows the sync. See U9 in https://github.com/wntrblm/Castor_and_Pollux/blob/main/hardware/mainboard/castor.kicad_sch
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 type Values = ArrayLike<number> // one for each sample, or a single one for all of them
@@ -21,6 +23,7 @@ export function createDco(rate: number, start: number) {
   let phase = 0 // and of the ramp, which is the same without sync
   let high = true // the pulse
   let below = 1 // the sub
+  let flipped = false // whether the sub did in this cycle of the ramp
 
   // Jumps are smoothed over four samples, or they would add false tones: the integral of a cubic B-spline
   const smooth = (t: number): number => {
@@ -46,21 +49,29 @@ export function createDco(rate: number, start: number) {
   const run = (part: number, ago: number) => {
     let left = part
     while (left > 0) {
-      const time = Math.max(0, ((high ? width : 1) - phase) / speed) // until the next jump
+      // the next jump: the pulse goes low, the sub flips, or the ramp starts over
+      const edge = Math.min(high ? width : 1, flipped ? 1 : 0.5)
+      const time = Math.max(0, (edge - phase) / speed)
       if (!(time <= left)) {
         phase += left * speed
         return
       }
       left -= time
-      if (high) {
-        phase = Math.max(phase, width)
+      phase = Math.max(phase, edge)
+      if (high && edge === width) {
         jump(-2 * pulse, ago + left)
+        high = false
+      } else if (!flipped) {
+        jump(-2 * below * sub, ago + left)
+        below = -below
+        flipped = true
       } else {
-        phase = 0
         jump(-2 * ramp, ago + left)
         jump(2 * pulse, ago + left)
+        phase = 0
+        high = true
+        flipped = false
       }
-      high = !high
     }
   }
 
@@ -90,10 +101,9 @@ export function createDco(rate: number, start: number) {
         run(time, 1 - time)
         jump(-2 * phase * ramp, 1 - time)
         if (!high) jump(2 * pulse, 1 - time)
-        jump(-2 * below * sub, 1 - time)
         phase = 0
         high = true
-        below = -below
+        flipped = false
         run(1 - time, 0)
         note = (1 - time) * step
       } else {
