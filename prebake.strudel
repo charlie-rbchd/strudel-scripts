@@ -1323,7 +1323,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           processorOptions: { bands, from }
         });
         voice.connect(node, 0, 1);
-        node.port.onmessage = () => voice.disconnect(node);
+        node.port.onmessage = () => {
+          node.port.onmessage = null;
+          try {
+            voice.disconnect(node);
+          } catch (_) {
+          }
+        };
         return node;
       },
       isReady: (context) => added.has(context),

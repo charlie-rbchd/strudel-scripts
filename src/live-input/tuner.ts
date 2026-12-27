@@ -387,7 +387,13 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         processorOptions: { bands, from },
       })
       voice.connect(node, 0, 1)
-      node.port.onmessage = () => voice.disconnect(node)
+      // more than once when the browser is busy
+      node.port.onmessage = () => {
+        node.port.onmessage = null
+        try {
+          voice.disconnect(node)
+        } catch (_) {} // the voice is gone
+      }
       return node
     },
     isReady: (context: BaseAudioContext) => added.has(context),

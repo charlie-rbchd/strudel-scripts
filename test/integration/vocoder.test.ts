@@ -24,7 +24,7 @@ test.describe('with the microphone', () => {
     await strudel.expectAudible('a')
   })
 
-  test('lets go of the voice after each note', async ({ strudel }) => {
+  test('lets go of the voice after each note', async ({ strudel, page }) => {
     // as many as are connected to the input, and not disconnected yet
     await strudel.page.evaluate(() => {
       const { gain } = globalThis.__liveInput!
@@ -40,6 +40,12 @@ test.describe('with the microphone', () => {
     const connected = await strudel.page.evaluate(() => (globalThis as any).connected.size as number)
     expect(connected).toBeGreaterThan(0)
     expect(connected).toBeLessThan(8)
+    // also when the page is busy, or when the voice goes first. An error on the page fails the test.
+    const devtools = await page.context().newCDPSession(page)
+    await devtools.send('Emulation.setCPUThrottlingRate', { rate: 6 })
+    await page.waitForTimeout(2000)
+    await strudel.mixer(() => liveInput.stop())
+    await page.waitForTimeout(1000)
   })
 })
 
