@@ -104,6 +104,19 @@ describe('fills', () => {
     expect(notes(0).sort()).toEqual(['alt', 'main', 'main', 'main'])
   })
 
+  it('go on when the grid changes while it plays', () => {
+    withFill()
+    mixer.setFillQuant('step', 16)
+    for (let cycle = 0; cycle < 10; cycle++) notes(cycle)
+    mixer.setFillQuant('cycle')
+    tap()
+    expect(notes(9)).toEqual(['main']) // already decided
+    expect([10, 11].map(notes)).toEqual([['alt'], ['main']])
+    mixer.setFillQuant('step', 4)
+    tap()
+    expect([12, 13].map(notes)).toEqual([['alt'], ['main']])
+  })
+
   it('the grid cycles through its presets', () => {
     const grid = () => [state().fillQuant, state().fillSteps]
     mixer.cycleFillGrid()

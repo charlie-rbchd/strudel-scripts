@@ -3511,7 +3511,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill();
       const now = performance.now();
       let st = fillState.get(key);
-      if (!st || now - st.t > 1e3) fillState.set(key, st = { last: null, hist: /* @__PURE__ */ new Map(), t: now });
+      if (!st || now - st.t > 1e3) fillState.set(key, st = { steps, last: null, hist: /* @__PURE__ */ new Map(), t: now });
+      if (st.steps !== steps) {
+        if (st.last !== null) {
+          const on = st.hist.get(st.last);
+          st.last = Math.floor(st.last / st.steps * steps + 1e-9);
+          st.hist = /* @__PURE__ */ new Map([[st.last, on]]);
+        }
+        st.steps = steps;
+      }
       st.t = now;
       const known = st.hist.get(slot);
       if (known !== void 0) return known;

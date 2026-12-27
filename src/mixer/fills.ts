@@ -14,6 +14,7 @@ export interface FillKeys {
 
 // the slots of a track that are decided
 export interface FillSlots {
+  steps: number // in a cycle
   last: number | null
   hist: Map<number, boolean>
   t: number // when it was last queried
@@ -71,7 +72,16 @@ export function createFills({
     if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill()
     const now = performance.now()
     let st = fillState.get(key)
-    if (!st || now - st.t > 1000) fillState.set(key, (st = { last: null, hist: new Map(), t: now })) // stopped: start over
+    if (!st || now - st.t > 1000) fillState.set(key, (st = { steps, last: null, hist: new Map(), t: now })) // stopped: start over
+    if (st.steps !== steps) {
+      // another grid: the slot of it that was reached stays as it is
+      if (st.last !== null) {
+        const on = st.hist.get(st.last)!
+        st.last = Math.floor((st.last / st.steps) * steps + 1e-9)
+        st.hist = new Map([[st.last, on]])
+      }
+      st.steps = steps
+    }
     st.t = now
     const known = st.hist.get(slot)
     if (known !== undefined) return known
