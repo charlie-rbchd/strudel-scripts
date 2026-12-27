@@ -33,3 +33,10 @@ test.describe('one line', () => {
     await expect(strudel.page.locator('#strudel-theme-overrides')).toHaveCount(0)
   })
 })
+
+// how much it helps depends on the computer, so this only checks that the setting came before the audio
+test('my own prebake sets the latency before the audio opens', async ({ strudel }) => {
+  await strudel.evaluate('a: note("c3").s("sine")')
+  const isOurs = () => (globalThis as any).getAudioContext() instanceof AudioContext // the one of the prebake
+  expect(await strudel.page.evaluate(isOurs)).toBe(true)
+})

@@ -72,7 +72,7 @@ File: `strudel-fixes.js`. More in the [manual](MANUAL.md#strudel-fixes).
 
 ## An example
 
-[src/prebake.ts](src/prebake.ts) is my own prebake: every feature, and a steeper gain curve, which changes how loud every pattern is. [prebake.strudel](prebake.strudel) is the same in one file, to paste or import as it is.
+[src/prebake.ts](src/prebake.ts) is my own prebake: every feature, a steeper gain curve, which changes how loud every pattern is, and [less delay](MANUAL.md#latency), which asks more of the computer. [prebake.strudel](prebake.strudel) is the same in one file, to paste or import as it is.
 
 ## Contributing
 

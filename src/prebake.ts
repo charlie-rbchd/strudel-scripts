@@ -8,3 +8,11 @@ import './entries/mixer'
 
 // a steeper gain curve than Strudel's: this changes how loud every pattern is
 setGainCurve((x) => Math.pow(x, 2))
+
+// Less delay between playing and hearing, for the live input. If the sound crackles, remove this.
+// It works because nothing above opens the audio yet.
+globalThis.AudioContext = class extends AudioContext {
+  constructor(options?: AudioContextOptions) {
+    super({ latencyHint: 0, ...options })
+  }
+}

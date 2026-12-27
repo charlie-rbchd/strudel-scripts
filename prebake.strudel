@@ -4131,5 +4131,10 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
 
   // src/prebake.ts
   setGainCurve((x) => Math.pow(x, 2));
+  globalThis.AudioContext = class extends AudioContext {
+    constructor(options) {
+      super({ latencyHint: 0, ...options });
+    }
+  };
 })();
 // mini-on
