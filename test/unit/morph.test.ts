@@ -256,6 +256,47 @@ describe('with the modes', () => {
     expect(lpf(3.5, 4.5)).toEqual([100, 100, 100, 125])
   })
 
+  it('replaces one that is under way at once, and still ends a length after the boundary', () => {
+    prepare(code)
+    mixer.setLaunchQuant(4)
+    morph() // from 4 to 8
+    reach(6)
+    morph(1)
+    expect(state().morph).toMatchObject({ scene: 1, begin: 6, end: 12 })
+    expect(lpf(6, 6.25)).toEqual([300]) // no jump
+    expect(lpf(9, 9.25)).toEqual([200])
+    reach(8.5)
+    expect(muted()).toEqual([]) // the first one never gets there
+    reach(13)
+    expect([x(), muted(), state().scene, state().morph]).toEqual([100, [], 1, null])
+  })
+
+  it('waits for the boundary when the one it replaces has not started', () => {
+    prepare(code)
+    mixer.setLaunchQuant(4)
+    mixer.set('x', 300)
+    morph()
+    reach(3)
+    morph(1)
+    expect(state().morph).toMatchObject({ scene: 1, begin: 4, end: 8 })
+    expect(lpf(3.5, 4.5)).toEqual([300, 300, 300, 287.5])
+  })
+
+  it('lands a mute that was waiting on the boundary, also when it replaces a morph', () => {
+    prepare(code)
+    mixer.setLaunchQuant(4)
+    morph()
+    reach(6)
+    press('Digit1')
+    morph(1)
+    reach(7)
+    expect(muted()).toEqual([])
+    reach(8.1)
+    expect(muted()).toEqual(['a'])
+    reach(13)
+    expect(muted()).toEqual(['a'])
+  })
+
   it.each(['before', 'after'])('keeps a mute that lands with it, queued %s it', (order) => {
     prepare(() => {
       code()

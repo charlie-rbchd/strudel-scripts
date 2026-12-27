@@ -1986,10 +1986,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (M.held) M.held.morph = null;
     };
     const start = (scene, to, cycles, restore = null) => {
+      const now = quantize.decided();
+      const replaces = !!M.morph && !M.morph.landed && M.morph.begin < now;
       stop();
-      const waits = quantize.active();
-      const begin = waits ? quantize.next() : quantize.decided();
-      store.morph({ scene, restore, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
+      const boundary = quantize.active() ? quantize.next() : null;
+      const begin = replaces ? now : boundary ?? now;
+      store.morph({ scene, restore, to, begin, end: boundary === null ? Math.round(now + cycles) : boundary + cycles });
     };
     const enter = (scene) => {
       if (!scheduler()) return store.enter(scene);
