@@ -3250,11 +3250,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const fill = fillGrid || M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
       const launch = launchQuant !== void 0 ? `launch ${launchQuant || "off"}` : M.launchQuant ? `launch ${M.launchQuant}` : "";
       const picked = (is) => is ? "outline:1px dashed; outline-offset:2px;" : "";
-      const statuses = [
-        ...extensions().map((x) => x.countdown?.() || []),
-        recorder.status() || [],
-        ...extensions().map((x) => x.status?.(audio.isSilent) ?? [])
-      ].flat();
+      const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";

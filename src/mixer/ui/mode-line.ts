@@ -36,12 +36,8 @@ export function createModeLine({
     const launch =
       launchQuant !== undefined ? `launch ${launchQuant || 'off'}` : M.launchQuant ? `launch ${M.launchQuant}` : ''
     const picked = (is: boolean) => (is ? 'outline:1px dashed; outline-offset:2px;' : '') // as for what is queued
-    // a take, the recording, then the microphone
-    const statuses = [
-      ...extensions().map((x) => x.countdown?.() || []),
-      recorder.status() || [],
-      ...extensions().map((x) => x.status?.(audio.isSilent) ?? []),
-    ].flat()
+    // Those of other features, such as the live input, come first: they change more, and move what is on their left
+    const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat()
     const status = (x: Status) =>
       typeof x === 'string' ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`
     const restore = M.prev ? '⟲' : ''
