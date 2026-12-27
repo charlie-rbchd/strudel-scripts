@@ -329,7 +329,11 @@ export function createLiveKnobs({
           return read ? { key, read, value, note: true } : null
         }
         const started = start(v, find)
-        follow(started, find, h.whole.begin.valueOf(), +h.part.begin === +h.whole.begin)
+        const starts = +h.part.begin === +h.whole.begin
+        follow(started, find, h.whole.begin.valueOf(), starts)
+        // The rest of a long note comes again with every query, but it isn't played again. Giving it envelopes
+        // each time would pile up hundreds of them, all to be redrawn when a knob moves.
+        if (!starts && !h.context?.processParts) return h.withValue(() => started)
         const early = v.stretch === undefined ? 0 : 0.04 // superdough makes up for the latency of stretch
         const begin = strudel.startOf(h.whole.begin.valueOf())
         const note = {

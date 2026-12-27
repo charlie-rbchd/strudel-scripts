@@ -1773,7 +1773,9 @@
             return read ? { key, read, value, note: true } : null;
           };
           const started = start(v, find);
-          follow(started, find, h.whole.begin.valueOf(), +h.part.begin === +h.whole.begin);
+          const starts = +h.part.begin === +h.whole.begin;
+          follow(started, find, h.whole.begin.valueOf(), starts);
+          if (!starts && !h.context?.processParts) return h.withValue(() => started);
           const early = v.stretch === void 0 ? 0 : 0.04;
           const begin = startOf(h.whole.begin.valueOf());
           const note = {
