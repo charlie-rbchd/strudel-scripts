@@ -74,6 +74,7 @@ export interface Mixer {
   setShotLen(n: number): void
 
   toggleOverlay(): void
+  toggleRecording(): void
 
   diag(): Record<string, unknown>
   hardReset(): void

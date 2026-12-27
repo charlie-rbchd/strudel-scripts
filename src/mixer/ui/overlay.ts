@@ -7,6 +7,7 @@ import type { Knobs } from '../knobs'
 import type { Keyboard } from '../keyboard'
 import type { Fills } from '../fills'
 import type { Gating } from '../audio'
+import type { Recorder } from '../recorder'
 import { codePane } from '../../shared/strudel'
 import { type Component, createUi } from './shared'
 import { createThemeSync } from './theme-sync'
@@ -27,6 +28,7 @@ export function createOverlay({
   keyboard,
   fills,
   audio,
+  recorder,
 }: {
   rt: FeatureContext
   M: State
@@ -37,6 +39,7 @@ export function createOverlay({
   keyboard: Keyboard
   fills: Fills
   audio: Gating
+  recorder: Recorder
 }) {
   const ui = createUi()
   const tracks = createTrackGrid({ ui, M, mutes, fills })
@@ -46,7 +49,7 @@ export function createOverlay({
     knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }), // group headers show track numbers
     tracks,
     scenes: createSceneSlots({ ui, M }),
-    mode: createModeLine({ ui, M, fills, keyboard, audio }),
+    mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
   const overlay = ui.box(`
     position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);

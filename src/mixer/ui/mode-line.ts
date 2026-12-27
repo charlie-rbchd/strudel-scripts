@@ -4,6 +4,7 @@ import type { State } from '../state'
 import type { Fills } from '../fills'
 import type { Keyboard } from '../keyboard'
 import type { Gating } from '../audio'
+import type { Recorder } from '../recorder'
 
 // Mode line, one fixed-height row like vim's
 export function createModeLine({
@@ -12,12 +13,14 @@ export function createModeLine({
   fills,
   keyboard,
   audio,
+  recorder,
 }: {
   ui: Ui
   M: State
   fills: Fills
   keyboard: Keyboard
   audio: Gating
+  recorder: Recorder
 }): Component {
   const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
@@ -30,7 +33,7 @@ export function createModeLine({
     const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : ''
     const launch = M.launchQuant ? `launch ${M.launchQuant}` : ''
     // of other features, such as the live input
-    const statuses = extensions().flatMap((x) => x.status?.(audio.isSilent) || [])
+    const statuses = [recorder.status() || [], ...extensions().map((x) => x.status?.(audio.isSilent) || [])].flat()
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
     const hint = keyboard.hint()

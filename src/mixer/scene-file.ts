@@ -44,21 +44,3 @@ export function unknownNames(scenes: Scenes, tracks: string[], knobs: string[]) 
     ),
   }
 }
-
-export function download(name: string, text: string) {
-  const link = document.createElement('a')
-  link.href = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(link.href), 10_000) // the browser reads it after the click
-}
-
-// let the user choose a file. Never settles when they don't.
-export const choose = () =>
-  new Promise<string>((resolve, reject) => {
-    const input = document.createElement('input')
-    input.type = 'file'
-    input.accept = '.json,application/json'
-    input.onchange = () => input.files?.[0]?.text().then(resolve, reject)
-    input.click()
-  })

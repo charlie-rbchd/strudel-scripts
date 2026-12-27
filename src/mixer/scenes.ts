@@ -4,7 +4,8 @@ import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import * as strudel from '../shared/strudel'
-import { choose, download, fromFile, toFile, unknownNames } from './scene-file'
+import { fromFile, toFile, unknownNames } from './scene-file'
+import { choose, download, today } from '../shared/files'
 
 type Bank = State['scenes']
 type Banks = Record<string, Bank> // by pattern id
@@ -173,13 +174,14 @@ export function createScenes({
     },
     exportScenes() {
       if (!Object.keys(M.scenes).length) return say('no scenes to export')
-      download(`scenes-${new Date().toLocaleDateString('en-CA')}.json`, toFile(M.scenes)) // as in 2026-12-31
+      download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: 'application/json' }))
       say('scenes exported')
     },
     async importScenes() {
-      const text = await choose()
+      const [file] = await choose('.json,application/json')
+      if (!file) return
       try {
-        load(text)
+        load(await file.text())
       } catch (err) {
         say('import failed: ' + (err as Error).message)
       }

@@ -95,6 +95,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | I, P, M | Immediate, prepared, momentary mode |
 | Tab | Cycle the mode |
 | Esc | Cancel queued changes, and stop a morph |
+| C | Start or stop [recording](#9-recording) |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
 | / (hold) | Show the help panel |
@@ -237,11 +238,21 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
-5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the live input, a restore marker, launch quantization, the fill grid, and always the mode.
+5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a recording, the live input, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
 
-### 9. Console API
+### 9. Recording
+
+Alt+C starts a recording of what you play, and stops it. You get a ZIP file with a WAV file for each track, and `mix.wav` with all of them together. Mutes, fills, knob moves, reverb and delay are all in it.
+
+- **Same length.** All files start and end at the same time, so you can put them next to each other in another program. The tracks add up to the mix.
+- **On the beat.** With launch quantization, it starts and ends on the boundary, so the recording is a loop. Alt+C while it waits to start cancels it. Without it, it does both at once.
+- **Per orbit.** Tracks that share an orbit share a file, as in `a + b.wav`. Tracks that made no sound have none.
+- **Format.** 32-bit floating point in stereo, so nothing clips. A minute takes about 23 MB for each file at 48 kHz. It stops by itself just below 4 GB, which is about 30 minutes with 5 tracks.
+- **It only listens.** It adds nothing to the sound, and goes on when you evaluate other code. Reloading the page loses it, and evaluating the prebake again ends and saves it.
+
+### 10. Console API
 
 All methods are on `mixer`. Track arguments are a track number or a track key.
 
@@ -254,11 +265,12 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
 | Overlay | `toggleOverlay` |
+| Recording | `toggleRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
 `mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
-### 10. What the mixer changes
+### 11. What the mixer changes
 
 | Where | What |
 | --- | --- |
@@ -278,7 +290,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
-### 11. Architecture
+### 12. Architecture
 
 The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mixer/index.ts`. The UI components are in `src/mixer/ui/`. The types of the shared state are in `state.ts`, those of the console API in `types.ts`, those of event values in `src/shared/controls.ts`, and the parts of Strudel it uses are declared in `src/strudel.d.ts`.
 
@@ -302,6 +314,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
+| `createRecorder` | Records the orbits and the mix. `src/shared/capture.ts` has the audio worklet that listens, and `files.ts` the WAV and ZIP files. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
@@ -324,7 +337,7 @@ A UI component is a factory returning a `Component`: `{ el, render }`. It owns i
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
-### 12. Limits and troubleshooting
+### 13. Limits and troubleshooting
 
 - **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
 - **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.

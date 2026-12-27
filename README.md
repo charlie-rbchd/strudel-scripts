@@ -34,7 +34,7 @@ bass: note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'
 hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 ```
 
-Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut.
+Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. Alt+C records what you play, as a file for each track.
 
 File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
 

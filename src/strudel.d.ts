@@ -50,6 +50,7 @@ declare namespace Strudel {
   // superdough's audio graph
   interface Orbit {
     summingNode: AudioNode
+    output?: AudioNode
     reverbNode?: AudioNode
     delayNode?: AudioNode & { delayGain?: AudioNode; delayTime?: AudioParam; feedback?: AudioParam }
     djfNode?: AudioWorkletNode
@@ -57,6 +58,7 @@ declare namespace Strudel {
   interface AudioController {
     nodes: Record<string, Orbit>
     buses?: Record<string, AudioNode>
+    output?: { destinationGain?: AudioNode | null }
     audioContext: AudioContext
   }
   // with what only some browsers have

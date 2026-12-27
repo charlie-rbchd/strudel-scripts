@@ -7,6 +7,7 @@ import type { Knobs } from './knobs'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
+import type { Recorder } from './recorder'
 
 // one shortcut, or a family of them, as shown in the help panel
 interface Binding {
@@ -48,6 +49,7 @@ export function createKeyboard({
   quantize,
   morph,
   scenes,
+  recorder,
 }: {
   rt: FeatureContext
   M: State
@@ -57,6 +59,7 @@ export function createKeyboard({
   quantize: Quantize
   morph: Morphs
   scenes: Scenes
+  recorder: Recorder
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
@@ -201,6 +204,12 @@ export function createKeyboard({
       label: 'B',
       doc: 'launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once',
       run: () => mixer.cycleLaunchQuant(),
+    },
+    KeyC: {
+      label: 'C',
+      doc: 'capture: start or stop recording what you hear, as a file for each track',
+      run: () => mixer.toggleRecording(),
+      toast: recorder.toast,
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }

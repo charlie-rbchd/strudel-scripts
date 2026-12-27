@@ -8,29 +8,14 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For        | Size   | Builds on        |
-| --- | ----------------------------------------------------- | ---------- | ------ | ---------------- |
-| 1   | [Recording a performance](#1-recording-a-performance) | Mixer      | Medium |                  |
-| 2   | [Voice takes](#2-voice-takes)                         | Live input | Large  | Pitch correction |
-| 3   | [Voice as a control](#3-voice-as-a-control)           | Live input | Medium | Live knobs       |
-| 4   | [Vocoder](#4-vocoder)                                 | Live input | Large  |                  |
-| 5   | [MIDI controllers](#5-midi-controllers)               | Mixer      | Large  |                  |
+| #   | Feature                                     | For        | Size   | Builds on        |
+| --- | ------------------------------------------- | ---------- | ------ | ---------------- |
+| 1   | [Voice takes](#1-voice-takes)               | Live input | Large  | Pitch correction |
+| 2   | [Voice as a control](#2-voice-as-a-control) | Live input | Medium | Live knobs       |
+| 3   | [Vocoder](#3-vocoder)                       | Live input | Large  |                  |
+| 4   | [MIDI controllers](#4-midi-controllers)     | Mixer      | Large  |                  |
 
-## 1. Recording a performance
-
-One key starts and stops a recording of what you play, with your mutes, fills and knob moves in it. You get a WAV file per track, all of the same length, to mix elsewhere.
-
-- It only listens, so nothing about the sound changes.
-- Reverb and delay are part of each track, since every track has its own.
-- The overlay shows that it is recording, and for how long.
-
-**In Strudel:** the export tab renders the code by itself, without anything you do in the mixer. The mixer can record the output of each orbit instead. Orbits only exist from their first note on, so later ones need silence in front.
-
-**Limit:** a minute takes about 12 MB per track, so long recordings have to be written to disk as they go, not kept in memory.
-
-**To decide:** whether to also record the whole mix, and whether it starts at once or on the launch boundary.
-
-## 2. Voice takes
+## 1. Voice takes
 
 A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
 
@@ -45,7 +30,7 @@ A key records your voice for a number of cycles, in time with the pattern. `s("t
 
 **To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
 
-## 3. Voice as a control
+## 2. Voice as a control
 
 Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
 
@@ -57,7 +42,7 @@ Your voice moves other sounds: how loud you sing opens a filter, or a synth foll
 
 **To decide:** the names, and what plays while you don't sing.
 
-## 4. Vocoder
+## 3. Vocoder
 
 Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
 
@@ -69,7 +54,7 @@ Your voice shapes a synth, so that a pad sings your words. The choir of the live
 
 **To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
 
-## 5. MIDI controllers
+## 4. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 

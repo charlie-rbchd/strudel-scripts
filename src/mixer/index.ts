@@ -17,6 +17,7 @@ import { createAudio } from './audio'
 import { createTracks } from './tracks'
 import { createActions } from './actions'
 import { createKeyboard } from './keyboard'
+import { createRecorder } from './recorder'
 import { createOverlay } from './ui/overlay'
 import { createOutputWatch } from './output-watch'
 import { createDiagnostics } from './diagnostics'
@@ -44,8 +45,9 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
   evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)))
   const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize })
-  const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes })
-  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio })
+  const recorder = createRecorder({ rt, mixer, audio, quantize })
+  const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder })
+  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
 }
