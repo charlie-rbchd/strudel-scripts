@@ -8,25 +8,12 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For   | Size   | Builds on           |
-| --- | ----------------------------------------------------------------- | ----- | ------ | ------------------- |
-| 1   | [Fills that lead into a launch](#1-fills-that-lead-into-a-launch) | Fills | Medium | Launch quantization |
-| 2   | [Master effects](#2-master-effects)                               | Sound | Medium | Live knobs          |
-| 3   | [MIDI controllers](#3-midi-controllers)                           | Mixer | Large  |                     |
+| #   | Feature                                 | For   | Size   | Builds on  |
+| --- | --------------------------------------- | ----- | ------ | ---------- |
+| 1   | [Master effects](#1-master-effects)     | Sound | Medium | Live knobs |
+| 2   | [MIDI controllers](#2-midi-controllers) | Mixer | Large  |            |
 
-## 1. Fills that lead into a launch
-
-While a change waits for its [launch boundary](MANUAL.md#launch-quantization), tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
-
-- It lasts one slot of the fill grid, like any one-shot, so the two grids stay separate.
-- Holding Alt+F still fills right away.
-- Esc cancels the queued fill along with the change.
-
-**The catch:** a tap means something different while a change is waiting, so the mode line has to show that the fill is queued.
-
-**To decide:** what a tap does when it is too late for the last slot before the boundary.
-
-## 2. Master effects
+## 1. Master effects
 
 Effects on the whole mix, such as a compressor that glues the tracks together, or a filter over everything. For example `master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))`.
 
@@ -41,7 +28,7 @@ Effects on the whole mix, such as a compressor that glues the tracks together, o
 
 **To decide:** which effects, whether it is part of the mixer or a feature of its own, and whether patterns can change its values over time or only knobs.
 
-## 3. MIDI controllers
+## 2. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -78,3 +65,4 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 - **Recognizing unnamed and renamed tracks by their code**, so that they keep their mutes and scenes. It took a lot of code, and naming a track already solves it. [How tracks are named](MANUAL.md#2-tracks) is the expected behavior.
 - **Code changes that wait for the launch boundary.** They would change what evaluating does in Strudel.
 - **Chains of scenes written in the code.** The mixer is played, not programmed.
+- **Fills that wait for a launch or the end of a morph.** Tapping Alt+F would mean something different while a change is waiting. Fills stay playable at any time, also during a morph.
