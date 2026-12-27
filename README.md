@@ -41,7 +41,7 @@ File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, an
 
 ### Master effects
 
-Effects on the whole mix, after all your tracks: a compressor that glues them together, or one filter over everything.
+Effects on the whole mix, after all your tracks: a compressor that glues them together, a limiter that keeps them from clipping, or one filter over everything.
 
 <!-- prettier-ignore -->
 ```js

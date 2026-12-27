@@ -1148,7 +1148,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const heard = { pitch: 0, level: 0 };
     const ofTakes = /* @__PURE__ */ new Map();
     let takes = 0;
-    const ready2 = /* @__PURE__ */ new WeakMap();
+    const ready3 = /* @__PURE__ */ new WeakMap();
     const createNode = (context, processorOptions, on) => {
       const node = new AudioWorkletNode(context, NAME2, {
         outputChannelCount: [1],
@@ -1194,8 +1194,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       source.connect(L.gateNode).connect(gain2);
     };
     const prepare = (context) => {
-      if (!ready2.has(context)) ready2.set(context, addTo(context));
-      return ready2.get(context);
+      if (!ready3.has(context)) ready3.set(context, addTo(context));
+      return ready3.get(context);
     };
     const added = /* @__PURE__ */ new WeakSet();
     const addTo = async (context) => {
@@ -1274,9 +1274,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
     };
     const set = (node, v, time) => Object.entries(settingsOf(v)).forEach(([name, value]) => node.parameters.get(name).setValueAtTime(value, time));
-    const control = (name, scale, ready3) => ({
+    const control = (name, scale, ready4) => ({
       scale,
-      ready: ready3,
+      ready: ready4,
       each: isTuned,
       params: (_, orbit) => [...L.tuners ?? [], ...ofTakes].filter(([key]) => key.startsWith(orbit + ":")).map(([, { node }]) => node.parameters.get(name))
     });
@@ -3355,15 +3355,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     rt.onCleanup(() => unwatch.forEach((undo) => undo()));
     const start = (v, find) => {
       const starts = Object.entries(STARTS).filter(
-        ([control, { ready: ready2, unless }]) => v[control] === 0 && ready2(v) && find(control) && !unless?.some(find)
+        ([control, { ready: ready3, unless }]) => v[control] === 0 && ready3(v) && find(control) && !unless?.some(find)
       );
       return starts.length ? { ...v, ...Object.fromEntries(starts.map(([c]) => [c, TOO_LITTLE_TO_HEAR])) } : v;
     };
     const modulate = (v, find, note) => {
       const modulators = {};
       const done = /* @__PURE__ */ new Set();
-      for (const [name, { controls, as, ready: ready2 }] of Object.entries(ENVELOPE_TARGETS)) {
-        if (!ready2(v)) continue;
+      for (const [name, { controls, as, ready: ready3 }] of Object.entries(ENVELOPE_TARGETS)) {
+        if (!ready3(v)) continue;
         const reads = controls.flatMap((control) => {
           const from = find(control);
           return from ? [[control, from.read]] : [];
@@ -3378,7 +3378,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const from = done.has(control) ? null : find(control);
         if (!from) continue;
         const variants = [targets].flat();
-        const i = variants.findIndex(({ ready: ready2 }) => ready2?.(v) ?? true);
+        const i = variants.findIndex(({ ready: ready3 }) => ready3?.(v) ?? true);
         if (i < 0) continue;
         const { scale, as = control, times, parts } = variants[i];
         const bus = busFor(control + (i || ""), scale, from);
@@ -3407,13 +3407,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const follow = (v, find, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready: ready2, each }] of Object.entries(orbitTargets())) {
+      for (const [control, { ready: ready3, each }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
           following.delete(id);
           continue;
         }
-        const from = ready2?.(v) === false ? null : find(control);
+        const from = ready3?.(v) === false ? null : find(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
@@ -5225,6 +5225,75 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   // src/entries/mixer.ts
   installFeature("mixer", installPerformanceMixer);
 
+  // src/master/limiter.ts
+  function createLimiter(rate) {
+    const SIZE = Math.round(2e-3 * rate);
+    const rising = 1 - Math.exp(-1 / rate / 0.1);
+    const sound = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    const needed = new Float64Array(SIZE).fill(1);
+    const held = new Float64Array(SIZE).fill(1);
+    let at = 0;
+    let least = 1;
+    let sum = SIZE;
+    return function limit(input, output, ceiling) {
+      const top = 10 ** (ceiling / 20);
+      for (let i = 0; i < output[0].length; i++) {
+        let peak = 0;
+        for (const channel of input) peak = Math.max(peak, Math.abs(channel[i]));
+        const gone = needed[at];
+        needed[at] = peak > top ? top / peak : 1;
+        if (needed[at] <= least) least = needed[at];
+        else if (gone === least && least < 1) {
+          least = 1;
+          for (const gain2 of needed) if (gain2 < least) least = gain2;
+        }
+        const last = held[(at || SIZE) - 1];
+        sum -= held[at];
+        held[at] = Math.min(least, last + (1 - last) * rising);
+        sum += held[at];
+        const next = (at + 1) % SIZE;
+        for (let c = 0; c < output.length; c++) {
+          sound[c][at] = (input[c] ?? input[0])?.[i] ?? 0;
+          output[c][i] = sound[c][next] * sum / SIZE;
+        }
+        at = next;
+      }
+    };
+  }
+  var CODE3 = `
+const createLimiter = ${createLimiter.toString()}
+registerProcessor(NAME, class extends AudioWorkletProcessor {
+  static parameterDescriptors = [
+    { name: 'ceiling', defaultValue: 0, minValue: -40, maxValue: 0, automationRate: 'k-rate' },
+  ]
+  constructor() {
+    super()
+    this.limit = createLimiter(sampleRate)
+    this.waiting = true // until it is connected, which may be a moment after it was made
+    this.port.onmessage = () => (this.waiting = false)
+  }
+  process([input], [output], { ceiling }) {
+    this.limit(input, output, ceiling[0])
+    if (input.length) this.waiting = false
+    return this.waiting || input.length > 0 // false ends it for good
+  }
+})`;
+  var NAME3 = "limiter-" + [...CODE3].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var createLimiterNode = (context) => new AudioWorkletNode(context, NAME3, { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] });
+  var ready2 = /* @__PURE__ */ new WeakMap();
+  function prepareLimiter(context) {
+    const add = async () => {
+      try {
+        createLimiterNode(context).port.postMessage(0);
+      } catch (_) {
+        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME3}'` + CODE3], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    if (!ready2.has(context)) ready2.set(context, add());
+    return ready2.get(context);
+  }
+
   // src/master/effects.ts
   var filter2 = (type, on, q) => ({
     on,
@@ -5263,6 +5332,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       on: "djf",
       controls: { djf: { param: "value", def: 0.5 } },
       make: (context) => new AudioWorkletNode(context, "djf-processor")
+    },
+    {
+      on: "limit",
+      controls: { limit: { param: "ceiling", def: 0 } },
+      make: createLimiterNode
     }
   ];
   var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
@@ -5383,6 +5457,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var AHEAD = 0.04;
   var STEP = 5e-3;
   function installMaster(rt) {
+    globalThis.registerControl?.("limit");
     const M = globalThis.__master ??= { effects: null, declared: null };
     const settle = () => {
       const playing2 = playing();
@@ -5417,9 +5492,28 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount);
       return M.route;
     };
+    const limiters = /* @__PURE__ */ new WeakMap();
+    const limiterOf = ({ mix: { context } }) => {
+      if (!limiters.has(context)) {
+        limiters.set(context, "loading");
+        prepareLimiter(context).then(
+          () => limiters.set(context, "ready"),
+          (err) => {
+            limiters.set(context, "missing");
+            warn(`limit can't be used: ${err}`);
+          }
+        );
+      }
+      return limiters.get(context);
+    };
     const set = (route, v, at) => {
       const unknown = unknownIn(v);
       if (unknown.length) warn(`${unknown.join(", ")} can't be used on the whole mix`);
+      if (v.limit !== void 0) {
+        const limiter = limiterOf(route);
+        if (limiter === "loading") return;
+        if (limiter === "missing") v = { ...v, limit: void 0 };
+      }
       try {
         route.set(v, at);
       } catch (err) {
@@ -5460,6 +5554,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
+      Reflect.deleteProperty(Pattern.prototype, "limit");
       Reflect.deleteProperty(globalThis, "__master");
     });
   }

@@ -5,7 +5,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | Feature | File | What it does |
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
-| [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor or a filter over everything |
+| [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -430,19 +430,20 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
+| Limiter | `limit` |
 
-They mean the same as on a track, with the same defaults, and go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+Except for `limit`, they mean the same as on a track, with the same defaults. They go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
 - **Knobs** move it at once, also while notes ring, and follow scenes, morphs and launch quantization. Name them `master.` and something to group them on the overlay.
 - **Patterns** change it over time, such as `lpf("<800 2000>")`, `lpf(sine.range(200, 2000).slow(8))` or `x.every(4, x => x.hpf(500))`. Changes are smoothed over about 10 ms, so that they don't click.
 - **Recordings** have the effects too, when you [record with the mixer](#9-recording). Strudel's own export to a file doesn't.
-- **As a limiter,** a compressor with a high ratio and a short attack comes close: `compressor("-3:20:0:.001:.1")`. Short peaks can still go over.
+- **The limiter** keeps the mix below a level in dB, from -40 to 0: with `limit(-1)`, no peak goes over -1 dB. Without it, the browser cuts off what is over 0 dB, which sounds harsh. It comes last, so `gain` and `postgain` set how hard you push into it: `postgain(1.5).limit(-1)` makes the mix louder. It delays everything by 2 ms. It only exists in `master`, and does nothing on a track.
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, and `effects.ts` has the list of them. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the control `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the only one that isn't Strudel's. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Live input
 

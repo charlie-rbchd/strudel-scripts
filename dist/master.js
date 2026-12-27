@@ -51,6 +51,75 @@
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
+  // src/master/limiter.ts
+  function createLimiter(rate) {
+    const SIZE = Math.round(2e-3 * rate);
+    const rising = 1 - Math.exp(-1 / rate / 0.1);
+    const sound = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    const needed = new Float64Array(SIZE).fill(1);
+    const held = new Float64Array(SIZE).fill(1);
+    let at = 0;
+    let least = 1;
+    let sum = SIZE;
+    return function limit(input, output, ceiling) {
+      const top = 10 ** (ceiling / 20);
+      for (let i = 0; i < output[0].length; i++) {
+        let peak = 0;
+        for (const channel of input) peak = Math.max(peak, Math.abs(channel[i]));
+        const gone = needed[at];
+        needed[at] = peak > top ? top / peak : 1;
+        if (needed[at] <= least) least = needed[at];
+        else if (gone === least && least < 1) {
+          least = 1;
+          for (const gain2 of needed) if (gain2 < least) least = gain2;
+        }
+        const last = held[(at || SIZE) - 1];
+        sum -= held[at];
+        held[at] = Math.min(least, last + (1 - last) * rising);
+        sum += held[at];
+        const next = (at + 1) % SIZE;
+        for (let c = 0; c < output.length; c++) {
+          sound[c][at] = (input[c] ?? input[0])?.[i] ?? 0;
+          output[c][i] = sound[c][next] * sum / SIZE;
+        }
+        at = next;
+      }
+    };
+  }
+  var CODE = `
+const createLimiter = ${createLimiter.toString()}
+registerProcessor(NAME, class extends AudioWorkletProcessor {
+  static parameterDescriptors = [
+    { name: 'ceiling', defaultValue: 0, minValue: -40, maxValue: 0, automationRate: 'k-rate' },
+  ]
+  constructor() {
+    super()
+    this.limit = createLimiter(sampleRate)
+    this.waiting = true // until it is connected, which may be a moment after it was made
+    this.port.onmessage = () => (this.waiting = false)
+  }
+  process([input], [output], { ceiling }) {
+    this.limit(input, output, ceiling[0])
+    if (input.length) this.waiting = false
+    return this.waiting || input.length > 0 // false ends it for good
+  }
+})`;
+  var NAME = "limiter-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var createLimiterNode = (context) => new AudioWorkletNode(context, NAME, { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] });
+  var ready = /* @__PURE__ */ new WeakMap();
+  function prepareLimiter(context) {
+    const add = async () => {
+      try {
+        createLimiterNode(context).port.postMessage(0);
+      } catch (_) {
+        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    if (!ready.has(context)) ready.set(context, add());
+    return ready.get(context);
+  }
+
   // src/master/effects.ts
   var filter = (type, on, q) => ({
     on,
@@ -89,6 +158,11 @@
       on: "djf",
       controls: { djf: { param: "value", def: 0.5 } },
       make: (context) => new AudioWorkletNode(context, "djf-processor")
+    },
+    {
+      on: "limit",
+      controls: { limit: { param: "ceiling", def: 0 } },
+      make: createLimiterNode
     }
   ];
   var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
@@ -209,6 +283,7 @@
   var AHEAD = 0.04;
   var STEP = 5e-3;
   function installMaster(rt) {
+    globalThis.registerControl?.("limit");
     const M = globalThis.__master ??= { effects: null, declared: null };
     const settle = () => {
       const playing2 = playing();
@@ -243,9 +318,28 @@
       if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount);
       return M.route;
     };
+    const limiters = /* @__PURE__ */ new WeakMap();
+    const limiterOf = ({ mix: { context } }) => {
+      if (!limiters.has(context)) {
+        limiters.set(context, "loading");
+        prepareLimiter(context).then(
+          () => limiters.set(context, "ready"),
+          (err) => {
+            limiters.set(context, "missing");
+            warn(`limit can't be used: ${err}`);
+          }
+        );
+      }
+      return limiters.get(context);
+    };
     const set = (route, v, at) => {
       const unknown = unknownIn(v);
       if (unknown.length) warn(`${unknown.join(", ")} can't be used on the whole mix`);
+      if (v.limit !== void 0) {
+        const limiter = limiterOf(route);
+        if (limiter === "loading") return;
+        if (limiter === "missing") v = { ...v, limit: void 0 };
+      }
       try {
         route.set(v, at);
       } catch (err) {
@@ -286,6 +380,7 @@
       clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
+      Reflect.deleteProperty(Pattern.prototype, "limit");
       Reflect.deleteProperty(globalThis, "__master");
     });
   }

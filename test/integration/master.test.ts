@@ -36,7 +36,8 @@ test('filters the whole mix, and a knob moves it while a note rings', async ({ s
 })
 
 test('has every effect, and none of them stops in a silence', async ({ strudel }) => {
-  const all = 'x.gain(1).lpf(9000).hpf(100).bpf(2000).distort("1:1:hard").compressor("-20:4").postgain(1).djf(.5)'
+  const all =
+    'x.gain(1).lpf(9000).hpf(100).bpf(2000).distort("1:1:hard").compressor("-20:4").postgain(1).djf(.5).limit(0)'
   await strudel.evaluate(`a: note("c7").s("sine").clip(.1).slow(2)\nmaster(x => ${all})`)
   const { page } = strudel
   await listen(() => loudness(strudel, 100)).toBeGreaterThan(0.05)
@@ -55,6 +56,19 @@ test('compresses the sum of the tracks', async ({ strudel }) => {
   const before = await loudness(strudel)
   await strudel.evaluate(`${tracks}\nmaster(x => x.compressor("-50:20:0:.001:.1").postgain(.1))`)
   await listen(() => loudness(strudel)).toBeLessThan(before / 2)
+})
+
+test('limits the sum of the tracks, and a knob moves the ceiling', async ({ strudel }) => {
+  const tracks = 'a: note("c7").s("sine").slow(64)\nb: note("c6").s("sine").slow(64)'
+  await strudel.hold(`${tracks}\nmaster(x => x.postgain(50))`, { tracks: ['a', 'b'] })
+  await listen(() => loudness(strudel)).toBeGreaterThan(2)
+  await strudel.evaluate(`${tracks}\nmaster(x => x.postgain(50).limit(knob('master.limit', -6, -40, 0)))`)
+  await listen(() => loudness(strudel)).toBeLessThan(0.502)
+  expect(await loudness(strudel, 1000)).toBeLessThan(0.502) // -6 dB
+  expect(await loudness(strudel)).toBeGreaterThan(0.45)
+  await strudel.mixer((m) => m.set('master.limit', -20))
+  await listen(() => loudness(strudel)).toBeLessThan(0.101)
+  expect(await loudness(strudel)).toBeGreaterThan(0.09)
 })
 
 test('is in a recording, and stays with a new output or prebake', async ({ strudel }) => {

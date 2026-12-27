@@ -1,7 +1,8 @@
 import type { Controls } from '../shared/controls'
+import { createLimiterNode } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
-// same nodes, defaults and order.
+// same nodes, defaults and order. Only the limiter isn't one of Strudel's.
 
 type Params = Record<string, AudioParam | undefined>
 interface Effect {
@@ -51,6 +52,11 @@ const EFFECTS: Effect[] = [
     controls: { djf: { param: 'value', def: 0.5 } },
     make: (context) => new AudioWorkletNode(context, 'djf-processor'),
   },
+  {
+    on: 'limit',
+    controls: { limit: { param: 'ceiling', def: 0 } },
+    make: createLimiterNode,
+  },
 ]
 const KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]))
 
@@ -72,7 +78,7 @@ export interface Chain {
   dispose(): void
 }
 
-// Throws when Strudel hasn't loaded its worklets yet
+// Throws when the worklets aren't loaded yet
 export function createChain(context: BaseAudioContext, v: Controls): Chain {
   const stereo = { channelCount: 2, channelCountMode: 'explicit' } as const
   const effects = EFFECTS.filter(isOn(v)).map((effect) => ({ ...effect, node: effect.make(context, v) }))

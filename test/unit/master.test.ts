@@ -49,16 +49,23 @@ class Compressor extends Node {}
 class Splitter extends Node {}
 class Merger extends Node {}
 class Worklet extends Node {
+  port = { postMessage() {} }
   parameters = new Map([
     ['distort', new Param(0)],
     ['postgain', new Param(1)],
+    ['ceiling', new Param(0)],
   ])
-  constructor(context: unknown, _name: string, options: any) {
-    if (!loaded) throw new Error('not loaded')
+  constructor(
+    context: unknown,
+    readonly name: string,
+    options: any,
+  ) {
+    if (!loaded || (name.startsWith('limiter') && !limiterLoaded)) throw new Error('not loaded')
     super(context, options)
   }
 }
 let loaded = true
+let limiterLoaded = false
 
 let output: { channelMerger: Node; destinationGain: Node }
 let context: any
@@ -97,9 +104,13 @@ beforeEach(() => {
   vi.useFakeTimers()
   time = 0
   loaded = true
-  Object.defineProperty((context = { destination: { channelCount: 2 } }), 'currentTime', { get: () => time })
-  const { Pattern, signal, silence } = core
-  Object.assign(g, { Pattern, signal, silence, GainNode: Gain, BiquadFilterNode: Filter })
+  limiterLoaded = false
+  const audioWorklet = { addModule: async () => void (limiterLoaded = true) }
+  Object.defineProperty((context = { destination: { channelCount: 2 }, audioWorklet }), 'currentTime', {
+    get: () => time,
+  })
+  const { Pattern, signal, silence, registerControl } = core
+  Object.assign(g, { Pattern, signal, silence, registerControl, GainNode: Gain, BiquadFilterNode: Filter })
   Object.assign(g, { DynamicsCompressorNode: Compressor, ConstantSourceNode: Node, AudioWorkletNode: Worklet })
   Object.assign(g, { ChannelSplitterNode: Splitter, ChannelMergerNode: Merger, OfflineAudioContext: class {} })
   // one cycle per second, heard when it is played
@@ -227,6 +238,35 @@ describe('master', () => {
     loaded = true
     pass(0.1)
     expect(names()).toEqual(['Worklet'])
+  })
+
+  it('limits last, once the limiter is there, and also while the prebake is evaluated again', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }) // jsdom has neither
+    evaluate(() => master((x: any) => x.limit(-1).djf(0.5).lpf(800)))
+    expect(names()).toEqual([])
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    const [, djf, limiter] = effects() as Worklet[]
+    expect([djf.name, limiter.name]).toEqual(['djf-processor', expect.stringMatching(/^limiter/)])
+    expect(limiter.parameters.get('ceiling')!.value).toBe(-1)
+    install()
+    pass(0.1)
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.1)
+    expect(effects()[2]).toBe(limiter)
+    expect(console.warn).not.toHaveBeenCalled()
+    g.__masterCleanup()
+    expect(core.Pattern.prototype.limit).toBeUndefined()
+  })
+
+  it('has the other effects when the limiter can not be loaded', async () => {
+    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} })
+    context.audioWorklet.addModule = async () => Promise.reject(new Error('blocked'))
+    evaluate(() => master((x: any) => x.limit(-1).lpf(800)))
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    expect(names()).toEqual(['Filter'])
+    expect(vi.mocked(console.warn).mock.calls).toEqual([["master: limit can't be used: Error: blocked"]])
   })
 
   it('follows a new output', () => {

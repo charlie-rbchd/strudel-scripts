@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import { isControls, type Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
 import { unknownIn } from './effects'
+import { prepareLimiter } from './limiter'
 import { createRoute, type Route } from './route'
 
 // Master: effects on the whole mix, as master(x => x.compressor("-20:4"))
@@ -20,6 +21,7 @@ export interface Master {
 }
 
 export function installMaster(rt: FeatureContext) {
+  globalThis.registerControl?.('limit') // Strudel has the others
   // survives evaluating the prebake again, so that the effects stay
   const M = (globalThis.__master ??= { effects: null, declared: null })
 
@@ -62,9 +64,28 @@ export function installMaster(rt: FeatureContext) {
     if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount)
     return M.route
   }
+  const limiters = new WeakMap<BaseAudioContext, 'loading' | 'ready' | 'missing'>()
+  const limiterOf = ({ mix: { context } }: Route) => {
+    if (!limiters.has(context)) {
+      limiters.set(context, 'loading')
+      prepareLimiter(context).then(
+        () => limiters.set(context, 'ready'),
+        (err) => {
+          limiters.set(context, 'missing')
+          warn(`limit can't be used: ${err}`)
+        },
+      )
+    }
+    return limiters.get(context)
+  }
   const set = (route: Route, v: Controls, at: number) => {
     const unknown = unknownIn(v)
     if (unknown.length) warn(`${unknown.join(', ')} can't be used on the whole mix`)
+    if (v.limit !== undefined) {
+      const limiter = limiterOf(route)
+      if (limiter === 'loading') return // for a moment, or the others would be too loud without it
+      if (limiter === 'missing') v = { ...v, limit: undefined }
+    }
     try {
       route.set(v, at)
     } catch (err) {
@@ -109,6 +130,7 @@ export function installMaster(rt: FeatureContext) {
     clearInterval(timer)
     if (rt.reinstalling) return
     M.route?.remove()
+    Reflect.deleteProperty(Pattern.prototype, 'limit')
     Reflect.deleteProperty(globalThis, '__master')
   })
 }
