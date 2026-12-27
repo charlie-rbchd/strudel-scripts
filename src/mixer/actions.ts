@@ -1,6 +1,7 @@
 import type { State } from './state'
 import type { MixStore, MuteState } from './mix-store'
 import type { Mutes } from './mutes'
+import type { Scenes } from './scenes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
 import type { Mixer } from './types'
@@ -16,6 +17,7 @@ export function createActions({
   mixer,
   store,
   mutes,
+  scenes,
   session,
   knobs,
   fills,
@@ -25,12 +27,13 @@ export function createActions({
   mixer: Mixer
   store: MixStore
   mutes: Mutes
+  scenes: Scenes
   session: Session
   knobs: Knobs
   fills: Fills
   quantize: Quantize
 }) {
-  const { prepared, queueing, launch } = session
+  const { prepared, queueing, launch, releaseAll } = session
   const momentary = () => M.mode === 'momentary'
 
   // a change applies now, or is queued: until the gesture ends in prepared mode, until a boundary when quantized
@@ -66,7 +69,10 @@ export function createActions({
           M.tracks.forEach((k) => s.muted.add(k))
         })
     },
-    recallScene: (n: number) => goTo(() => store.queueScene(n)),
+    recallScene(n: number, source: string) {
+      if (momentary()) scenes.hold(source, n)
+      else goTo(() => store.queueScene(n))
+    },
     revert: () => goTo(store.queueRevert),
     restore: () => goTo(store.queueRestore),
     cancel() {
@@ -87,15 +93,18 @@ export function createActions({
     },
 
     // a key or pad was let go
-    release: mutes.release,
+    release(source: string) {
+      mutes.release(source)
+      scenes.release(source)
+    },
     // the end of a gesture, such as letting go of alt: prepared changes are complete
     finish() {
-      mutes.releaseAll()
+      releaseAll()
       launch()
     },
     // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
     abandon() {
-      mutes.releaseAll()
+      releaseAll()
       if (M.staged?.at === null) store.cancel()
     },
   }

@@ -4,6 +4,7 @@ import type { MixStore } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Prefs } from './prefs'
 import type { Quantize } from './quantize'
+import type { Scenes } from './scenes'
 
 // Session: modes, and when queued changes are launched
 export function createSession({
@@ -11,6 +12,7 @@ export function createSession({
   mixer,
   store,
   mutes,
+  scenes,
   prefs,
   quantize,
 }: {
@@ -18,6 +20,7 @@ export function createSession({
   mixer: Mixer
   store: MixStore
   mutes: Mutes
+  scenes: Scenes
   prefs: Prefs
   quantize: Quantize
 }) {
@@ -31,6 +34,12 @@ export function createSession({
     else if (M.staged!.at === null) store.landOn(quantize.next())
   }
 
+  // let go of everything that only lasts while its key is down
+  const releaseAll = () => {
+    mutes.releaseAll()
+    scenes.releaseAll()
+  }
+
   Object.assign(mixer, {
     commit: store.apply, // applies whatever is queued, now
     revert: () => store.now(store.queueRevert),
@@ -40,7 +49,7 @@ export function createSession({
     setMode(mode: Mode) {
       if (mode === M.mode) return
       if (M.mode === 'prepared') launch() // leaving prepared applies anything queued
-      if (M.mode === 'momentary') mutes.releaseAll() // and leaving momentary lets go of every hold
+      if (M.mode === 'momentary') releaseAll() // and leaving momentary lets go of every hold
       M.mode = mode
       prefs.save()
     },
@@ -50,7 +59,7 @@ export function createSession({
     },
   } satisfies Partial<Mixer>)
 
-  return { prepared, queueing, launch }
+  return { prepared, queueing, launch, releaseAll }
 }
 
 export type Session = ReturnType<typeof createSession>

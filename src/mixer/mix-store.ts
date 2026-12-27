@@ -10,18 +10,34 @@ export type MuteState = Pick<Mix, 'muted' | 'soloed'>
 export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const { empty, clone, fromSnap } = mixes
 
+  // what stays when a held scene is let go
+  const lasting = () => M.held?.base ?? M.live
+
   // --- changes that apply now
 
   // Also to what is queued, so that applying it later doesn't undo them
   const edit = (change: (s: MuteState) => void) => [M.live, M.staged].forEach((s) => s && change(s))
   // the code itself asks for these, so they are not a difference from what is saved either
-  const declare = (change: (s: MuteState) => void) => [M.live, M.saved, M.staged].forEach((s) => s && change(s))
+  const declare = (change: (s: MuteState) => void) =>
+    new Set([M.live, lasting(), M.saved, M.staged]).forEach((s) => s && change(s))
   const setParam = (name: string, value: number) => {
     M.live.params[name] = value
     if (M.staged?.params) M.staged.params[name] = value // a drag during a queued revert wins
   }
   const dropParam = (name: string) => {
-    for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[name]
+    for (const s of [M.live, lasting(), M.saved, M.staged]) delete s?.params?.[name]
+  }
+
+  // --- a scene that lasts while its key is down. What changes in the meantime goes with it.
+
+  const enter = (n: number) => {
+    if (!M.scenes[n]) return
+    M.held = { scene: n, base: lasting() }
+    M.live = fromSnap(M.scenes[n])
+  }
+  const leave = () => {
+    M.live = lasting()
+    M.held = null
   }
 
   // --- the queue
@@ -58,6 +74,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const s = M.staged
     if (!s) return
     M.staged = null
+    leave()
     if (s.params) M.prev = clone(M.live) // a revert, restore or recall can be undone
     M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params }
     if (s.scene) {
@@ -78,13 +95,14 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   // --- what is saved
 
   const save = () => {
-    M.saved = clone(M.live)
+    M.saved = clone(lasting())
   }
   const setSaved = (mix: Mix) => {
     M.saved = mix
   }
   // another pattern was opened: nothing but what you hear carries over
   const forget = () => {
+    leave()
     M.saved = empty()
     M.prev = M.staged = null
   }
@@ -94,6 +112,8 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     declare,
     setParam,
     dropParam,
+    enter,
+    leave,
     queue,
     queueRevert,
     queueRestore,

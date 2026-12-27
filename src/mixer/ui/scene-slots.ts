@@ -1,7 +1,7 @@
 import type { Component, Ui } from './shared'
 import type { State } from '../state'
 
-// Scene slots, filled = solid, active = solid outline, queued recall = dashed outline
+// Scene slots, filled = solid, active = solid outline, queued recall = dashed outline, held = inverted
 export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
   const el = ui.box('display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);')
   const setHtml = ui.htmlSetter(el)
@@ -14,11 +14,12 @@ export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
         : i === M.scene
           ? '2px solid var(--mx-fg)'
           : '2px solid transparent'
+    const held = M.held?.scene === i
     return `
       <span style="
         width:18px; padding:2px 0; border-radius:3px; text-align:center;
-        background:${filled ? ui.mix('var(--mx-fg)', 30) : 'transparent'};
-        color:${filled ? 'var(--mx-fg)' : 'var(--mx-dim)'};
+        background:${held ? 'var(--mx-fg)' : filled ? ui.mix('var(--mx-fg)', 30) : 'transparent'};
+        color:${held ? 'var(--mx-bg)' : filled ? 'var(--mx-fg)' : 'var(--mx-dim)'};
         outline:${outline};
       ">${i}</span>`
   }

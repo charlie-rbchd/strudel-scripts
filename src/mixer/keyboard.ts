@@ -82,11 +82,11 @@ export function createKeyboard({
     {
       code: 'KeyQ',
       label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all)',
+      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · momentary mode: hold the key',
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> press 1-9`,
+          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> ${M.mode === 'momentary' && !shiftNow ? 'hold' : 'press'} 1-9`,
       digit(n, e) {
         if (clearArm) {
           clearArm = false
@@ -94,7 +94,7 @@ export function createKeyboard({
         }
         if (n === 0) return
         if (e.shiftKey) mixer.storeScene(n)
-        else actions.recallScene(n)
+        else actions.recallScene(n, e.code)
       },
       keys: { Backspace: clearStep, Delete: clearStep },
       queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),

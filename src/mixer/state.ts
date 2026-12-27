@@ -29,6 +29,7 @@ export interface State {
   nextOrbit: number // first auto-assigned orbit
   freeOrbits: number[] // auto orbits released by deleted tracks, reused before allocating new ones
   live: Mix // what you're editing
+  held: { scene: number; base: Mix } | null // a scene that lasts while its key is down, and what to go back to
   saved: Mix // mirror of the active scene
   prev: Mix | null // snapshot taken just before the last revert or restore
   staged: Staged | null
@@ -61,6 +62,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     nextOrbit: 20,
     freeOrbits: [],
     live: mixes.empty(),
+    held: null,
     saved: mixes.empty(),
     prev: null,
     staged: null,
@@ -88,6 +90,9 @@ export function createState({ mixes }: { mixes: Mixes }): State {
   M.live = { ...mixes.empty(), ...M.live } // the nested mixes get the same treatment
   M.saved = { ...mixes.empty(), ...M.saved }
   if (M.prev) M.prev = { ...mixes.empty(), ...M.prev }
-  M.hold = {} // holds belong to key handlers of the previous install
+  // holds belong to key handlers of the previous install
+  M.hold = {}
+  if (M.held) M.live = M.held.base
+  M.held = null
   return M
 }

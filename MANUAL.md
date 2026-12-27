@@ -78,7 +78,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | 1-9 | Mute track N. With Shift, solo it. |
 | 0 | Clear all mutes. With Shift, clear all solos. |
 | . | Mute everything |
-| Q, then 1-9 | Recall scene. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. |
+| Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
 | K, then 1-9 | Select a knob |
@@ -101,7 +101,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 
 - **Immediate.** Every change applies at once.
 - **Prepared.** Mute, solo, revert, restore and scene recall queue while Alt is held and land together when Alt is released. Queued changes show dashed outlines and a `RELEASE to apply` hint. Esc cancels.
-- **Momentary.** A track is muted or soloed only while its key is down. The first key of a chord decides the direction: if it is audible the chord mutes, if it is muted the chord opens. In this mode Alt+. is a momentary mute-all.
+- **Momentary.** A track is muted or soloed only while its key is down. The first key of a chord decides the direction: if it is audible the chord mutes, if it is muted the chord opens. In this mode Alt+. is a momentary mute-all, and a [scene](#5-scenes) also only lasts while you hold its key.
 
 The mode is saved and restored across page reloads.
 
@@ -124,6 +124,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **Banks.** Scenes are stored per pattern, keyed by the id the REPL keeps in `sessionStorage.activePattern`. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
 - **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
 - **Recall** also records the previous state, so Alt+Shift+R undoes a scene jump.
+- **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
 - **Clearing** keeps one level of undo (Alt+Z) for the current bank until you store or save again.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
 
@@ -219,7 +220,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 1. Help panel (only while `/` is held).
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
-4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed).
+4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed, and one you hold is inverted).
 5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the live input, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.

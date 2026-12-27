@@ -84,6 +84,23 @@ export function createScenes({
   // activePattern is only updated once the evaluation has run, so read it afterwards
   evaluation.onSettled(sync)
 
+  // Momentary mode: the latest key that is still down decides which scene you hear
+  let holds: { source: string; scene: number }[] = []
+  const hold = (source: string, scene: number) => {
+    if (!M.scenes[scene]) return
+    holds.push({ source, scene })
+    store.enter(scene)
+  }
+  const release = (source: string) => {
+    if (!holds.some((h) => h.source === source)) return
+    holds = holds.filter((h) => h.source !== source)
+    if (!M.held) return // something else ended it, such as a revert
+    const last = holds.at(-1)
+    if (!last) store.leave()
+    else if (last.scene !== M.held.scene) store.enter(last.scene)
+  }
+  const releaseAll = () => holds.map((h) => h.source).forEach(release)
+
   Object.assign(mixer, {
     save() {
       store.save()
@@ -117,4 +134,8 @@ export function createScenes({
       persist()
     },
   } satisfies Partial<Mixer>)
+
+  return { hold, release, releaseAll }
 }
+
+export type Scenes = ReturnType<typeof createScenes>

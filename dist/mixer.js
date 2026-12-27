@@ -47,14 +47,24 @@
   // src/mixer/mix-store.ts
   function createMixStore({ M, mixes }) {
     const { empty, clone, fromSnap } = mixes;
+    const lasting = () => M.held?.base ?? M.live;
     const edit = (change) => [M.live, M.staged].forEach((s) => s && change(s));
-    const declare = (change) => [M.live, M.saved, M.staged].forEach((s) => s && change(s));
+    const declare = (change) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged])).forEach((s) => s && change(s));
     const setParam = (name, value) => {
       M.live.params[name] = value;
       if (M.staged?.params) M.staged.params[name] = value;
     };
     const dropParam = (name) => {
-      for (const s of [M.live, M.saved, M.staged]) delete s?.params?.[name];
+      for (const s of [M.live, lasting(), M.saved, M.staged]) delete s?.params?.[name];
+    };
+    const enter = (n) => {
+      if (!M.scenes[n]) return;
+      M.held = { scene: n, base: lasting() };
+      M.live = fromSnap(M.scenes[n]);
+    };
+    const leave = () => {
+      M.live = lasting();
+      M.held = null;
     };
     const queue = (change) => {
       M.staged ??= { ...clone(M.live), params: null, restore: false, scene: null, at: null };
@@ -84,6 +94,7 @@
       const s = M.staged;
       if (!s) return;
       M.staged = null;
+      leave();
       if (s.params) M.prev = clone(M.live);
       M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params };
       if (s.scene) {
@@ -99,12 +110,13 @@
       else M.staged = before;
     };
     const save = () => {
-      M.saved = clone(M.live);
+      M.saved = clone(lasting());
     };
     const setSaved = (mix) => {
       M.saved = mix;
     };
     const forget = () => {
+      leave();
       M.saved = empty();
       M.prev = M.staged = null;
     };
@@ -113,6 +125,8 @@
       declare,
       setParam,
       dropParam,
+      enter,
+      leave,
       queue,
       queueRevert,
       queueRestore,
@@ -140,6 +154,7 @@
       nextOrbit: 20,
       freeOrbits: [],
       live: mixes.empty(),
+      held: null,
       saved: mixes.empty(),
       prev: null,
       staged: null,
@@ -166,6 +181,8 @@
     M.saved = { ...mixes.empty(), ...M.saved };
     if (M.prev) M.prev = { ...mixes.empty(), ...M.prev };
     M.hold = {};
+    if (M.held) M.live = M.held.base;
+    M.held = null;
     return M;
   }
 
@@ -519,6 +536,7 @@
     mixer,
     store,
     mutes,
+    scenes,
     prefs,
     quantize
   }) {
@@ -528,6 +546,10 @@
       if (store.queueChangesNothing()) store.cancel();
       else if (!quantize.active()) store.apply();
       else if (M.staged.at === null) store.landOn(quantize.next());
+    };
+    const releaseAll = () => {
+      mutes.releaseAll();
+      scenes.releaseAll();
     };
     Object.assign(mixer, {
       commit: store.apply,
@@ -539,7 +561,7 @@
       setMode(mode) {
         if (mode === M.mode) return;
         if (M.mode === "prepared") launch();
-        if (M.mode === "momentary") mutes.releaseAll();
+        if (M.mode === "momentary") releaseAll();
         M.mode = mode;
         prefs.save();
       },
@@ -548,7 +570,7 @@
         mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length]);
       }
     });
-    return { prepared, queueing, launch };
+    return { prepared, queueing, launch, releaseAll };
   }
 
   // src/mixer/scenes.ts
@@ -611,6 +633,21 @@
     sync();
     prune();
     evaluation.onSettled(sync);
+    let holds = [];
+    const hold = (source, scene) => {
+      if (!M.scenes[scene]) return;
+      holds.push({ source, scene });
+      store.enter(scene);
+    };
+    const release = (source) => {
+      if (!holds.some((h) => h.source === source)) return;
+      holds = holds.filter((h) => h.source !== source);
+      if (!M.held) return;
+      const last = holds.at(-1);
+      if (!last) store.leave();
+      else if (last.scene !== M.held.scene) store.enter(last.scene);
+    };
+    const releaseAll = () => holds.map((h) => h.source).forEach(release);
     Object.assign(mixer, {
       save() {
         store.save();
@@ -644,6 +681,7 @@
         persist();
       }
     });
+    return { hold, release, releaseAll };
   }
 
   // src/mixer/knobs.ts
@@ -1920,12 +1958,13 @@
     mixer,
     store,
     mutes,
+    scenes,
     session,
     knobs,
     fills,
     quantize
   }) {
-    const { prepared, queueing, launch } = session;
+    const { prepared, queueing, launch, releaseAll } = session;
     const momentary = () => M.mode === "momentary";
     const change = (now, queue) => {
       quantize.land();
@@ -1957,7 +1996,10 @@
             M.tracks.forEach((k) => s.muted.add(k));
           });
       },
-      recallScene: (n) => goTo(() => store.queueScene(n)),
+      recallScene(n, source) {
+        if (momentary()) scenes.hold(source, n);
+        else goTo(() => store.queueScene(n));
+      },
       revert: () => goTo(store.queueRevert),
       restore: () => goTo(store.queueRestore),
       cancel() {
@@ -1975,15 +2017,18 @@
         if (name) mixer.set(name, knobs.saved(name));
       },
       // a key or pad was let go
-      release: mutes.release,
+      release(source) {
+        mutes.release(source);
+        scenes.release(source);
+      },
       // the end of a gesture, such as letting go of alt: prepared changes are complete
       finish() {
-        mutes.releaseAll();
+        releaseAll();
         launch();
       },
       // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
       abandon() {
-        mutes.releaseAll();
+        releaseAll();
         if (M.staged?.at === null) store.cancel();
       }
     };
@@ -2022,8 +2067,8 @@
       {
         code: "KeyQ",
         label: "Q",
-        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all)",
-        hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> press 1-9`,
+        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · momentary mode: hold the key",
+        hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${M.mode === "momentary" && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
           if (clearArm) {
             clearArm = false;
@@ -2031,7 +2076,7 @@
           }
           if (n === 0) return;
           if (e.shiftKey) mixer.storeScene(n);
-          else actions.recallScene(n);
+          else actions.recallScene(n, e.code);
         },
         keys: { Backspace: clearStep, Delete: clearStep },
         queued: () => M.staged?.scene ? "scene " + M.staged.scene : null,
@@ -2334,11 +2379,12 @@
     const slot = (i) => {
       const filled = !!M.scenes[i];
       const outline = M.staged?.scene === i ? "2px dashed var(--mx-fg)" : i === M.scene ? "2px solid var(--mx-fg)" : "2px solid transparent";
+      const held = M.held?.scene === i;
       return `
       <span style="
         width:18px; padding:2px 0; border-radius:3px; text-align:center;
-        background:${filled ? ui.mix("var(--mx-fg)", 30) : "transparent"};
-        color:${filled ? "var(--mx-fg)" : "var(--mx-dim)"};
+        background:${held ? "var(--mx-fg)" : filled ? ui.mix("var(--mx-fg)", 30) : "transparent"};
+        color:${held ? "var(--mx-bg)" : filled ? "var(--mx-fg)" : "var(--mx-dim)"};
         outline:${outline};
       ">${i}</span>`;
     };
@@ -2816,15 +2862,15 @@
     const evaluation = createEvaluation({ rt });
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
-    const session = createSession({ M, mixer, store, mutes, prefs, quantize });
-    createScenes({ M, mixer, mixes, store, evaluation });
+    const scenes = createScenes({ M, mixer, mixes, store, evaluation });
+    const session = createSession({ M, mixer, store, mutes, scenes, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
-    const actions = createActions({ M, mixer, store, mutes, session, knobs, fills, quantize });
+    const actions = createActions({ M, mixer, store, mutes, scenes, session, knobs, fills, quantize });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio });
     const output = createOutputWatch({ rt });

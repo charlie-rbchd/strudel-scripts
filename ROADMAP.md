@@ -10,28 +10,15 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 
 | #   | Feature                                               | For        | Size   | Builds on           |
 | --- | ----------------------------------------------------- | ---------- | ------ | ------------------- |
-| 1   | [Momentary scenes](#1-momentary-scenes)               | Mixer      | Small  |                     |
-| 2   | [Scene morphing](#2-scene-morphing)                   | Mixer      | Medium | Launch quantization |
-| 3   | [Scene import and export](#3-scene-import-and-export) | Mixer      | Small  |                     |
-| 4   | [Recording a performance](#4-recording-a-performance) | Mixer      | Medium |                     |
-| 5   | [Voice takes](#5-voice-takes)                         | Live input | Large  | Pitch correction    |
-| 6   | [Voice as a control](#6-voice-as-a-control)           | Live input | Medium | Live knobs          |
-| 7   | [Vocoder](#7-vocoder)                                 | Live input | Large  |                     |
-| 8   | [MIDI controllers](#8-midi-controllers)               | Mixer      | Large  |                     |
+| 1   | [Scene morphing](#1-scene-morphing)                   | Mixer      | Medium | Launch quantization |
+| 2   | [Scene import and export](#2-scene-import-and-export) | Mixer      | Small  |                     |
+| 3   | [Recording a performance](#3-recording-a-performance) | Mixer      | Medium |                     |
+| 4   | [Voice takes](#4-voice-takes)                         | Live input | Large  | Pitch correction    |
+| 5   | [Voice as a control](#5-voice-as-a-control)           | Live input | Medium | Live knobs          |
+| 6   | [Vocoder](#6-vocoder)                                 | Live input | Large  |                     |
+| 7   | [MIDI controllers](#7-midi-controllers)               | Mixer      | Large  |                     |
 
-## 1. Momentary scenes
-
-In momentary mode, a scene only lasts while its key is down, for a breakdown or a drop. Letting go brings back the mutes, solos and knob values from before. Now, momentary mode only covers mutes and solos, and a scene recall stays.
-
-- The active scene doesn't change, so revert and save still go by the one you came from.
-- It applies at once, like the rest of momentary mode, and doesn't wait for launch quantization.
-- Pressing another scene while holding one goes to that one, and letting go of both goes back to the start.
-
-**To decide:** what happens to a knob you turn, or a track you mute, while a scene is held.
-
-**Limit:** held notes only change where knobs are [live](MANUAL.md#live-knobs).
-
-## 2. Scene morphing
+## 1. Scene morphing
 
 Knobs glide to a scene over a number of cycles instead of jumping, for build-ups without touching a dial.
 
@@ -44,7 +31,7 @@ Knobs glide to a scene over a number of cycles instead of jumping, for build-ups
 
 **Limit:** held notes only glide where knobs are [live](MANUAL.md#live-knobs). Others keep the value they started with.
 
-## 3. Scene import and export
+## 2. Scene import and export
 
 Scenes only live in the browser's storage, so clearing it or changing computers loses them.
 
@@ -54,7 +41,7 @@ Scenes only live in the browser's storage, so clearing it or changing computers 
 
 **To decide:** a file or the clipboard.
 
-## 4. Recording a performance
+## 3. Recording a performance
 
 One key starts and stops a recording of what you play, with your mutes, fills and knob moves in it. You get a WAV file per track, all of the same length, to mix elsewhere.
 
@@ -68,7 +55,7 @@ One key starts and stops a recording of what you play, with your mutes, fills an
 
 **To decide:** whether to also record the whole mix, and whether it starts at once or on the launch boundary.
 
-## 5. Voice takes
+## 4. Voice takes
 
 A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
 
@@ -83,7 +70,7 @@ A key records your voice for a number of cycles, in time with the pattern. `s("t
 
 **To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
 
-## 6. Voice as a control
+## 5. Voice as a control
 
 Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
 
@@ -95,7 +82,7 @@ Your voice moves other sounds: how loud you sing opens a filter, or a synth foll
 
 **To decide:** the names, and what plays while you don't sing.
 
-## 7. Vocoder
+## 6. Vocoder
 
 Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
 
@@ -107,7 +94,7 @@ Your voice shapes a synth, so that a pad sings your words. The choir of the live
 
 **To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
 
-## 8. MIDI controllers
+## 7. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 

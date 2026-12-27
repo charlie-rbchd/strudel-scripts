@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it } from 'vitest'
 import { evaluate, install, key, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
@@ -77,6 +77,107 @@ describe('scenes', () => {
     press('Digit3') // clear
     expect(state().scenes).toEqual({})
     releaseAlt()
+  })
+})
+
+describe('in momentary mode', () => {
+  const x = () => state().live.params['a.x']
+  const code = () => {
+    knob('a.x', 1)
+    tracks('a', 'b')()
+  }
+  // scene 1 as it starts, 2 with a muted and x at 2, 3 with b muted and x at 3
+  beforeEach(() => {
+    evaluate(code)
+    mixer.storeScene(1)
+    for (const [n, track] of [
+      [2, 'a'],
+      [3, 'b'],
+    ] as const) {
+      mixer.mute(track)
+      mixer.set('a.x', n)
+      mixer.storeScene(n)
+      mixer.recallScene(1)
+    }
+    mixer.set('a.x', 1.5)
+    mixer.setMode('momentary')
+    key('keydown', 'KeyQ')
+  })
+
+  it('last while the key is down', () => {
+    key('keydown', 'Digit2')
+    expect([muted(), x()]).toEqual([['a'], 2])
+    expect(state().scene).toBe(1)
+    key('keyup', 'Digit2')
+    expect([muted(), x()]).toEqual([[], 1.5])
+  })
+
+  it('go by the latest key that is still down', () => {
+    key('keydown', 'Digit2')
+    key('keydown', 'Digit3')
+    expect(muted()).toEqual(['b'])
+    key('keyup', 'Digit3')
+    expect(muted()).toEqual(['a'])
+    key('keydown', 'Digit3')
+    key('keyup', 'Digit2')
+    expect(muted()).toEqual(['b'])
+    key('keyup', 'Digit3')
+    expect([muted(), x()]).toEqual([[], 1.5])
+  })
+
+  it.each([
+    ['alt is let go', releaseAlt],
+    ['the window loses focus', () => window.dispatchEvent(new Event('blur'))],
+    ['the mode changes', () => mixer.setMode('immediate')],
+    ['the prebake is evaluated again', install],
+  ])('end when %s', (_, end) => {
+    key('keydown', 'Digit2')
+    key('keydown', 'Digit3')
+    end()
+    expect([muted(), x()]).toEqual([[], 1.5])
+    key('keyup', 'Digit3')
+    key('keyup', 'Digit2')
+    expect([muted(), x()]).toEqual([[], 1.5])
+  })
+
+  it('take what you change in the meantime with them', () => {
+    key('keydown', 'Digit2')
+    mixer.set('a.x', 0)
+    mixer.mute('b')
+    key('keyup', 'Digit2')
+    expect([muted(), x()]).toEqual([[], 1.5])
+    key('keydown', 'Digit2') // nor did the scene change
+    expect([muted(), x()]).toEqual([['a'], 2])
+  })
+
+  it('leave what the code changes', () => {
+    key('keydown', 'Digit2')
+    evaluate(tracks('a', '_b'))
+    key('keyup', 'Digit2')
+    expect(muted()).toEqual(['b'])
+    expect(x()).toBeUndefined() // that knob is gone
+  })
+
+  it('are not what gets saved', () => {
+    key('keydown', 'Digit2')
+    mixer.save()
+    expect(state().scenes[1]).toMatchObject({ muted: [], params: { 'a.x': 1.5 } })
+  })
+
+  it('give way to a revert', () => {
+    key('keydown', 'Digit2')
+    press('KeyR')
+    key('keyup', 'Digit2')
+    expect([muted(), x()]).toEqual([[], undefined])
+    press('KeyR', { shiftKey: true })
+    expect(x()).toBe(1.5)
+  })
+
+  it('do nothing for an empty slot', () => {
+    key('keydown', 'Digit5')
+    expect(state().held).toBeNull()
+    key('keyup', 'Digit5')
+    expect(x()).toBe(1.5)
   })
 })
 
