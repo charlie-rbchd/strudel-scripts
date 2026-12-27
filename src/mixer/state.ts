@@ -9,7 +9,7 @@ export interface KnobLink extends KnobSpec {
   label: string
 }
 
-// Changes that are queued: until alt is released in prepared mode, until a boundary when quantized
+// Changes that are queued: until alt is released after alt+P, until a boundary when quantized
 export interface Staged {
   muted: Set<string>
   soloed: Set<string>
@@ -65,6 +65,7 @@ export interface State {
   sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
   undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
+  preparing: boolean // alt+P was pressed, and alt is still held: changes wait for its release
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles
   fillQuant: FillQuant
@@ -99,6 +100,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     sceneUndo: null,
     undoneAt: 0,
     mode: 'immediate',
+    preparing: false,
     launchQuant: 0,
     morphLen: 4,
     fillQuant: 'cycle',
@@ -120,5 +122,6 @@ export function createState({ mixes }: { mixes: Mixes }): State {
   M.hold = {}
   if (M.held) M.live = M.held.base
   M.held = null
+  M.preparing = false
   return M
 }

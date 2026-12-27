@@ -54,7 +54,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
 
   const queue = (change: (s: Staged) => void) => {
     M.staged ??= { ...clone(M.live), params: null, restore: null, scene: null, over: null, at: null }
-    if (M.mode === 'prepared') M.staged.at = null // more changes: they all wait for alt again
+    if (M.preparing) M.staged.at = null // more changes: they all wait for alt again
     change(M.staged)
   }
   const queueMix = (mix: Mix, from: Partial<Pick<Staged, 'scene' | 'restore' | 'over'>> = {}) =>

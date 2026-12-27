@@ -274,9 +274,9 @@ describe('with the modes', () => {
     expect(muted().sort()).toEqual(['b', 'c'])
   })
 
-  it('waits for alt in prepared mode, with what else is queued', () => {
+  it('waits for alt when it is prepared, with what else is queued', () => {
     prepare(code)
-    mixer.setMode('prepared')
+    press('KeyP')
     morph()
     press('Digit1')
     expect(overlay().mode.textContent).toContain('morph to scene 2')
@@ -287,10 +287,10 @@ describe('with the modes', () => {
     expect([x(), muted().sort()]).toEqual([500, ['a', 'b']])
   })
 
-  it('waits for alt in prepared mode to go back, or to go there at once while nothing plays', () => {
+  it('waits for alt when it is prepared to go back, or to go there at once while nothing plays', () => {
     prepare(code)
     mixer.set('x', 500)
-    mixer.setMode('prepared')
+    press('KeyP')
     key('keydown', 'KeyW')
     press('KeyR')
     expect(overlay().mode.textContent).toContain('morph back')
@@ -298,6 +298,7 @@ describe('with the modes', () => {
     reach(7)
     expect(x()).toBe(100)
     scheduler.started = false
+    press('KeyP')
     morph()
     press('Digit1')
     releaseAlt()

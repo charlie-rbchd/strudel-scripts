@@ -1,4 +1,5 @@
 import type { State } from './state'
+import { MODES } from './types'
 
 // the fields of the state that survive a page reload: to save another one, add it here
 const SAVED = ['mode', 'launchQuant', 'morphLen', 'fillQuant', 'fillSteps', 'hidden'] as const
@@ -17,14 +18,13 @@ export function createPrefs(M: State) {
   if (!M.prefsLoaded) {
     M.prefsLoaded = true
     try {
-      const stored: Partial<Stored> & { prepared?: boolean } = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
-      // `prepared` is how older versions stored the mode
-      if (typeof stored.prepared === 'boolean') stored.mode ??= stored.prepared ? 'prepared' : 'immediate'
+      const stored: Partial<Stored> = JSON.parse(localStorage.getItem(PREFS_KEY) || '{}')
       // whatever is missing, or isn't what it should be, keeps its default
       const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k as keyof Stored])
       Object.assign(M, Object.fromEntries(valid))
     } catch (e) {}
   }
+  if (!MODES.includes(M.mode)) M.mode = 'immediate' // older versions had another one
   return { save }
 }
 

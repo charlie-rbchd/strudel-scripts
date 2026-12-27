@@ -1,6 +1,7 @@
 import type { Range } from '../shared/range'
 
-export type Mode = 'immediate' | 'prepared' | 'momentary'
+export const MODES = ['immediate', 'momentary'] as const
+export type Mode = (typeof MODES)[number]
 export type FillQuant = 'cycle' | 'step'
 
 // a track: its number (1 = first) or its key

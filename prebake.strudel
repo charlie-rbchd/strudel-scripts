@@ -2080,7 +2080,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const queue = (change) => {
       M.staged ??= { ...clone(M.live), params: null, restore: null, scene: null, over: null, at: null };
-      if (M.mode === "prepared") M.staged.at = null;
+      if (M.preparing) M.staged.at = null;
       change(M.staged);
     };
     const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: null, over: null }, from));
@@ -2220,6 +2220,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       sceneUndo: null,
       undoneAt: 0,
       mode: "immediate",
+      preparing: false,
       launchQuant: 0,
       morphLen: 4,
       fillQuant: "cycle",
@@ -2238,8 +2239,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     M.hold = {};
     if (M.held) M.live = M.held.base;
     M.held = null;
+    M.preparing = false;
     return M;
   }
+
+  // src/mixer/types.ts
+  var MODES = ["immediate", "momentary"];
 
   // src/mixer/prefs.ts
   var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "hidden"];
@@ -2256,12 +2261,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       M.prefsLoaded = true;
       try {
         const stored = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-        if (typeof stored.prepared === "boolean") stored.mode ??= stored.prepared ? "prepared" : "immediate";
         const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k]);
         Object.assign(M, Object.fromEntries(valid));
       } catch (e) {
       }
     }
+    if (!MODES.includes(M.mode)) M.mode = "immediate";
     return { save };
   }
 
@@ -2504,8 +2509,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     prefs,
     quantize
   }) {
-    const prepared = () => M.mode === "prepared";
-    const queueing = () => prepared() || M.mode === "immediate" && quantize.active();
+    const queueing = () => M.preparing || M.mode === "immediate" && quantize.active();
     const launch = () => {
       if (store.queueChangesNothing()) store.cancel();
       else if (M.staged.over) morph.launch();
@@ -2524,18 +2528,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       prepareRevert: () => store.queueRevert(),
       prepareRestore: () => store.queueRestore(),
       setMode(mode) {
-        if (mode === M.mode) return;
-        if (M.mode === "prepared") launch();
-        if (M.mode === "momentary") releaseAll();
+        if (mode === M.mode || !MODES.includes(mode)) return;
+        releaseAll();
         M.mode = mode;
         prefs.save();
       },
       cycleMode() {
-        const modes = ["immediate", "prepared", "momentary"];
-        mixer.setMode(modes[(modes.indexOf(M.mode) + 1) % modes.length]);
+        mixer.setMode(MODES[(MODES.indexOf(M.mode) + 1) % MODES.length]);
       }
     });
-    return { prepared, queueing, launch, releaseAll };
+    return { queueing, launch, releaseAll };
   }
 
   // src/mixer/scene-file.ts
@@ -3867,13 +3869,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     fills,
     quantize
   }) {
-    const { prepared, queueing, launch, releaseAll } = session;
-    const momentary = () => M.mode === "momentary";
+    const { queueing, launch, releaseAll } = session;
+    const momentary = () => M.mode === "momentary" && !M.preparing;
     const change = (now, queue) => {
       quantize.land();
       if (!queueing()) return now();
       queue();
-      if (!prepared()) launch();
+      if (!M.preparing) launch();
     };
     const edit = (fn) => change(
       () => store.edit(fn),
@@ -3907,18 +3909,18 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       morphScene(n, source) {
         quantize.land();
         if (momentary()) scenes.hold(source, n, morph.enter);
-        else if (prepared()) store.queueScene(n, M.morphLen);
+        else if (M.preparing) store.queueScene(n, M.morphLen);
         else mixer.morphScene(n);
       },
       morphBack() {
         quantize.land();
-        if (prepared()) store.queueRevert(M.morphLen);
+        if (M.preparing) store.queueRevert(M.morphLen);
         else mixer.morphBack();
       },
       revert: () => goTo(() => store.queueRevert()),
       morphRestore() {
         quantize.land();
-        if (prepared()) store.queueRestore(M.morphLen);
+        if (M.preparing) store.queueRestore(M.morphLen);
         else mixer.morphRestore();
       },
       restore: () => goTo(() => store.queueRestore()),
@@ -3942,13 +3944,20 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         mutes.release(source);
         scenes.release(source);
       },
+      // what comes next in this gesture lands together at its end
+      prepare() {
+        releaseAll();
+        M.preparing = true;
+      },
       // the end of a gesture, such as letting go of alt: prepared changes are complete
       finish() {
+        M.preparing = false;
         releaseAll();
         launch();
       },
       // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
       abandon() {
+        M.preparing = false;
         releaseAll();
         if (M.staged?.at === null) store.cancel();
       }
@@ -3980,6 +3989,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         mixer.clearScenes();
       } else clearArm = true;
     };
+    const holds = () => M.mode === "momentary" && !M.preparing;
     const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
     const DIGIT = {
       label: "1-9",
@@ -4002,7 +4012,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           ["+E", "export"],
           ["+I", "import"]
         ],
-        hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${M.mode === "momentary" && !shiftNow ? "hold" : "press"} 1-9`,
+        hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${holds() && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
           if (clearArm) {
             clearArm = false;
@@ -4038,7 +4048,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           ["+Shift+R", "restore"],
           ["- =", "how many cycles"]
         ],
-        hint: () => `<b>MORPH</b> ${M.mode === "momentary" ? "hold" : "press"} 1-9, or R to ${shiftNow ? "restore" : "go back"} · over ${M.morphLen} cycles, - = to change`,
+        hint: () => `<b>MORPH</b> ${holds() ? "hold" : "press"} 1-9, or R to ${shiftNow ? "restore" : "go back"} · over ${M.morphLen} cycles, - = to change`,
         digit(n, e) {
           if (n > 0) actions.morphScene(n, e.code);
         },
@@ -4114,7 +4124,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         // never queued: it saves what you hear
       },
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
-      Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
+      Tab: { label: "Tab", doc: "switch between immediate and momentary mode", run: () => mixer.cycleMode() },
+      KeyP: {
+        label: "P",
+        doc: "prepare: what you press next lands together, when you release alt",
+        run: actions.prepare
+      },
       KeyZ: {
         label: "Z",
         doc: "undo the last change to scenes or takes, or save a deleted recording",
@@ -4197,6 +4212,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
       if (!e.altKey) {
+        if (M.preparing) actions.finish();
         down.clear();
         arms().forEach((a) => a.reset?.());
         return;
@@ -4247,6 +4263,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
       if (waiting2.length) return [armed, ...waiting2].filter(Boolean).join(" · ");
+      if (M.preparing) return armed || "<b>PREPARE</b> press what lands together, then release alt";
       for (const b of bindings()) {
         const t = b.toast?.();
         if (t) return t;

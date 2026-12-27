@@ -36,15 +36,15 @@ export function createActions({
   fills: Fills
   quantize: Quantize
 }) {
-  const { prepared, queueing, launch, releaseAll } = session
-  const momentary = () => M.mode === 'momentary'
+  const { queueing, launch, releaseAll } = session
+  const momentary = () => M.mode === 'momentary' && !M.preparing // what is prepared lasts
 
-  // a change applies now, or is queued: until the gesture ends in prepared mode, until a boundary when quantized
+  // a change applies now, or is queued: until the gesture ends when it is prepared, until a boundary when quantized
   const change = (now: () => void, queue: () => void) => {
     quantize.land() // a change the scheduler has passed is no longer waiting
     if (!queueing()) return now()
     queue()
-    if (!prepared()) launch()
+    if (!M.preparing) launch()
   }
   const edit = (fn: (s: MuteState) => void) =>
     change(
@@ -80,18 +80,18 @@ export function createActions({
     morphScene(n: number, source: string) {
       quantize.land()
       if (momentary()) scenes.hold(source, n, morph.enter)
-      else if (prepared()) store.queueScene(n, M.morphLen)
+      else if (M.preparing) store.queueScene(n, M.morphLen)
       else mixer.morphScene(n)
     },
     morphBack() {
       quantize.land()
-      if (prepared()) store.queueRevert(M.morphLen)
+      if (M.preparing) store.queueRevert(M.morphLen)
       else mixer.morphBack()
     },
     revert: () => goTo(() => store.queueRevert()),
     morphRestore() {
       quantize.land()
-      if (prepared()) store.queueRestore(M.morphLen)
+      if (M.preparing) store.queueRestore(M.morphLen)
       else mixer.morphRestore()
     },
     restore: () => goTo(() => store.queueRestore()),
@@ -118,13 +118,20 @@ export function createActions({
       mutes.release(source)
       scenes.release(source)
     },
+    // what comes next in this gesture lands together at its end
+    prepare() {
+      releaseAll() // what is held would last
+      M.preparing = true
+    },
     // the end of a gesture, such as letting go of alt: prepared changes are complete
     finish() {
+      M.preparing = false
       releaseAll()
       launch()
     },
     // the gesture was interrupted: drop what it prepared, but what waits for a boundary still lands
     abandon() {
+      M.preparing = false
       releaseAll()
       if (M.staged?.at === null) store.cancel()
     },

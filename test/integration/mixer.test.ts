@@ -241,6 +241,29 @@ b: note("c4").s("sine").clip(1).slow(16)`
   await strudel.expectAudible('b')
 })
 
+test('prepares changes that land together, also in momentary mode', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  const code = drones(...Array.from({ length: 11 }, (_, i) => 't' + (i + 1)))
+  await strudel.evaluate(code)
+  await strudel.alt('Tab')
+  await expect(strudel.overlay()).toContainText('-- MOMENTARY --')
+  await keyboard.down('Alt')
+  await keyboard.press('KeyP')
+  await expect(strudel.overlay()).toContainText('PREPARE')
+  await keyboard.press('Digit1')
+  await keyboard.down('KeyT')
+  await keyboard.press('Digit2')
+  await keyboard.up('KeyT')
+  await expect(strudel.overlay()).toContainText('RELEASE to apply')
+  await strudel.expectAudible('t1')
+  await strudel.expectAudible('t11')
+  await keyboard.up('Alt')
+  await strudel.expectSilent('t1')
+  await strudel.expectSilent('t11')
+  await strudel.expectAudible('t2')
+  expect(await strudel.code()).toBe(code)
+})
+
 test('exports scenes to a file, and imports them again', async ({ strudel }) => {
   const { page } = strudel
   await strudel.evaluate(drones('a', 'b'))

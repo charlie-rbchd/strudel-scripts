@@ -56,6 +56,7 @@ export function createKeyboard({
     } else clearArm = true
   }
 
+  const holds = () => M.mode === 'momentary' && !M.preparing // a key only lasts while it is down
   const kindOf = (e: KeyboardEvent) => (e.shiftKey ? 'soloed' : 'muted')
   const DIGIT: Binding & { run(n: number, e: KeyboardEvent): unknown } = {
     label: '1-9',
@@ -84,7 +85,7 @@ export function createKeyboard({
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> ${M.mode === 'momentary' && !shiftNow ? 'hold' : 'press'} 1-9`,
+          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> ${holds() && !shiftNow ? 'hold' : 'press'} 1-9`,
       digit(n, e) {
         if (clearArm) {
           clearArm = false
@@ -120,7 +121,7 @@ export function createKeyboard({
         ['- =', 'how many cycles'],
       ],
       hint: () =>
-        `<b>MORPH</b> ${M.mode === 'momentary' ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
+        `<b>MORPH</b> ${holds() ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
       digit(n, e) {
         if (n > 0) actions.morphScene(n, e.code)
       },
@@ -198,7 +199,12 @@ export function createKeyboard({
       run: () => mixer.save(), // never queued: it saves what you hear
     },
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
-    Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
+    Tab: { label: 'Tab', doc: 'switch between immediate and momentary mode', run: () => mixer.cycleMode() },
+    KeyP: {
+      label: 'P',
+      doc: 'prepare: what you press next lands together, when you release alt',
+      run: actions.prepare,
+    },
     KeyZ: {
       label: 'Z',
       doc: 'undo the last change to scenes or takes, or save a deleted recording',
@@ -287,6 +293,7 @@ export function createKeyboard({
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
+      if (M.preparing) actions.finish() // the release of alt got lost
       down.clear() // alt is not held, so nothing can be armed
       arms().forEach((a) => a.reset?.())
       return
@@ -340,6 +347,7 @@ export function createKeyboard({
     ].filter(Boolean)
     // these can take a while, so an armed key keeps its hint
     if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')
+    if (M.preparing) return armed || '<b>PREPARE</b> press what lands together, then release alt'
     for (const b of bindings()) {
       const t = b.toast?.()
       if (t) return t

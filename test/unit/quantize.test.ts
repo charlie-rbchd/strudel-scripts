@@ -123,17 +123,18 @@ describe('immediate mode', () => {
   })
 })
 
-describe('the other modes', () => {
+describe('other ways to play', () => {
   it('prepared: waits for alt, and then for the boundary', () => {
     evaluate(tracks('a', 'b'))
     mixer.setLaunchQuant(1)
-    mixer.setMode('prepared')
+    press('KeyP')
     press('Digit1')
     reach(2.5)
     expect(muted()).toEqual([])
     releaseAlt()
     expect(muted()).toEqual([])
-    press('Digit2') // holding alt again to add something
+    press('KeyP') // again, to add something
+    press('Digit2')
     reach(3.5)
     expect(muted()).toEqual([])
     releaseAlt()

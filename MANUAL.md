@@ -91,7 +91,8 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | S | Save what you hear into the active scene, at once in every mode |
 | G | Cycle the fill grid |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
-| Tab | Cycle the [mode](#modes): immediate, prepared, momentary |
+| Tab | Switch between immediate and momentary [mode](#modes) |
+| P | [Prepare](#preparing-changes) several changes: what you press next lands together, when you release Alt |
 | Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
 | Esc | Cancel queued changes, and stop a morph |
 | C | Start or stop [recording](#9-recording). With Delete, stop without saving it. |
@@ -103,18 +104,25 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 #### Modes
 
 - **Immediate.** Every change applies at once.
-- **Prepared.** Mute, solo, revert, restore and scene recall queue while Alt is held and land together when Alt is released. Queued changes show dashed outlines and a `RELEASE to apply` hint. Esc cancels.
 - **Momentary.** A track is muted or soloed only while its key is down. The first key of a chord decides the direction: if it is audible the chord mutes, if it is muted the chord opens. In this mode Alt+. is a momentary mute-all, and a [scene](#5-scenes) also only lasts while you hold its key.
 
 The mode is saved and restored across page reloads.
+
+#### Preparing changes
+
+To change several things at the same moment, hold Alt, press P, and then what you want to change. It all lands together when you release Alt. For example, hold Alt and press P, 1, 3, T+2 to change tracks 1, 3 and 11 at once.
+
+- **What it takes.** Mutes, solos, scene recall, morphs, revert and restore. They show dashed outlines, and the mode line says `RELEASE to apply`. Esc cancels them.
+- **In both modes.** In momentary mode, prepared changes last, and P ends what you hold.
+- **Only this once.** After you release Alt, everything is as before. For a combination that you use more often, store a [scene](#5-scenes).
 
 #### Launch quantization
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
-- **Prepared.** Releasing Alt lets the queue wait for the boundary. Adding to the queue while it waits holds it until Alt is released again.
 - **Momentary.** Not affected.
+- **[Prepared](#preparing-changes) changes** wait for the boundary once you release Alt, in both modes. Preparing more while they wait holds them all until you release Alt again.
 - **What waits.** Mutes, solos, scene recall, revert and restore, including the knob values they bring. Turning a knob, saving, storing a scene and the console API apply at once, and fills have their own grid.
 - **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
 - **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
@@ -137,7 +145,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 Alt+W then a digit goes to a scene over a number of cycles instead of at once, for a build-up. The knobs glide, and the mutes and solos of the scene come at the end, as the drop.
 
 - **Length.** 4 cycles to start with. While you hold W, - and = halve and double it, from 1 to 64. It is saved across page reloads.
-- **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. In prepared mode, it starts when you release Alt.
+- **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. When you [prepare](#preparing-changes) it, it starts when you release Alt.
 - **Knobs** follow their curve and their steps. Each note gets the value for its own time. Notes that ring follow too, where knobs are [live](#live-knobs).
 - **In the meantime,** you can go on playing. A knob you move or a track you mute stays as you leave it, also after the end. The mode line counts down, and the dials and tracks show where they are going.
 - **In momentary mode,** it lasts while the digit is down. The knobs glide for as long as you hold it, and letting go brings back at once what you had before, for a build-up that you end by hand. If you hold it to the end, the scene stays until you let go. It starts at once, also with launch quantization. Alt+W then R is not momentary.

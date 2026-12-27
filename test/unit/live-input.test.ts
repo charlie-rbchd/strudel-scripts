@@ -225,7 +225,7 @@ describe('with the mixer', () => {
 
   it('takes over the settings that the mixer had up to 1.1', async () => {
     setPermission('granted')
-    localStorage.setItem('mixer-prefs', JSON.stringify({ mode: 'prepared', mic: true, micBoost: 6 }))
+    localStorage.setItem('mixer-prefs', JSON.stringify({ mode: 'momentary', mic: true, micBoost: 6 }))
     await reload()
     expect(liveInput.status()).toMatchObject({ running: true, boost: 6 })
   })

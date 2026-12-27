@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluate, install, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { evaluate, install, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -54,7 +54,7 @@ describe('save, revert and restore', () => {
     mixer.storeScene(1)
     mixer.storeScene(2)
     mixer.recallScene(1)
-    mixer.setMode('prepared')
+    press('KeyP')
     press('KeyR', { shiftKey: true })
     expect(overlay().scenes.querySelectorAll('span')[1].style.outline).toContain('dashed')
     releaseAlt()
@@ -62,10 +62,10 @@ describe('save, revert and restore', () => {
   })
 })
 
-describe('prepared mode', () => {
+describe('prepared changes', () => {
   it('queues changes until alt is released', () => {
     evaluate(tracks('a', 'b'))
-    mixer.setMode('prepared')
+    press('KeyP')
     press('Digit1')
     press('Digit2')
     expect(muted()).toEqual([])
@@ -75,7 +75,7 @@ describe('prepared mode', () => {
 
   it('cancels them with escape', () => {
     evaluate(tracks('a'))
-    mixer.setMode('prepared')
+    press('KeyP')
     press('Digit1')
     press('Escape')
     releaseAlt()
@@ -85,7 +85,7 @@ describe('prepared mode', () => {
   it('saves at once, without what is queued', () => {
     evaluate(tracks('a', 'b'))
     mixer.mute('a')
-    mixer.setMode('prepared')
+    press('KeyP')
     press('Digit2')
     press('KeyS')
     expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
@@ -94,12 +94,39 @@ describe('prepared mode', () => {
     expect(state().scenes[1]).toMatchObject({ muted: ['a'] })
   })
 
-  it('applies what is queued when the mode changes', () => {
-    evaluate(tracks('a'))
-    mixer.setMode('prepared')
+  it('are only for as long as alt is held', () => {
+    evaluate(tracks('a', 'b'))
+    press('KeyP')
+    releaseAlt()
     press('Digit1')
-    mixer.setMode('immediate')
     expect(muted()).toEqual(['a'])
+  })
+
+  it('last in momentary mode too, and end what was held', () => {
+    evaluate(tracks('a', 'b', 'c'))
+    mixer.setMode('momentary')
+    key('keydown', 'Digit3')
+    press('KeyP')
+    expect(state().hold).toEqual({})
+    press('Digit1')
+    press('Digit2')
+    expect(state().hold).toEqual({})
+    releaseAlt()
+    expect(muted()).toEqual(['a', 'b'])
+    key('keydown', 'Digit1') // back to holding
+    expect(state().hold).toEqual({ a: 'open' })
+  })
+
+  it('are dropped when the window loses focus, and land when the release of alt got lost', () => {
+    evaluate(tracks('a', 'b'))
+    press('KeyP')
+    press('Digit1')
+    window.dispatchEvent(new Event('blur'))
+    expect(muted()).toEqual([])
+    press('KeyP')
+    press('Digit2')
+    key('keydown', 'KeyX', { altKey: false })
+    expect(muted()).toEqual(['b'])
   })
 })
 
@@ -112,11 +139,14 @@ describe('preferences', () => {
     expect(state()).toMatchObject({ mode: 'momentary', fillQuant: 'step', fillSteps: 8 })
   })
 
-  it('ignore values of the wrong type, and read the mode of older versions', () => {
-    localStorage.setItem('mixer-prefs', JSON.stringify({ prepared: true, fillSteps: 'two', hidden: true, unknown: 1 }))
+  it('ignore values of the wrong type, and a mode that is gone', () => {
+    localStorage.setItem(
+      'mixer-prefs',
+      JSON.stringify({ mode: 'prepared', fillSteps: 'two', hidden: true, unknown: 1 }),
+    )
     delete (globalThis as any).__mixerState
     install()
-    expect(state()).toMatchObject({ mode: 'prepared', fillSteps: 16, hidden: true })
+    expect(state()).toMatchObject({ mode: 'immediate', fillSteps: 16, hidden: true })
     expect(state()).not.toHaveProperty('unknown')
   })
 

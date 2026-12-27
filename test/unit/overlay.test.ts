@@ -28,7 +28,7 @@ describe('track grid', () => {
     evaluate(tracks('a', 'b'))
     mixer.mute('a')
     expect(text(overlay().cells)).toEqual(['1 a •', '2 b'])
-    mixer.setMode('prepared')
+    press('KeyP')
     press('Digit2')
     expect(overlay().cells[1].textContent).toContain('on → mute')
   })
@@ -116,8 +116,12 @@ describe('knob panel', () => {
 
 describe('the rest of the overlay', () => {
   it('shows the mode and the hint of a held key', () => {
-    mixer.setMode('prepared')
-    expect(overlay().mode.textContent).toContain('-- PREPARED --')
+    press('Tab')
+    expect(overlay().mode.textContent).toContain('-- MOMENTARY --')
+    press('Tab')
+    expect(overlay().mode.textContent).toContain('-- IMMEDIATE --')
+    press('KeyP')
+    expect(overlay().mode.textContent).toContain('PREPARE')
     key('keydown', 'KeyQ')
     expect(overlay().mode.textContent).toContain('RECALL press 1-9')
   })
