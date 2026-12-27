@@ -1,5 +1,5 @@
-import { beforeEach, describe, expect, it } from 'vitest'
-import { evaluate, install, key, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { evaluate, install, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -201,5 +201,94 @@ describe('banks', () => {
     localStorage.setItem('strudel-settingsuserPatterns', JSON.stringify({ kept: {} }))
     install()
     expect(Object.keys(stored())).toEqual(['default', 'kept'])
+  })
+})
+
+describe('files', () => {
+  const file = (scenes: unknown, more = {}) =>
+    JSON.stringify({ kind: 'strudel-scripts scenes', version: 1, scenes, ...more })
+  const scene = { muted: ['a'], soloed: [], params: { 'a.x': 2 } }
+  const line = () => overlay().mode.textContent!
+  // choose a file when asked to
+  async function importing(text: string) {
+    vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {
+      Object.defineProperty(this, 'files', { value: [{ text: async () => text }] })
+      this.onchange!(new Event('change'))
+    })
+    key('keydown', 'KeyQ')
+    press('KeyI')
+    key('keyup', 'KeyQ')
+    await vi.advanceTimersByTimeAsync(0)
+  }
+
+  it('bring back what was exported', async () => {
+    let exported: Blob | undefined
+    Object.assign(URL, { createObjectURL: (blob: Blob) => ((exported = blob), 'blob:x'), revokeObjectURL: () => {} })
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+    evaluate(() => {
+      knob('a.x', 1)
+      tracks('a', 'b')()
+    })
+    key('keydown', 'KeyQ')
+    press('KeyE')
+    expect(line()).toContain('no scenes to export')
+    mixer.solo('b')
+    mixer.set('a.x', 2)
+    mixer.storeScene(3)
+    press('KeyE')
+    expect(click).toHaveBeenCalledOnce()
+    expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^scenes-\d{4}-\d\d-\d\d\.json$/)
+    const { scenes } = state()
+    mixer.clearScenes()
+    const text = await new Promise<string>((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result as string)
+      reader.readAsText(exported!)
+      vi.advanceTimersByTime(10)
+    })
+    await importing(text)
+    expect(state().scenes).toEqual(scenes)
+    expect(stored().default).toEqual(JSON.parse(JSON.stringify(scenes)))
+    expect(state().mode).toBe('immediate') // Alt+I alone is a mode
+    expect(line()).toContain('1 scene imported · alt+z to undo')
+  })
+
+  it('replace the scenes there are, and can be undone', async () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(1)
+    mixer.storeScene(2)
+    mixer.recallScene(1)
+    await importing(file({ 1: scene, 4: scene }))
+    expect(Object.keys(state().scenes)).toEqual(['1', '4'])
+    expect(muted()).toEqual([]) // what you hear stays
+    expect([...state().saved.muted]).toEqual(['a'])
+    press('KeyZ')
+    expect(Object.keys(state().scenes)).toEqual(['1', '2'])
+    expect([...state().saved.muted]).toEqual([])
+  })
+
+  it('may have names that the code does not have', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    evaluate(tracks('a'))
+    await importing(file({ 1: { ...scene, soloed: ['<img>'] } }))
+    expect(line()).toContain('2 names not in the code')
+    expect(line()).not.toContain('<img>')
+    expect(warn.mock.lastCall![1]).toEqual({ tracks: ['<img>'], knobs: ['a.x'] })
+  })
+
+  it.each([
+    ['something else', 'not a file with scenes'],
+    ['{"a": 1}', 'not a file with scenes'],
+    [file({ 1: scene }, { version: 2 }), 'made by a newer version'],
+    [file({ 12: scene }), 'damaged'],
+    [file({ 1: scene, 2: { ...scene, muted: 'a' } }), 'damaged'],
+    [file({ 1: { ...scene, params: { x: '2' } } }), 'damaged'],
+    [file({}), 'empty'],
+  ])('are refused as a whole when something is wrong: %s', async (text, why) => {
+    evaluate(tracks('a'))
+    mixer.storeScene(2)
+    await importing(text)
+    expect(line()).toContain('import failed: ' + why)
+    expect(Object.keys(state().scenes)).toEqual(['2'])
   })
 })

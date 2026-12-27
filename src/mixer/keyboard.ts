@@ -6,6 +6,7 @@ import type { Actions } from './actions'
 import type { Knobs } from './knobs'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
+import type { Scenes } from './scenes'
 
 // one shortcut, or a family of them, as shown in the help panel
 interface Binding {
@@ -46,6 +47,7 @@ export function createKeyboard({
   knobs,
   quantize,
   morph,
+  scenes,
 }: {
   rt: FeatureContext
   M: State
@@ -54,6 +56,7 @@ export function createKeyboard({
   knobs: Knobs
   quantize: Quantize
   morph: Morphs
+  scenes: Scenes
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
@@ -85,7 +88,7 @@ export function createKeyboard({
     {
       code: 'KeyQ',
       label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · momentary mode: hold the key',
+      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key',
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
@@ -99,7 +102,12 @@ export function createKeyboard({
         if (e.shiftKey) mixer.storeScene(n)
         else actions.recallScene(n, e.code)
       },
-      keys: { Backspace: clearStep, Delete: clearStep },
+      keys: {
+        Backspace: clearStep,
+        Delete: clearStep,
+        KeyE: () => mixer.exportScenes(),
+        KeyI: () => mixer.importScenes(),
+      },
       queued: () => (M.staged?.scene ? (M.staged.over ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
       up: clearReset,
       reset: clearReset,
@@ -166,13 +174,11 @@ export function createKeyboard({
     KeyG: { label: 'G', doc: 'cycle the fill grid', run: () => mixer.cycleFillGrid() },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last scene clear',
+      doc: 'undo the last scene clear or import',
       run: () => mixer.undoClear(),
       toast() {
-        const u = M.sceneUndo
-        return u && u.bank === M.bankId && performance.now() - M.clearedAt < 2000
-          ? u.what + ' cleared · ' + chord(KEYS.KeyZ) + ' to undo'
-          : null
+        const n = scenes.notice()
+        return n && n.text + (n.canUndo ? ' · ' + chord(KEYS.KeyZ) + ' to undo' : '')
       },
     },
     Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },

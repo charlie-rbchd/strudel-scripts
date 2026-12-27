@@ -78,7 +78,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | 1-9 | Mute track N. With Shift, solo it. |
 | 0 | Clear all mutes. With Shift, clear all solos. |
 | . | Mute everything |
-| Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. |
+| Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. E exports the scenes to a file, and I imports them. |
 | W, then 1-9 | [Morph](#morphing) to a scene. With - and =, set how many cycles it takes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
@@ -89,7 +89,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | R | Revert to the active scene. With Shift, restore what you had before the last revert. |
 | S | Save what you hear into the active scene, at once in every mode |
 | G | Cycle the fill grid |
-| Z | Undo the last scene clear |
+| Z | Undo the last scene clear or import |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
 | I, P, M | Immediate, prepared, momentary mode |
 | Tab | Cycle the mode |
@@ -127,6 +127,7 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **Recall** also records the previous state, so Alt+Shift+R undoes a scene jump.
 - **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
 - **Clearing** keeps one level of undo (Alt+Z) for the current bank until you store or save again.
+- **Export and import.** Scenes only live in the browser, so clearing its data loses them. Alt+Q then E downloads the scenes of the pattern as a file. Alt+Q then I loads such a file into the pattern that is open, on this computer or another. It replaces all of its scenes, which Alt+Z undoes, and doesn't change what you hear. The mode line tells when the scenes have tracks or knobs that the code doesn't, and the console which ones.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
 
 #### Morphing
@@ -246,7 +247,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
 | Overlay | `toggleOverlay` |
@@ -290,7 +291,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createMorph` | Glides to a scene |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
-| `createScenes` | Banks, slots, persistence, clear and undo |
+| `createScenes` | Banks, slots, persistence, clear, undo, export and import |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |

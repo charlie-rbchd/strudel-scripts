@@ -49,8 +49,7 @@ export interface State {
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
-  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot>; what: string } | null // one level of undo for scene clears
-  clearedAt: number // when the last clear happened, for the toast
+  sceneUndo: { bank: string | null; scenes: Record<number, Snapshot> } | null // one level of undo for scene clears and imports
   mode: Mode
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles
@@ -85,7 +84,6 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     scene: 1,
     bankId: null,
     sceneUndo: null,
-    clearedAt: 0,
     mode: 'immediate',
     launchQuant: 0,
     morphLen: 4,

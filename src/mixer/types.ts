@@ -59,6 +59,8 @@ export interface Mixer {
   clearScene(n: number): void
   clearScenes(): void
   undoClear(): void
+  exportScenes(): void
+  importScenes(): Promise<void>
 
   set(name: string, value: number): void
   nudge(name: string, delta: number): void

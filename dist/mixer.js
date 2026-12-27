@@ -517,7 +517,6 @@
       scene: 1,
       bankId: null,
       sceneUndo: null,
-      clearedAt: 0,
       mode: "immediate",
       launchQuant: 0,
       morphLen: 4,
@@ -837,6 +836,58 @@
     return { prepared, queueing, launch, releaseAll };
   }
 
+  // src/mixer/scene-file.ts
+  var KIND = "strudel-scripts scenes";
+  var toFile = (scenes) => JSON.stringify({ kind: KIND, version: 1, scenes }, null, 2) + "\n";
+  var isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
+  var isNames = (x) => Array.isArray(x) && x.every((name) => typeof name === "string");
+  var isParams = (x) => isObject(x) && Object.values(x).every(Number.isFinite);
+  function fromFile(text) {
+    let file;
+    try {
+      file = JSON.parse(text);
+    } catch (e) {
+    }
+    if (!isObject(file) || file.kind !== KIND || !isObject(file.scenes)) throw new Error("not a file with scenes");
+    if (file.version !== 1) throw new Error("made by a newer version");
+    const scenes = Object.entries(file.scenes).map(([slot, scene]) => {
+      if (!/^[1-9]$/.test(slot) || !isObject(scene)) throw new Error("damaged");
+      const { muted, soloed, params } = scene;
+      if (!isNames(muted) || !isNames(soloed) || !isParams(params)) throw new Error("damaged");
+      return [slot, { muted, soloed, params }];
+    });
+    if (!scenes.length) throw new Error("empty");
+    return Object.fromEntries(scenes);
+  }
+  function unknownNames(scenes, tracks, knobs) {
+    const all2 = Object.values(scenes);
+    const missing = (names, known) => [...new Set(names)].filter((name) => !known.includes(name));
+    return {
+      tracks: missing(
+        all2.flatMap((s) => [...s.muted, ...s.soloed]),
+        tracks
+      ),
+      knobs: missing(
+        all2.flatMap((s) => Object.keys(s.params)),
+        knobs
+      )
+    };
+  }
+  function download(name, text) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 1e4);
+  }
+  var choose = () => new Promise((resolve, reject) => {
+    const input = document.createElement("input");
+    input.type = "file";
+    input.accept = ".json,application/json";
+    input.onchange = () => input.files?.[0]?.text().then(resolve, reject);
+    input.click();
+  });
+
   // src/mixer/scenes.ts
   function createScenes({
     M,
@@ -867,9 +918,28 @@
       banks[M.bankId ?? "default"] = M.scenes;
       writeBanks(banks);
     };
-    const remember = (what) => {
-      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), what };
-      M.clearedAt = performance.now();
+    const remember = () => {
+      M.sceneUndo = { bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)) };
+    };
+    const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
+    const NOTICE_MS = 4e3;
+    let said = null;
+    const say = (text, undo = false) => {
+      said = { text, undo, at: performance.now() };
+    };
+    const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
+    const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    const load = (text) => {
+      const scenes = fromFile(text);
+      remember();
+      M.scenes = scenes;
+      if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]));
+      persist();
+      const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs));
+      const names = [...unknown.tracks, ...unknown.knobs];
+      if (names.length) console.warn("mixer: the code does not have these tracks and knobs of the scenes:", unknown);
+      const rest = names.length ? ` · ${count(names.length, "name")} not in the code, see the console` : "";
+      say(`${count(Object.keys(scenes).length, "scene")} imported${rest}`, true);
     };
     const sync = () => {
       const id = currentBankId();
@@ -927,25 +997,41 @@
       },
       clearScene(n) {
         if (!M.scenes[n]) return;
-        remember("scene " + n);
+        remember();
         delete M.scenes[n];
+        say("scene " + n + " cleared", true);
         persist();
       },
       clearScenes() {
         if (!Object.keys(M.scenes).length) return;
-        remember("all scenes");
+        remember();
         M.scenes = {};
+        say("all scenes cleared", true);
         persist();
       },
       undoClear() {
         const u = M.sceneUndo;
-        if (!u || u.bank !== M.bankId) return;
+        if (!u || !canUndo()) return;
         M.scenes = u.scenes;
         M.sceneUndo = null;
+        if (M.scenes[M.scene]) store.setSaved(fromSnap(M.scenes[M.scene]));
         persist();
+      },
+      exportScenes() {
+        if (!Object.keys(M.scenes).length) return say("no scenes to export");
+        download(`scenes-${(/* @__PURE__ */ new Date()).toLocaleDateString("en-CA")}.json`, toFile(M.scenes));
+        say("scenes exported");
+      },
+      async importScenes() {
+        const text = await choose();
+        try {
+          load(text);
+        } catch (err) {
+          say("import failed: " + err.message);
+        }
       }
     });
-    return { hold, release, releaseAll };
+    return { hold, release, releaseAll, notice };
   }
 
   // src/shared/controls.ts
@@ -2179,7 +2265,8 @@
     actions,
     knobs,
     quantize,
-    morph
+    morph,
+    scenes
   }) {
     const down = /* @__PURE__ */ new Set();
     let held = 0;
@@ -2205,7 +2292,7 @@
       {
         code: "KeyQ",
         label: "Q",
-        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · momentary mode: hold the key",
+        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key",
         hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${M.mode === "momentary" && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
           if (clearArm) {
@@ -2216,7 +2303,12 @@
           if (e.shiftKey) mixer.storeScene(n);
           else actions.recallScene(n, e.code);
         },
-        keys: { Backspace: clearStep, Delete: clearStep },
+        keys: {
+          Backspace: clearStep,
+          Delete: clearStep,
+          KeyE: () => mixer.exportScenes(),
+          KeyI: () => mixer.importScenes()
+        },
         queued: () => M.staged?.scene ? (M.staged.over ? "morph to " : "") + "scene " + M.staged.scene : null,
         up: clearReset,
         reset: clearReset,
@@ -2283,11 +2375,11 @@
       KeyG: { label: "G", doc: "cycle the fill grid", run: () => mixer.cycleFillGrid() },
       KeyZ: {
         label: "Z",
-        doc: "undo the last scene clear",
+        doc: "undo the last scene clear or import",
         run: () => mixer.undoClear(),
         toast() {
-          const u = M.sceneUndo;
-          return u && u.bank === M.bankId && performance.now() - M.clearedAt < 2e3 ? u.what + " cleared · " + chord(KEYS.KeyZ) + " to undo" : null;
+          const n = scenes.notice();
+          return n && n.text + (n.canUndo ? " · " + chord(KEYS.KeyZ) + " to undo" : "");
         }
       },
       Tab: { label: "Tab", doc: "cycle mode", run: () => mixer.cycleMode() },
@@ -3027,7 +3119,7 @@
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
-    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph });
+    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });

@@ -241,3 +241,26 @@ b: note("c4").s("sine").clip(1).slow(16)`)
   await strudel.expectAudible('a')
   await strudel.expectAudible('b')
 })
+
+test('exports scenes to a file, and imports them again', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.mixer((m) => {
+    m.mute('a')
+    m.storeScene(2)
+  })
+  const downloading = page.waitForEvent('download')
+  await strudel.alt('KeyQ', 'KeyE')
+  const path = await (await downloading).path()
+  await strudel.mixer((m) => {
+    m.clearScenes()
+    m.unmute('a')
+  })
+  const choosing = page.waitForEvent('filechooser')
+  await strudel.alt('KeyQ', 'KeyI')
+  await (await choosing).setFiles(path)
+  await expect(strudel.overlay()).toContainText('1 scene imported')
+  await strudel.alt('KeyQ', 'Digit2')
+  await strudel.expectSilent('a')
+  await strudel.expectAudible('b')
+})
