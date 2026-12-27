@@ -249,8 +249,13 @@ export function installLiveInput(rt: FeatureContext) {
   globalThis.liveInput = api
   rt.onCleanup(
     extend('live input', {
-      status: (isSilent) =>
-        [running() && `mic ${tuner.pitch(isSilent)}`.trim(), takes.status()].filter(Boolean).join(' · '),
+      status(isSilent) {
+        // the countdown of a take is first, so that it doesn't move the microphone
+        const take = takes.status()
+        const { text, isSung } = tuner.pitch(isSilent)
+        const mic = !text ? 'mic' : isSung ? 'mic ' + text : { text: 'mic', faint: text }
+        return [take || [], running() ? mic : []].flat()
+      },
       arms: [takes.arm],
       keys: {
         KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },

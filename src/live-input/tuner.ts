@@ -152,7 +152,8 @@ const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.ch
 export const LEAD = 0.03 // seconds by which a take plays early, to know its pitch in time
 const IDLE = 10 // seconds without a note after which a singer is removed
 
-const LINGER = 300 // ms for which a note stays on the mode line, so that it doesn't flicker between words
+const LASTS = 80 // ms for which a note has to be there before the mode line shows it, since noise has a pitch at times
+const LINGER = 300 // ms after which one is no longer sung, so that it doesn't blink between words
 const NOTES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B']
 const nameOf = (note: number) => NOTES[note % 12] + (Math.floor(note / 12) - 1)
 
@@ -217,6 +218,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     if (L.gateNode) discard(L.gateNode)
     L.gateNode = null
     heard.pitch = heard.level = 0
+    forget()
   }
 
   const setGate = () => {
@@ -350,17 +352,28 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
 
   // The note that is sung, and the one it goes to, as in A4 → C5. Tracks can go to different ones, and then there is
   // no single one to show. Those that can't be heard don't count.
-  let last = { text: '', at: -Infinity }
+  // The last one stays, so that the mode line doesn't move each time you stop.
+  let shown = { text: '', at: -Infinity }
+  let next = { text: '', since: 0 }
+  const forget = () => {
+    shown = { text: '', at: -Infinity }
+    next = { text: '', since: 0 }
+  }
   const pitch = (isSilent: (orbit: number) => boolean) => {
     const now = performance.now()
-    const sung = Math.round(heard.pitch)
+    const sung = heard.level > 0 ? Math.round(heard.pitch) : 0 // below -50 dB, it is the room
+    let text = ''
     if (sung) {
       const time = L.gain?.context.currentTime ?? 0
       const singing = [...(L.tuners ?? [])].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)))
       const goals = new Set(singing.map(([, { goal }]) => goal).filter(Boolean))
-      last = { text: [sung, ...(goals.size === 1 ? goals : [])].map(nameOf).join(' → '), at: now }
+      // as wide with a sharp as without
+      const names = [sung, ...(goals.size === 1 ? goals : [])].map((note) => nameOf(note).padEnd(3, '\u00a0'))
+      text = names.join(' → ')
     }
-    return now - last.at < LINGER ? last.text : ''
+    if (text !== next.text) next = { text, since: now }
+    if (text && (text === shown.text || now - next.since >= LASTS)) shown = { text, at: now }
+    return { text: shown.text, isSung: now - shown.at < LINGER }
   }
 
   return {

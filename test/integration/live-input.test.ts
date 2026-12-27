@@ -226,6 +226,43 @@ test.describe('with permission for the microphone', () => {
     await expect.poll(async () => (await loud()) / singing).toBeGreaterThan(0.9)
   })
 
+  test('keeps the last note on the mode line, still and faint, while you do not sing', async ({ strudel }) => {
+    const mic = strudel
+      .overlay()
+      .locator('span', { hasText: /^● mic/ })
+      .last()
+    const note = mic.locator('span').last()
+    await strudel.evaluate(LIVE + '.tunescale("C:minor:pentatonic")')
+    await expect(mic).toHaveText('● mic A4 → A#4')
+    const left = async () => (await mic.boundingBox())!.x
+    const before = await left()
+    // short sounds with a pitch, as noise has at times
+    await strudel.page.evaluate(() => {
+      const { gain, source, gateNode } = globalThis.__liveInput!
+      source!.disconnect(gateNode!)
+      const g = globalThis as any
+      const line = document.querySelector('#mixer-overlay')!.lastElementChild!
+      g.seen = new Set()
+      new MutationObserver(() => g.seen.add(/mic[^●-]*/.exec(line.textContent!)?.[0].trim())).observe(line, {
+        childList: true,
+        subtree: true,
+        characterData: true,
+      })
+      const { currentTime } = gain!.context
+      for (let i = 0; i < 10; i++) {
+        const tone = new OscillatorNode(gain!.context, { type: 'sawtooth', frequency: 200 + 70 * i })
+        tone.connect(new GainNode(gain!.context, { gain: 0.1 })).connect(gain!)
+        tone.start(currentTime + 0.1 + i * 0.15)
+        tone.stop(currentTime + 0.13 + i * 0.15)
+      }
+    })
+    await strudel.page.waitForTimeout(2000)
+    await expect(note).toHaveCSS('opacity', '0.5')
+    await expect(mic).toHaveText('● mic A4 → A#4')
+    expect(Math.abs((await left()) - before)).toBeLessThan(0.5)
+    expect(await strudel.page.evaluate(() => (globalThis as any).seen.size)).toBe(1) // it only became faint
+  })
+
   // how loud a track is at some frequencies, in dB
   const levels = async (strudel: Strudel, track: string, hz: number[]) =>
     strudel.page.evaluate(

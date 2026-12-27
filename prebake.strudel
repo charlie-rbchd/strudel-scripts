@@ -1181,6 +1181,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var NAME2 = "live-tuner-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
   var LEAD = 0.03;
   var IDLE = 10;
+  var LASTS = 80;
   var LINGER = 300;
   var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   var nameOf = (note) => NOTES[note % 12] + (Math.floor(note / 12) - 1);
@@ -1230,6 +1231,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (L.gateNode) discard(L.gateNode);
       L.gateNode = null;
       heard.pitch = heard.level = 0;
+      forget();
     };
     const setGate = () => {
       const level = L.gateNode?.parameters.get("level");
@@ -1340,17 +1342,26 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       tunedrift: control("drift", between(0, 1)),
       formant: control("formant", between(-12, 12))
     };
-    let last = { text: "", at: -Infinity };
+    let shown = { text: "", at: -Infinity };
+    let next = { text: "", since: 0 };
+    const forget = () => {
+      shown = { text: "", at: -Infinity };
+      next = { text: "", since: 0 };
+    };
     const pitch = (isSilent) => {
       const now = performance.now();
-      const sung = Math.round(heard.pitch);
+      const sung = heard.level > 0 ? Math.round(heard.pitch) : 0;
+      let text = "";
       if (sung) {
         const time = L.gain?.context.currentTime ?? 0;
         const singing = [...L.tuners ?? []].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)));
         const goals = new Set(singing.map(([, { goal }]) => goal).filter(Boolean));
-        last = { text: [sung, ...goals.size === 1 ? goals : []].map(nameOf).join(" → "), at: now };
+        const names = [sung, ...goals.size === 1 ? goals : []].map((note) => nameOf(note).padEnd(3, " "));
+        text = names.join(" → ");
       }
-      return now - last.at < LINGER ? last.text : "";
+      if (text !== next.text) next = { text, since: now };
+      if (text && (text === shown.text || now - next.since >= LASTS)) shown = { text, at: now };
+      return { text: shown.text, isSung: now - shown.at < LINGER };
     };
     return {
       heard,
@@ -1780,7 +1791,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     globalThis.liveInput = api;
     rt.onCleanup(
       extend("live input", {
-        status: (isSilent) => [running() && `mic ${tuner.pitch(isSilent)}`.trim(), takes.status()].filter(Boolean).join(" · "),
+        status(isSilent) {
+          const take = takes.status();
+          const { text, isSung } = tuner.pitch(isSilent);
+          const mic = !text ? "mic" : isSung ? "mic " + text : { text: "mic", faint: text };
+          return [take || [], running() ? mic : []].flat();
+        },
         arms: [takes.arm],
         keys: {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
@@ -4478,7 +4494,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const grid = M.fillQuant === "step" ? `1/${M.fillSteps}` : "cycle";
       const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
       const launch = M.launchQuant ? `launch ${M.launchQuant}` : "";
-      const statuses = [recorder.status() || [], ...extensions().map((x) => x.status?.(audio.isSilent) || [])].flat();
+      const statuses = [recorder.status() || [], ...extensions().map((x) => x.status?.(audio.isSilent) ?? [])].flat();
+      const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
       const hint = keyboard.hint();
@@ -4486,7 +4503,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       setHtml(`
       ${item(hint, "color:var(--mx-fg)")}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((text) => item(`<span style="color:#e74c3c">●</span> ${ui.esc(text)}`)).join("")}
+        ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join("")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
         ${item(launch, "color:var(--mx-fg)")}
         ${item(fill)}

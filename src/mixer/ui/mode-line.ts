@@ -1,5 +1,5 @@
 import type { Component, Ui } from './shared'
-import { extensions } from '../../shared/extensions'
+import { extensions, type Status } from '../../shared/extensions'
 import type { State } from '../state'
 import type { Fills } from '../fills'
 import type { Keyboard } from '../keyboard'
@@ -33,7 +33,9 @@ export function createModeLine({
     const fill = M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : ''
     const launch = M.launchQuant ? `launch ${M.launchQuant}` : ''
     // of other features, such as the live input
-    const statuses = [recorder.status() || [], ...extensions().map((x) => x.status?.(audio.isSilent) || [])].flat()
+    const statuses = [recorder.status() || [], ...extensions().map((x) => x.status?.(audio.isSilent) ?? [])].flat()
+    const status = (x: Status) =>
+      typeof x === 'string' ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
     const hint = keyboard.hint()
@@ -42,7 +44,7 @@ export function createModeLine({
     setHtml(`
       ${item(hint, 'color:var(--mx-fg)')}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((text) => item(`<span style="color:#e74c3c">●</span> ${ui.esc(text)}`)).join('')}
+        ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join('')}
         ${item(restore, '', 'title="Alt+Shift+R restores"')}
         ${item(launch, 'color:var(--mx-fg)')}
         ${item(fill)}
