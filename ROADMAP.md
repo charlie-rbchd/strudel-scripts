@@ -96,6 +96,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
+- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#5-midi-controllers).
+  - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Fills that alternate.** `.fill(a, b)` would play `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`. A held fill counts as one. Now `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
 - **Fills that lead into a launch.** While a change waits for its boundary, tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
   - It would last the usual one-shot length on the fill grid, so the two grids stay separate.
