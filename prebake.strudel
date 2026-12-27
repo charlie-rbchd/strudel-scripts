@@ -4318,16 +4318,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
-  function createRecorder({ rt, mixer, quantize }) {
+  function createRecorder({ rt, mixer }) {
     let now = null;
     let unsaved = null;
     let said = { text: "", until: 0 };
     const say = (text, ms = 4e3) => {
       said = { text, until: performance.now() + ms };
-    };
-    const moment = (context) => {
-      const s = scheduler();
-      return s && quantize.active() ? heardAt(s, quantize.next()) : context.currentTime;
     };
     const listen = (r) => {
       const ctrl = audioController();
@@ -4347,13 +4343,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         listen(recording);
         await prepareCapture(context);
         if (now !== recording || recording.end < Infinity) return;
-        recording.start = moment(context);
+        recording.start = context.currentTime;
         const safe = recording.safe = createSafe(context.sampleRate, CHANNELS);
         const onSamples = (samples) => {
           safe.add(samples);
           recording.size += samples.byteLength;
           if (recording.size > LARGEST && recording.end === Infinity) {
-            void stop(context.currentTime);
+            void stop();
             say("recording is full");
           }
         };
@@ -4364,21 +4360,18 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         say("could not record, see the console");
       }
     };
-    const stop = async (at) => {
+    const stop = async () => {
       const recording = now;
       if (!recording || recording.end < Infinity) return;
-      const { start: start2, safe, context, tap } = recording;
-      recording.end = at;
+      const { safe, context, tap } = recording;
+      const at = recording.end = context.currentTime;
       await recording.capture?.stopAt(at);
       try {
         recording.output?.disconnect(tap);
       } catch (_) {
       }
       if (now === recording) now = null;
-      if (!safe || at <= start2) {
-        safe?.remove();
-        return say("recording canceled");
-      }
+      if (!safe) return;
       save({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove });
     };
     const save = ({ rate, parts, day, remove }) => {
@@ -4394,14 +4387,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         unsaved = null;
         return;
       }
-      if (!now) return void start();
-      const { context } = now;
-      const waits = context.currentTime < now.start;
-      void stop(waits ? 0 : moment(context));
+      void (now ? stop() : start());
     };
     rt.onCleanup(() => {
       clearInterval(timer);
-      if (now) void stop(now.context.currentTime);
+      void stop();
     });
     const clock = (seconds) => {
       const [h, m, s] = [seconds / 3600, seconds / 60 % 60, seconds % 60].map((x) => String(Math.floor(x)));
@@ -4411,9 +4401,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       // for the mode line
       status() {
         if (!now) return unsaved ? `REC ${clock(unsaved.seconds)} was cut short, Alt+C saves it` : "";
-        const { currentTime } = now.context;
-        if (currentTime < now.start) return "REC waits";
-        return "REC " + clock(Math.min(currentTime, now.end) - now.start);
+        return "REC " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
       },
       toast: () => performance.now() < said.until ? said.text : ""
     };
@@ -5028,7 +5016,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
-    const recorder = createRecorder({ rt, mixer, quantize });
+    const recorder = createRecorder({ rt, mixer });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });

@@ -247,7 +247,7 @@ Colors and font follow the current Strudel theme (`--background`, `--foreground`
 
 Alt+C starts a recording of what you play, and stops it. You get a WAV file of everything you hear, with mutes, fills, knob moves and effects.
 
-- **On the beat.** With launch quantization, it starts and ends on the boundary, so the recording is a loop. Alt+C while it waits to start cancels it. Without it, it does both at once.
+- **At once.** It starts and stops when you press the key, also with launch quantization.
 - **Length.** An hour takes about 1.4 GB at 48 kHz. It stops by itself just below 4 GB, the most that a WAV file can hold, which is after almost 3 hours.
 - **Format.** 32-bit floating point in stereo, so nothing clips.
 - **A single track.** Solo it first.

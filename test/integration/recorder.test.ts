@@ -7,8 +7,10 @@ test('records what you hear, as one file', async ({ strudel }) => {
   const { page } = strudel
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.setLaunchQuant(8)) // which it doesn't wait for
   await strudel.alt('KeyC')
   await expect(mode(strudel)).toContainText('REC 0:01')
+  await strudel.mixer((m) => m.setLaunchQuant(0))
   await strudel.alt('Digit1')
   await page.waitForTimeout(1000)
   // it goes on with a new output, and with other code
@@ -26,31 +28,6 @@ test('records what you hear, as one file', async ({ strudel }) => {
   expect(loud(0, 0.8)).toBeGreaterThan(0.01)
   expect(loud(1.6, 1.9)).toBeLessThan(0.001) // muted
   expect(loud(seconds - 0.5, seconds)).toBeGreaterThan(0.01)
-})
-
-test('starts and ends on the launch boundary', async ({ strudel }) => {
-  const { page } = strudel
-  await strudel.evaluate('setcps(1)\na: s("sawtooth ~").decay(.1).sustain(0)')
-  await strudel.expectAudible('a')
-  await strudel.mixer((m) => m.setLaunchQuant(2))
-  await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('REC waits')
-  await expect(mode(strudel)).toContainText('REC 0:00')
-  const downloading = page.waitForEvent('download')
-  await strudel.alt('KeyC')
-  const { seconds, samples, rate } = await readWav(await downloading)
-  expect(seconds % 2).toBeCloseTo(0, 3)
-  expect(samples.findIndex((x) => Math.abs(x) > 0.001) / 2 / rate).toBeLessThan(0.01) // the note on the beat
-})
-
-test('is canceled when it stops before it starts', async ({ strudel }) => {
-  await strudel.evaluate('a: s("sine*8")')
-  await strudel.expectAudible('a')
-  await strudel.mixer((m) => m.setLaunchQuant(8))
-  await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('REC waits')
-  await strudel.alt('KeyC')
-  await expect(mode(strudel)).toContainText('recording canceled')
 })
 
 test('keeps a recording that was cut short by a reload', async ({ strudel }) => {
