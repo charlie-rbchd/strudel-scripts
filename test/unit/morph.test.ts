@@ -1,0 +1,283 @@
+import { note } from '@strudel/core'
+import { beforeEach, describe, expect, it } from 'vitest'
+import {
+  evaluate,
+  install,
+  isOpen,
+  key,
+  overlay,
+  play,
+  press,
+  releaseAlt,
+  state,
+  SYNC,
+  tracks,
+  useMixer,
+  values,
+  wait,
+} from './helpers'
+
+useMixer()
+
+// Strudel's scheduler. It has asked for the events up to lastEnd, and half a cycle before that is heard.
+const scheduler = {
+  started: true,
+  cps: 1,
+  latency: 0.1,
+  lastEnd: 0,
+  clock: { duration: 0.1 },
+  now: () => 0,
+  getTime: () => 0,
+}
+const reach = (cycle: number) => {
+  scheduler.lastEnd = cycle
+  wait(SYNC)
+}
+const muted = () => [...state().live.muted]
+const round = (v?: number) => v && Math.round(v * 1e6) / 1e6
+const x = () => round(state().live.params.x)
+const lpf = (cycle: number, end: number, track = 'a') => values(track, cycle, end).map((e) => round(e.lpf))
+const sweep = (...args: [number?, number?, ('lin' | 'log' | number)?]) =>
+  note('c3')
+    .fast(4)
+    .set(knob('x', 100, ...args).withValue((lpf) => ({ lpf })))
+
+// scene 2 has x at 500 and b muted, and you are at 100 with everything on, in cycle 2
+function prepare(code: () => void) {
+  evaluate(code)
+  mixer.set('x', 500)
+  mixer.mute('b')
+  mixer.storeScene(2)
+  mixer.set('x', 100)
+  mixer.unmute('b')
+  mixer.storeScene(1)
+}
+const code = () => {
+  sweep(0, 1000).p('a')
+  tracks('b')()
+}
+const morph = (n = 2) => {
+  key('keydown', 'KeyW')
+  press('Digit' + n)
+  key('keyup', 'KeyW')
+}
+
+beforeEach(() => {
+  Object.assign(scheduler, { started: true, lastEnd: 2, now: () => scheduler.lastEnd - 0.5 })
+  globalThis.strudelMirror = { repl: { state: { pending: false }, scheduler } }
+})
+
+describe('a morph', () => {
+  it('gives each event the value of its own time', () => {
+    prepare(code)
+    morph()
+    expect(lpf(1.5, 2.5)).toEqual([100, 100, 100, 125])
+    expect(lpf(3.5, 4.25)).toEqual([250, 275, 300])
+    expect(lpf(5.5, 6.5)).toEqual([450, 475, 500, 500])
+  })
+
+  it('also when the pattern has its own speed, and with links', () => {
+    prepare(() => {
+      sweep(0, 1000).fast(2).p('a')
+      note('c3')
+        .fast(4)
+        .set(knobLink('x', 0, 1).withValue((lpf) => ({ lpf })))
+        .p('b')
+    })
+    morph()
+    expect(lpf(4, 4.5)).toEqual([300, 312.5, 325, 337.5])
+    expect(lpf(4, 4.5, 'b')).toEqual([0.3, 0.325])
+  })
+
+  it('follows the curve of the knob, or its steps', () => {
+    prepare(() => sweep(10, 1000, 'log').p('a'))
+    morph()
+    expect(lpf(4, 4.25)[0]).toBeCloseTo(Math.sqrt(100 * 500))
+    evaluate(() => sweep(0, 1000, 100).p('a'))
+    expect(lpf(3.5, 4.5)).toEqual([300, 300, 300, 300])
+  })
+
+  it('shows what is heard, and brings the mutes at the end', () => {
+    prepare(code)
+    play()
+    morph()
+    reach(4.5) // so 4 is heard
+    expect([x(), muted(), state().scene]).toEqual([300, [], 1])
+    reach(6.1)
+    expect([muted(), state().scene]).toEqual([['b'], 2])
+    expect(isOpen(21)).toBe(false)
+    expect(x()).toBeCloseTo(460) // still on its way
+    expect(lpf(6, 6.25)).toEqual([500])
+    reach(6.5)
+    expect([x(), state().morph]).toEqual([500, null])
+    mixer.mute('a')
+    mixer.revert()
+    expect([x(), muted()]).toEqual([500, ['b']])
+  })
+
+  it('can be undone', () => {
+    prepare(code)
+    mixer.set('x', 200)
+    morph()
+    reach(7)
+    mixer.restore()
+    expect([x(), muted()]).toEqual([200, []])
+  })
+
+  it('leaves out what you do by hand in the meantime', () => {
+    prepare(() => {
+      code()
+      tracks('c')()
+    })
+    morph()
+    reach(4.5)
+    mixer.set('x', 50)
+    mixer.mute('c')
+    expect(lpf(5, 5.25)).toEqual([50])
+    reach(7)
+    expect([x(), muted().sort()]).toEqual([50, ['b', 'c']])
+    expect(state().scenes[2]).toMatchObject({ muted: ['b'], params: { x: 500 } })
+  })
+
+  it('stops where it is with escape', () => {
+    prepare(code)
+    morph()
+    reach(4.5)
+    press('Escape')
+    expect(x()).toBe(350) // where the notes that are planned already are
+    reach(8)
+    expect([x(), muted(), state().scene]).toEqual([350, [], 1])
+  })
+
+  it('goes on from there to another scene, by morph or at once', () => {
+    prepare(code)
+    morph()
+    reach(4)
+    morph(1)
+    expect(lpf(4, 4.25)).toEqual([300])
+    expect(lpf(6, 6.25)).toEqual([200])
+    mixer.recallScene(2)
+    expect([x(), muted(), state().morph]).toEqual([500, ['b'], null])
+  })
+
+  it('ends on a cycle, also when it starts between two', () => {
+    prepare(code)
+    scheduler.lastEnd = 2.3
+    morph()
+    expect(state().morph).toMatchObject({ begin: 2.3, end: 6 })
+  })
+
+  it('goes there at once while nothing plays, or when it stops', () => {
+    prepare(code)
+    morph()
+    reach(3)
+    scheduler.started = false
+    wait(SYNC)
+    expect([x(), muted(), state().morph]).toEqual([500, ['b'], null])
+    morph(1)
+    expect([x(), muted()]).toEqual([100, []])
+  })
+
+  it('does nothing for an empty slot', () => {
+    prepare(code)
+    morph(5)
+    expect(state().morph).toBeNull()
+  })
+
+  it('goes on after the code or the prebake is evaluated again', () => {
+    prepare(code)
+    morph()
+    reach(3)
+    evaluate(tracks('b')) // without the knob
+    evaluate(code)
+    install()
+    reach(7)
+    expect([x(), muted()]).toEqual([undefined, ['b']])
+  })
+})
+
+describe('with the modes', () => {
+  it('starts on the launch boundary', () => {
+    prepare(code)
+    mixer.setLaunchQuant(4)
+    morph()
+    expect(state().morph).toMatchObject({ begin: 4, end: 8 })
+    expect(lpf(3.5, 4.5)).toEqual([100, 100, 100, 125])
+  })
+
+  it.each(['before', 'after'])('keeps a mute that lands with it, queued %s it', (order) => {
+    prepare(() => {
+      code()
+      tracks('c')()
+    })
+    mixer.setLaunchQuant(4)
+    if (order === 'before') press('Digit3')
+    morph()
+    reach(4.1)
+    if (order === 'after') {
+      reach(6)
+      press('Digit3') // lands on 8, as the morph does
+    }
+    reach(8.1)
+    reach(9)
+    expect(muted().sort()).toEqual(['b', 'c'])
+  })
+
+  it('waits for alt in prepared mode, with what else is queued', () => {
+    prepare(code)
+    mixer.setMode('prepared')
+    morph()
+    press('Digit1')
+    expect(overlay().mode.textContent).toContain('morph to scene 2')
+    expect(state().morph).toBeNull()
+    releaseAlt()
+    expect(state().staged).toBeNull()
+    reach(7)
+    expect([x(), muted().sort()]).toEqual([500, ['a', 'b']])
+  })
+
+  it('goes on behind a scene that is held', () => {
+    prepare(code)
+    morph()
+    mixer.setMode('momentary')
+    key('keydown', 'KeyQ')
+    key('keydown', 'Digit1')
+    reach(4.5)
+    expect(x()).toBe(100)
+    expect(lpf(4.5, 4.75)).toEqual([100])
+    key('keyup', 'Digit1')
+    expect(x()).toBe(300)
+    key('keydown', 'Digit1')
+    reach(7)
+    expect([x(), muted()]).toEqual([100, []])
+    key('keyup', 'Digit1')
+    expect([x(), muted()]).toEqual([500, ['b']])
+  })
+})
+
+describe('its length', () => {
+  it('changes with - and = while W is down, and survives a page reload', () => {
+    key('keydown', 'KeyW')
+    press('Equal')
+    expect(overlay().mode.textContent).toContain('over 8 cycles')
+    for (let i = 0; i < 9; i++) press('Equal')
+    expect(state().morphLen).toBe(64)
+    for (let i = 0; i < 9; i++) press('Minus')
+    expect(state().morphLen).toBe(1)
+    press('Equal')
+    Reflect.deleteProperty(globalThis, '__mixerState')
+    install()
+    expect(state().morphLen).toBe(2)
+  })
+})
+
+it('shows where it goes, and when it gets there', () => {
+  prepare(code)
+  morph()
+  reach(3)
+  const { mode, knobs, cells, scenes } = overlay()
+  expect(mode.textContent).toContain('SCENE 2 in 3.5')
+  expect(knobs.textContent).toContain('→ 500')
+  expect(cells[1].textContent).toContain('on → mute')
+  expect(scenes.querySelectorAll<HTMLElement>('span')[1].style.outline).toContain('dashed')
+})

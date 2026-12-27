@@ -5,6 +5,7 @@ import type { Mixer } from './types'
 import type { Actions } from './actions'
 import type { Knobs } from './knobs'
 import type { Quantize } from './quantize'
+import type { Morphs } from './morph'
 
 // one shortcut, or a family of them, as shown in the help panel
 interface Binding {
@@ -44,6 +45,7 @@ export function createKeyboard({
   actions,
   knobs,
   quantize,
+  morph,
 }: {
   rt: FeatureContext
   M: State
@@ -51,6 +53,7 @@ export function createKeyboard({
   actions: Actions
   knobs: Knobs
   quantize: Quantize
+  morph: Morphs
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
@@ -97,10 +100,23 @@ export function createKeyboard({
         else actions.recallScene(n, e.code)
       },
       keys: { Backspace: clearStep, Delete: clearStep },
-      queued: () => (M.staged?.scene ? 'scene ' + M.staged.scene : null),
+      queued: () => (M.staged?.scene ? (M.staged.over ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
       up: clearReset,
       reset: clearReset,
       stray: clearReset, // any other key cancels a pending clear
+    },
+    {
+      code: 'KeyW',
+      label: 'W',
+      doc: 'morph: +1-9 glide to a scene · - = how many cycles it takes',
+      hint: () => `<b>MORPH</b> press 1-9 · over ${M.morphLen} cycles, - = to change`,
+      digit(n) {
+        if (n > 0) actions.morphScene(n)
+      },
+      keys: {
+        Minus: () => mixer.setMorphLen(M.morphLen / 2),
+        Equal: () => mixer.setMorphLen(M.morphLen * 2),
+      },
     },
     {
       code: 'KeyT',
@@ -160,7 +176,7 @@ export function createKeyboard({
       },
     },
     Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
-    Escape: { label: 'Esc', doc: 'cancel queued changes', run: actions.cancel },
+    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -282,12 +298,15 @@ export function createKeyboard({
   const hint = () => {
     const queued = OWN.map((b) => b.queued?.()).filter(Boolean)
     const armed = armedKeys()[0]?.hint()
-    if (M.staged) {
-      const wait = quantize.remaining()
-      // a change can wait for a while, so an armed key keeps its hint
-      if (wait !== null) return [armed, `<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued].filter(Boolean).join(' · ')
-      return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
-    }
+    const wait = quantize.remaining()
+    if (M.staged && wait === null) return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
+    const left = morph.remaining()
+    const waiting = [
+      ...(wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued]),
+      left !== null && `<b>SCENE ${M.morph!.scene} in ${left.toFixed(1)}</b>`,
+    ].filter(Boolean)
+    // these can take a while, so an armed key keeps its hint
+    if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')
     for (const b of OWN) {
       const t = b.toast?.()
       if (t) return t

@@ -16,7 +16,18 @@ export interface Staged {
   params: Record<string, number> | null // set when a revert, restore or scene recall is queued
   restore: boolean // set when a restore is queued
   scene: number | null // set when a scene recall is queued
+  over: number | null // set when a morph is queued: how many cycles it takes
   at: number | null // the cycle they land on, once it is known
+}
+
+// On the way to a scene
+export interface Morph {
+  scene: number
+  from: Record<string, number> // the knobs that move, and where they were
+  to: Mix
+  begin: number // cycle
+  end: number
+  landed: boolean // whether it has its mutes and solos
 }
 
 export interface State {
@@ -33,6 +44,7 @@ export interface State {
   saved: Mix // mirror of the active scene
   prev: Mix | null // snapshot taken just before the last revert or restore
   staged: Staged | null
+  morph: Morph | null
   selected: string | null // name of the knob the keyboard controls
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
@@ -41,6 +53,7 @@ export interface State {
   clearedAt: number // when the last clear happened, for the toast
   mode: Mode
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
+  morphLen: number // cycles
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   shotLen: number // slots a one-shot fill lasts
@@ -66,6 +79,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     saved: mixes.empty(),
     prev: null,
     staged: null,
+    morph: null,
     selected: null,
     scenes: {},
     scene: 1,
@@ -74,6 +88,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     clearedAt: 0,
     mode: 'immediate',
     launchQuant: 0,
+    morphLen: 4,
     fillQuant: 'cycle',
     fillSteps: 16,
     shotLen: 1,

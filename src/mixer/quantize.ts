@@ -4,6 +4,7 @@ import type { Mix, Mixer } from './types'
 import type { MixStore } from './mix-store'
 import type { Prefs } from './prefs'
 import { heardAt, scheduler } from '../shared/strudel'
+import { glideAt } from './morph'
 
 type LandHook = (time: number) => void
 
@@ -29,11 +30,12 @@ export function createQuantize({
   let queried = 0 // the cycle up to which the scheduler has asked for events
   let reading: Mix | null = null // the mix for the events being queried
 
-  const decided = (s: Strudel.Scheduler) => s.lastEnd ?? queried // Strudel's synced scheduler has no lastEnd
+  // the cycle up to which events are decided. Only while it plays.
+  const decided = () => scheduler()!.lastEnd ?? queried // Strudel's synced scheduler has no lastEnd
 
   const active = () => M.launchQuant > 0 && !!scheduler()
   // the first boundary the scheduler has not reached
-  const next = () => Math.ceil(decided(scheduler()!) / M.launchQuant) * M.launchQuant
+  const next = () => Math.ceil(decided() / M.launchQuant) * M.launchQuant
 
   const landsAt = () => M.staged?.at ?? null
   // cycles until the queued changes are heard, or null when nothing is waiting
@@ -43,14 +45,15 @@ export function createQuantize({
     return s && at !== null ? Math.max(0, (heardAt(s, at) - s.getTime()) * s.cps) : null
   }
 
+  const landed = (time: number) => landFns.forEach((fn) => fn(time))
   const land = () => {
     const at = landsAt()
     if (at === null) return
     const s = scheduler()
-    if (s && decided(s) <= at) return
+    if (s && decided() <= at) return
     const time = s ? heardAt(s, at) : 0 // stopped: right away
     store.apply()
-    landFns.forEach((fn) => fn(time))
+    landed(time)
   }
   const timer = setInterval(land, 15)
   rt.onCleanup(() => clearInterval(timer))
@@ -68,26 +71,40 @@ export function createQuantize({
       reading = before
     }
   }
-  // the mix an event should use. Outside of a track, such as in all(), only its own time can tell.
-  const mixAt = (time?: Strudel.Time, controls?: Strudel.QueryState['controls']): Mix => {
-    if (reading) return reading
+  // the mix that is heard on a cycle
+  const mixOn = (cycle: number): Mix => {
     const at = landsAt()
-    return at !== null && time && controls?.cyclist && time.valueOf() >= at ? upcoming() : M.live
+    const isUpcoming = at !== null && cycle >= at
+    const mix = isUpcoming ? upcoming() : M.live
+    if (!M.morph || M.held || (isUpcoming && M.staged!.params)) return mix
+    return glideAt(M.morph, M.knobs, mix, cycle)
   }
+  // the mix an event should use. Outside of a track, such as in all(), only its own time can tell.
+  const mixAt = (time?: Strudel.Time, controls?: Strudel.QueryState['controls']): Mix =>
+    reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : M.live)
 
-  // a track's pattern, reading the current mix before the boundary and the queued one after it
+  // A track's pattern, reading the current mix before the boundary and the queued one after it. During a morph,
+  // each event has a mix of its own. The pattern can have its own speed, so events can't tell their time inside
+  // of it: ask when they are, and then for each of them separately.
   const track = (pat: Pattern): Pattern =>
     new Pattern((state) => {
       if (!state.controls?.cyclist) return pat.query(state) // drawing code
       const { begin, end } = state.span
       queried = end.valueOf()
+      const isInside = (cycle: number) => cycle > begin.valueOf() && cycle < queried
+      const cuts = new Map<number, Strudel.Time>()
       const at = landsAt()
-      if (at === null || queried <= at) return read(M.live, () => pat.query(state))
-      if (begin.valueOf() >= at) return read(upcoming(), () => pat.query(state))
-      const boundary = begin.sub(begin).add(at) // as an exact fraction
-      const before = state.withSpan((span) => span.withTime((t) => (t === end ? boundary : t)))
-      const after = state.withSpan((span) => span.withTime((t) => (t === begin ? boundary : t)))
-      return [...read(M.live, () => pat.query(before)), ...read(upcoming(), () => pat.query(after))]
+      if (at !== null && isInside(at)) cuts.set(at, begin.sub(begin).add(at)) // as an exact fraction
+      if (M.morph && !M.held && M.morph.begin < queried)
+        for (const { whole } of read(mixOn(begin.valueOf()), () => pat.query(state)))
+          if (whole && isInside(whole.begin.valueOf())) cuts.set(whole.begin.valueOf(), whole.begin)
+      const times = [begin, ...[...cuts].sort(([a], [b]) => a - b).map(([, time]) => time), end]
+      return times.slice(0, -1).flatMap((from, i) => {
+        const part = cuts.size
+          ? state.withSpan((span) => span.withTime((t) => (t === begin ? from : times[i + 1])))
+          : state
+        return read(mixOn(from.valueOf()), () => pat.query(part))
+      })
     })
 
   Object.assign(mixer, {
@@ -101,7 +118,18 @@ export function createQuantize({
     cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length]),
   } satisfies Partial<Mixer>)
 
-  return { active, next, land, remaining, mixAt, read, track, onLand: (fn: LandHook) => landFns.push(fn) }
+  return {
+    active,
+    decided,
+    next,
+    land,
+    landed,
+    remaining,
+    mixAt,
+    read,
+    track,
+    onLand: (fn: LandHook) => landFns.push(fn),
+  }
 }
 
 export type Quantize = ReturnType<typeof createQuantize>

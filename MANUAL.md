@@ -79,6 +79,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | 0 | Clear all mutes. With Shift, clear all solos. |
 | . | Mute everything |
 | Q, then 1-9 | Recall scene. In momentary mode, only while you hold the digit. With Shift, store the current state into it. Delete then a digit clears that scene. Delete twice clears all scenes. |
+| W, then 1-9 | [Morph](#morphing) to a scene. With - and =, set how many cycles it takes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
 | K, then 1-9 | Select a knob |
@@ -92,7 +93,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
 | I, P, M | Immediate, prepared, momentary mode |
 | Tab | Cycle the mode |
-| Esc | Cancel queued changes |
+| Esc | Cancel queued changes, and stop a morph |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
 | / (hold) | Show the help panel |
@@ -127,6 +128,17 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
 - **Clearing** keeps one level of undo (Alt+Z) for the current bank until you store or save again.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
+
+#### Morphing
+
+Alt+W then a digit goes to a scene over a number of cycles instead of at once, for a build-up. The knobs glide, and the mutes and solos of the scene come at the end, as the drop.
+
+- **Length.** 4 cycles to start with. While you hold W, - and = halve and double it, from 1 to 64. It is saved across page reloads.
+- **Start and end.** With launch quantization, it starts on the boundary. Without it, it starts at once, and ends on the cycle closest to its length, so that the drop is always on the beat. In prepared mode, it starts when you release Alt.
+- **Knobs** follow their curve and their steps. Each note gets the value for its own time. Notes that ring follow too, where knobs are [live](#live-knobs).
+- **In the meantime,** you can go on playing. A knob you move or a track you mute stays as you leave it, also after the end. The mode line counts down, and the dials and tracks show where they are going.
+- **Ending it early.** Esc stops the knobs where they are. Going to another scene, by morph or at once, goes on from there. Alt+Shift+R goes back to before the morph.
+- **When playback stops,** it goes to the scene at once.
 
 ### 6. Fills
 
@@ -220,7 +232,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 1. Help panel (only while `/` is held).
 2. Knob groups.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
-4. Scene slots (filled slots are solid, the active one is outlined, a queued recall is dashed, and one you hold is inverted).
+4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
 5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: the live input, a restore marker, launch quantization, the fill grid, and always the mode.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
@@ -234,7 +246,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `clearScene(n)`, `clearScenes`, `undoClear` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`, `setShotLen(n)` |
 | Overlay | `toggleOverlay` |
@@ -256,9 +268,9 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, fill grid, one-shot length, overlay hidden) |
+| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, one-shot length, overlay hidden) |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -275,6 +287,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createPrefs` | Settings saved across page reloads |
 | `createEvaluation` | The start, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
+| `createMorph` | Glides to a scene |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear and undo |

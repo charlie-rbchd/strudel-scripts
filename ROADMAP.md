@@ -8,30 +8,16 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For        | Size   | Builds on           |
-| --- | ----------------------------------------------------- | ---------- | ------ | ------------------- |
-| 1   | [Scene morphing](#1-scene-morphing)                   | Mixer      | Medium | Launch quantization |
-| 2   | [Scene import and export](#2-scene-import-and-export) | Mixer      | Small  |                     |
-| 3   | [Recording a performance](#3-recording-a-performance) | Mixer      | Medium |                     |
-| 4   | [Voice takes](#4-voice-takes)                         | Live input | Large  | Pitch correction    |
-| 5   | [Voice as a control](#5-voice-as-a-control)           | Live input | Medium | Live knobs          |
-| 6   | [Vocoder](#6-vocoder)                                 | Live input | Large  |                     |
-| 7   | [MIDI controllers](#7-midi-controllers)               | Mixer      | Large  |                     |
+| #   | Feature                                               | For        | Size   | Builds on        |
+| --- | ----------------------------------------------------- | ---------- | ------ | ---------------- |
+| 1   | [Scene import and export](#1-scene-import-and-export) | Mixer      | Small  |                  |
+| 2   | [Recording a performance](#2-recording-a-performance) | Mixer      | Medium |                  |
+| 3   | [Voice takes](#3-voice-takes)                         | Live input | Large  | Pitch correction |
+| 4   | [Voice as a control](#4-voice-as-a-control)           | Live input | Medium | Live knobs       |
+| 5   | [Vocoder](#5-vocoder)                                 | Live input | Large  |                  |
+| 6   | [MIDI controllers](#6-midi-controllers)               | Mixer      | Large  |                  |
 
-## 1. Scene morphing
-
-Knobs glide to a scene over a number of cycles instead of jumping, for build-ups without touching a dial.
-
-- Mutes and solos can't glide, so they land at the start or at the end.
-- Glides follow each knob's curve, and start on the launch boundary.
-- Moving a knob by hand takes it out of the glide. Recalling another scene starts from where the knobs are.
-- Each event reads the value for its own time, as launch quantization does, so a glide is exact and not tied to the screen's frame rate.
-
-**To decide:** the shortcut, and whether the length is a setting or part of the scene.
-
-**Limit:** held notes only glide where knobs are [live](MANUAL.md#live-knobs). Others keep the value they started with.
-
-## 2. Scene import and export
+## 1. Scene import and export
 
 Scenes only live in the browser's storage, so clearing it or changing computers loses them.
 
@@ -41,7 +27,7 @@ Scenes only live in the browser's storage, so clearing it or changing computers 
 
 **To decide:** a file or the clipboard.
 
-## 3. Recording a performance
+## 2. Recording a performance
 
 One key starts and stops a recording of what you play, with your mutes, fills and knob moves in it. You get a WAV file per track, all of the same length, to mix elsewhere.
 
@@ -55,7 +41,7 @@ One key starts and stops a recording of what you play, with your mutes, fills an
 
 **To decide:** whether to also record the whole mix, and whether it starts at once or on the launch boundary.
 
-## 4. Voice takes
+## 3. Voice takes
 
 A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
 
@@ -70,7 +56,7 @@ A key records your voice for a number of cycles, in time with the pattern. `s("t
 
 **To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
 
-## 5. Voice as a control
+## 4. Voice as a control
 
 Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
 
@@ -82,7 +68,7 @@ Your voice moves other sounds: how loud you sing opens a filter, or a synth foll
 
 **To decide:** the names, and what plays while you don't sing.
 
-## 6. Vocoder
+## 5. Vocoder
 
 Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
 
@@ -94,7 +80,7 @@ Your voice shapes a synth, so that a pad sings your words. The choir of the live
 
 **To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
 
-## 7. MIDI controllers
+## 6. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 

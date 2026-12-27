@@ -44,172 +44,6 @@
     return { empty, clone, toSnap, fromSnap };
   }
 
-  // src/mixer/mix-store.ts
-  function createMixStore({ M, mixes }) {
-    const { empty, clone, fromSnap } = mixes;
-    const lasting = () => M.held?.base ?? M.live;
-    const edit = (change) => [M.live, M.staged].forEach((s) => s && change(s));
-    const declare = (change) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged])).forEach((s) => s && change(s));
-    const setParam = (name, value) => {
-      M.live.params[name] = value;
-      if (M.staged?.params) M.staged.params[name] = value;
-    };
-    const dropParam = (name) => {
-      for (const s of [M.live, lasting(), M.saved, M.staged]) delete s?.params?.[name];
-    };
-    const enter = (n) => {
-      if (!M.scenes[n]) return;
-      M.held = { scene: n, base: lasting() };
-      M.live = fromSnap(M.scenes[n]);
-    };
-    const leave = () => {
-      M.live = lasting();
-      M.held = null;
-    };
-    const queue = (change) => {
-      M.staged ??= { ...clone(M.live), params: null, restore: false, scene: null, at: null };
-      if (M.mode === "prepared") M.staged.at = null;
-      change(M.staged);
-    };
-    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false }, from));
-    const queueRevert = () => queueMix(M.saved);
-    const queueRestore = () => {
-      if (M.prev) queueMix(M.prev, { restore: true });
-    };
-    const queueScene = (n) => {
-      if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n });
-    };
-    const same2 = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
-    const queueChangesNothing = () => {
-      const s = M.staged;
-      return !s || !s.params && !s.scene && same2(s.muted, M.live.muted) && same2(s.soloed, M.live.soloed);
-    };
-    const landOn = (cycle) => {
-      if (M.staged) M.staged.at = cycle;
-    };
-    const cancel = () => {
-      M.staged = null;
-    };
-    const apply = () => {
-      const s = M.staged;
-      if (!s) return;
-      M.staged = null;
-      leave();
-      if (s.params) M.prev = clone(M.live);
-      M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params };
-      if (s.scene) {
-        M.scene = s.scene;
-        M.saved = M.scenes[s.scene] ? fromSnap(M.scenes[s.scene]) : clone(M.live);
-      }
-    };
-    const now = (queueIt) => {
-      const before = M.staged;
-      M.staged = null;
-      queueIt();
-      if (M.staged) apply();
-      else M.staged = before;
-    };
-    const save = () => {
-      M.saved = clone(lasting());
-    };
-    const setSaved = (mix) => {
-      M.saved = mix;
-    };
-    const forget = () => {
-      leave();
-      M.saved = empty();
-      M.prev = M.staged = null;
-    };
-    return {
-      edit,
-      declare,
-      setParam,
-      dropParam,
-      enter,
-      leave,
-      queue,
-      queueRevert,
-      queueRestore,
-      queueScene,
-      queueChangesNothing,
-      landOn,
-      cancel,
-      apply,
-      now,
-      save,
-      setSaved,
-      forget
-    };
-  }
-
-  // src/mixer/state.ts
-  function createState({ mixes }) {
-    const defaults = () => ({
-      tracks: [],
-      knobs: {},
-      links: [],
-      marks: {},
-      hold: {},
-      orbitOf: {},
-      nextOrbit: 20,
-      freeOrbits: [],
-      live: mixes.empty(),
-      held: null,
-      saved: mixes.empty(),
-      prev: null,
-      staged: null,
-      selected: null,
-      scenes: {},
-      scene: 1,
-      bankId: null,
-      sceneUndo: null,
-      clearedAt: 0,
-      mode: "immediate",
-      launchQuant: 0,
-      fillQuant: "cycle",
-      fillSteps: 16,
-      shotLen: 1,
-      hidden: false,
-      prefsLoaded: false
-    });
-    const M = globalThis.__mixerState ??= defaults();
-    const d = defaults();
-    const fields = M;
-    for (const [k, v] of Object.entries(d)) fields[k] ??= v;
-    for (const k in fields) if (!(k in d)) delete fields[k];
-    M.live = { ...mixes.empty(), ...M.live };
-    M.saved = { ...mixes.empty(), ...M.saved };
-    if (M.prev) M.prev = { ...mixes.empty(), ...M.prev };
-    M.hold = {};
-    if (M.held) M.live = M.held.base;
-    M.held = null;
-    return M;
-  }
-
-  // src/mixer/prefs.ts
-  var SAVED = ["mode", "launchQuant", "fillQuant", "fillSteps", "shotLen", "hidden"];
-  function createPrefs(M) {
-    const PREFS_KEY = "mixer-prefs";
-    const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
-    const save = () => {
-      try {
-        localStorage.setItem(PREFS_KEY, JSON.stringify(pick(M)));
-      } catch (e) {
-      }
-    };
-    if (!M.prefsLoaded) {
-      M.prefsLoaded = true;
-      try {
-        const stored = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-        if (typeof stored.prepared === "boolean") stored.mode ??= stored.prepared ? "prepared" : "immediate";
-        const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k]);
-        Object.assign(M, Object.fromEntries(valid));
-      } catch (e) {
-      }
-    }
-    return { save };
-  }
-
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q" };
@@ -260,6 +94,7 @@
   };
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
     let wrapped = raw && wrap(raw);
@@ -324,6 +159,412 @@
     userPatterns: !!localStorage.getItem(USER_PATTERNS)
   });
 
+  // src/mixer/knobs.ts
+  var clamp01 = (x) => Math.min(1, Math.max(0, x));
+  var posIn = ({ min, max, curve }, v) => {
+    if (max === min) return 0;
+    if (curve === "log") return clamp01(Math.log(v / min) / Math.log(max / min));
+    return clamp01((v - min) / (max - min));
+  };
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+  var snapTo = ({ min, max, step }, v) => step ? Math.min(max, min + Math.round((v - min) / step) * step) : v;
+  function createKnobs({
+    M,
+    mixer,
+    store,
+    evaluation,
+    quantize,
+    liveKnobs
+  }) {
+    const toPos = (n, v) => posIn(M.knobs[n], v);
+    const snap = (n, v) => snapTo(M.knobs[n], v);
+    const fromPos = (n, p) => snap(n, valIn(M.knobs[n], p));
+    const def = (n) => M.knobs[n]?.def;
+    const live = (n) => M.live.params[n] ?? def(n);
+    const saved = (n) => M.saved.params[n] ?? def(n);
+    const trackOf = (g) => g !== null && M.tracks.includes(g) ? g : null;
+    const groupOf = (n) => {
+      const i = n.indexOf(".");
+      return i > 0 ? n.slice(0, i) : null;
+    };
+    const short = (n) => {
+      const i = n.indexOf(".");
+      return i > 0 ? n.slice(i + 1) : n;
+    };
+    const groups = () => {
+      const by = /* @__PURE__ */ new Map();
+      Object.keys(M.knobs).forEach((n) => {
+        const g = groupOf(n);
+        if (!by.has(g)) by.set(g, []);
+        by.get(g).push(n);
+      });
+      const first2 = [...by.keys()];
+      const rank = (g) => {
+        const t = trackOf(g);
+        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1e3 + first2.indexOf(g);
+      };
+      return [...first2].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
+    };
+    const order = () => groups().flatMap((g) => g.names);
+    const selected = () => M.selected !== null && M.knobs[M.selected] ? M.selected : order()[0] ?? null;
+    let seen = /* @__PURE__ */ new Set();
+    const drop = (n) => {
+      delete M.knobs[n];
+      store.dropParam(n);
+    };
+    evaluation.onStart(() => {
+      seen = /* @__PURE__ */ new Set();
+      M.links.length = 0;
+    });
+    const keep = (names) => Object.keys(M.knobs).filter((n) => !names.has(n)).forEach(drop);
+    const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
+    let playing = declared();
+    evaluation.onSettled(() => {
+      keep(seen);
+      playing = declared();
+    });
+    evaluation.onFailed(() => {
+      keep(new Set(Object.keys(playing.knobs)));
+      Object.assign(M.knobs, playing.knobs);
+      M.links.splice(0, Infinity, ...playing.links);
+    });
+    globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
+      const step = typeof curve === "number" && curve > 0 ? curve : void 0;
+      if (step) curve = "lin";
+      if (curve !== "lin" && curve !== "log") {
+        console.warn("knob " + name + ': unknown curve "' + curve + '", using linear');
+        curve = "lin";
+      }
+      if (curve === "log" && (min <= 0 || max <= 0)) {
+        console.warn("knob " + name + ": log curve needs min > 0, using linear");
+        curve = "lin";
+      }
+      seen.add(name);
+      M.knobs[name] = { def: defaultValue, min, max, curve, ...step && { step } };
+      const read = (mix) => mix.params[name] ?? defaultValue;
+      return liveKnobs.mark(
+        signal((time, controls) => read(quantize.mixAt(time, controls))),
+        name,
+        read
+      );
+    };
+    globalThis.knobLink = (leader, min, max, curve = "lin", label) => {
+      if (curve !== "lin" && curve !== "log") curve = "lin";
+      if (curve === "log" && (min <= 0 || max <= 0)) {
+        console.warn("knobLink " + leader + ": log curve needs min > 0 and max > 0, using linear");
+        curve = "lin";
+      }
+      const spec = { min, max, curve };
+      const n = M.links.filter((l) => l.leader === leader).length + 1;
+      M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
+      const read = (mix) => {
+        const lead = M.knobs[leader];
+        return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min;
+      };
+      return liveKnobs.mark(
+        signal((time, controls) => read(quantize.mixAt(time, controls))),
+        leader + ">" + n,
+        read
+      );
+    };
+    Object.assign(mixer, {
+      set: store.setParam,
+      nudge(name, d) {
+        if (!M.knobs[name]) return;
+        const { min, max } = M.knobs[name];
+        mixer.set(name, snap(name, Math.min(max, Math.max(min, live(name) + d))));
+      },
+      nudgePos(name, dp) {
+        if (!M.knobs[name]) return;
+        const { min, max, step } = M.knobs[name];
+        const now = live(name);
+        const next = fromPos(name, clamp01(toPos(name, now) + dp));
+        const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next;
+        mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
+      },
+      selectKnob(dir) {
+        const names = order();
+        if (!names.length) return;
+        const i = Math.max(0, names.indexOf(selected()));
+        M.selected = names[(i + dir + names.length) % names.length];
+      }
+    });
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
+  }
+
+  // src/mixer/morph.ts
+  function glideAt({ from, to, begin, end, landed }, specs, mix, cycle) {
+    if (cycle < begin) return mix;
+    const done = Math.min(1, (cycle - begin) / (end - begin));
+    const params = { ...mix.params };
+    for (const [name, start] of Object.entries(from)) {
+      const spec = specs[name];
+      if (!spec) continue;
+      const target = to.params[name] ?? spec.def;
+      const pos = posIn(spec, start) + done * (posIn(spec, target) - posIn(spec, start));
+      params[name] = done === 0 ? start : done === 1 ? target : snapTo(spec, valIn(spec, pos));
+    }
+    return { ...done === 1 && !landed ? to : mix, params };
+  }
+  function createMorph({
+    rt,
+    M,
+    mixer,
+    mixes,
+    store,
+    prefs,
+    quantize
+  }) {
+    const stop = () => {
+      if (M.morph && scheduler()) store.glide(quantize.decided());
+      M.morph = null;
+    };
+    const start = (scene, to, cycles) => {
+      stop();
+      if (!scheduler()) return store.now(() => store.queueScene(scene));
+      const waits = quantize.active();
+      const begin = waits ? quantize.next() : quantize.decided();
+      store.morph({ scene, to, begin, end: waits ? begin + cycles : Math.round(begin + cycles) });
+    };
+    const launch = () => {
+      const { scene, muted, soloed, params, over } = M.staged;
+      start(scene, { muted, soloed, params }, over);
+    };
+    const advance = () => {
+      const { morph } = M;
+      if (!morph) return;
+      const s = scheduler();
+      if (!morph.landed && (!s || quantize.decided() > morph.end)) {
+        store.arrive();
+        quantize.landed(s ? heardAt(s, morph.end) : 0);
+      }
+      const now = s ? heardNow(s) : Infinity;
+      store.glide(now);
+      if (now >= morph.end) M.morph = null;
+    };
+    const timer = setInterval(advance, 15);
+    rt.onCleanup(() => clearInterval(timer));
+    const remaining = () => {
+      const s = scheduler();
+      return M.morph && s ? Math.max(0, M.morph.end - heardNow(s)) : null;
+    };
+    Object.assign(mixer, {
+      morphScene(n, cycles = M.morphLen) {
+        if (M.scenes[n]) start(n, mixes.fromSnap(M.scenes[n]), Math.max(1, cycles));
+      },
+      setMorphLen(cycles) {
+        M.morphLen = Math.min(64, Math.max(1, Math.round(cycles) || 1));
+        prefs.save();
+      }
+    });
+    return { launch, stop, remaining };
+  }
+
+  // src/mixer/mix-store.ts
+  function createMixStore({ M, mixes }) {
+    const { empty, clone, fromSnap } = mixes;
+    const lasting = () => M.held?.base ?? M.live;
+    const edit = (change) => [M.live, M.staged, M.held ? null : M.morph?.to].forEach((s) => s && change(s));
+    const declare = (change) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged, M.morph?.to])).forEach((s) => s && change(s));
+    const setParam = (name, value) => {
+      M.live.params[name] = value;
+      if (M.staged?.params) M.staged.params[name] = value;
+      if (!M.morph || M.held) return;
+      delete M.morph.from[name];
+      M.morph.to.params[name] = value;
+    };
+    const dropParam = (name) => {
+      for (const s of [M.live, lasting(), M.saved, M.staged, M.morph?.to]) delete s?.params?.[name];
+      delete M.morph?.from[name];
+    };
+    const enter = (n) => {
+      if (!M.scenes[n]) return;
+      M.held = { scene: n, base: lasting() };
+      M.live = fromSnap(M.scenes[n]);
+    };
+    const leave = () => {
+      M.live = lasting();
+      M.held = null;
+    };
+    const queue = (change) => {
+      M.staged ??= { ...clone(M.live), params: null, restore: false, scene: null, over: null, at: null };
+      if (M.mode === "prepared") M.staged.at = null;
+      change(M.staged);
+    };
+    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: false, over: null }, from));
+    const queueRevert = () => queueMix(M.saved);
+    const queueRestore = () => {
+      if (M.prev) queueMix(M.prev, { restore: true });
+    };
+    const queueScene = (n, over = null) => {
+      if (M.scenes[n]) queueMix(fromSnap(M.scenes[n]), { scene: n, over });
+    };
+    const same2 = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
+    const queueChangesNothing = () => {
+      const s = M.staged;
+      return !s || !s.params && !s.scene && same2(s.muted, M.live.muted) && same2(s.soloed, M.live.soloed);
+    };
+    const landOn = (cycle) => {
+      if (M.staged) M.staged.at = cycle;
+    };
+    const cancel = () => {
+      M.staged = null;
+    };
+    const carry = (before, after, into) => {
+      for (const kind of ["muted", "soloed"]) {
+        for (const k of before[kind]) if (!after[kind].has(k)) into[kind].delete(k);
+        for (const k of after[kind]) if (!before[kind].has(k)) into[kind].add(k);
+      }
+    };
+    const settle = (scene) => {
+      M.scene = scene;
+      M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(lasting());
+    };
+    const apply = () => {
+      const s = M.staged;
+      if (!s) return;
+      M.staged = null;
+      leave();
+      if (s.params) {
+        M.prev = clone(M.live);
+        M.morph = null;
+      } else if (M.morph) carry(M.live, s, M.morph.to);
+      M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params };
+      if (s.scene) settle(s.scene);
+    };
+    const now = (queueIt) => {
+      const before = M.staged;
+      M.staged = null;
+      queueIt();
+      if (M.staged) apply();
+      else M.staged = before;
+    };
+    const morph = (to) => {
+      leave();
+      if (M.staged?.params) M.staged = null;
+      M.prev = clone(M.live);
+      const value = (mix, name) => mix.params[name] ?? M.knobs[name].def;
+      const moves = Object.keys(M.knobs).filter((name) => value(M.live, name) !== value(to.to, name));
+      M.morph = { ...to, from: Object.fromEntries(moves.map((n) => [n, value(M.live, n)])), landed: false };
+    };
+    const glide = (cycle) => {
+      const mix = lasting();
+      if (M.morph) mix.params = glideAt(M.morph, M.knobs, mix, cycle).params;
+    };
+    const arrive = () => {
+      const { to, scene } = M.morph;
+      const mix = lasting();
+      if (M.staged && !M.staged.params) carry(mix, to, M.staged);
+      Object.assign(mix, { muted: new Set(to.muted), soloed: new Set(to.soloed) });
+      settle(scene);
+      M.morph.landed = true;
+    };
+    const save = () => {
+      M.saved = clone(lasting());
+    };
+    const setSaved = (mix) => {
+      M.saved = mix;
+    };
+    const forget = () => {
+      leave();
+      M.saved = empty();
+      M.prev = M.staged = M.morph = null;
+    };
+    return {
+      edit,
+      declare,
+      setParam,
+      dropParam,
+      enter,
+      leave,
+      queue,
+      queueRevert,
+      queueRestore,
+      queueScene,
+      queueChangesNothing,
+      landOn,
+      cancel,
+      apply,
+      now,
+      morph,
+      glide,
+      arrive,
+      save,
+      setSaved,
+      forget
+    };
+  }
+
+  // src/mixer/state.ts
+  function createState({ mixes }) {
+    const defaults = () => ({
+      tracks: [],
+      knobs: {},
+      links: [],
+      marks: {},
+      hold: {},
+      orbitOf: {},
+      nextOrbit: 20,
+      freeOrbits: [],
+      live: mixes.empty(),
+      held: null,
+      saved: mixes.empty(),
+      prev: null,
+      staged: null,
+      morph: null,
+      selected: null,
+      scenes: {},
+      scene: 1,
+      bankId: null,
+      sceneUndo: null,
+      clearedAt: 0,
+      mode: "immediate",
+      launchQuant: 0,
+      morphLen: 4,
+      fillQuant: "cycle",
+      fillSteps: 16,
+      shotLen: 1,
+      hidden: false,
+      prefsLoaded: false
+    });
+    const M = globalThis.__mixerState ??= defaults();
+    const d = defaults();
+    const fields = M;
+    for (const [k, v] of Object.entries(d)) fields[k] ??= v;
+    for (const k in fields) if (!(k in d)) delete fields[k];
+    M.live = { ...mixes.empty(), ...M.live };
+    M.saved = { ...mixes.empty(), ...M.saved };
+    if (M.prev) M.prev = { ...mixes.empty(), ...M.prev };
+    M.hold = {};
+    if (M.held) M.live = M.held.base;
+    M.held = null;
+    return M;
+  }
+
+  // src/mixer/prefs.ts
+  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "shotLen", "hidden"];
+  function createPrefs(M) {
+    const PREFS_KEY = "mixer-prefs";
+    const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
+    const save = () => {
+      try {
+        localStorage.setItem(PREFS_KEY, JSON.stringify(pick(M)));
+      } catch (e) {
+      }
+    };
+    if (!M.prefsLoaded) {
+      M.prefsLoaded = true;
+      try {
+        const stored = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
+        if (typeof stored.prepared === "boolean") stored.mode ??= stored.prepared ? "prepared" : "immediate";
+        const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k]);
+        Object.assign(M, Object.fromEntries(valid));
+      } catch (e) {
+      }
+    }
+    return { save };
+  }
+
   // src/mixer/evaluation.ts
   function createEvaluation({ rt }) {
     const SETTLE_MS = 100;
@@ -377,23 +618,24 @@
     const landFns = [];
     let queried = 0;
     let reading = null;
-    const decided = (s) => s.lastEnd ?? queried;
+    const decided = () => scheduler().lastEnd ?? queried;
     const active = () => M.launchQuant > 0 && !!scheduler();
-    const next = () => Math.ceil(decided(scheduler()) / M.launchQuant) * M.launchQuant;
+    const next = () => Math.ceil(decided() / M.launchQuant) * M.launchQuant;
     const landsAt = () => M.staged?.at ?? null;
     const remaining = () => {
       const s = scheduler();
       const at = landsAt();
       return s && at !== null ? Math.max(0, (heardAt(s, at) - s.getTime()) * s.cps) : null;
     };
+    const landed = (time) => landFns.forEach((fn) => fn(time));
     const land = () => {
       const at = landsAt();
       if (at === null) return;
       const s = scheduler();
-      if (s && decided(s) <= at) return;
+      if (s && decided() <= at) return;
       const time = s ? heardAt(s, at) : 0;
       store.apply();
-      landFns.forEach((fn) => fn(time));
+      landed(time);
     };
     const timer = setInterval(land, 15);
     rt.onCleanup(() => clearInterval(timer));
@@ -410,22 +652,31 @@
         reading = before;
       }
     };
-    const mixAt = (time, controls) => {
-      if (reading) return reading;
+    const mixOn = (cycle) => {
       const at = landsAt();
-      return at !== null && time && controls?.cyclist && time.valueOf() >= at ? upcoming() : M.live;
+      const isUpcoming = at !== null && cycle >= at;
+      const mix = isUpcoming ? upcoming() : M.live;
+      if (!M.morph || M.held || isUpcoming && M.staged.params) return mix;
+      return glideAt(M.morph, M.knobs, mix, cycle);
     };
+    const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : M.live);
     const track = (pat) => new Pattern((state) => {
       if (!state.controls?.cyclist) return pat.query(state);
       const { begin, end } = state.span;
       queried = end.valueOf();
+      const isInside = (cycle) => cycle > begin.valueOf() && cycle < queried;
+      const cuts = /* @__PURE__ */ new Map();
       const at = landsAt();
-      if (at === null || queried <= at) return read(M.live, () => pat.query(state));
-      if (begin.valueOf() >= at) return read(upcoming(), () => pat.query(state));
-      const boundary = begin.sub(begin).add(at);
-      const before = state.withSpan((span) => span.withTime((t) => t === end ? boundary : t));
-      const after = state.withSpan((span) => span.withTime((t) => t === begin ? boundary : t));
-      return [...read(M.live, () => pat.query(before)), ...read(upcoming(), () => pat.query(after))];
+      if (at !== null && isInside(at)) cuts.set(at, begin.sub(begin).add(at));
+      if (M.morph && !M.held && M.morph.begin < queried) {
+        for (const { whole } of read(mixOn(begin.valueOf()), () => pat.query(state)))
+          if (whole && isInside(whole.begin.valueOf())) cuts.set(whole.begin.valueOf(), whole.begin);
+      }
+      const times = [begin, ...[...cuts].sort(([a], [b]) => a - b).map(([, time]) => time), end];
+      return times.slice(0, -1).flatMap((from, i) => {
+        const part = cuts.size ? state.withSpan((span) => span.withTime((t) => t === begin ? from : times[i + 1])) : state;
+        return read(mixOn(from.valueOf()), () => pat.query(part));
+      });
     });
     Object.assign(mixer, {
       setLaunchQuant(cycles) {
@@ -437,7 +688,18 @@
       },
       cycleLaunchQuant: () => mixer.setLaunchQuant(CYCLES[(CYCLES.indexOf(M.launchQuant) + 1) % CYCLES.length])
     });
-    return { active, next, land, remaining, mixAt, read, track, onLand: (fn) => landFns.push(fn) };
+    return {
+      active,
+      decided,
+      next,
+      land,
+      landed,
+      remaining,
+      mixAt,
+      read,
+      track,
+      onLand: (fn) => landFns.push(fn)
+    };
   }
 
   // src/mixer/mutes.ts
@@ -537,6 +799,7 @@
     store,
     mutes,
     scenes,
+    morph,
     prefs,
     quantize
   }) {
@@ -544,6 +807,7 @@
     const queueing = () => prepared() || M.mode === "immediate" && quantize.active();
     const launch = () => {
       if (store.queueChangesNothing()) store.cancel();
+      else if (M.staged.over) morph.launch();
       else if (!quantize.active()) store.apply();
       else if (M.staged.at === null) store.landOn(quantize.next());
     };
@@ -552,7 +816,7 @@
       scenes.releaseAll();
     };
     Object.assign(mixer, {
-      commit: store.apply,
+      commit: () => M.staged?.over ? morph.launch() : store.apply(),
       // applies whatever is queued, now
       revert: () => store.now(store.queueRevert),
       restore: () => store.now(store.queueRestore),
@@ -682,141 +946,6 @@
       }
     });
     return { hold, release, releaseAll };
-  }
-
-  // src/mixer/knobs.ts
-  var clamp01 = (x) => Math.min(1, Math.max(0, x));
-  var posIn = ({ min, max, curve }, v) => {
-    if (max === min) return 0;
-    if (curve === "log") return clamp01(Math.log(v / min) / Math.log(max / min));
-    return clamp01((v - min) / (max - min));
-  };
-  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
-  function createKnobs({
-    M,
-    mixer,
-    store,
-    evaluation,
-    quantize,
-    liveKnobs
-  }) {
-    const toPos = (n, v) => posIn(M.knobs[n], v);
-    const snap = (n, v) => {
-      const { min, max, step } = M.knobs[n];
-      return step ? Math.min(max, min + Math.round((v - min) / step) * step) : v;
-    };
-    const fromPos = (n, p) => snap(n, valIn(M.knobs[n], p));
-    const def = (n) => M.knobs[n]?.def;
-    const live = (n) => M.live.params[n] ?? def(n);
-    const saved = (n) => M.saved.params[n] ?? def(n);
-    const trackOf = (g) => g !== null && M.tracks.includes(g) ? g : null;
-    const groupOf = (n) => {
-      const i = n.indexOf(".");
-      return i > 0 ? n.slice(0, i) : null;
-    };
-    const short = (n) => {
-      const i = n.indexOf(".");
-      return i > 0 ? n.slice(i + 1) : n;
-    };
-    const groups = () => {
-      const by = /* @__PURE__ */ new Map();
-      Object.keys(M.knobs).forEach((n) => {
-        const g = groupOf(n);
-        if (!by.has(g)) by.set(g, []);
-        by.get(g).push(n);
-      });
-      const first2 = [...by.keys()];
-      const rank = (g) => {
-        const t = trackOf(g);
-        return g === null ? 1e6 : t ? M.tracks.indexOf(t) : 1e3 + first2.indexOf(g);
-      };
-      return [...first2].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
-    };
-    const order = () => groups().flatMap((g) => g.names);
-    const selected = () => M.selected !== null && M.knobs[M.selected] ? M.selected : order()[0] ?? null;
-    let seen = /* @__PURE__ */ new Set();
-    const drop = (n) => {
-      delete M.knobs[n];
-      store.dropParam(n);
-    };
-    evaluation.onStart(() => {
-      seen = /* @__PURE__ */ new Set();
-      M.links.length = 0;
-    });
-    const keep = (names) => Object.keys(M.knobs).filter((n) => !names.has(n)).forEach(drop);
-    const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
-    let playing = declared();
-    evaluation.onSettled(() => {
-      keep(seen);
-      playing = declared();
-    });
-    evaluation.onFailed(() => {
-      keep(new Set(Object.keys(playing.knobs)));
-      Object.assign(M.knobs, playing.knobs);
-      M.links.splice(0, Infinity, ...playing.links);
-    });
-    globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
-      const step = typeof curve === "number" && curve > 0 ? curve : void 0;
-      if (step) curve = "lin";
-      if (curve !== "lin" && curve !== "log") {
-        console.warn("knob " + name + ': unknown curve "' + curve + '", using linear');
-        curve = "lin";
-      }
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("knob " + name + ": log curve needs min > 0, using linear");
-        curve = "lin";
-      }
-      seen.add(name);
-      M.knobs[name] = { def: defaultValue, min, max, curve, ...step && { step } };
-      const read = (mix) => mix.params[name] ?? defaultValue;
-      return liveKnobs.mark(
-        signal((time, controls) => read(quantize.mixAt(time, controls))),
-        name,
-        read
-      );
-    };
-    globalThis.knobLink = (leader, min, max, curve = "lin", label) => {
-      if (curve !== "lin" && curve !== "log") curve = "lin";
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("knobLink " + leader + ": log curve needs min > 0 and max > 0, using linear");
-        curve = "lin";
-      }
-      const spec = { min, max, curve };
-      const n = M.links.filter((l) => l.leader === leader).length + 1;
-      M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
-      const read = (mix) => {
-        const lead = M.knobs[leader];
-        return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min;
-      };
-      return liveKnobs.mark(
-        signal((time, controls) => read(quantize.mixAt(time, controls))),
-        leader + ">" + n,
-        read
-      );
-    };
-    Object.assign(mixer, {
-      set: store.setParam,
-      nudge(name, d) {
-        if (!M.knobs[name]) return;
-        const { min, max } = M.knobs[name];
-        mixer.set(name, snap(name, Math.min(max, Math.max(min, live(name) + d))));
-      },
-      nudgePos(name, dp) {
-        if (!M.knobs[name]) return;
-        const { min, max, step } = M.knobs[name];
-        const now = live(name);
-        const next = fromPos(name, clamp01(toPos(name, now) + dp));
-        const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next;
-        mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
-      },
-      selectKnob(dir) {
-        const names = order();
-        if (!names.length) return;
-        const i = Math.max(0, names.indexOf(selected()));
-        M.selected = names[(i + dir + names.length) % names.length];
-      }
-    });
-    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
   }
 
   // src/shared/controls.ts
@@ -1512,7 +1641,7 @@
           const mix = quantize.mixAt(h.whole.begin, controls);
           const key = "note" + notes++;
           const find = (control) => {
-            const direct = knobOf(v, control, mix);
+            const direct = knobOf(v, control, mix) ?? knobOf(v, control, quantize.mixAt(h.part.begin, controls));
             if (direct) return direct;
             const value = v[control];
             const read = typeof value === "number" && again(h, control);
@@ -1959,6 +2088,7 @@
     store,
     mutes,
     scenes,
+    morph,
     session,
     knobs,
     fills,
@@ -2000,11 +2130,18 @@
         if (momentary()) scenes.hold(source, n);
         else goTo(() => store.queueScene(n));
       },
+      // it has its own boundaries, and lasts in every mode
+      morphScene(n) {
+        quantize.land();
+        if (prepared()) store.queueScene(n, M.morphLen);
+        else mixer.morphScene(n);
+      },
       revert: () => goTo(store.queueRevert),
       restore: () => goTo(store.queueRestore),
       cancel() {
         quantize.land();
         store.cancel();
+        morph.stop();
       },
       fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
       // the nth knob in display order, 1 = first
@@ -2041,7 +2178,8 @@
     mixer,
     actions,
     knobs,
-    quantize
+    quantize,
+    morph
   }) {
     const down = /* @__PURE__ */ new Set();
     let held = 0;
@@ -2079,11 +2217,24 @@
           else actions.recallScene(n, e.code);
         },
         keys: { Backspace: clearStep, Delete: clearStep },
-        queued: () => M.staged?.scene ? "scene " + M.staged.scene : null,
+        queued: () => M.staged?.scene ? (M.staged.over ? "morph to " : "") + "scene " + M.staged.scene : null,
         up: clearReset,
         reset: clearReset,
         stray: clearReset
         // any other key cancels a pending clear
+      },
+      {
+        code: "KeyW",
+        label: "W",
+        doc: "morph: +1-9 glide to a scene · - = how many cycles it takes",
+        hint: () => `<b>MORPH</b> press 1-9 · over ${M.morphLen} cycles, - = to change`,
+        digit(n) {
+          if (n > 0) actions.morphScene(n);
+        },
+        keys: {
+          Minus: () => mixer.setMorphLen(M.morphLen / 2),
+          Equal: () => mixer.setMorphLen(M.morphLen * 2)
+        }
       },
       {
         code: "KeyT",
@@ -2140,7 +2291,7 @@
         }
       },
       Tab: { label: "Tab", doc: "cycle mode", run: () => mixer.cycleMode() },
-      Escape: { label: "Esc", doc: "cancel queued changes", run: actions.cancel },
+      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
@@ -2254,11 +2405,14 @@
     const hint = () => {
       const queued = OWN2.map((b) => b.queued?.()).filter(Boolean);
       const armed = armedKeys()[0]?.hint();
-      if (M.staged) {
-        const wait = quantize.remaining();
-        if (wait !== null) return [armed, `<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued].filter(Boolean).join(" · ");
-        return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
-      }
+      const wait = quantize.remaining();
+      if (M.staged && wait === null) return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
+      const left = morph.remaining();
+      const waiting = [
+        ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
+        left !== null && `<b>SCENE ${M.morph.scene} in ${left.toFixed(1)}</b>`
+      ].filter(Boolean);
+      if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
       for (const b of OWN2) {
         const t = b.toast?.();
         if (t) return t;
@@ -2337,7 +2491,7 @@
     const setHtml = ui.htmlSetter(el);
     const trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
     const trackCell = (k, i) => {
-      const target = M.staged ?? M.live;
+      const target = M.staged ?? (M.held ? null : M.morph?.to) ?? M.live;
       const heard = mutes.status(k, M.live);
       const queued = mutes.status(k, target);
       const pending = heard !== queued;
@@ -2378,7 +2532,7 @@
     const setHtml = ui.htmlSetter(el);
     const slot = (i) => {
       const filled = !!M.scenes[i];
-      const outline = M.staged?.scene === i ? "2px dashed var(--mx-fg)" : i === M.scene ? "2px solid var(--mx-fg)" : "2px solid transparent";
+      const outline = M.staged?.scene === i || M.morph?.scene === i && !M.morph.landed ? "2px dashed var(--mx-fg)" : i === M.scene ? "2px solid var(--mx-fg)" : "2px solid transparent";
       const held = M.held?.scene === i;
       return `
       <span style="
@@ -2514,7 +2668,8 @@
       const render = ({ index, selected }) => {
         const now = live(name);
         const was = saved(name);
-        const target = M.staged?.params ? M.staged.params[name] ?? def(name) : now;
+        const next = M.staged?.params ?? (M.held ? null : M.morph?.to.params);
+        const target = next ? next[name] ?? def(name) : now;
         const pending = target !== now;
         const dirty = now !== was;
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
@@ -2863,15 +3018,16 @@
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
     const scenes = createScenes({ M, mixer, mixes, store, evaluation });
-    const session = createSession({ M, mixer, store, mutes, scenes, prefs, quantize });
+    const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize });
+    const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => liveKnobs.apply(tracks.mute(pat)));
-    const actions = createActions({ M, mixer, store, mutes, scenes, session, knobs, fills, quantize });
-    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize });
+    const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
+    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph });
     createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });

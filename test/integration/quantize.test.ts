@@ -92,3 +92,64 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
   expect(events.map(([begin]) => begin * 8)).toEqual(asked.slice(0, events.length))
   expect(new Set(asked).size).toBe(asked.length)
 })
+
+test('morphs to a scene: each note at its own time, and one that rings along with them', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)
+a: s("sine*8").gain(0.1).lpf(knob('x', 1000, 0, 4000))
+b: note("c3").s("sawtooth").clip(1).slow(16).lpf(knobLink('x', 0, 4000))
+${drone('c')}`)
+  await strudel.expectAudible('c')
+  await strudel.mixer((m) => {
+    m.set('x', 3000)
+    m.mute('c')
+    m.storeScene(2)
+    m.set('x', 1000)
+    m.unmute('c')
+    m.storeScene(1)
+  })
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    const { scheduler } = g.strudelMirror.repl
+    const { pattern } = scheduler
+    g.events = []
+    scheduler.pattern = {
+      queryArc(begin: number, end: number, controls?: { cyclist?: string }) {
+        const haps = pattern.queryArc(begin, end, controls)
+        if (controls?.cyclist)
+          for (const h of haps)
+            if (h.hasOnset() && h.value.gain === 0.1) g.events.push([+h.whole.begin, h.value.cutoff])
+        return haps
+      },
+    }
+  })
+  const silent = whenHeard(strudel, 'c', 'silent')
+  await strudel.alt('KeyW', 'Digit2')
+  const { begin, end } = await strudel.page.evaluate(() => {
+    const { begin, end } = (globalThis as any).__mixerState.morph
+    return { begin, end } as { begin: number; end: number }
+  })
+  await expect(strudel.overlay()).toContainText('SCENE 2 in')
+  // the knob that rings follows what is heard
+  await strudel.page.waitForFunction(
+    (middle) => (globalThis as any).strudelMirror.repl.scheduler.now() > middle,
+    end - 2,
+  )
+  const ringing = await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    const { scheduler } = g.strudelMirror.repl
+    const { buses } = g.getSuperdoughAudioController()
+    const [, node] = (Object.entries(buses) as [string, ConstantSourceNode][]).find(([name]) => name.includes('x>'))!
+    return { at: scheduler.now() as number, value: node.offset.value }
+  })
+  const heard = begin + ((ringing.value - 1000) / 2000) * (end - begin)
+  expect(ringing.at - heard).toBeGreaterThan(-0.02) // Strudel's clock is ahead of what is heard
+  expect(ringing.at - heard).toBeLessThan(0.3)
+  expect(Math.abs((await silent) - end)).toBeLessThan(0.06) // the drop, 60 ms
+  await expect(strudel.overlay()).not.toContainText('SCENE 2 in')
+  const events: number[][] = await strudel.page.evaluate(() => (globalThis as any).events)
+  expect(events.filter(([at]) => at > begin && at < end).length).toBeGreaterThan(20)
+  for (const [at, cutoff] of events) {
+    const done = Math.min(1, Math.max(0, (at - begin) / (end - begin)))
+    expect(Math.abs(cutoff - (1000 + 2000 * done))).toBeLessThan(0.001)
+  }
+})

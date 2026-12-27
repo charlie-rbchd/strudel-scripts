@@ -52,6 +52,8 @@ export interface Mixer {
   cycleLaunchQuant(): void
 
   recallScene(n: number): void
+  morphScene(n: number, cycles?: number): void
+  setMorphLen(cycles: number): void
   storeScene(n: number): void
   prepareScene(n: number): void
   clearScene(n: number): void

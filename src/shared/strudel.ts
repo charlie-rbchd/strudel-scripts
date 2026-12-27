@@ -78,6 +78,9 @@ export const cps = () => repl()?.scheduler?.cps ?? 0.5
 export const heardAt = (s: Strudel.Scheduler, cycle: number) =>
   s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0)
 
+// and the cycle that is heard now
+export const heardNow = (s: Strudel.Scheduler) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps
+
 // The repl assigns Pattern.prototype.p at the start of each evaluation: wrap whatever it assigns.
 // Returns a function that undoes this.
 export function hookRegister(wrap: (register: Strudel.Register) => Strudel.Register, onAssign: () => void) {

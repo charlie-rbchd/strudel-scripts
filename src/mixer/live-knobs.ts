@@ -321,7 +321,8 @@ export function createLiveKnobs({
         const mix = quantize.mixAt(h.whole.begin, controls)
         const key = 'note' + notes++
         const find: Find = (control) => {
-          const direct = knobOf(v, control, mix)
+          // the rest of a long note reads the knob again, which moves during a morph
+          const direct = knobOf(v, control, mix) ?? knobOf(v, control, quantize.mixAt(h.part.begin, controls))
           if (direct) return direct
           const value = v[control]
           const read = typeof value === 'number' && again(h, control)

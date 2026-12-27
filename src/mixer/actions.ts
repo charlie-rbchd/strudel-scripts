@@ -1,6 +1,7 @@
 import type { State } from './state'
 import type { MixStore, MuteState } from './mix-store'
 import type { Mutes } from './mutes'
+import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
@@ -18,6 +19,7 @@ export function createActions({
   store,
   mutes,
   scenes,
+  morph,
   session,
   knobs,
   fills,
@@ -28,6 +30,7 @@ export function createActions({
   store: MixStore
   mutes: Mutes
   scenes: Scenes
+  morph: Morphs
   session: Session
   knobs: Knobs
   fills: Fills
@@ -73,11 +76,18 @@ export function createActions({
       if (momentary()) scenes.hold(source, n)
       else goTo(() => store.queueScene(n))
     },
+    // it has its own boundaries, and lasts in every mode
+    morphScene(n: number) {
+      quantize.land()
+      if (prepared()) store.queueScene(n, M.morphLen)
+      else mixer.morphScene(n)
+    },
     revert: () => goTo(store.queueRevert),
     restore: () => goTo(store.queueRestore),
     cancel() {
       quantize.land()
       store.cancel()
+      morph.stop()
     },
 
     fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
