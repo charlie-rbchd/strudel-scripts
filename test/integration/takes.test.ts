@@ -104,7 +104,7 @@ test('cancels a take', async ({ strudel }) => {
   await expect(mode(strudel)).toContainText(/take 2.*rec 0.*mic/s)
   await strudel.alt('KeyV', 'Digit2')
   await expect(mode(strudel)).toContainText('take 2 canceled')
-  await strudel.alt('Shift', 'KeyC')
+  await strudel.alt('KeyC', 'Delete')
   await strudel.page.waitForTimeout(300)
   expect(await strudel.page.evaluate(() => liveInput.takes())).toEqual([])
 })

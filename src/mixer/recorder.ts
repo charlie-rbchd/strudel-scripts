@@ -28,6 +28,7 @@ type Finished = Omit<Unsaved, 'seconds'>
 export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer }) {
   let now: Recording | null = null
   let unsaved: Unsaved | null = null // a recording that was cut short, by a crash or a reload
+  let ended: Promise<Finished | null> | null = null // what alt+C stopped, until the key is up or Delete is pressed
   let deleted: { at: number; recording: Finished | null } | null = null // the last one, and its sound while that is there
   let said = { text: '', until: 0 }
   const say = (text: string, ms = 4000) => {
@@ -60,7 +61,7 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
         safe.add(samples)
         recording.size += samples.byteLength
         if (recording.size > LARGEST && recording.end === Infinity) {
-          void stop()
+          void end().then((full) => full && save(full))
           say('recording is full')
         }
       }
@@ -90,9 +91,9 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     deleted = null
   }
 
-  const stop = async (then = save) => {
+  const end = async (): Promise<Finished | null> => {
     const recording = now
-    if (!recording || recording.end < Infinity) return
+    if (!recording || recording.end < Infinity) return null
     const { safe, context, tap } = recording
     const at = (recording.end = context.currentTime)
     await recording.capture?.stopAt(at)
@@ -100,26 +101,42 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
       recording.output?.disconnect(tap)
     } catch (_) {} // Strudel let go of it already
     if (now === recording) now = null
-    if (!safe) return // it was still getting ready
-    then({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove })
+    if (!safe) return null // it was still getting ready
+    return { rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove }
   }
 
   findUnsaved(CHANNELS)
     .then((found) => (unsaved = found ?? null))
     .catch(() => {}) // no storage: recordings are only in memory
 
-  // ends the recording, or else deals with the one that was cut short
-  const finish = (then: typeof save) => {
-    if (now) return void stop(then)
-    if (unsaved) then(unsaved)
+  // ends the recording, or else takes the one that was cut short. `finish` then saves or deletes it.
+  const stop = () => {
+    if (now) ended = end()
+    else if (unsaved) ended = Promise.resolve(unsaved)
     unsaved = null
   }
-  mixer.toggleRecording = () => (now || unsaved ? finish(save) : void start())
-  mixer.deleteRecording = () => finish(remove)
+  const finish = async (then: typeof save) => {
+    const ending = ended
+    ended = null
+    const recording = await ending
+    if (recording) then(recording)
+  }
+  const press = () => (now || unsaved ? stop() : void start())
+  const release = () => void finish(save)
+  mixer.toggleRecording = () => {
+    press()
+    release()
+  }
+  mixer.deleteRecording = () => {
+    if (!ended) stop()
+    if (!ended) return say('no recording to delete')
+    void finish(remove)
+  }
 
   rt.onCleanup(() => {
     clearInterval(timer)
-    void stop()
+    if (now) ended ??= end()
+    release()
   })
 
   const clock = (seconds: number) => {
@@ -127,6 +144,9 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     return h === '0' ? `${m}:${s.padStart(2, '0')}` : `${h}:${m.padStart(2, '0')}:${s.padStart(2, '0')}`
   }
   return {
+    press,
+    release,
+    isEnding: () => !!ended,
     // for the mode line
     status() {
       if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : ''

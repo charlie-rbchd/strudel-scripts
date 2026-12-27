@@ -4049,6 +4049,21 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         hint: () => "<b>KNOB</b> press 1-9",
         digit: (n) => actions.selectKnob(n)
       },
+      {
+        code: "KeyC",
+        label: "C",
+        doc: "capture: start or stop recording what you hear · +Delete stop without saving it",
+        hint: () => recorder.isEnding() ? "<b>RELEASE to save</b> · delete: do not save" : "",
+        down: recorder.press,
+        up: recorder.release,
+        reset: recorder.release,
+        // it is never lost
+        keys: {
+          Backspace: () => mixer.deleteRecording(),
+          Delete: () => mixer.deleteRecording()
+        },
+        toast: recorder.toast
+      },
       { code: "Slash", label: "/", doc: "hold to show this help", hint: () => "<b>HELP</b>" }
     ];
     const KEYS = {
@@ -4095,12 +4110,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         label: "B",
         doc: "launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once",
         run: () => mixer.cycleLaunchQuant()
-      },
-      KeyC: {
-        label: "C",
-        doc: "capture: start or stop recording what you hear · +Shift delete it instead of saving it",
-        run: (e) => e.shiftKey ? mixer.deleteRecording() : mixer.toggleRecording(),
-        toast: recorder.toast
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
     };
@@ -4312,6 +4321,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function createRecorder({ rt, mixer }) {
     let now = null;
     let unsaved = null;
+    let ended = null;
     let deleted = null;
     let said = { text: "", until: 0 };
     const say = (text, ms = 4e3) => {
@@ -4341,7 +4351,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           safe.add(samples);
           recording.size += samples.byteLength;
           if (recording.size > LARGEST && recording.end === Infinity) {
-            void stop();
+            void end().then((full) => full && save(full));
             say("recording is full");
           }
         };
@@ -4369,9 +4379,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       else say("the recording is gone");
       deleted = null;
     };
-    const stop = async (then = save) => {
+    const end = async () => {
       const recording = now;
-      if (!recording || recording.end < Infinity) return;
+      if (!recording || recording.end < Infinity) return null;
       const { safe, context, tap } = recording;
       const at = recording.end = context.currentTime;
       await recording.capture?.stopAt(at);
@@ -4380,27 +4390,46 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       } catch (_) {
       }
       if (now === recording) now = null;
-      if (!safe) return;
-      then({ rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove });
+      if (!safe) return null;
+      return { rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove };
     };
     findUnsaved(CHANNELS).then((found) => unsaved = found ?? null).catch(() => {
     });
-    const finish = (then) => {
-      if (now) return void stop(then);
-      if (unsaved) then(unsaved);
+    const stop = () => {
+      if (now) ended = end();
+      else if (unsaved) ended = Promise.resolve(unsaved);
       unsaved = null;
     };
-    mixer.toggleRecording = () => now || unsaved ? finish(save) : void start();
-    mixer.deleteRecording = () => finish(remove);
+    const finish = async (then) => {
+      const ending = ended;
+      ended = null;
+      const recording = await ending;
+      if (recording) then(recording);
+    };
+    const press = () => now || unsaved ? stop() : void start();
+    const release = () => void finish(save);
+    mixer.toggleRecording = () => {
+      press();
+      release();
+    };
+    mixer.deleteRecording = () => {
+      if (!ended) stop();
+      if (!ended) return say("no recording to delete");
+      void finish(remove);
+    };
     rt.onCleanup(() => {
       clearInterval(timer);
-      void stop();
+      if (now) ended ??= end();
+      release();
     });
     const clock = (seconds) => {
       const [h, m, s] = [seconds / 3600, seconds / 60 % 60, seconds % 60].map((x) => String(Math.floor(x)));
       return h === "0" ? `${m}:${s.padStart(2, "0")}` : `${h}:${m.padStart(2, "0")}:${s.padStart(2, "0")}`;
     };
     return {
+      press,
+      release,
+      isEnding: () => !!ended,
       // for the mode line
       status() {
         if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : "";

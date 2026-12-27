@@ -94,7 +94,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Tab | Cycle the [mode](#modes): immediate, prepared, momentary |
 | Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
 | Esc | Cancel queued changes, and stop a morph |
-| C | Start or stop [recording](#9-recording). With Shift, stop and delete it instead of saving it. |
+| C | Start or stop [recording](#9-recording). With Delete, stop without saving it. |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
 | V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Delete then a digit clears that take, and Delete twice clears all of them. E downloads the takes as files, and I imports audio files as takes. |
@@ -249,10 +249,10 @@ Alt+C starts a recording of what you play, and stops it. You get a WAV file of e
 - **At once.** It starts and stops when you press the key, also with launch quantization.
 - **Length.** An hour takes about 1.4 GB at 48 kHz. It stops by itself just below 4 GB, the most that a WAV file can hold, which is after almost 3 hours.
 - **Format.** 32-bit floating point in stereo, so nothing clips.
-- **Deleting it.** Alt+Shift+C stops without saving. For the next 50 seconds, Alt+Z saves it after all.
+- **Deleting it.** Hold Alt+C and press Delete to stop without saving. The recording ends when you press C, and is saved when you let go of it. For the next 50 seconds, Alt+Z saves it after all.
 - **A single track.** Solo it first.
 - **It only listens.** It adds nothing to the sound, and goes on when you evaluate other code. Evaluating the prebake again ends and saves it.
-- **After a crash or a reload,** the mode line says that a recording was cut short, and Alt+C saves it, or Alt+Shift+C deletes it. Only the last 2 seconds or so are lost. Until it is saved, a recording is in the storage of the browser, so it needs that much room on the disk. Without it, it is kept in memory.
+- **After a crash or a reload,** the mode line says that a recording was cut short, and Alt+C saves it, or Alt+C then Delete deletes it. Only the last 2 seconds or so are lost. Until it is saved, a recording is in the storage of the browser, so it needs that much room on the disk. Without it, it is kept in memory.
 
 ### 10. Console API
 

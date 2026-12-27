@@ -138,6 +138,20 @@ export function createKeyboard({
       hint: () => '<b>KNOB</b> press 1-9',
       digit: (n) => actions.selectKnob(n),
     },
+    {
+      code: 'KeyC',
+      label: 'C',
+      doc: 'capture: start or stop recording what you hear · +Delete stop without saving it',
+      hint: () => (recorder.isEnding() ? '<b>RELEASE to save</b> · delete: do not save' : ''),
+      down: recorder.press,
+      up: recorder.release,
+      reset: recorder.release, // it is never lost
+      keys: {
+        Backspace: () => mixer.deleteRecording(),
+        Delete: () => mixer.deleteRecording(),
+      },
+      toast: recorder.toast,
+    },
     { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => '<b>HELP</b>' },
   ]
 
@@ -187,12 +201,6 @@ export function createKeyboard({
       label: 'B',
       doc: 'launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once',
       run: () => mixer.cycleLaunchQuant(),
-    },
-    KeyC: {
-      label: 'C',
-      doc: 'capture: start or stop recording what you hear · +Shift delete it instead of saving it',
-      run: (e) => (e.shiftKey ? mixer.deleteRecording() : mixer.toggleRecording()),
-      toast: recorder.toast,
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }
