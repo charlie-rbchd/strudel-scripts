@@ -303,7 +303,7 @@ describe('live knobs', () => {
 
   it.each([
     ['was set again', () => note().lpf(k()).lpf(300)],
-    ['the audio engine cannot change', () => note().phaser(1).phasersweep(k())],
+    ['the audio engine cannot change', () => note().s('pulse').drive(k())],
     ['needs whole numbers', () => note().lpf(800).lpshape(k())],
     ['this kind of sound does not have', () => note().s('white').note(k())],
     [

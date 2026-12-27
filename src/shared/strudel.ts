@@ -10,7 +10,7 @@ export const registerSound = (name: string, trigger: Strudel.SoundTrigger, data?
 // Superdough's list of what can be modulated calls some parameters of its worklets by another name than
 // the worklets do, and fails on them. It also looks for a property of the node, so give it one.
 // Returns a function that undoes this.
-const PARAM_NAMES = { rate: 'frequency', sync: 'frequency', Q: 'q' }
+const PARAM_NAMES = { rate: 'frequency', sync: 'frequency', Q: 'q', dc: 'dcoffset' }
 export function nameWorkletParams() {
   const proto = globalThis.AudioWorkletNode?.prototype
   const missing = Object.entries(PARAM_NAMES).filter(([name]) => proto && !(name in proto))

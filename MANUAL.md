@@ -259,15 +259,15 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables |
 | FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
-| Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
+| Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phasersweep`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
 | Pitch | `note`, `freq` | on synths, wavetables, samples and the `gm_` soundfonts |
 | | `octave` | on synths and wavetables, with a `note` or `freq` |
 | | `speed` | on samples. It can't change direction, and the sample still stops when it would have. |
 | LFOs | `rate`, `sync`, `depth`, `depthabs`, `skew` and `dcoffset` of [`lfo({...})`](#knobs-in-an-lfo) | `depth`: see there |
 | Vibrato | `vib`, `vibmod` | on synths, wavetables, samples and the `gm_` soundfonts |
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
-| | `pw`, `pwrate` | on `pulse` |
-| | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate` | on wavetables |
+| | `pw`, `pwrate`, `pwsweep` | on `pulse` |
+| | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
@@ -280,7 +280,6 @@ These can't be live. They change at the next note:
 | `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
-| `phasersweep`, `pwsweep`, `wtdepth`, `warpdepth`, `wtdc`, `warpdc` | The LFO keeps the limits it started with, and would be cut off there. |
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
 | `tremolodepth`, and the pitch envelope with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
@@ -292,9 +291,10 @@ A ringing note continues with the envelope it would have had, had it started wit
 The code can do anything with a knob on its way to a live control. `.lpf(knob(...).mul(2))`, `.lpf(knob(...).mul(sine))`, `.lpf(knob(...)).add(lpf(100))` and knobs in `all(...)` are all live. When the value isn't simply that of the knob, the mixer asks your pattern for the same note again each time a knob moves. Two things then only change at the next note:
 
 - **Rhythm.** When a knob decides which notes there are, as in `.fast(knob(...))`, a ringing note may not be found again. It keeps its value.
+- **Flat calculations.** The mixer tries the knob in one other position to see whether a value depends on it. If the calculation gives the same value there, as `Math.min(1, ...)` can, the note keeps its value.
 - **New code.** After you evaluate the pattern again, notes that still ring from before keep a calculated value. Plain knobs go on.
 
-A knob at 0 on `fm`, `vib`, `room`, `delay` or the depth of a filter LFO still starts the effect, too quiet to hear, so that there is something to turn up. For `room` and `delay`, that also means the track's reverb or delay is running.
+A knob at 0 on `fm`, `vib`, `room`, `delay`, `pwsweep`, `wtdepth`, `warpdepth` or the depth of a filter LFO still starts the effect, too quiet to hear, so that there is something to turn up. For `room` and `delay`, that also means the track's reverb or delay is running.
 
 Some controls are approximate until the next note:
 

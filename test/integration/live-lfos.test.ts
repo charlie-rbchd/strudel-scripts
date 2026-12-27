@@ -36,13 +36,15 @@ const CASES: [string, number, number, { from?: number; to?: number; hz?: number 
   // superdough would cut these off at the depth they started with
   ['s("pulse").pw(.1).lfo({ c: "pw", r: 5, da: k })', 0.1, 0.6, { from: -0.3, to: 0.3 }],
   ['s("pulse").pw(.1).lfo({ c: "pw", r: 5, da: .4, dc: k })', -0.5, 0.5, { from: 0.2, to: 0.6 }],
+  ['s("pulse").pw(.1).pwrate(5).pwsweep(k)', 0, 0.6, { from: -0.3, to: 0.3, hz: 5 }],
+  ['s("sawtooth").phaser(5).phasersweep(k)', 100, 2000, { from: -2000, to: 2000, hz: 5 }],
   ['s("sawtooth").lfo({ c: "s", r: k, da: 4 })', 3, 12, { from: -2, to: 2, hz: 12 }],
   ['s("sawtooth").lfo({ c: "s", s: k, da: 4 })', 8, 30, { hz: 15 }], // half a cycle each second
   // the second of two, which the code gave a name
   ['s("sawtooth").lpf(800).lfo({ c: "s", r: 3 }).lfo({ c: "lpf", r: k }, "my_lfo")', 3, 9, { hz: 9 }],
 ]
 for (const [code, from, to, expected] of CASES)
-  test(`a ringing note follows a knob in ${/lfo\(.*/.exec(code)![0]}`, async ({ strudel }) => {
+  test(`a ringing note follows a knob in ${code}`, async ({ strudel }) => {
     const problems: string[] = []
     strudel.page.on('console', (msg) => /Could not|not found/.test(msg.text()) && problems.push(msg.text()))
     const near = (v: number, wanted: number) => Math.abs(v - wanted) <= Math.abs(wanted) * 0.03

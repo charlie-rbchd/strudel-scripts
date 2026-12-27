@@ -120,6 +120,8 @@ const wavetableLfo = (p: string): Record<string, NoteTarget> => {
     [p + 'rate']: { scale: same, ready: (v) => hasLfo(v) && v[p + 'sync'] == null },
     [p + 'sync']: { scale: same, times: strudel.cps, ready: hasLfo },
     [p + 'skew']: { scale: same, ready: hasLfo },
+    [p + 'depth']: { scale: same, ready: hasLfo },
+    [p + 'dc']: { scale: same, ready: hasLfo },
   }
 }
 
@@ -251,6 +253,7 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   tremolosync: { scale: same, times: strudel.cps },
   tremoloskew: { scale: same, ready: hasTremolo },
   phaserrate: { scale: same, ready: hasPhaser },
+  phasersweep: { scale: same, times: () => 2, ready: hasPhaser },
   phasercenter: { scale: same, ready: hasPhaser },
   phaserdepth: { scale: (v) => 2 - between(0, 1.9)(v * 2), ready: hasPhaser },
 
@@ -277,6 +280,7 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ['supersaw']) || isWavetable(v)) && num(v.unison, 5) > 1 },
   pw: { scale: same, ready: (v) => isSynth(v, ['pulse']) },
   pwrate: { scale: same, ready: (v) => isSynth(v, ['pulse']) && v.pwsweep !== 0 },
+  pwsweep: { scale: same, ready: (v) => isSynth(v, ['pulse']) && v.pwsweep !== 0 },
   ...wavetableLfo('wt'),
   ...wavetableLfo('warp'),
   ...(Object.assign({}, ...MODULATORS.map(fmTargets)) as Record<string, NoteTarget>),
@@ -341,6 +345,9 @@ export const STARTS: Record<string, { ready: (v: Controls) => boolean; unless?: 
       .map((control) => [control, { ready: hasFm, unless: ['penv', ...stages('p')] }]),
   ),
   vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
+  pwsweep: { ready: (v) => isSynth(v, ['pulse']) },
+  wtdepth: { ready: isWavetable },
+  warpdepth: { ready: isWavetable },
   room: { ready: () => true },
   delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
   ...lfoStarts('cutoff', 'lp'),

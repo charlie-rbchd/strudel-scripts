@@ -56,7 +56,7 @@
 
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
-  var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q" };
+  var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q", dc: "dcoffset" };
   function nameWorkletParams() {
     const proto = globalThis.AudioWorkletNode?.prototype;
     const missing = Object.entries(PARAM_NAMES).filter(([name]) => proto && !(name in proto));
@@ -1325,7 +1325,9 @@
       [p]: { scale: same, ready: isWavetable },
       [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
       [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
-      [p + "skew"]: { scale: same, ready: hasLfo }
+      [p + "skew"]: { scale: same, ready: hasLfo },
+      [p + "depth"]: { scale: same, ready: hasLfo },
+      [p + "dc"]: { scale: same, ready: hasLfo }
     };
   };
   var MODULATORS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -1428,6 +1430,7 @@
     tremolosync: { scale: same, times: cps },
     tremoloskew: { scale: same, ready: hasTremolo },
     phaserrate: { scale: same, ready: hasPhaser },
+    phasersweep: { scale: same, times: () => 2, ready: hasPhaser },
     phasercenter: { scale: same, ready: hasPhaser },
     phaserdepth: { scale: (v) => 2 - between(0, 1.9)(v * 2), ready: hasPhaser },
     // pitch
@@ -1452,6 +1455,7 @@
     spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ["supersaw"]) || isWavetable(v)) && num2(v.unison, 5) > 1 },
     pw: { scale: same, ready: (v) => isSynth(v, ["pulse"]) },
     pwrate: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
+    pwsweep: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
     ...wavetableLfo("wt"),
     ...wavetableLfo("warp"),
     ...Object.assign({}, ...MODULATORS.map(fmTargets))
@@ -1496,6 +1500,9 @@
       Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets))).filter((control) => control.startsWith("fmi")).map((control) => [control, { ready: hasFm, unless: ["penv", ...stages("p")] }])
     ),
     vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
+    pwsweep: { ready: (v) => isSynth(v, ["pulse"]) },
+    wtdepth: { ready: isWavetable },
+    warpdepth: { ready: isWavetable },
     room: { ready: () => true },
     delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
     ...lfoStarts("cutoff", "lp"),
