@@ -105,7 +105,9 @@ export class Strudel {
     )
   // poll, because a note takes a moment to be scheduled, and a gate to close
   async expectAudible(track: string, timeout = 5000) {
-    await expect.poll(async () => this.peak(await this.orbitOf(track), 200), { timeout }).toBeGreaterThan(AUDIBLE)
+    const peak = async () => this.peak(await this.orbitOf(track), 200)
+    // with short breaks, or it could miss a short note every time
+    await expect.poll(peak, { timeout, intervals: [50] }).toBeGreaterThan(AUDIBLE)
   }
   async expectSilent(track: string) {
     await expect.poll(async () => this.peak(await this.orbitOf(track), 200)).toBeLessThan(SILENT)

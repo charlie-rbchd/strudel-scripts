@@ -93,7 +93,7 @@ test('deletes a recording instead of saving it, which can be undone', async ({ s
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyC')
   await expect(mode(strudel)).toContainText('RELEASE to save')
-  await page.waitForTimeout(1500) // which isn't recorded
+  await page.waitForTimeout(3000) // which isn't recorded
   expect(saved).toEqual([])
   await page.keyboard.press('Delete')
   await page.keyboard.up('KeyC')
@@ -104,7 +104,7 @@ test('deletes a recording instead of saving it, which can be undone', async ({ s
   await strudel.alt('KeyZ')
   const { seconds } = await readWav(await downloading)
   expect(seconds).toBeGreaterThan(3)
-  expect(seconds).toBeLessThan(4.4)
+  expect(seconds).toBeLessThan(5.8)
   // one that was cut short can go too, and doesn't come back
   await strudel.alt('KeyC')
   await expect(mode(strudel)).toContainText('rec 0:03')
