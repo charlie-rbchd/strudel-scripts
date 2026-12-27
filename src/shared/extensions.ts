@@ -29,6 +29,7 @@ export interface Undo {
 export interface Binding {
   label: string
   doc: string
+  more?: [key: string, doc: string][] // what other keys do together with it
   queued?(): string | null // what it has queued, for the mode line
   toast?(): string | null // a message that overrides the hints for a while
 }

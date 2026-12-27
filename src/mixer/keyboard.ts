@@ -57,9 +57,13 @@ export function createKeyboard({
   }
 
   const kindOf = (e: KeyboardEvent) => (e.shiftKey ? 'soloed' : 'muted')
-  const DIGIT = {
+  const DIGIT: Binding & { run(n: number, e: KeyboardEvent): unknown } = {
     label: '1-9',
-    doc: 'mute a track · +Shift solo · 0 clears · momentary mode: hold the key',
+    doc: 'mute a track',
+    more: [
+      ['+Shift', 'solo'],
+      ['0', 'clear'],
+    ],
     run: (n: number, e: KeyboardEvent) => (n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)),
   }
 
@@ -69,7 +73,14 @@ export function createKeyboard({
     {
       code: 'KeyQ',
       label: 'Q',
-      doc: 'scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key',
+      doc: 'scenes',
+      more: [
+        ['+1-9', 'recall'],
+        ['+Shift+1-9', 'store'],
+        ['+Delete', 'clear (twice = all)'],
+        ['+E', 'export'],
+        ['+I', 'import'],
+      ],
       hint: () =>
         clearArm
           ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
@@ -101,7 +112,13 @@ export function createKeyboard({
     {
       code: 'KeyW',
       label: 'W',
-      doc: 'morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes · momentary mode: hold the key',
+      doc: 'morph',
+      more: [
+        ['+1-9', 'glide to a scene'],
+        ['+R', 'back to the active one'],
+        ['+Shift+R', 'restore'],
+        ['- =', 'how many cycles'],
+      ],
       hint: () =>
         `<b>MORPH</b> ${M.mode === 'momentary' ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
       digit(n, e) {
@@ -116,7 +133,11 @@ export function createKeyboard({
     {
       code: 'KeyT',
       label: 'T',
-      doc: 'tracks 10-18: +1-9 mutes · +Shift solo · momentary mode: hold the key',
+      doc: 'tracks 10-18',
+      more: [
+        ['+1-9', 'mute'],
+        ['+Shift+1-9', 'solo'],
+      ],
       hint: () => '<b>TRACKS 10-18</b> press 1-9',
       digit(n, e) {
         if (n > 0) actions.track(n + 9, kindOf(e), e.code)
@@ -134,14 +155,16 @@ export function createKeyboard({
     {
       code: 'KeyK',
       label: 'K',
-      doc: 'knobs: +1-9 select',
+      doc: 'knobs',
+      more: [['+1-9', 'select']],
       hint: () => '<b>KNOB</b> press 1-9',
       digit: (n) => actions.selectKnob(n),
     },
     {
       code: 'KeyC',
       label: 'C',
-      doc: 'capture: start or stop recording what you hear · +Delete stop without saving it',
+      doc: 'capture: start or stop recording',
+      more: [['+Delete', 'stop without saving']],
       hint: () => (recorder.isEnding() ? '<b>RELEASE to save</b> · delete: do not save' : ''),
       down: recorder.press,
       up: recorder.release,
@@ -159,7 +182,8 @@ export function createKeyboard({
   const KEYS: Record<string, KeyBinding> = {
     KeyR: {
       label: 'R',
-      doc: 'revert to the active scene · +Shift restore',
+      doc: 'revert to the active scene',
+      more: [['+Shift', 'restore']],
       run: (e) => (e.shiftKey ? actions.restore() : actions.revert()),
       queued() {
         const s = M.staged
@@ -177,7 +201,7 @@ export function createKeyboard({
     Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last change to the scenes or takes, or a recording you deleted',
+      doc: 'undo the last change to scenes or takes, or save a deleted recording',
       run() {
         const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
         const last = all.sort((a, b) => b.at - a.at)[0]
@@ -199,7 +223,7 @@ export function createKeyboard({
     },
     KeyB: {
       label: 'B',
-      doc: 'launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once',
+      doc: 'launch quantization: land every 1, 2, 4 or 8 cycles, or at once',
       run: () => mixer.cycleLaunchQuant(),
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
@@ -212,7 +236,8 @@ export function createKeyboard({
   KEYS.BracketLeft = KEYS.BracketRight = bracketKey
   const nudgeKey: KeyBinding = {
     label: '- =',
-    doc: 'nudge the selected knob · Ctrl = fine',
+    doc: 'nudge the selected knob',
+    more: [['+Ctrl', 'fine']],
     repeat: true,
     run: (e) => {
       const k = knobs.selected()

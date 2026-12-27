@@ -219,7 +219,14 @@ export function createTakes({
   const arm: ArmBinding = {
     code: 'KeyV',
     label: 'V',
-    doc: 'takes of the live input: +1-9 record, again to cancel · - = how many cycles · +Delete clear (twice = all) · +E export · +I import',
+    doc: 'takes',
+    more: [
+      ['+1-9', 'record, again to cancel'],
+      ['- =', 'how many cycles'],
+      ['+Delete', 'clear (twice = all)'],
+      ['+E', 'export'],
+      ['+I', 'import'],
+    ],
     hint: () =>
       clears
         ? '<b>CLEAR</b> press 1-9 · delete again: ALL takes'

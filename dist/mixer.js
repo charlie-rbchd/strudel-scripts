@@ -2386,14 +2386,25 @@
     const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
     const DIGIT = {
       label: "1-9",
-      doc: "mute a track · +Shift solo · 0 clears · momentary mode: hold the key",
+      doc: "mute a track",
+      more: [
+        ["+Shift", "solo"],
+        ["0", "clear"]
+      ],
       run: (n, e) => n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)
     };
     const OWN_ARMS = [
       {
         code: "KeyQ",
         label: "Q",
-        doc: "scenes: +1-9 recall · +Shift store · +Delete clear (twice = all) · +E export · +I import · momentary mode: hold the key",
+        doc: "scenes",
+        more: [
+          ["+1-9", "recall"],
+          ["+Shift+1-9", "store"],
+          ["+Delete", "clear (twice = all)"],
+          ["+E", "export"],
+          ["+I", "import"]
+        ],
         hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${M.mode === "momentary" && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
           if (clearArm) {
@@ -2423,7 +2434,13 @@
       {
         code: "KeyW",
         label: "W",
-        doc: "morph: +1-9 glide to a scene · +R back to the active one · +Shift+R restore · - = how many cycles it takes · momentary mode: hold the key",
+        doc: "morph",
+        more: [
+          ["+1-9", "glide to a scene"],
+          ["+R", "back to the active one"],
+          ["+Shift+R", "restore"],
+          ["- =", "how many cycles"]
+        ],
         hint: () => `<b>MORPH</b> ${M.mode === "momentary" ? "hold" : "press"} 1-9, or R to ${shiftNow ? "restore" : "go back"} · over ${M.morphLen} cycles, - = to change`,
         digit(n, e) {
           if (n > 0) actions.morphScene(n, e.code);
@@ -2437,7 +2454,11 @@
       {
         code: "KeyT",
         label: "T",
-        doc: "tracks 10-18: +1-9 mutes · +Shift solo · momentary mode: hold the key",
+        doc: "tracks 10-18",
+        more: [
+          ["+1-9", "mute"],
+          ["+Shift+1-9", "solo"]
+        ],
         hint: () => "<b>TRACKS 10-18</b> press 1-9",
         digit(n, e) {
           if (n > 0) actions.track(n + 9, kindOf(e), e.code);
@@ -2455,14 +2476,16 @@
       {
         code: "KeyK",
         label: "K",
-        doc: "knobs: +1-9 select",
+        doc: "knobs",
+        more: [["+1-9", "select"]],
         hint: () => "<b>KNOB</b> press 1-9",
         digit: (n) => actions.selectKnob(n)
       },
       {
         code: "KeyC",
         label: "C",
-        doc: "capture: start or stop recording what you hear · +Delete stop without saving it",
+        doc: "capture: start or stop recording",
+        more: [["+Delete", "stop without saving"]],
         hint: () => recorder.isEnding() ? "<b>RELEASE to save</b> · delete: do not save" : "",
         down: recorder.press,
         up: recorder.release,
@@ -2479,7 +2502,8 @@
     const KEYS = {
       KeyR: {
         label: "R",
-        doc: "revert to the active scene · +Shift restore",
+        doc: "revert to the active scene",
+        more: [["+Shift", "restore"]],
         run: (e) => e.shiftKey ? actions.restore() : actions.revert(),
         queued() {
           const s = M.staged;
@@ -2496,7 +2520,7 @@
       Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
       KeyZ: {
         label: "Z",
-        doc: "undo the last change to the scenes or takes, or a recording you deleted",
+        doc: "undo the last change to scenes or takes, or save a deleted recording",
         run() {
           const all3 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
           const last = all3.sort((a, b) => b.at - a.at)[0];
@@ -2518,7 +2542,7 @@
       },
       KeyB: {
         label: "B",
-        doc: "launch quantization: changes land on every 1, 2, 4 or 8 cycles, or at once",
+        doc: "launch quantization: land every 1, 2, 4 or 8 cycles, or at once",
         run: () => mixer.cycleLaunchQuant()
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
@@ -2531,7 +2555,8 @@
     KEYS.BracketLeft = KEYS.BracketRight = bracketKey;
     const nudgeKey = {
       label: "- =",
-      doc: "nudge the selected knob · Ctrl = fine",
+      doc: "nudge the selected knob",
+      more: [["+Ctrl", "fine"]],
       repeat: true,
       run: (e) => {
         const k = knobs.selected();
@@ -3133,15 +3158,19 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createHelpPanel({ ui, keyboard }) {
     const { esc, mix } = ui;
     const el = ui.box(`
-    display:none; grid-template-columns:auto 1fr; gap:3px 14px; text-align:left; padding:8px 12px;
+    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:600px; box-sizing:border-box; text-align:left; padding:8px 12px;
     border-radius:8px; color:var(--mx-fg);
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
   `);
+    const key = (label) => `<b style="font-weight:500">${esc(label)}</b>`;
+    const more = ([label, doc]) => `<span style="white-space:nowrap">${key(label)} <span style="opacity:.7">${esc(doc)}</span></span>`;
     const row = (b) => `
-    <b style="font-weight:500">${esc(b.label)}</b>
-    <span>${esc(b.doc)}</span>`;
+    ${key(b.label)}
+    <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
+      <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join("")}
+    </div>`;
     const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + …</div>
+    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · in momentary mode, hold the last key</div>
     ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join("")}`;
     let shown = false;
     const render = () => {
