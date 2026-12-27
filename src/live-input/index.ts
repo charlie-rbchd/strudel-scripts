@@ -20,7 +20,7 @@ export interface LiveInput {
   recordTake(n: number, cycles?: number): Promise<void>
   setTakeLen(cycles: number): void
   undoTake(): Promise<void>
-  exportTakes(): Promise<void>
+  exportTakes(): void
   importTakes(): Promise<void>
   takes(): number[]
 }

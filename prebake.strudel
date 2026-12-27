@@ -482,59 +482,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     ]);
     return new Blob([header, data], { type: "audio/wav" });
   }
-  var CRC = Uint32Array.from({ length: 256 }, (_, n) => {
-    for (let k = 0; k < 8; k++) n = n & 1 ? 3988292384 ^ n >>> 1 : n >>> 1;
-    return n;
-  });
-  async function checksum(file) {
-    const STEP = 1 << 19;
-    let crc = ~0;
-    for (let at = 0; at < file.size; at += STEP) {
-      const bytes = new Uint8Array(await file.slice(at, at + STEP).arrayBuffer());
-      for (const byte of bytes) crc = CRC[(crc ^ byte) & 255] ^ crc >>> 8;
-    }
-    return ~crc >>> 0;
-  }
-  async function zip(files) {
-    const parts = [];
-    const index = [];
-    let at = 0;
-    for (const { name, content } of files) {
-      const bytes = new TextEncoder().encode(name);
-      const about = [
-        [2, 20],
-        // version
-        [2, 2048],
-        // names are in UTF-8
-        [2, 0],
-        // no compression
-        [4, 1545666560],
-        // the date, which has to be one: 2026-01-01
-        [4, await checksum(content)],
-        [4, content.size],
-        [4, content.size],
-        [2, bytes.length],
-        [2, 0]
-      ];
-      const header = littleEndian([[4, 67324752], ...about]);
-      index.push(littleEndian([[4, 33639248], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), bytes);
-      parts.push(header, bytes, content);
-      at += header.byteLength + bytes.length + content.size;
-    }
-    const list = new Blob(index);
-    const count = files.length;
-    const end = littleEndian([
-      [4, 101010256],
-      [2, 0],
-      [2, 0],
-      [2, count],
-      [2, count],
-      [4, list.size],
-      [4, at],
-      [2, 0]
-    ]);
-    return new Blob([...parts, list, end], { type: "application/zip" });
-  }
 
   // src/shared/database.ts
   var open = (name, store) => new Promise((resolve, reject) => {
@@ -1530,11 +1477,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       await keep(n, file);
       say(`the previous take ${n} is back`);
     };
-    const exportAll = async () => {
+    const exportAll = () => {
       if (!takes.size) return say("no takes to export");
-      const files = [...takes].sort(([a], [b]) => a - b);
       const typeOf = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
-      download(`takes-${today()}.zip`, await zip(files.map(([n, f]) => ({ name: nameOf2(n) + typeOf(f), content: f }))));
+      takes.forEach((file, n) => download(nameOf2(n) + typeOf(file), file));
       say("takes exported");
     };
     const importFiles = async () => {
@@ -1566,7 +1512,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         Minus: () => setLength(length() / 2),
         Equal: () => setLength(length() * 2),
         KeyZ: () => void undo(),
-        KeyE: () => void exportAll(),
+        KeyE: exportAll,
         KeyI: () => void importFiles()
       },
       toast: () => performance.now() < said.until ? said.text : null

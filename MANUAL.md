@@ -97,7 +97,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | C | Start or stop [recording](#9-recording) |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
-| V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Z brings back the take that was replaced. E exports the takes to a file, and I imports audio files as takes. |
+| V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Z brings back the take that was replaced. E downloads the takes as files, and I imports audio files as takes. |
 | / (hold) | Show the help panel |
 
 #### Modes
@@ -456,7 +456,7 @@ With the mixer, hold Alt+V and press a digit. Without it, use the console:
 | Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, and turns the live input on if needed. The same again cancels it. `recordTake(1, 8)` lasts 8 cycles this once. |
 | Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64. The keys halve and double it. It is 4 at first, and remembered. |
 | Alt+V, then Z | `liveInput.undoTake()` | Brings back the take that the last one replaced. The same again undoes that. |
-| Alt+V, then E | `liveInput.exportTakes()` | Downloads all takes as WAV files, in a ZIP file |
+| Alt+V, then E | `liveInput.exportTakes()` | Downloads each take as a file, such as `take1.wav`. The browser may ask whether it can download several. |
 | Alt+V, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take, and others go where there is room. |
 | | `liveInput.takes()` | The takes there are, by number |
 

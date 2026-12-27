@@ -1,4 +1,4 @@
-import { unpack } from './files'
+import { readWav } from './files'
 import { pitch, test, toneWav } from './microphone'
 import { expect, type Strudel } from './strudel'
 
@@ -46,8 +46,9 @@ test('lands where it was sung', async ({ strudel }) => {
   })
   const downloading = strudel.page.waitForEvent('download')
   await strudel.alt('KeyV', 'KeyE')
-  const [take] = await unpack(await downloading, 1)
-  expect(take.name).toBe('take3.wav')
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('take3.wav')
+  const take = await readWav(download, 1)
   expect(take.seconds).toBeCloseTo(1, 3)
   const first = take.samples.findIndex((x) => Math.abs(x) > 0.005) / take.rate
   expect(Math.abs(first - 0.5)).toBeLessThan(0.015)
@@ -103,12 +104,16 @@ test('cancels a take', async ({ strudel }) => {
   expect(await strudel.page.evaluate(() => liveInput.takes())).toEqual([])
 })
 
-test('imports audio files as takes', async ({ strudel }) => {
+test('imports audio files as takes, and exports them', async ({ strudel }) => {
   const choosing = strudel.page.waitForEvent('filechooser')
   await strudel.alt('KeyV', 'KeyI')
   const file = (name: string) => ({ name, mimeType: 'audio/wav', buffer: toneWav() })
   await (await choosing).setFiles([file('Take4.wav'), file('hum.wav')])
   await expect.poll(() => strudel.page.evaluate(() => liveInput.takes())).toEqual([1, 4])
+  const names: string[] = []
+  strudel.page.on('download', (download) => names.push(download.suggestedFilename()))
+  await strudel.alt('KeyV', 'KeyE')
+  await expect.poll(() => names.sort()).toEqual(['take1.wav', 'take4.wav'])
   await strudel.evaluate('setcps(1)\na: s("take4").note("c3")') // without the microphone
   await isAt(strudel, 523.25, 'corrected')
 })

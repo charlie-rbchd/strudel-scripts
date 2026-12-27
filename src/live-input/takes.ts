@@ -3,7 +3,7 @@ import type { Input } from '.'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
 import { isControls } from '../shared/controls'
 import type { ArmBinding } from '../shared/extensions'
-import { choose, download, today, wav, zip } from '../shared/files'
+import { choose, download, wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
 import { loadTakes, saveTake } from './take-store'
 import { LEAD } from './tuner'
@@ -157,11 +157,11 @@ export function createTakes({
     await keep(n, file)
     say(`the previous take ${n} is back`)
   }
-  const exportAll = async () => {
+  // a file for each, named as importing them expects
+  const exportAll = () => {
     if (!takes.size) return say('no takes to export')
-    const files = [...takes].sort(([a], [b]) => a - b)
     const typeOf = (file: Blob) => (file instanceof File && /\.\w+$/.exec(file.name)?.[0]) || '.wav'
-    download(`takes-${today()}.zip`, await zip(files.map(([n, f]) => ({ name: nameOf(n) + typeOf(f), content: f }))))
+    takes.forEach((file, n) => download(nameOf(n) + typeOf(file), file))
     say('takes exported')
   }
   // Files called take1 to take9 go where they say, and others where there is room
@@ -197,7 +197,7 @@ export function createTakes({
       Minus: () => setLength(length() / 2),
       Equal: () => setLength(length() * 2),
       KeyZ: () => void undo(),
-      KeyE: () => void exportAll(),
+      KeyE: exportAll,
       KeyI: () => void importFiles(),
     },
     toast: () => (performance.now() < said.until ? said.text : null),
