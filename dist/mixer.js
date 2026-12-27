@@ -3102,7 +3102,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         width:18px; padding:2px 0; border-radius:3px; text-align:center;
         background:${held ? "var(--mx-fg)" : filled ? ui.mix("var(--mx-fg)", 30) : "transparent"};
         color:${held ? "var(--mx-bg)" : filled ? "var(--mx-fg)" : "var(--mx-dim)"};
-        outline:${outline};
+        outline:${outline}; ${i === 1 ? "margin-left:5px;" : ""}
       ">${i}</span>`;
     };
     const render = () => {

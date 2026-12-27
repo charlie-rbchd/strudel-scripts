@@ -20,7 +20,7 @@ export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
         width:18px; padding:2px 0; border-radius:3px; text-align:center;
         background:${held ? 'var(--mx-fg)' : filled ? ui.mix('var(--mx-fg)', 30) : 'transparent'};
         color:${held ? 'var(--mx-bg)' : filled ? 'var(--mx-fg)' : 'var(--mx-dim)'};
-        outline:${outline};
+        outline:${outline}; ${i === 1 ? 'margin-left:5px;' : '' /* the outline takes room from the label */}
       ">${i}</span>`
   }
 
