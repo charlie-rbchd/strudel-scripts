@@ -10,7 +10,7 @@ export default defineConfig({
   workers: process.env.CI ? 2 : 3,
   retries: process.env.CI ? 1 : 0,
   forbidOnly: !!process.env.CI,
-  timeout: 30_000,
+  timeout: process.env.CI ? 60_000 : 30_000, // its machines are slower
   use: {
     baseURL: url,
     viewport: { width: 1400, height: 900 },

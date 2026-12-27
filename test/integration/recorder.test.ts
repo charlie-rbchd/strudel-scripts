@@ -12,10 +12,12 @@ test('records what you hear, as one file', async ({ strudel }) => {
   await expect(mode(strudel)).toContainText('REC 0:01')
   await strudel.mixer((m) => m.setLaunchQuant(0))
   await strudel.alt('Digit1')
+  await strudel.expectSilent('a')
   await page.waitForTimeout(1000)
   // it goes on with a new output, and with other code
   await page.evaluate(() => (globalThis as any).getSuperdoughAudioController().reset())
   await strudel.evaluate('late: s("triangle*8")')
+  await strudel.expectAudible('late')
   await page.waitForTimeout(1000)
   const downloading = page.waitForEvent('download')
   await strudel.alt('KeyC')
@@ -26,7 +28,11 @@ test('records what you hear, as one file', async ({ strudel }) => {
   const { seconds, loud } = await readWav(download)
   expect(seconds).toBeGreaterThan(3)
   expect(loud(0, 0.8)).toBeGreaterThan(0.01)
-  expect(loud(1.6, 1.9)).toBeLessThan(0.001) // muted
+  // muted for a while, in the middle
+  const tenths = Array.from({ length: Math.floor(seconds * 10) }, (_, i) =>
+    loud(i / 10, (i + 1) / 10) < 0.001 ? '-' : 'x',
+  )
+  expect(tenths.join('')).toMatch(/x-{8,}x/)
   expect(loud(seconds - 0.5, seconds)).toBeGreaterThan(0.01)
 })
 
