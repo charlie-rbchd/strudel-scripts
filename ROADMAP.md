@@ -8,12 +8,38 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                 | For   | Size   | Builds on  |
-| --- | --------------------------------------- | ----- | ------ | ---------- |
-| 1   | [Master effects](#1-master-effects)     | Sound | Medium | Live knobs |
-| 2   | [MIDI controllers](#2-midi-controllers) | Mixer | Large  |            |
+| #   | Feature                                                           | For   | Size   | Builds on           |
+| --- | ----------------------------------------------------------------- | ----- | ------ | ------------------- |
+| 1   | [Fills that alternate](#1-fills-that-alternate)                   | Fills | Small  |                     |
+| 2   | [Fills that lead into a launch](#2-fills-that-lead-into-a-launch) | Fills | Medium | Launch quantization |
+| 3   | [Master effects](#3-master-effects)                               | Sound | Medium | Live knobs          |
+| 4   | [MIDI controllers](#4-midi-controllers)                           | Mixer | Large  |                     |
 
-## 1. Master effects
+## 1. Fills that alternate
+
+`.fill(a, b)` plays `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`.
+
+- It takes any number of versions, and starts over after the last.
+- A held fill counts as one, however long it lasts.
+- With one version, everything stays as it is.
+
+**Today:** `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
+
+**To decide:** whether evaluating the code again starts over at `a`.
+
+## 2. Fills that lead into a launch
+
+While a change waits for its [launch boundary](MANUAL.md#launch-quantization), tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
+
+- It lasts one slot of the fill grid, like any one-shot, so the two grids stay separate.
+- Holding Alt+F still fills right away.
+- Esc cancels the queued fill along with the change.
+
+**The catch:** a tap means something different while a change is waiting, so the mode line has to show that the fill is queued.
+
+**To decide:** what a tap does when it is too late for the last slot before the boundary.
+
+## 3. Master effects
 
 Effects on the whole mix, such as a compressor that glues the tracks together, or a filter over everything. For example `master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))`.
 
@@ -28,7 +54,7 @@ Effects on the whole mix, such as a compressor that glues the tracks together, o
 
 **To decide:** which effects, whether it is part of the mixer or a feature of its own, and whether patterns can change its values over time or only knobs.
 
-## 2. MIDI controllers
+## 4. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -56,13 +82,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
-- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#2-midi-controllers).
+- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#4-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
-- **Fills that alternate.** `.fill(a, b)` would play `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`. A held fill counts as one. Now `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
-- **Fills that lead into a launch.** While a change waits for its boundary, tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.
-  - It would last one slot of the fill grid, like any one-shot, so the two grids stay separate.
-  - Holding Alt+F would still fill right away, and Esc would cancel the queued fill along with the change.
-  - The catch: a tap would mean something different while a change is waiting. Worth it only if timing that fill by hand turns out to be a nuisance.
 
 ## Decided against
 
