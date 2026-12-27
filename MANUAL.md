@@ -174,6 +174,19 @@ A scene is a snapshot of mutes, solos and knob values. The active scene is the b
 - **Export and import.** Scenes only live in the browser, so clearing its data loses them. Alt+Q then E downloads the scenes of the pattern as a file. Alt+Q then I loads such a file into the pattern that is open, on this computer or another. It replaces all of its scenes, which Alt+Z undoes, and doesn't change what you hear. The mode line tells when the scenes have tracks or knobs that the code doesn't, and the console which ones.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
 
+#### Scenes that change what plays
+
+A scene stores knobs, and a knob can choose between patterns. So one knob that several tracks share gives a song its parts, such as an intro and a drop:
+
+```js
+bass: pick([note("c2*4"), note("c2*8")], knob('part', 0, 0, 1, 1)).s("sawtooth")
+lead: pick([silence, note("c4 eb4 g4 bb4")], knob('part', 0, 0, 1, 1)).s("square")
+```
+
+Store a scene with `part` at 0 and another at 1, and recalling them switches both tracks, on the boundary with launch quantization. The last `1` makes the knob move in whole steps. For three parts, add a pattern to each `pick` and make the highest value 2.
+
+In a [morph](#morphing), the knob glides like any other, so the part changes on the way there and not at the end.
+
 #### Morphing
 
 Alt+W then a digit goes to a scene over a number of cycles instead of at once, for a build-up. The knobs glide, and the mutes and solos of the scene come at the end, as the drop.
