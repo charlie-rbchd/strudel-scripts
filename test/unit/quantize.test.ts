@@ -301,7 +301,8 @@ describe('the setting', () => {
     press('Digit1')
     releaseAlt()
     press('KeyB') // off
-    expect(overlay().mode.textContent).toContain('launch off')
+    expect(overlay().mode.textContent).toContain('launch off 1 2 4 8')
+    expect(overlay().mode.querySelector('[style*=background]')!.textContent).toBe('off')
     expect([state().launchQuant, muted()]).toEqual([8, []])
     press('KeyB')
     releaseAlt()

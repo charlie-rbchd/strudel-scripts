@@ -2321,6 +2321,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }
 
   // src/mixer/quantize.ts
+  var CYCLES = [0, 1, 2, 4, 8];
   function createQuantize({
     rt,
     M,
@@ -2328,7 +2329,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     store,
     prefs
   }) {
-    const CYCLES = [0, 1, 2, 4, 8];
     const following = (cycles) => CYCLES[(CYCLES.indexOf(cycles) + 1) % CYCLES.length];
     const landFns = [];
     let queried = 0;
@@ -3494,6 +3494,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }
 
   // src/mixer/fills.ts
+  var GRIDS = [
+    ["cycle", 1],
+    ["step", 4],
+    ["step", 8],
+    ["step", 16]
+  ];
   function createFills({
     rt,
     M,
@@ -3690,12 +3696,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!M.tracks.length) return;
       fillState.forEach((_, k) => !M.tracks.includes(k) && fillState.delete(k));
     });
-    const GRIDS = [
-      ["cycle", 1],
-      ["step", 4],
-      ["step", 8],
-      ["step", 16]
-    ];
     const followingGrid = ([quant, steps]) => {
       const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
       return GRIDS[(i + 1) % GRIDS.length];
@@ -4744,13 +4744,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     height:22px; white-space:nowrap; color:var(--mx-dim);
   `);
     const setHtml = ui.htmlSetter(el);
+    const launchText = (cycles) => String(cycles || "off");
+    const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
+    const menu = (choices, picked) => choices.map((x) => {
+      const css = x === picked ? "background:var(--mx-fg); color:var(--mx-bg);" : "color:var(--mx-dim);";
+      return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
+    }).join(" ");
     const render = () => {
       const { launchQuant, fillGrid } = M.picked;
-      const [quant, steps] = fillGrid ?? [M.fillQuant, M.fillSteps];
-      const grid = quant === "step" ? `1/${steps}` : "cycle";
-      const fill = fillGrid || M.tracks.some((k) => fills.fillSeen.has(k)) ? `fill ${grid}` : "";
-      const launch = launchQuant !== void 0 ? `launch ${launchQuant || "off"}` : M.launchQuant ? `launch ${M.launchQuant}` : "";
-      const picked = (is) => is ? "outline:1px dashed; outline-offset:2px;" : "";
+      const hasFills = M.tracks.some((k) => fills.fillSeen.has(k));
+      const fill = fillGrid ? `fill ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : hasFills && `fill ${gridText([M.fillQuant, M.fillSteps])}`;
+      const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
@@ -4762,8 +4766,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join("")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
-        ${item(launch, "color:var(--mx-fg);" + picked(launchQuant !== void 0))}
-        ${item(fill, picked(!!fillGrid))}
+        ${item(launch || "", "color:var(--mx-fg);")}
+        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
       </span>`);
     };
