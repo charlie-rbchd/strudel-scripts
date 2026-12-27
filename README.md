@@ -17,7 +17,7 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.1.0/di
 
 Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
 
-- **Updates.** The number after `@` is the version. It never changes under you: to update, replace it with a newer one from the [list of versions](https://github.com/charlie-rbchd/strudel-scripts/tags).
+- **Updates.** The number after `@` is the version. It never changes under you: to update, replace it with a newer one from the [changelog](CHANGELOG.md), which also tells what changed.
 - **Offline.** The lines above need the internet when Strudel starts. To play without it, paste the content of the files in [dist/](dist/) instead.
 - **Sharing.** Strudel puts your prebake in the links you share, unless you turn off **share with patterns** in the prebake tab. These lines keep the links short.
 

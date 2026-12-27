@@ -42,8 +42,9 @@ A feature should work on its own, and not change what people didn't ask for. Set
 People load the files of a version from [jsDelivr](https://www.jsdelivr.com/documentation#id-github), which reads them from the git tag. There is nothing to upload.
 
 1. Change the version in `package.json` and in the lines of the README. A test checks that they match.
-2. Run `pnpm check` and `pnpm test:integration`, commit, and merge to `main`.
-3. On `main`, tag that commit and push the tag:
+2. Describe the version at the top of `CHANGELOG.md`, for people who use the features: first what they have to change in their code, then what is new and what is fixed.
+3. Run `pnpm check` and `pnpm test:integration`, commit, and merge to `main`.
+4. On `main`, tag that commit and push the tag:
 
 ```sh
 git tag v1.0.0
