@@ -202,7 +202,7 @@ Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillA
 
 #### Fills that take turns
 
-Strudel's `<a b>` and `cat(a, b)` move on with each cycle, so in a fill, what you get depends on when you tap. With `.perFill()`, they move on with each fill instead:
+Strudel's `<a b>` and `cat(a, b)` move on with each cycle, so in a fill, what you get depends on when you tap. With `.perFill()`, they move on with each fill instead, and with each cycle of a fill you hold:
 
 ```js
 // a roll of 2, then one of 4
@@ -214,7 +214,7 @@ drums: s("<bd*4 [bd*3 sd]>".perFill())
 ```
 
 - **What it covers.** Only the pattern that it is called on. In the first line, the notes of the track go on as usual, and only the roll takes turns.
-- **When it moves on.** At the end of a fill, so a fill leads into what comes next. A held fill counts as one, however long it lasts.
+- **When it moves on.** At the end of a fill, so a fill leads into what comes next. A held fill also moves on with each new cycle, whatever the fill grid: `<2 4 8>` held for three cycles plays all three.
 - **For all tracks.** Every tap or hold of Alt+F counts, also for tracks without a fill.
 - **Starting over.** When playback stops. Evaluating code keeps the count.
 

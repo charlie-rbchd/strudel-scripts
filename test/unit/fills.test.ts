@@ -127,7 +127,7 @@ describe('fills', () => {
       ])
     })
 
-    it('counts a held fill once, and two taps in a row as two', () => {
+    it('counts each cycle of a held fill, and two taps in a row as two', () => {
       evaluate(() =>
         note('main')
           .fill(cat(note('x'), note('y'), note('z')).perFill())
@@ -135,12 +135,32 @@ describe('fills', () => {
       )
       key('keydown', 'KeyF')
       wait(250)
-      expect(sounds('a', 0, 1, 2).flat()).toEqual(['x', 'x', 'x'])
+      expect(sounds('a', 0, 1, 2, 3).flat()).toEqual(['x', 'y', 'z', 'x'])
       key('keyup', 'KeyF')
       tap()
-      expect(sounds('a', 3).flat()).toEqual(['y'])
+      expect(sounds('a', 4).flat()).toEqual(['y'])
       tap()
-      expect(sounds('a', 4, 5).flat()).toEqual(['z', 'main'])
+      expect(sounds('a', 5, 6).flat()).toEqual(['z', 'main'])
+    })
+
+    it('moves on with the cycle of a held fill, also on a finer grid', () => {
+      mixer.setFillQuant('step', 4)
+      evaluate(() =>
+        note('main')
+          .fast(4)
+          .fill(
+            cat(note('x'), note('y'), note('z'))
+              .perFill()
+              .struct((core as any).sequence(1, 1, 1, 1)),
+          )
+          .p('a'),
+      )
+      expect(notes(0)).toEqual(Array(4).fill('main'))
+      key('keydown', 'KeyF')
+      wait(250)
+      expect([1, 2, 3].map(notes)).toEqual(['x', 'y', 'z'].map((v) => Array(4).fill(v)))
+      key('keyup', 'KeyF')
+      expect(notes(4)).toEqual(Array(4).fill('main'))
     })
 
     it('changes a track without fills after each one, and all tracks alike', () => {

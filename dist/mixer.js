@@ -2006,7 +2006,7 @@
       const known = count.bySlot.get(slot);
       if (known !== void 0) return known;
       const on = fillOn(COUNT, slot / steps, true);
-      if (on && count.press !== KS.at) count.next++;
+      if (on && (count.press !== KS.at || slot % steps === 0)) count.next++;
       count.press = on ? KS.at : null;
       const n = on ? count.next - 1 : count.next;
       count.bySlot.set(slot, n);
