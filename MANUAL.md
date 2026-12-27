@@ -92,8 +92,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | G | Cycle the fill grid |
 | Z | Undo the last change to the scenes: store, save, clear or import |
 | B | Cycle launch quantization: off, 1, 2, 4 or 8 cycles |
-| I, P, M | Immediate, prepared, momentary mode |
-| Tab | Cycle the mode |
+| Tab | Cycle the [mode](#modes): immediate, prepared, momentary |
 | Esc | Cancel queued changes, and stop a morph |
 | C | Start or stop [recording](#9-recording) |
 | H | Hide or show the overlay |

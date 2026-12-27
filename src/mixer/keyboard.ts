@@ -140,7 +140,6 @@ export function createKeyboard({
   ]
 
   // Plain alt+key bindings. `repeat: true` lets key auto-repeat re-run the action.
-  const MODE_KEYS = { KeyI: 'immediate', KeyP: 'prepared', KeyM: 'momentary' } as const
   const KEYS: Record<string, KeyBinding> = {
     KeyR: {
       label: 'R',
@@ -168,7 +167,7 @@ export function createKeyboard({
         return n && n.text + (n.canUndo ? ' · ' + chord(KEYS.KeyZ) + ' to undo' : '')
       },
     },
-    Tab: { label: 'Tab', doc: 'cycle mode', run: () => mixer.cycleMode() },
+    Tab: { label: 'Tab', doc: 'cycle mode: immediate, prepared, momentary', run: () => mixer.cycleMode() },
     Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', run: actions.cancel },
     Backspace: {
       label: 'Backspace',
@@ -193,12 +192,6 @@ export function createKeyboard({
     },
     KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
   }
-  const modeKey: KeyBinding = {
-    label: 'I P M',
-    doc: 'immediate / prepared / momentary mode',
-    run: (e) => mixer.setMode(MODE_KEYS[e.code as keyof typeof MODE_KEYS]),
-  }
-  Object.keys(MODE_KEYS).forEach((c) => (KEYS[c] = modeKey))
   const bracketKey: KeyBinding = {
     label: '[ ]',
     doc: 'previous / next knob',

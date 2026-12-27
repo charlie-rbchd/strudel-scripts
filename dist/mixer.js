@@ -2466,7 +2466,6 @@
       },
       { code: "Slash", label: "/", doc: "hold to show this help", hint: () => "<b>HELP</b>" }
     ];
-    const MODE_KEYS = { KeyI: "immediate", KeyP: "prepared", KeyM: "momentary" };
     const KEYS = {
       KeyR: {
         label: "R",
@@ -2493,7 +2492,7 @@
           return n && n.text + (n.canUndo ? " · " + chord(KEYS.KeyZ) + " to undo" : "");
         }
       },
-      Tab: { label: "Tab", doc: "cycle mode", run: () => mixer.cycleMode() },
+      Tab: { label: "Tab", doc: "cycle mode: immediate, prepared, momentary", run: () => mixer.cycleMode() },
       Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", run: actions.cancel },
       Backspace: {
         label: "Backspace",
@@ -2518,12 +2517,6 @@
       },
       KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
     };
-    const modeKey = {
-      label: "I P M",
-      doc: "immediate / prepared / momentary mode",
-      run: (e) => mixer.setMode(MODE_KEYS[e.code])
-    };
-    Object.keys(MODE_KEYS).forEach((c) => KEYS[c] = modeKey);
     const bracketKey = {
       label: "[ ]",
       doc: "previous / next knob",
