@@ -4961,8 +4961,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const { box, refs, setText, esc, mix, CHANGED } = ui;
     const CELL = `
     display:flex; flex-direction:column; align-items:center; gap:2px;
-    padding:4px 2px; width:58px;`;
-    const LABEL = "font-size:10px; max-width:58px; overflow:hidden; text-overflow:ellipsis;";
+    padding:4px 2px; min-width:58px;`;
+    const LABEL = "font-size:10px; max-width:110px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
     const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;";
     const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
@@ -5006,7 +5006,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       <div data-r="val" style="font-weight:bold"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
-        white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis;
+        width:0; min-width:100%; text-align:center; /* its text never makes the dial wider */
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
@@ -5032,7 +5033,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const follower = () => {
       const el = box(`${CELL} color:var(--mx-dim); opacity:.55; pointer-events:none;`);
       el.innerHTML = `
-      <div data-r="label" style="${LABEL} white-space:nowrap"></div>
+      <div data-r="label" style="${LABEL}"></div>
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
         <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
       </div>
