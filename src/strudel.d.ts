@@ -108,6 +108,10 @@ declare var getSound:
   | ((name: string) => { data?: { type?: string; fonts?: unknown }; onTrigger?: Strudel.SoundTrigger } | undefined)
   | undefined
 declare var noteToMidi: ((note: string) => number) | undefined
+declare var onTriggerSample:
+  | ((time: number, value: unknown, onended: () => void, files: string[]) => Promise<Strudel.SoundHandle | undefined>)
+  | undefined
+declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerControl: ((name: string) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined

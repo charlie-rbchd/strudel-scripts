@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import { extensions } from '../shared/extensions'
+import { extensions, type ArmBinding, type Binding } from '../shared/extensions'
 import type { State } from './state'
 import type { Mixer } from './types'
 import type { Actions } from './actions'
@@ -9,30 +9,10 @@ import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
 import type { Recorder } from './recorder'
 
-// one shortcut, or a family of them, as shown in the help panel
-interface Binding {
-  label: string
-  doc: string
-  queued?(): string | null // what it has queued, for the mode line
-  toast?(): string | null // a message that overrides the hints for a while
-}
-
 // an alt+key shortcut
 interface KeyBinding extends Binding {
   run(e: KeyboardEvent): unknown
   repeat?: boolean
-}
-
-// a key held together with alt, that changes what the other keys do
-interface ArmBinding extends Binding {
-  code: string
-  hint(): string
-  digit?(n: number, e: KeyboardEvent): unknown
-  keys?: Record<string, (e: KeyboardEvent) => void>
-  down?(): void
-  up?(): void
-  reset?(): void
-  stray?(): void
 }
 
 // Keyboard
@@ -87,7 +67,7 @@ export function createKeyboard({
 
   // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
   // the digits, and the first armed key supplies the mode-line hint.
-  const ARMS: ArmBinding[] = [
+  const OWN_ARMS: ArmBinding[] = [
     {
       code: 'KeyQ',
       label: 'Q',
@@ -241,20 +221,24 @@ export function createKeyboard({
   KEYS.Minus = KEYS.Equal = nudgeKey
 
   // every distinct binding, in priority order: what hints and help are generated from
-  const OWN: Binding[] = [...ARMS, ...new Set(Object.values(KEYS))]
-  const bindings = () => [...OWN, ...extensions().flatMap((x) => Object.values(x.keys ?? {}))]
-  const armedKeys = () => ARMS.filter((a) => down.has(a.code))
+  const OWN: Binding[] = [...OWN_ARMS, ...new Set(Object.values(KEYS))]
+  const arms = () => [...OWN_ARMS, ...extensions().flatMap((x) => x.arms ?? [])]
+  const bindings = (): Binding[] => [
+    ...OWN,
+    ...extensions().flatMap((x) => [...(x.arms ?? []), ...Object.values(x.keys ?? {})]),
+  ]
+  const armedKeys = () => arms().filter((a) => down.has(a.code))
 
   // find what a keydown should do: { fn, repeat, owner } or undefined
   const resolveKey = (e: KeyboardEvent): { fn: () => unknown; repeat?: boolean; owner?: ArmBinding } | undefined => {
     const digit = /^Digit(\d)$/.exec(e.code)
-    const arms = armedKeys()
+    const armed = armedKeys()
     if (digit) {
       const n = +digit[1]
-      const owner = arms.find((a) => a.digit)
+      const owner = armed.find((a) => a.digit)
       return { owner, fn: () => (owner ? owner.digit!(n, e) : DIGIT.run(n, e)) }
     }
-    const arm = ARMS.find((a) => a.code === e.code)
+    const arm = arms().find((a) => a.code === e.code)
     if (arm)
       return {
         owner: arm,
@@ -263,7 +247,7 @@ export function createKeyboard({
           arm.down?.()
         },
       }
-    for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
+    for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat }
   }
@@ -274,7 +258,7 @@ export function createKeyboard({
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
       down.clear() // alt is not held, so nothing can be armed
-      ARMS.forEach((a) => a.reset?.())
+      arms().forEach((a) => a.reset?.())
       return
     }
     const hit = resolveKey(e)
@@ -286,20 +270,20 @@ export function createKeyboard({
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey
-    const arm = ARMS.find((a) => a.code === e.code)
+    const arm = arms().find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
     actions.release(e.code)
     if (e.key === 'Alt') {
       armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
       down.clear()
-      ARMS.forEach((a) => a.reset?.())
+      arms().forEach((a) => a.reset?.())
       actions.finish()
     }
   }
   const onBlur = () => {
     down.clear()
     shiftNow = false
-    ARMS.forEach((a) => a.reset?.())
+    arms().forEach((a) => a.reset?.())
     actions.abandon()
   }
   const guard = (fn: (e: KeyboardEvent) => void) => (e: KeyboardEvent) => {
@@ -326,7 +310,7 @@ export function createKeyboard({
     ].filter(Boolean)
     // these can take a while, so an armed key keeps its hint
     if (waiting.length) return [armed, ...waiting].filter(Boolean).join(' · ')
-    for (const b of OWN) {
+    for (const b of bindings()) {
       const t = b.toast?.()
       if (t) return t
     }

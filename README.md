@@ -48,7 +48,9 @@ lead: s("liveinput").tunescale("C:minor").tunespeed(.1)
 choir: s("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>")
 ```
 
-With the mixer, Alt+L turns it on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
+Alt+V and a digit record a take, in time with the pattern, that plays like any sample: `s("take1").chop(8)`. The pitch controls work on it too, so the chords can change after you sang.
+
+With the mixer, Alt+L turns the input on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
 
 File: `live-input.js`. More in the [manual](MANUAL.md#live-input).
 

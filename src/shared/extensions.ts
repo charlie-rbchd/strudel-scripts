@@ -7,8 +7,29 @@ import type { Controls } from './controls'
 export interface Extension {
   status?(isSilent: (orbit: number) => boolean): string // a text for the mode line, while there is something to tell
   keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
+  arms?: ArmBinding[] // keys that are held together with alt, and change what the others do
   live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
   diag?(): Record<string, unknown> // for mixer.diag()
+}
+
+// one shortcut, or a family of them, as shown in the help panel
+export interface Binding {
+  label: string
+  doc: string
+  queued?(): string | null // what it has queued, for the mode line
+  toast?(): string | null // a message that overrides the hints for a while
+}
+
+// a key held together with alt, that changes what the other keys do
+export interface ArmBinding extends Binding {
+  code: string
+  hint(): string
+  digit?(n: number, e: KeyboardEvent): unknown
+  keys?: Record<string, (e: KeyboardEvent) => void>
+  down?(): void
+  up?(): void
+  reset?(): void
+  stray?(): void
 }
 
 // A control whose parameters belong to an orbit, not to a note

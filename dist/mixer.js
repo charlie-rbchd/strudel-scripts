@@ -2439,7 +2439,7 @@
       doc: "mute a track · +Shift solo · 0 clears · momentary mode: hold the key",
       run: (n, e) => n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)
     };
-    const ARMS = [
+    const OWN_ARMS = [
       {
         code: "KeyQ",
         label: "Q",
@@ -2585,18 +2585,22 @@
       }
     };
     KEYS.Minus = KEYS.Equal = nudgeKey;
-    const OWN2 = [...ARMS, ...new Set(Object.values(KEYS))];
-    const bindings = () => [...OWN2, ...extensions().flatMap((x) => Object.values(x.keys ?? {}))];
-    const armedKeys = () => ARMS.filter((a) => down.has(a.code));
+    const OWN2 = [...OWN_ARMS, ...new Set(Object.values(KEYS))];
+    const arms = () => [...OWN_ARMS, ...extensions().flatMap((x) => x.arms ?? [])];
+    const bindings = () => [
+      ...OWN2,
+      ...extensions().flatMap((x) => [...x.arms ?? [], ...Object.values(x.keys ?? {})])
+    ];
+    const armedKeys = () => arms().filter((a) => down.has(a.code));
     const resolveKey = (e) => {
       const digit = /^Digit(\d)$/.exec(e.code);
-      const arms = armedKeys();
+      const armed = armedKeys();
       if (digit) {
         const n = +digit[1];
-        const owner = arms.find((a) => a.digit);
+        const owner = armed.find((a) => a.digit);
         return { owner, fn: () => owner ? owner.digit(n, e) : DIGIT.run(n, e) };
       }
-      const arm = ARMS.find((a) => a.code === e.code);
+      const arm = arms().find((a) => a.code === e.code);
       if (arm)
         return {
           owner: arm,
@@ -2605,7 +2609,7 @@
             arm.down?.();
           }
         };
-      for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
+      for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
       return k && { fn: () => k.run(e), repeat: k.repeat };
     };
@@ -2614,7 +2618,7 @@
       shiftNow = e.shiftKey;
       if (!e.altKey) {
         down.clear();
-        ARMS.forEach((a) => a.reset?.());
+        arms().forEach((a) => a.reset?.());
         return;
       }
       const hit = resolveKey(e);
@@ -2626,20 +2630,20 @@
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
-      const arm = ARMS.find((a) => a.code === e.code);
+      const arm = arms().find((a) => a.code === e.code);
       if (arm && down.delete(e.code)) arm.up?.();
       actions.release(e.code);
       if (e.key === "Alt") {
         armedKeys().forEach((a) => a.up?.());
         down.clear();
-        ARMS.forEach((a) => a.reset?.());
+        arms().forEach((a) => a.reset?.());
         actions.finish();
       }
     };
     const onBlur = () => {
       down.clear();
       shiftNow = false;
-      ARMS.forEach((a) => a.reset?.());
+      arms().forEach((a) => a.reset?.());
       actions.abandon();
     };
     const guard = (fn) => (e) => {
@@ -2663,7 +2667,7 @@
         left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
       if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
-      for (const b of OWN2) {
+      for (const b of bindings()) {
         const t = b.toast?.();
         if (t) return t;
       }
@@ -2745,7 +2749,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     node.port.onmessage = ({ data }) => {
       if (data.late) onSamples(new Float32Array(data.late * channels));
       if (data.samples) return onSamples(data.samples);
-      source.disconnect(node);
+      try {
+        source.disconnect(node);
+      } catch (_) {
+      }
       node.port.onmessage = null;
       finish();
     };

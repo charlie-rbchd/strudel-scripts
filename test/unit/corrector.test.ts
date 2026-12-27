@@ -465,4 +465,13 @@ describe('the corrector', () => {
     const sang = sung.findIndex((v) => Math.abs(v) > 0.01)
     expect((heard - sang) / RATE).toBeLessThan(1 / 110 + 0.005)
   })
+
+  it('is in tune from the start of a sound that plays early', () => {
+    const lead = 0.03
+    const sung = voice(0.4, () => 57.4)
+    const corrected = correct(sung, {}, undefined, { lead }).subarray(Math.round(lead * RATE))
+    expect(Math.abs(pitchOf(corrected, 0.01, 0.1, 57) - 57)).toBeLessThan(0.05)
+    const loud = (x: Float32Array) => Math.max(...x.subarray(0.005 * RATE, 0.03 * RATE).map(Math.abs))
+    expect(loud(corrected)).toBeGreaterThan(0.5 * loud(sung))
+  })
 })

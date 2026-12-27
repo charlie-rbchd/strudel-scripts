@@ -277,20 +277,247 @@
   };
   function loadPrefs() {
     const old = read("mixer-prefs");
-    const { on = old.mic, boost = old.micBoost, gate, device } = read(KEY);
+    const { on = old.mic, boost = old.micBoost, gate, device, takeLen } = read(KEY);
     return {
       on: on === true,
       boost: typeof boost === "number" ? boost : 0,
       gate: typeof gate === "number" ? gate : void 0,
-      device: typeof device === "string" ? device : void 0
+      device: typeof device === "string" ? device : void 0,
+      takeLen: typeof takeLen === "number" ? takeLen : void 0
     };
   }
-  function savePrefs({ on, boost, gate, device }) {
+  function savePrefs({ on, boost, gate, device, takeLen }) {
     try {
-      localStorage.setItem(KEY, JSON.stringify({ on, boost, gate, device }));
+      localStorage.setItem(KEY, JSON.stringify({ on, boost, gate, device, takeLen }));
     } catch (e) {
     }
   }
+
+  // src/shared/capture.ts
+  function createTape(channels, start, send) {
+    const SIZE = 4096 * channels;
+    let block = new Float32Array(SIZE);
+    let used = 0;
+    let late = -1;
+    let end = Infinity;
+    const flush = () => {
+      if (used) send(block.slice(0, used), Math.max(0, late));
+      block = new Float32Array(SIZE);
+      used = late = 0;
+    };
+    return {
+      stopAt: (frame) => void (end = frame),
+      // a block of input, of which the first sample is at `frame`. Returns whether it goes on.
+      hear(input, frame, length) {
+        for (let i = 0; i < length; i++) {
+          const at = frame + i;
+          if (at >= end) {
+            flush();
+            send(null, 0);
+            return false;
+          }
+          if (at < start) continue;
+          if (late < 0) late = at - start;
+          for (let c = 0; c < channels; c++) block[used++] = (input[c] ?? input[0])?.[i] ?? 0;
+          if (used === SIZE) flush();
+        }
+        return true;
+      }
+    };
+  }
+  var CODE = `
+const createTape = ${createTape.toString()}
+registerProcessor(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { channels, start } }) {
+    super()
+    this.tape = createTape(channels, start, (samples, late) =>
+      this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
+    this.port.onmessage = ({ data }) => this.tape.stopAt(data)
+  }
+  process([input], [output]) {
+    return this.tape.hear(input, currentFrame, output[0].length)
+  }
+})`;
+  var NAME = "capture-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var ready = /* @__PURE__ */ new WeakMap();
+  function prepareCapture(context) {
+    const add = async () => {
+      try {
+        new AudioWorkletNode(context, NAME, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0);
+      } catch (_) {
+        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    if (!ready.has(context)) ready.set(context, add());
+    return ready.get(context);
+  }
+  function capture(source, { channels, start, onSamples }) {
+    const { context } = source;
+    const frame = (time) => Math.round(time * context.sampleRate);
+    const node = new AudioWorkletNode(context, NAME, {
+      channelCount: channels,
+      channelCountMode: "explicit",
+      processorOptions: { channels, start: frame(start) }
+    });
+    let finish = () => {
+    };
+    const finished = new Promise((resolve) => finish = resolve);
+    node.port.onmessage = ({ data }) => {
+      if (data.late) onSamples(new Float32Array(data.late * channels));
+      if (data.samples) return onSamples(data.samples);
+      try {
+        source.disconnect(node);
+      } catch (_) {
+      }
+      node.port.onmessage = null;
+      finish();
+    };
+    source.connect(node);
+    return {
+      stopAt(time) {
+        node.port.postMessage(frame(time));
+        return finished;
+      }
+    };
+  }
+
+  // src/shared/files.ts
+  function download(name, content) {
+    const link = document.createElement("a");
+    link.href = URL.createObjectURL(content);
+    link.download = name;
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
+  }
+  var choose = (accept, multiple = false) => new Promise((resolve) => {
+    const input = document.createElement("input");
+    Object.assign(input, { type: "file", accept, multiple });
+    input.onchange = () => resolve([...input.files ?? []]);
+    input.click();
+  });
+  var today = () => (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA");
+  var littleEndian = (fields) => {
+    const view = new DataView(new ArrayBuffer(fields.reduce((sum, [size]) => sum + size, 0)));
+    let at = 0;
+    for (const [size, value] of fields) {
+      if (size === 2) view.setUint16(at, value, true);
+      else view.setUint32(at, value, true);
+      at += size;
+    }
+    return view.buffer;
+  };
+  var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
+  function wav(samples, { channels, rate }) {
+    const data = new Blob(samples);
+    const frame = channels * 4;
+    const header = littleEndian([
+      tag("RIFF"),
+      [4, 48 + data.size],
+      tag("WAVE"),
+      tag("fmt "),
+      [4, 16],
+      [2, 3],
+      // floating point
+      [2, channels],
+      [4, rate],
+      [4, rate * frame],
+      [2, frame],
+      [2, 32],
+      // bits
+      tag("fact"),
+      [4, 4],
+      [4, data.size / frame],
+      tag("data"),
+      [4, data.size]
+    ]);
+    return new Blob([header, data], { type: "audio/wav" });
+  }
+  var CRC = Uint32Array.from({ length: 256 }, (_, n) => {
+    for (let k = 0; k < 8; k++) n = n & 1 ? 3988292384 ^ n >>> 1 : n >>> 1;
+    return n;
+  });
+  async function checksum(file) {
+    const STEP = 1 << 19;
+    let crc = ~0;
+    for (let at = 0; at < file.size; at += STEP) {
+      const bytes = new Uint8Array(await file.slice(at, at + STEP).arrayBuffer());
+      for (const byte of bytes) crc = CRC[(crc ^ byte) & 255] ^ crc >>> 8;
+    }
+    return ~crc >>> 0;
+  }
+  async function zip(files) {
+    const parts = [];
+    const index = [];
+    let at = 0;
+    for (const { name, content } of files) {
+      const bytes = new TextEncoder().encode(name);
+      const about = [
+        [2, 20],
+        // version
+        [2, 2048],
+        // names are in UTF-8
+        [2, 0],
+        // no compression
+        [4, 1545666560],
+        // the date, which has to be one: 2026-01-01
+        [4, await checksum(content)],
+        [4, content.size],
+        [4, content.size],
+        [2, bytes.length],
+        [2, 0]
+      ];
+      const header = littleEndian([[4, 67324752], ...about]);
+      index.push(littleEndian([[4, 33639248], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), bytes);
+      parts.push(header, bytes, content);
+      at += header.byteLength + bytes.length + content.size;
+    }
+    const list = new Blob(index);
+    const count = files.length;
+    const end = littleEndian([
+      [4, 101010256],
+      [2, 0],
+      [2, 0],
+      [2, count],
+      [2, count],
+      [4, list.size],
+      [4, at],
+      [2, 0]
+    ]);
+    return new Blob([...parts, list, end], { type: "application/zip" });
+  }
+
+  // src/live-input/take-store.ts
+  var STORE = "takes";
+  var open = () => new Promise((resolve, reject) => {
+    const request = indexedDB.open("live-input", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(STORE);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  async function use(mode, fn) {
+    const db = await open();
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(STORE, mode);
+        const result = fn(transaction.objectStore(STORE));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  }
+  var saveTake = (n, file) => use("readwrite", (store) => {
+    if (file) store.put(file, n);
+    else store.delete(n);
+    return () => {
+    };
+  });
+  var loadTakes = () => use("readonly", (store) => {
+    const [names, files] = [store.getAllKeys(), store.getAll()];
+    return () => names.result.map((n, i) => [Number(n), files.result[i]]);
+  });
 
   // src/live-input/corrector.ts
   function createListener(rate) {
@@ -483,7 +710,7 @@
     }
     return { hear, ago, read: read2, time: () => time, lastSung: () => lastSung };
   }
-  function createSinger(rate, { ago, time, lastSung, read: read2 }, { seed = 0, behind = 0 } = {}) {
+  function createSinger(rate, { ago, time, lastSung, read: read2 }, { seed = 0, behind = 0, lead = 0 } = {}) {
     const HOP = 128;
     const HOLD = 0.08;
     const LATEST = 0.035;
@@ -517,7 +744,7 @@
       on: false
     }));
     function sing(output, settings) {
-      setWait(Math.round(LATEST * behind * settings.drift * rate / HOP));
+      setWait(Math.round((lead + LATEST * behind * settings.drift) * rate / HOP));
       adjust(settings);
       const now = time() - waits * HOP;
       const start = now - output.length;
@@ -680,11 +907,12 @@
     formant: 0
   };
   var NO_GATE = -100;
-  var CODE = `
+  var CODE2 = `
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
-const listener = createListener(sampleRate)
+const shared = createListener(sampleRate)
+const SILENCE = new Float32Array(128)
 let heard = -1
 registerProcessor(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
@@ -694,21 +922,29 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     super()
     this.isEar = processorOptions?.isEar
     this.note = 0
-    this.singer = createSinger(sampleRate, listener, processorOptions)
+    this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
+    this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
   }
   process([input], [output], parameters) {
+    if (this.own) {
+      this.own.hear(input[0] ?? SILENCE)
+      return this.sing(output, parameters)
+    }
     // all of them get the same input, at the same time, so the first one to run listens for the others
     if (heard !== currentFrame && input[0]) {
-      listener.hear(input[0])
+      shared.hear(input[0])
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
     if (this.isEar) {
-      this.tell(listener.ago(0).pitch)
+      this.tell(shared.ago(0).pitch)
       return !this.stopped
     }
+    return this.sing(output, parameters)
+  }
+  sing(output, parameters) {
     for (const name in parameters) this.settings[name] = parameters[name][0]
     this.singer.sing(output[0], this.settings)
     this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
@@ -734,7 +970,8 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     return !this.stopped
   }
 })`;
-  var NAME = "live-tuner-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var NAME2 = "live-tuner-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var LEAD = 0.03;
   var IDLE = 10;
   var LINGER = 300;
   var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -742,15 +979,19 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   var TUNING = CONTROLS.filter((control) => !["tunespeed", "tunehumanize", "tuneflex"].includes(control));
   var uses = (controls) => (v) => controls.some((control) => v[control] !== void 0);
   var hasTarget = uses(["note", "freq"]);
-  var isTuned = (v) => uses(TUNING)(v) || v.s === "liveinput" && hasTarget(v);
+  var isVoice = (v) => /^(liveinput|take[1-9])$/.test(String(v.s));
+  var isTuned = (v) => uses(TUNING)(v) || isVoice(v) && hasTarget(v);
   var isCorrected = (v) => uses(["tuneamount", "tunescale"])(v) || hasTarget(v);
   var between = (min, max) => (v) => Math.min(max, Math.max(min, v));
   function createTuner({ rt, L }) {
     if (globalThis.registerControl) CONTROLS.forEach((name) => globalThis.registerControl(name));
     rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)));
     let sung = 0;
+    const ofTakes = /* @__PURE__ */ new Map();
+    let takes = 0;
+    const ready2 = /* @__PURE__ */ new WeakMap();
     const createNode = (context, processorOptions, onNote) => {
-      const node = new AudioWorkletNode(context, NAME, {
+      const node = new AudioWorkletNode(context, NAME2, {
         outputChannelCount: [1],
         channelCount: 1,
         channelCountMode: "explicit",
@@ -787,31 +1028,42 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       if (level) level.value = L.gate ?? NO_GATE;
     };
     const addGate = (source, gain) => {
-      L.gateNode = new AudioWorkletNode(gain.context, NAME + "-gate");
+      L.gateNode = new AudioWorkletNode(gain.context, NAME2 + "-gate");
       setGate();
       source.disconnect();
       source.connect(L.gateNode).connect(gain);
     };
+    const prepare = (context) => {
+      if (!ready2.has(context)) ready2.set(context, addTo(context));
+      return ready2.get(context);
+    };
+    const addTo = async (context) => {
+      try {
+        new AudioWorkletNode(context, NAME2).port.postMessage("stop");
+      } catch (_) {
+        const code = `const NAME = '${NAME2}'` + CODE2;
+        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
     const attach = async () => {
       const { gain } = L;
       if (!gain?.context.audioWorklet) return;
-      try {
-        new AudioWorkletNode(gain.context, NAME).port.postMessage("stop");
-      } catch (_) {
-        const code = `const NAME = '${NAME}'` + CODE;
-        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-        await gain.context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-        if (L.gain !== gain) return;
-      }
+      await prepare(gain.context);
+      if (L.gain !== gain) return;
       release();
       if (L.source) addGate(L.source, gain);
       L.tuners = /* @__PURE__ */ new Map();
       L.ear = createNode(gain.context, { isEar: true }, (note) => sung = note);
       gain.connect(L.ear);
     };
+    const singerOf = (orbit, n) => ({
+      seed: Number(orbit ?? 0) + n * 0.618,
+      behind: n && 0.3 + 0.7 * (n * 0.618 % 1)
+    });
     const tunerFor = (orbit, n, { context }) => {
       const key = `${orbit}:${n}`;
-      const one = { seed: Number(orbit ?? 0) + n * 0.618, behind: n && 0.3 + 0.7 * (n * 0.618 % 1) };
+      const one = singerOf(orbit, n);
       const tuners = L.tuners;
       if (!tuners.has(key)) {
         const tuner = { node: createNode(context, one, (note) => tuner.goal = note), until: 0, goal: 0 };
@@ -841,11 +1093,30 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const midi = typeof note === "string" ? globalThis.noteToMidi?.(note) : note;
       return typeof midi === "number" ? midi : NAMES.target;
     };
-    const control = (name, scale, ready2) => ({
+    const settingsOf = (v) => {
+      const target = targetOf(v);
+      const goes = v.tunescale !== void 0 || target >= 0;
+      return {
+        amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
+        speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
+        humanize: share(v.tunehumanize),
+        flex: share(v.tuneflex),
+        vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
+        harmony: Number(v.tuneharmony ?? NAMES.harmony),
+        breath: share(v.tunebreath ?? NAMES.breath),
+        scale: notesOf(v.tunescale),
+        target,
+        transpose: octave(v.tunetranspose),
+        drift: share(v.tunedrift),
+        formant: octave(v.formant)
+      };
+    };
+    const set = (node, v, time) => Object.entries(settingsOf(v)).forEach(([name, value]) => node.parameters.get(name).setValueAtTime(value, time));
+    const control = (name, scale, ready3) => ({
       scale,
-      ready: ready2,
+      ready: ready3,
       each: isTuned,
-      params: (_, orbit) => [...L.tuners ?? []].filter(([key]) => key.startsWith(orbit + ":")).map(([, { node }]) => node.parameters.get(name))
+      params: (_, orbit) => [...L.tuners ?? [], ...ofTakes].filter(([key]) => key.startsWith(orbit + ":")).map(([, { node }]) => node.parameters.get(name))
     });
     const live = {
       tuneamount: control("amount", between(0, 1)),
@@ -872,6 +1143,25 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
     return {
       attach,
+      prepare,
+      isTuned,
+      // A singer for a note that plays something else than the live input. `lead` is how much earlier it plays.
+      forNote(v, source, { n, lead }) {
+        const key = `${v.orbit}:take${takes++}`;
+        const node = createNode(source.context, { ...singerOf(v.orbit, n), isOwn: true, lead }, () => {
+        });
+        set(node, v, source.context.currentTime);
+        source.connect(node);
+        ofTakes.set(key, { node, until: Infinity, goal: 0 });
+        return {
+          node,
+          release() {
+            ofTakes.delete(key);
+            node.port.postMessage("stop");
+            node.disconnect();
+          }
+        };
+      },
       release,
       setGate,
       live,
@@ -884,31 +1174,191 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key));
         const tuner = tunerFor(v.orbit, n, gain);
         tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity));
-        const target = targetOf(v);
-        const goes = v.tunescale !== void 0 || target >= 0;
-        const settings = {
-          amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
-          speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
-          humanize: share(v.tunehumanize),
-          flex: share(v.tuneflex),
-          vibrato: v.tunevibrato === void 0 ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
-          harmony: Number(v.tuneharmony ?? NAMES.harmony),
-          breath: share(v.tunebreath ?? NAMES.breath),
-          scale: notesOf(v.tunescale),
-          target,
-          transpose: octave(v.tunetranspose),
-          drift: share(v.tunedrift),
-          formant: octave(v.formant)
-        };
-        Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name).setValueAtTime(value, time));
+        set(tuner.node, v, time);
         return tuner.node;
+      }
+    };
+  }
+
+  // src/live-input/takes.ts
+  var FADE = 3e-3;
+  var nameOf2 = (n) => "take" + n;
+  var slotOf = (n) => Number.isInteger(n) && n >= 1 && n <= 9;
+  function createTakes({
+    rt,
+    L,
+    tuner,
+    turnOn,
+    latency,
+    save
+  }) {
+    const takes = /* @__PURE__ */ new Map();
+    let recording = null;
+    let replaced = null;
+    let said = { text: "", until: 0 };
+    const say = (text) => {
+      said = { text, until: performance.now() + 4e3 };
+    };
+    const length = () => L.takeLen ?? 4;
+    const chords = /* @__PURE__ */ new Map();
+    const triggerFor = (url) => async (time, value, onended = () => {
+    }) => {
+      const v = isControls(value) ? value : {};
+      const play = globalThis.onTriggerSample;
+      const context = audioController()?.audioContext;
+      if (!play || !context) return;
+      if (!tuner.isTuned(v)) return play(time, v, onended, [url]);
+      const { note, freq, ...rest } = v;
+      await tuner.prepare(context);
+      const lead = time - LEAD > context.currentTime + 5e-3 ? LEAD : 0;
+      const handle = await play(time - lead, rest, () => setTimeout(done, (lead + 0.1) * 1e3), [url]);
+      if (!handle) return;
+      const before = chords.get(v.orbit);
+      const notes = before && Math.abs(before.time - time) < 1e-3 ? before.notes : 0;
+      chords.set(v.orbit, { time, notes: notes + 1 });
+      const singer = tuner.forNote({ ...rest, note, freq }, handle.node, { n: notes, lead });
+      const done = () => {
+        singer.release();
+        onended();
+      };
+      return { ...handle, node: singer.node };
+    };
+    const put = (n, file) => {
+      takes.set(n, file);
+      const url = URL.createObjectURL(file);
+      registerSound(nameOf2(n), triggerFor(url), { type: "take" });
+      if (L.gain) globalThis.getSampleBufferSource?.({ s: nameOf2(n) }, [url]).catch(() => {
+      });
+    };
+    const keep = async (n, file) => {
+      replaced = { n, file: takes.get(n) };
+      put(n, file);
+      await saveTake(n, file).catch((err) => {
+        console.warn("live input: the take is only kept until you reload the page:", err);
+      });
+    };
+    const cancel = () => {
+      if (!recording) return;
+      recording.canceled = true;
+      void recording.capture?.stopAt(0);
+      recording = null;
+    };
+    const lost = () => {
+      if (recording?.capture) cancel();
+    };
+    const record = async (n, cycles = length()) => {
+      if (!slotOf(n)) return console.warn("live input: takes go from 1 to 9");
+      const again = recording?.n === n;
+      cancel();
+      if (again) return say(`take ${n} canceled`);
+      const r = { n, start: Infinity, end: Infinity, canceled: false };
+      recording = r;
+      try {
+        await turnOn();
+        const { gain } = L;
+        if (!gain) throw new Error("the live input is not running");
+        const { context } = gain;
+        await prepareCapture(context);
+        if (r.canceled) return;
+        const s = scheduler();
+        const first2 = s && Math.ceil((heardNow(s) + 0.02 * s.cps) / cycles) * cycles;
+        r.start = s ? heardAt(s, first2) : context.currentTime + 0.05;
+        r.end = r.start + cycles / cps();
+        const late = (context.outputLatency || 0) + (latency() ?? 0);
+        const blocks = [];
+        r.capture = capture(gain, { channels: 1, start: r.start + late, onSamples: (block) => blocks.push(block) });
+        await r.capture.stopAt(r.end + late);
+        if (r.canceled) return;
+        recording = null;
+        const rate = context.sampleRate;
+        const samples = new Float32Array(blocks.reduce((sum, block) => sum + block.length, 0));
+        blocks.reduce((at, block) => (samples.set(block, at), at + block.length), 0);
+        const fade = Math.round(FADE * rate);
+        for (let i = 0; i < fade && i < samples.length; i++) {
+          samples[i] *= i / fade;
+          samples[samples.length - 1 - i] *= i / fade;
+        }
+        await keep(n, wav([samples], { channels: 1, rate }));
+        say(`s("${nameOf2(n)}") is ready`);
+      } catch (err) {
+        if (recording === r) recording = null;
+        console.warn("live input: could not record a take:", err);
+        say("could not record, see the console");
+      }
+    };
+    const undo = async () => {
+      if (!replaced?.file) return say("no take to bring back");
+      const { n, file } = replaced;
+      await keep(n, file);
+      say(`the previous take ${n} is back`);
+    };
+    const exportAll = async () => {
+      if (!takes.size) return say("no takes to export");
+      const files = [...takes].sort(([a], [b]) => a - b);
+      const typeOf = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
+      download(`takes-${today()}.zip`, await zip(files.map(([n, f]) => ({ name: nameOf2(n) + typeOf(f), content: f }))));
+      say("takes exported");
+    };
+    const importFiles = async () => {
+      const files = await choose("audio/*", true);
+      const added = [];
+      for (const file of files) {
+        const free = [1, 2, 3, 4, 5, 6, 7, 8, 9].find((n2) => !takes.has(n2));
+        const n = Number(/^take([1-9])\b/i.exec(file.name)?.[1] ?? free);
+        if (!slotOf(n)) return say(`no room for ${files.length - added.length} of the files`);
+        await keep(n, file);
+        added.push(n);
+      }
+      if (added.length) say("ready: " + added.map((n) => `s("${nameOf2(n)}")`).join(" "));
+    };
+    const setLength = (cycles) => {
+      L.takeLen = Math.min(64, Math.max(1, Math.round(cycles) || 1));
+      save();
+    };
+    loadTakes().then((all2) => all2.forEach(([n, file]) => !takes.has(n) && put(n, file))).catch(() => {
+    });
+    rt.onCleanup(cancel);
+    const arm = {
+      code: "KeyV",
+      label: "V",
+      doc: "voice takes: +1-9 record, again to cancel · - = how many cycles · +Z bring back the one it replaced · +E export · +I import",
+      hint: () => `<b>TAKE</b> press 1-9 to record ${length()} cycles, - = to change`,
+      digit: (n) => n > 0 ? record(n) : void 0,
+      keys: {
+        Minus: () => setLength(length() / 2),
+        Equal: () => setLength(length() * 2),
+        KeyZ: () => void undo(),
+        KeyE: () => void exportAll(),
+        KeyI: () => void importFiles()
+      },
+      toast: () => performance.now() < said.until ? said.text : null
+    };
+    return {
+      arm,
+      lost,
+      // for the mode line
+      status() {
+        if (!recording) return "";
+        const now = L.gain?.context.currentTime ?? 0;
+        const { n, start, end } = recording;
+        const cycles = (seconds) => (Math.max(0, seconds) * cps()).toFixed(1);
+        if (start === Infinity) return `take ${n}`;
+        return now < start ? `take ${n} in ${cycles(start - now)}` : `TAKE ${n}: ${cycles(end - now)} left`;
+      },
+      api: {
+        recordTake: record,
+        setTakeLen: setLength,
+        undoTake: undo,
+        exportTakes: exportAll,
+        importTakes: importFiles,
+        takes: () => [...takes.keys()].sort()
       }
     };
   }
 
   // src/live-input/index.ts
   function installLiveInput(rt) {
-    const FADE = 5e-3;
+    const FADE2 = 5e-3;
     const L = globalThis.__liveInput ??= { stream: null, source: null, gain: null, ...loadPrefs() };
     const tuner = createTuner({ rt, L });
     const addTuner = () => tuner.attach().catch((err) => console.warn("live input: no pitch correction:", err));
@@ -922,7 +1372,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const end = Math.max(ctx.currentTime, Math.min(voice.end, when));
       voice.end = end;
       voice.tap.gain.cancelScheduledValues(end);
-      voice.tap.gain.setTargetAtTime(0, end, FADE);
+      voice.tap.gain.setTargetAtTime(0, end, FADE2);
       clearTimeout(voice.timer);
       voice.timer = setTimeout(
         () => {
@@ -951,7 +1401,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       const tap = ctx.createGain();
       tap.gain.value = 0;
       tap.gain.setValueAtTime(0, time);
-      tap.gain.linearRampToValueAtTime(1, time + FADE);
+      tap.gain.linearRampToValueAtTime(1, time + FADE2);
       from.connect(tap);
       const voice = { tap, from, end: Infinity, done: false, timer: void 0, onended };
       if (before !== chord) before?.voices.forEach((other) => fade(other, time));
@@ -965,6 +1415,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       };
     };
     const release = () => {
+      takes.lost();
       tuner.release();
       try {
         L.source?.disconnect();
@@ -978,7 +1429,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       L.stream = L.source = L.gain = null;
       latest.clear();
     };
-    const open = (device) => navigator.mediaDevices.getUserMedia({
+    const open2 = (device) => navigator.mediaDevices.getUserMedia({
       audio: {
         echoCancellation: false,
         noiseSuppression: false,
@@ -991,17 +1442,17 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     });
     const findChosen = async () => (await navigator.mediaDevices.enumerateDevices()).find((d) => d.kind === "audioinput" && d.label === L.device);
     const openChosen = async () => {
-      if (!L.device) return open();
+      if (!L.device) return open2();
       let chosen = await findChosen();
-      if (chosen) return open(chosen.deviceId);
-      const other = await open();
+      if (chosen) return open2(chosen.deviceId);
+      const other = await open2();
       chosen = await findChosen();
       if (!chosen) {
         console.warn(`live input: "${L.device}" is not there, so this is the default device`);
         return other;
       }
       other.getTracks().forEach((t) => t.stop());
-      return open(chosen.deviceId);
+      return open2(chosen.deviceId);
     };
     const start = (deviceId) => {
       if (starting) return starting;
@@ -1014,7 +1465,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         if (ctx.state === "suspended") await ctx.resume();
         if (deviceId) {
           const isDefault = deviceId === "default";
-          L.stream = await open(isDefault ? void 0 : deviceId);
+          L.stream = await open2(isDefault ? void 0 : deviceId);
           L.device = isDefault ? void 0 : L.stream.getAudioTracks()[0].label;
         } else L.stream = await openChosen();
         const source = ctx.createMediaStreamSource(L.stream);
@@ -1053,9 +1504,10 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       release();
       remember(false);
     };
+    const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
+    const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
     if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });
-    const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
     const api = {
       start: turnOn,
       stop: turnOff,
@@ -1069,12 +1521,14 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         gate: L.gate ?? NO_GATE,
         latency: latency()
       }),
-      devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label }))
+      devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label })),
+      ...takes.api
     };
     globalThis.liveInput = api;
     rt.onCleanup(
       extend("live input", {
-        status: (isSilent) => running() ? `mic ${tuner.pitch(isSilent)}`.trim() : "",
+        status: (isSilent) => [running() && `mic ${tuner.pitch(isSilent)}`.trim(), takes.status()].filter(Boolean).join(" · "),
+        arms: [takes.arm],
         keys: {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },
@@ -1861,111 +2315,6 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
   }
 
-  // src/shared/files.ts
-  function download(name, content) {
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(content);
-    link.download = name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
-  }
-  var choose = (accept, multiple = false) => new Promise((resolve) => {
-    const input = document.createElement("input");
-    Object.assign(input, { type: "file", accept, multiple });
-    input.onchange = () => resolve([...input.files ?? []]);
-    input.click();
-  });
-  var today = () => (/* @__PURE__ */ new Date()).toLocaleDateString("en-CA");
-  var littleEndian = (fields) => {
-    const view = new DataView(new ArrayBuffer(fields.reduce((sum, [size]) => sum + size, 0)));
-    let at = 0;
-    for (const [size, value] of fields) {
-      if (size === 2) view.setUint16(at, value, true);
-      else view.setUint32(at, value, true);
-      at += size;
-    }
-    return view.buffer;
-  };
-  var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
-  function wav(samples, { channels, rate }) {
-    const data = new Blob(samples);
-    const frame = channels * 4;
-    const header = littleEndian([
-      tag("RIFF"),
-      [4, 48 + data.size],
-      tag("WAVE"),
-      tag("fmt "),
-      [4, 16],
-      [2, 3],
-      // floating point
-      [2, channels],
-      [4, rate],
-      [4, rate * frame],
-      [2, frame],
-      [2, 32],
-      // bits
-      tag("fact"),
-      [4, 4],
-      [4, data.size / frame],
-      tag("data"),
-      [4, data.size]
-    ]);
-    return new Blob([header, data], { type: "audio/wav" });
-  }
-  var CRC = Uint32Array.from({ length: 256 }, (_, n) => {
-    for (let k = 0; k < 8; k++) n = n & 1 ? 3988292384 ^ n >>> 1 : n >>> 1;
-    return n;
-  });
-  async function checksum(file) {
-    const STEP = 1 << 19;
-    let crc = ~0;
-    for (let at = 0; at < file.size; at += STEP) {
-      const bytes = new Uint8Array(await file.slice(at, at + STEP).arrayBuffer());
-      for (const byte of bytes) crc = CRC[(crc ^ byte) & 255] ^ crc >>> 8;
-    }
-    return ~crc >>> 0;
-  }
-  async function zip(files) {
-    const parts = [];
-    const index = [];
-    let at = 0;
-    for (const { name, content } of files) {
-      const bytes = new TextEncoder().encode(name);
-      const about = [
-        [2, 20],
-        // version
-        [2, 2048],
-        // names are in UTF-8
-        [2, 0],
-        // no compression
-        [4, 1545666560],
-        // the date, which has to be one: 2026-01-01
-        [4, await checksum(content)],
-        [4, content.size],
-        [4, content.size],
-        [2, bytes.length],
-        [2, 0]
-      ];
-      const header = littleEndian([[4, 67324752], ...about]);
-      index.push(littleEndian([[4, 33639248], [2, 20], ...about, [2, 0], [2, 0], [2, 0], [4, 0], [4, at]]), bytes);
-      parts.push(header, bytes, content);
-      at += header.byteLength + bytes.length + content.size;
-    }
-    const list = new Blob(index);
-    const count = files.length;
-    const end = littleEndian([
-      [4, 101010256],
-      [2, 0],
-      [2, 0],
-      [2, count],
-      [2, count],
-      [4, list.size],
-      [4, at],
-      [2, 0]
-    ]);
-    return new Blob([...parts, list, end], { type: "application/zip" });
-  }
-
   // src/mixer/scenes.ts
   function createScenes({
     M,
@@ -2124,7 +2473,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   function createAskAgain({ M, quantize }) {
     let playing;
     const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
-    const nameOf2 = ({ value, whole }) => {
+    const nameOf3 = ({ value, whole }) => {
       const { orbit, s, bank } = value;
       return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
     };
@@ -2132,7 +2481,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     const byName = (haps) => {
       const names = /* @__PURE__ */ new Map();
       haps.filter(starts).forEach((h) => {
-        const name = nameOf2(h);
+        const name = nameOf3(h);
         names.set(name, [...names.get(name) ?? [], h.value]);
       });
       return names;
@@ -2163,7 +2512,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       };
       return (h, control) => {
         if (!starts(h)) return;
-        const name = nameOf2(h);
+        const name = nameOf3(h);
         const same2 = now.get(name);
         const i = same2.indexOf(h.value);
         const pick = (notes) => {
@@ -3038,7 +3387,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
   }) {
     const { isMuted } = mutes;
     const RAMP = 5e-3;
-    const LEAD = 4 * RAMP;
+    const LEAD2 = 4 * RAMP;
     const SOLO_RAMP = 0.03;
     const orbitsOf = globalThis.__mixerOrbitsOf ??= /* @__PURE__ */ new Map();
     const users = globalThis.__mixerUsers ??= /* @__PURE__ */ new Map();
@@ -3149,7 +3498,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       });
     };
     const timer = setInterval(syncOrbits, 15);
-    quantize.onLand((time) => syncOrbits(time - LEAD));
+    quantize.onLand((time) => syncOrbits(time - LEAD2));
     mutes.onChange(syncOrbits);
     rt.onCleanup(() => {
       clearInterval(timer);
@@ -3381,7 +3730,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       doc: "mute a track · +Shift solo · 0 clears · momentary mode: hold the key",
       run: (n, e) => n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)
     };
-    const ARMS = [
+    const OWN_ARMS = [
       {
         code: "KeyQ",
         label: "Q",
@@ -3527,18 +3876,22 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       }
     };
     KEYS.Minus = KEYS.Equal = nudgeKey;
-    const OWN2 = [...ARMS, ...new Set(Object.values(KEYS))];
-    const bindings = () => [...OWN2, ...extensions().flatMap((x) => Object.values(x.keys ?? {}))];
-    const armedKeys = () => ARMS.filter((a) => down.has(a.code));
+    const OWN2 = [...OWN_ARMS, ...new Set(Object.values(KEYS))];
+    const arms = () => [...OWN_ARMS, ...extensions().flatMap((x) => x.arms ?? [])];
+    const bindings = () => [
+      ...OWN2,
+      ...extensions().flatMap((x) => [...x.arms ?? [], ...Object.values(x.keys ?? {})])
+    ];
+    const armedKeys = () => arms().filter((a) => down.has(a.code));
     const resolveKey = (e) => {
       const digit = /^Digit(\d)$/.exec(e.code);
-      const arms = armedKeys();
+      const armed = armedKeys();
       if (digit) {
         const n = +digit[1];
-        const owner = arms.find((a) => a.digit);
+        const owner = armed.find((a) => a.digit);
         return { owner, fn: () => owner ? owner.digit(n, e) : DIGIT.run(n, e) };
       }
-      const arm = ARMS.find((a) => a.code === e.code);
+      const arm = arms().find((a) => a.code === e.code);
       if (arm)
         return {
           owner: arm,
@@ -3547,7 +3900,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
             arm.down?.();
           }
         };
-      for (const a of arms) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
+      for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
       return k && { fn: () => k.run(e), repeat: k.repeat };
     };
@@ -3556,7 +3909,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
       shiftNow = e.shiftKey;
       if (!e.altKey) {
         down.clear();
-        ARMS.forEach((a) => a.reset?.());
+        arms().forEach((a) => a.reset?.());
         return;
       }
       const hit = resolveKey(e);
@@ -3568,20 +3921,20 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
-      const arm = ARMS.find((a) => a.code === e.code);
+      const arm = arms().find((a) => a.code === e.code);
       if (arm && down.delete(e.code)) arm.up?.();
       actions.release(e.code);
       if (e.key === "Alt") {
         armedKeys().forEach((a) => a.up?.());
         down.clear();
-        ARMS.forEach((a) => a.reset?.());
+        arms().forEach((a) => a.reset?.());
         actions.finish();
       }
     };
     const onBlur = () => {
       down.clear();
       shiftNow = false;
-      ARMS.forEach((a) => a.reset?.());
+      arms().forEach((a) => a.reset?.());
       actions.abandon();
     };
     const guard = (fn) => (e) => {
@@ -3605,99 +3958,13 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
         left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
       ].filter(Boolean);
       if (waiting.length) return [armed, ...waiting].filter(Boolean).join(" · ");
-      for (const b of OWN2) {
+      for (const b of bindings()) {
         const t = b.toast?.();
         if (t) return t;
       }
       return armed ?? "";
     };
     return { bindings, DIGIT, hint, helpShown: () => down.has("Slash") };
-  }
-
-  // src/shared/capture.ts
-  function createTape(channels, start, send) {
-    const SIZE = 4096 * channels;
-    let block = new Float32Array(SIZE);
-    let used = 0;
-    let late = -1;
-    let end = Infinity;
-    const flush = () => {
-      if (used) send(block.slice(0, used), Math.max(0, late));
-      block = new Float32Array(SIZE);
-      used = late = 0;
-    };
-    return {
-      stopAt: (frame) => void (end = frame),
-      // a block of input, of which the first sample is at `frame`. Returns whether it goes on.
-      hear(input, frame, length) {
-        for (let i = 0; i < length; i++) {
-          const at = frame + i;
-          if (at >= end) {
-            flush();
-            send(null, 0);
-            return false;
-          }
-          if (at < start) continue;
-          if (late < 0) late = at - start;
-          for (let c = 0; c < channels; c++) block[used++] = (input[c] ?? input[0])?.[i] ?? 0;
-          if (used === SIZE) flush();
-        }
-        return true;
-      }
-    };
-  }
-  var CODE2 = `
-const createTape = ${createTape.toString()}
-registerProcessor(NAME, class extends AudioWorkletProcessor {
-  constructor({ processorOptions: { channels, start } }) {
-    super()
-    this.tape = createTape(channels, start, (samples, late) =>
-      this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
-    this.port.onmessage = ({ data }) => this.tape.stopAt(data)
-  }
-  process([input], [output]) {
-    return this.tape.hear(input, currentFrame, output[0].length)
-  }
-})`;
-  var NAME2 = "capture-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
-  var ready = /* @__PURE__ */ new WeakMap();
-  function prepareCapture(context) {
-    const add = async () => {
-      try {
-        new AudioWorkletNode(context, NAME2, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0);
-      } catch (_) {
-        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME2}'` + CODE2], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      }
-    };
-    if (!ready.has(context)) ready.set(context, add());
-    return ready.get(context);
-  }
-  function capture(source, { channels, start, onSamples }) {
-    const { context } = source;
-    const frame = (time) => Math.round(time * context.sampleRate);
-    const node = new AudioWorkletNode(context, NAME2, {
-      channelCount: channels,
-      channelCountMode: "explicit",
-      processorOptions: { channels, start: frame(start) }
-    });
-    let finish = () => {
-    };
-    const finished = new Promise((resolve) => finish = resolve);
-    node.port.onmessage = ({ data }) => {
-      if (data.late) onSamples(new Float32Array(data.late * channels));
-      if (data.samples) return onSamples(data.samples);
-      source.disconnect(node);
-      node.port.onmessage = null;
-      finish();
-    };
-    source.connect(node);
-    return {
-      stopAt(time) {
-        node.port.postMessage(frame(time));
-        return finished;
-      }
-    };
   }
 
   // src/mixer/recorder.ts

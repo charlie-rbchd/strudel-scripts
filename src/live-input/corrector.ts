@@ -255,8 +255,13 @@ export function createListener(rate: number) {
 
 export type Listener = ReturnType<typeof createListener>
 
-// `seed` tells singers apart that drift, and those that are `behind`, from 0 to 1, are late by that much.
-export function createSinger(rate: number, { ago, time, lastSung, read }: Listener, { seed = 0, behind = 0 } = {}) {
+// `seed` tells singers apart that drift, and those that are `behind`, from 0 to 1, are late by that much. All of what
+// is sung is `lead` seconds late, for a sound that plays early by as much: its pitch is then known from its start.
+export function createSinger(
+  rate: number,
+  { ago, time, lastSung, read }: Listener,
+  { seed = 0, behind = 0, lead = 0 } = {},
+) {
   const HOP = 128
   const HOLD = 0.08 // seconds before a breath comes in
   const LATEST = 0.035 // seconds by which a singer that drifts is late
@@ -294,7 +299,7 @@ export function createSinger(rate: number, { ago, time, lastSung, read }: Listen
 
   // the block that the listener just heard
   function sing(output: Float32Array, settings: Settings) {
-    setWait(Math.round((LATEST * behind * settings.drift * rate) / HOP))
+    setWait(Math.round(((lead + LATEST * behind * settings.drift) * rate) / HOP))
     adjust(settings)
     const now = time() - waits * HOP // the end of what is played
     const start = now - output.length

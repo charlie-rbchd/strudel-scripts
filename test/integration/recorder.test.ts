@@ -1,22 +1,6 @@
-import { execFileSync } from 'node:child_process'
-import type { Download } from '@playwright/test'
+import { unpack } from './files'
 import { expect, type Strudel, test } from './strudel'
 
-// the files of a recording, by name, as interleaved samples
-async function unpack(download: Download) {
-  const path = await download.path()
-  const unzip = (...args: string[]) => execFileSync('unzip', args, { maxBuffer: 1e9 })
-  unzip('-tq', path) // fails when a checksum is wrong
-  const names = unzip('-Z1', path).toString().trim().split('\n').sort()
-  return names.map((name) => {
-    const wav = unzip('-p', path, name)
-    const rate = wav.readUInt32LE(24)
-    const samples = new Float32Array(new Uint8Array(wav.subarray(56)).buffer)
-    const loud = (from: number, to: number) =>
-      samples.subarray(from * rate * 2, to * rate * 2).reduce((most, x) => Math.max(most, Math.abs(x)), 0)
-    return { name, seconds: samples.length / 2 / rate, samples, loud }
-  })
-}
 const mode = (strudel: Strudel) => strudel.overlay().locator('> div').last()
 
 test('records what you hear, as a file for each track', async ({ strudel }) => {

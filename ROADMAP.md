@@ -8,29 +8,13 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                     | For        | Size   | Builds on        |
-| --- | ------------------------------------------- | ---------- | ------ | ---------------- |
-| 1   | [Voice takes](#1-voice-takes)               | Live input | Large  | Pitch correction |
-| 2   | [Voice as a control](#2-voice-as-a-control) | Live input | Medium | Live knobs       |
-| 3   | [Vocoder](#3-vocoder)                       | Live input | Large  |                  |
-| 4   | [MIDI controllers](#4-midi-controllers)     | Mixer      | Large  |                  |
+| #   | Feature                                     | For        | Size   | Builds on  |
+| --- | ------------------------------------------- | ---------- | ------ | ---------- |
+| 1   | [Voice as a control](#1-voice-as-a-control) | Live input | Medium | Live knobs |
+| 2   | [Vocoder](#2-vocoder)                       | Live input | Large  |            |
+| 3   | [MIDI controllers](#3-midi-controllers)     | Mixer      | Large  |            |
 
-## 1. Voice takes
-
-A key records your voice for a number of cycles, in time with the pattern. `s("take1")` then plays it like any sample, so it can be chopped, reversed and layered.
-
-- Recording starts and ends on a cycle. The take is moved back by the latency of the input and output, so that it lands where you sang it.
-- Takes are recorded as you sang them, after the gate and the boost but before any pitch correction. **The `tune` controls and `formant` work on them** as they do on the live input, so the scale, the chords and the size of the voice can still change after you sang: `s("take1").note("<[c3,eb3,g3] [c3,f3,ab3]>")`.
-- The pitch of a take can be found once, right after recording. Playing it is then lighter than live input, and chopped parts are in tune from their start.
-- Takes are kept in the browser, so that they survive a page reload. They need an export too, since they don't travel with a shared link.
-
-**In Strudel:** a take can be a sound of its own that leaves the playing to Strudel's sampler, so `chop`, `speed` and the like should work as they are, with the correction behind it.
-
-**Other samples:** Strudel has no way to add an effect to all sounds, so correcting any sample would mean changing how it plays them. Loading an audio file as a take gives the same result without that.
-
-**To decide:** the keys, how the length is chosen, and whether singing over a take adds to it or replaces it.
-
-## 2. Voice as a control
+## 1. Voice as a control
 
 Your voice moves other sounds: how loud you sing opens a filter, or a synth follows your melody. For example `.lpf(voice('level', 200, 4000))` and `note(voice('pitch'))`.
 
@@ -42,7 +26,7 @@ Your voice moves other sounds: how loud you sing opens a filter, or a synth foll
 
 **To decide:** the names, and what plays while you don't sing.
 
-## 3. Vocoder
+## 2. Vocoder
 
 Your voice shapes a synth, so that a pad sings your words. The choir of the live input is made of your own voice. Here, the sound is the synth's and only the vowels and consonants are yours.
 
@@ -54,7 +38,7 @@ Your voice shapes a synth, so that a pad sings your words. The choir of the live
 
 **To decide:** where the synth comes from. Another track is the most flexible, but the voice needs its audio, which is possible through Strudel's buses. A synth built into the vocoder is simpler to write: a few notes and a waveform.
 
-## 4. MIDI controllers
+## 3. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -82,7 +66,7 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
-- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#5-midi-controllers).
+- **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#3-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Fills that alternate.** `.fill(a, b)` would play `a` on one fill and `b` on the next, and the same for `.fillAdd` and `.fillSet`. A held fill counts as one. Now `.fill("<a b>")` goes by the number of the cycle, so what you get depends on when you tap. `"<a b>/4"` alternates if you always fill at the same place in every four cycles.
 - **Fills that lead into a launch.** While a change waits for its boundary, tapping Alt+F queues a one-shot fill that plays right before the change lands, instead of as soon as possible. For example: queue a scene, tap Alt+F, and the fill ends as the scene comes in.

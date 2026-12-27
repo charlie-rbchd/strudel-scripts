@@ -5,7 +5,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | Feature | File | What it does |
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
-| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, and sings harmonies |
+| [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, and records takes |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
 | [Strudel fixes](#strudel-fixes) | `strudel-fixes.js` | Fixes for clear bugs in Strudel itself |
@@ -98,6 +98,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | C | Start or stop [recording](#9-recording) |
 | H | Hide or show the overlay |
 | L | Toggle the [live input](#live-input), when that feature is installed |
+| V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Z brings back the take that was replaced. E exports the takes to a file, and I imports audio files as takes. |
 | / (hold) | Show the help panel |
 
 #### Modes
@@ -331,7 +332,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-Other features can add four things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+Other features can add five things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
 
@@ -433,7 +434,39 @@ high: sing(s("liveinput")).tuneharmony(2).gain(.5)
 - **It needs harmonics.** A nearly pure tone, such as whistling, gets quieter as you move its pitch or formants, and is silent an octave up.
 - **Delay.** It adds less than one period of the voice, about 5 ms on average at 100 Hz and less for higher voices. The first 10 to 20 ms of a sung note aren't corrected yet, because its pitch isn't known. They aren't transposed yet either. Notes that `tunedrift` makes late enough are. Moving the formants up adds up to one more period.
 - **Knobs.** `tuneamount`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift` and `formant` follow their knobs while a note rings. The others change at the next note, and so do values that a calculation makes different for the notes of a chord, as in `tunetranspose("[0,4]".add(knob(…)))`.
-- **Only for the live input.** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
+- **For the live input and [takes](#takes).** It listens to the input all the time, not to each note, so it doesn't start over when a new note begins.
+
+### Takes
+
+A take is your voice, recorded in time with the pattern. There are nine, which play as the sounds `take1` to `take9`, in any pattern.
+
+```js
+// four cycles, as you sang them
+voice: s("take1").slow(4)
+// chopped, and every other part reversed
+voice: s("take1").chop(16).slow(4).speed("<1 -1>*8")
+// sung as chords, long after you sang it
+choir: s("take1").slow(4).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
+```
+
+With the mixer, hold Alt+V and press a digit. Without it, use the console:
+
+| Keys | Console | What it does |
+| --- | --- | --- |
+| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, and turns the live input on if needed. The same again cancels it. `recordTake(1, 8)` lasts 8 cycles this once. |
+| Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64. The keys halve and double it. It is 4 at first, and remembered. |
+| Alt+V, then Z | `liveInput.undoTake()` | Brings back the take that the last one replaced. The same again undoes that. |
+| Alt+V, then E | `liveInput.exportTakes()` | Downloads all takes as WAV files, in a ZIP file |
+| Alt+V, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take, and others go where there is room. |
+| | `liveInput.takes()` | The takes there are, by number |
+
+- **In time.** Recording starts at the next cycle that is a multiple of its length, and the mode line counts down to it. So `s("take1").slow(4)` plays four cycles where you sang them. When nothing plays, it starts at once. The take is moved back by the latency of the input and output, as far as the browser knows it. Bluetooth is often later than it says.
+- **Tempo.** A take lasts as long as its cycles did when you sang it. For another tempo, use `.loopAt(4)`, which also changes the pitch, or chop it.
+- **Recorded as you sang it,** after the gate and the boost, but without the pitch correction and the effects of any track.
+- **Pitch and formants.** All [controls](#pitch-and-formants) work on a take, and follow their knobs. With `note` or `freq`, the voice goes to that note, instead of playing faster or slower as other samples do. For that, use `speed`. Unlike the live input, a take is in tune from the start of each note, also when it is chopped, since it can play a little early to find the pitch.
+- **Load.** Each note of a take with these controls finds its own pitch, for about 1% of a processor core. Chords over many short parts add up.
+- **Other recordings.** An imported file can be anything that the browser plays. The pitch correction is for one voice, and makes a stereo file mono.
+- **Where they are.** Takes stay in this browser, also after a page reload. They don't travel with a link that you share, so export them to keep or move them.
 
 ### Latency
 
@@ -462,12 +495,12 @@ globalThis.AudioContext = class extends AudioContext {
 
 | Where | What |
 | --- | --- |
-| `registerSound('liveinput')` | Registers the sound |
+| `registerSound('liveinput')`, `take1` to `take9` | Registers the sounds, and a take only once there is one |
 | `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant` | Added, and removed on teardown |
 | Globals | `liveInput` |
-| Writes | `localStorage['live-input']`: whether it is on, its boost, its gate and the device you chose |
+| Writes | `localStorage['live-input']`: whether it is on, its boost, its gate, the device you chose and the length of takes. The takes are in IndexedDB, in `live-input`. |
 
-It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts` the processing, which runs in an audio worklet. The microphone stays open in `__liveInput` when the prebake is evaluated again.
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts` the processing, which runs in an audio worklet. `takes.ts` records and plays takes, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 

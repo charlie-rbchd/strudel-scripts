@@ -88,7 +88,9 @@ export function capture(
   node.port.onmessage = ({ data }: MessageEvent<{ samples: Float32Array | null; late: number }>) => {
     if (data.late) onSamples(new Float32Array(data.late * channels)) // silence, so that it starts with the others
     if (data.samples) return onSamples(data.samples)
-    source.disconnect(node)
+    try {
+      source.disconnect(node)
+    } catch (_) {} // the source is gone
     node.port.onmessage = null
     finish()
   }

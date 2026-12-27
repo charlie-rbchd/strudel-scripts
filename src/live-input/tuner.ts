@@ -45,7 +45,8 @@ const CODE = `
 const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
-const listener = createListener(sampleRate)
+const shared = createListener(sampleRate)
+const SILENCE = new Float32Array(128)
 let heard = -1
 registerProcessor(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
@@ -55,21 +56,29 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     super()
     this.isEar = processorOptions?.isEar
     this.note = 0
-    this.singer = createSinger(sampleRate, listener, processorOptions)
+    this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
+    this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
   }
   process([input], [output], parameters) {
+    if (this.own) {
+      this.own.hear(input[0] ?? SILENCE)
+      return this.sing(output, parameters)
+    }
     // all of them get the same input, at the same time, so the first one to run listens for the others
     if (heard !== currentFrame && input[0]) {
-      listener.hear(input[0])
+      shared.hear(input[0])
       heard = currentFrame
     }
     if (heard !== currentFrame) return !this.stopped
     if (this.isEar) {
-      this.tell(listener.ago(0).pitch)
+      this.tell(shared.ago(0).pitch)
       return !this.stopped
     }
+    return this.sing(output, parameters)
+  }
+  sing(output, parameters) {
     for (const name in parameters) this.settings[name] = parameters[name][0]
     this.singer.sing(output[0], this.settings)
     this.tell(this.settings.amount > 0 ? this.singer.goal() : 0)
@@ -97,6 +106,7 @@ registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
 })`
 // another name for other code, since a processor can't be replaced
 const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
+export const LEAD = 0.03 // seconds by which a take plays early, to know its pitch in time
 const IDLE = 10 // seconds without a note after which a singer is removed
 
 const LINGER = 300 // ms for which a note stays on the mode line, so that it doesn't flicker between words
@@ -113,8 +123,9 @@ export interface Tuner {
 const TUNING = CONTROLS.filter((control) => !['tunespeed', 'tunehumanize', 'tuneflex'].includes(control))
 const uses = (controls: string[]) => (v: Controls) => controls.some((control) => v[control] !== undefined)
 const hasTarget = uses(['note', 'freq'])
-// all notes of Strudel can have a pitch, but only one of the live input is something to go to
-const isTuned = (v: Controls) => uses(TUNING)(v) || (v.s === 'liveinput' && hasTarget(v))
+// all notes of Strudel can have a pitch, but only one of the live input or a take is something to go to
+const isVoice = (v: Controls) => /^(liveinput|take[1-9])$/.test(String(v.s))
+const isTuned = (v: Controls) => uses(TUNING)(v) || (isVoice(v) && hasTarget(v))
 const isCorrected = (v: Controls) => uses(['tuneamount', 'tunescale'])(v) || hasTarget(v)
 const between = (min: number, max: number) => (v: number) => Math.min(max, Math.max(min, v))
 
@@ -123,6 +134,9 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   rt.onCleanup(() => CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name)))
 
   let sung = 0 // the note that is sung now, or 0
+  const ofTakes = new Map<string, Tuner>() // one for each note that plays a take
+  let takes = 0
+  const ready = new WeakMap<BaseAudioContext, Promise<void>>()
 
   const createNode = (context: BaseAudioContext, processorOptions: object, onNote: (note: number) => void) => {
     const node = new AudioWorkletNode(context, NAME, {
@@ -169,18 +183,25 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     source.connect(L.gateNode).connect(gain)
   }
 
-  // get ready to put the gate in front of the input, and singers behind it
-  const attach = async () => {
-    const { gain } = L
-    if (!gain?.context.audioWorklet) return
+  const prepare = (context: BaseAudioContext) => {
+    if (!ready.has(context)) ready.set(context, addTo(context))
+    return ready.get(context)!
+  }
+  const addTo = async (context: BaseAudioContext) => {
     try {
-      new AudioWorkletNode(gain.context, NAME).port.postMessage('stop')
+      new AudioWorkletNode(context, NAME).port.postMessage('stop')
     } catch (_) {
       const code = `const NAME = '${NAME}'` + CODE
       const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
-      await gain.context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
-      if (L.gain !== gain) return // stopped or started again in the meantime
+      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
     }
+  }
+  // put the gate in front of the input, and get ready to put singers behind it
+  const attach = async () => {
+    const { gain } = L
+    if (!gain?.context.audioWorklet) return
+    await prepare(gain.context)
+    if (L.gain !== gain) return // stopped or started again in the meantime
     release()
     if (L.source) addGate(L.source, gain)
     L.tuners = new Map()
@@ -190,9 +211,13 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   }
 
   // The first note of a chord is on time, since it often is the voice itself, and the others are late by some part
+  const singerOf = (orbit: unknown, n: number) => ({
+    seed: Number(orbit ?? 0) + n * 0.618,
+    behind: n && 0.3 + 0.7 * ((n * 0.618) % 1),
+  })
   const tunerFor = (orbit: unknown, n: number, { context }: GainNode) => {
     const key = `${orbit}:${n}`
-    const one = { seed: Number(orbit ?? 0) + n * 0.618, behind: n && 0.3 + 0.7 * ((n * 0.618) % 1) }
+    const one = singerOf(orbit, n)
     const tuners = L.tuners!
     if (!tuners.has(key)) {
       const tuner: Tuner = { node: createNode(context, one, (note) => (tuner.goal = note)), until: 0, goal: 0 }
@@ -225,6 +250,27 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     return typeof midi === 'number' ? midi : NAMES.target
   }
 
+  const settingsOf = (v: Controls) => {
+    const target = targetOf(v)
+    const goes = v.tunescale !== undefined || target >= 0 // somewhere, which turns the correction on
+    return {
+      amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
+      speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
+      humanize: share(v.tunehumanize),
+      flex: share(v.tuneflex),
+      vibrato: v.tunevibrato === undefined ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
+      harmony: Number(v.tuneharmony ?? NAMES.harmony),
+      breath: share(v.tunebreath ?? NAMES.breath),
+      scale: notesOf(v.tunescale),
+      target,
+      transpose: octave(v.tunetranspose),
+      drift: share(v.tunedrift),
+      formant: octave(v.formant),
+    }
+  }
+  const set = (node: AudioWorkletNode, v: Controls, time: number) =>
+    Object.entries(settingsOf(v)).forEach(([name, value]) => node.parameters.get(name)!.setValueAtTime(value, time))
+
   // what a knob can move while a note rings, for all notes of a chord
   const control = (
     name: keyof typeof NAMES,
@@ -235,7 +281,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     ready,
     each: isTuned,
     params: (_, orbit) =>
-      [...(L.tuners ?? [])]
+      [...(L.tuners ?? []), ...ofTakes]
         .filter(([key]) => key.startsWith(orbit + ':'))
         .map(([, { node }]) => node.parameters.get(name)),
   })
@@ -268,6 +314,28 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
 
   return {
     attach,
+    prepare,
+    isTuned,
+    // A singer for a note that plays something else than the live input. `lead` is how much earlier it plays.
+    forNote(
+      v: Controls,
+      source: AudioNode,
+      { n, lead }: { n: number; lead: number },
+    ): { node: AudioNode; release(): void } {
+      const key = `${v.orbit}:take${takes++}`
+      const node = createNode(source.context, { ...singerOf(v.orbit, n), isOwn: true, lead }, () => {})
+      set(node, v, source.context.currentTime) // at once, since it plays early
+      source.connect(node)
+      ofTakes.set(key, { node, until: Infinity, goal: 0 })
+      return {
+        node,
+        release() {
+          ofTakes.delete(key)
+          node.port.postMessage('stop')
+          node.disconnect()
+        },
+      }
+    },
     release,
     setGate,
     live,
@@ -280,23 +348,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
       tuners.forEach(({ until }, key) => until + IDLE < currentTime && remove(key))
       const tuner = tunerFor(v.orbit, n, gain)
       tuner.until = Math.max(tuner.until, time + Number(v.duration ?? Infinity))
-      const target = targetOf(v)
-      const goes = v.tunescale !== undefined || target >= 0 // somewhere, which turns the correction on
-      const settings = {
-        amount: share(v.tuneamount ?? (goes ? 1 : NAMES.amount)),
-        speed: Math.max(0, Number(v.tunespeed ?? NAMES.speed)),
-        humanize: share(v.tunehumanize),
-        flex: share(v.tuneflex),
-        vibrato: v.tunevibrato === undefined ? NAMES.vibrato : Math.min(3, Math.max(0, Number(v.tunevibrato))),
-        harmony: Number(v.tuneharmony ?? NAMES.harmony),
-        breath: share(v.tunebreath ?? NAMES.breath),
-        scale: notesOf(v.tunescale),
-        target,
-        transpose: octave(v.tunetranspose),
-        drift: share(v.tunedrift),
-        formant: octave(v.formant),
-      }
-      Object.entries(settings).forEach(([name, value]) => tuner.node.parameters.get(name)!.setValueAtTime(value, time))
+      set(tuner.node, v, time)
       return tuner.node
     },
   }
