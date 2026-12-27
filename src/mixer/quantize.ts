@@ -3,7 +3,7 @@ import type { State } from './state'
 import type { Mix, Mixer } from './types'
 import type { MixStore } from './mix-store'
 import type { Prefs } from './prefs'
-import { heardAt, scheduler } from '../shared/strudel'
+import { heardAt, heardNow, scheduler } from '../shared/strudel'
 import { glideAt, morphOf } from './morph'
 
 type LandHook = (time: number) => void
@@ -31,6 +31,7 @@ export function createQuantize({
   const landFns: LandHook[] = []
   let queried = 0 // the cycle up to which the scheduler has asked for events
   let reading: Mix | null = null // the mix for the events being queried
+  let before: { mix: Mix; at: number } | null = null // what a change replaced, until the change is heard
 
   // the cycle up to which events are decided. Only while it plays.
   const decided = () => scheduler()!.lastEnd ?? queried // Strudel's synced scheduler has no lastEnd
@@ -54,10 +55,18 @@ export function createQuantize({
     const s = scheduler()
     if (s && decided() <= at) return
     const time = s ? heardAt(s, at) : 0 // stopped: right away
+    if (s) before = { mix: M.live, at }
     store.apply()
     landed(time)
   }
-  const timer = setInterval(land, 15)
+  const forget = () => {
+    const s = scheduler()
+    if (before && (!s || heardNow(s) >= before.at)) before = null
+  }
+  const timer = setInterval(() => {
+    land()
+    forget()
+  }, 15)
   rt.onCleanup(() => clearInterval(timer))
 
   const upcoming = (): Mix => {
@@ -82,9 +91,15 @@ export function createQuantize({
     if (!morph || (isUpcoming && M.staged!.params)) return mix
     return glideAt(morph, M.knobs, mix, cycle)
   }
-  // the mix an event should use. Outside of a track, such as in all(), only its own time can tell.
+  // The mix an event should use. Outside of a track, such as in all(), only its own time can tell. What follows the
+  // sound instead of being planned ahead, such as the effects of master(), asks for the mix that is heard.
   const mixAt = (time?: Strudel.Time, controls?: Strudel.QueryState['controls']): Mix =>
-    reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : M.live)
+    reading ??
+    (time && controls?.cyclist
+      ? mixOn(time.valueOf())
+      : time && controls?.heard && before && time.valueOf() < before.at
+        ? before.mix
+        : M.live)
 
   // A track's pattern, reading the current mix before the boundary and the queued one after it. During a morph,
   // each event has a mix of its own. The pattern can have its own speed, so events can't tell their time inside

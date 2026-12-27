@@ -680,6 +680,7 @@
     const landFns = [];
     let queried = 0;
     let reading = null;
+    let before = null;
     const decided = () => scheduler().lastEnd ?? queried;
     const active = () => M.launchQuant > 0 && !!scheduler();
     const next = () => Math.ceil(decided() / M.launchQuant) * M.launchQuant;
@@ -696,22 +697,30 @@
       const s = scheduler();
       if (s && decided() <= at) return;
       const time = s ? heardAt(s, at) : 0;
+      if (s) before = { mix: M.live, at };
       store.apply();
       landed(time);
     };
-    const timer = setInterval(land, 15);
+    const forget = () => {
+      const s = scheduler();
+      if (before && (!s || heardNow(s) >= before.at)) before = null;
+    };
+    const timer = setInterval(() => {
+      land();
+      forget();
+    }, 15);
     rt.onCleanup(() => clearInterval(timer));
     const upcoming = () => {
       const { muted, soloed, params } = M.staged;
       return { muted, soloed, params: params ?? M.live.params };
     };
     const read = (mix, fn) => {
-      const before = reading;
+      const before2 = reading;
       reading = mix;
       try {
         return fn();
       } finally {
-        reading = before;
+        reading = before2;
       }
     };
     const mixOn = (cycle) => {
@@ -722,7 +731,7 @@
       if (!morph || isUpcoming && M.staged.params) return mix;
       return glideAt(morph, M.knobs, mix, cycle);
     };
-    const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : M.live);
+    const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : time && controls?.heard && before && time.valueOf() < before.at ? before.mix : M.live);
     const track = (pat) => new Pattern((state) => {
       if (!state.controls?.cyclist) return pat.query(state);
       const { begin, end } = state.span;

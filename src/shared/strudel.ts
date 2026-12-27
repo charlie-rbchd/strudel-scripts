@@ -71,6 +71,9 @@ export const scheduler = () => {
   return s?.started ? s : undefined
 }
 
+// the pattern it was given last. A new one for every evaluation that worked.
+export const playing = () => repl()?.scheduler?.pattern
+
 // cycles per second
 export const cps = () => repl()?.scheduler?.cps ?? 0.5
 

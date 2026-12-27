@@ -10,6 +10,7 @@ In Strudel, open the settings, go to the prebake tab, and paste the lines of the
 
 ```js
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.2.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.2.0/dist/master.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.2.0/dist/live-input.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.2.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.2.0/dist/theme.js')
@@ -37,6 +38,19 @@ hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. Alt+C records what you play.
 
 File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
+
+### Master effects
+
+Effects on the whole mix, after all your tracks: a compressor that glues them together, a limiter that keeps them from clipping, or one filter over everything.
+
+<!-- prettier-ignore -->
+```js
+master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))
+```
+
+It works on its own. With the mixer, knobs in it move at once, scenes and morphs included, and recordings have the effects too.
+
+File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Live input
 

@@ -30,7 +30,7 @@ declare namespace Strudel {
   }
   interface QueryState {
     span: TimeSpan
-    controls?: { cyclist?: string; [name: string]: unknown }
+    controls?: { cyclist?: string; heard?: boolean; [name: string]: unknown }
     withSpan(fn: (span: TimeSpan) => TimeSpan): QueryState
     setSpan(span: TimeSpan): QueryState
   }
@@ -42,6 +42,7 @@ declare namespace Strudel {
     lastEnd?: number // the cycle up to which it has asked for events
     clock?: { duration: number }
     checkpoint?: { cycles: number; seconds: number } // where the tempo last changed
+    pattern?: Pattern
     now(): number // in cycles
     setPattern?(pat: Pattern, ...rest: unknown[]): unknown
     getTime(): number // in seconds, of the audio clock
@@ -63,7 +64,7 @@ declare namespace Strudel {
     nodes: Record<string, Orbit>
     buses?: Record<string, AudioNode>
     getBus?(bus: number | string): AudioNode
-    output?: { destinationGain?: AudioNode | null }
+    output?: { channelMerger?: AudioNode | null; destinationGain?: AudioNode | null }
     audioContext: AudioContext
   }
   // with what only some browsers have
@@ -106,6 +107,7 @@ declare class Pattern {
 declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern
 declare function stack(...patterns: Pattern[]): Pattern
 declare function reify(value: unknown): Pattern
+declare const silence: Pattern
 declare function setGainCurve(fn: (gain: number) => number): void
 
 // these may be missing, depending on the Strudel version
@@ -130,6 +132,7 @@ declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?:
 // what the prebake adds
 declare var mixer: import('./mixer/types').Mixer
 declare var liveInput: import('./live-input').LiveInput
+declare var master: (change: (effects: Pattern) => Pattern) => Pattern
 declare var knob: (
   name: string,
   def: number,
@@ -149,6 +152,8 @@ declare var knobLink: (
 declare var __extensions: Map<string, import('./shared/extensions').Extension>
 declare var __liveInput: import('./live-input').Input
 declare var __liveInputCleanup: ((reinstall?: boolean) => void) | undefined
+declare var __master: import('./master').Master
+declare var __masterCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerState: import('./mixer/state').State
 declare var __mixerFillKeys: import('./mixer/fills').FillKeys
