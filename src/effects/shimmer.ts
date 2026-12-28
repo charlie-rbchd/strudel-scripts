@@ -83,7 +83,7 @@ export function createShimmer(rate: number, parts: Parts) {
         const again = shifted * around * (even / 0.62)
         wet[0] = left * send + again / 2
         wet[1] = right * send + again / 2
-        reverb(wet, 1, tail)
+        reverb(wet, tail)
 
         const sum = (wet[0] + wet[1]) * limit(wet[0], wet[1]) ** 2 // a tone that the reverb favors could get too loud
         low += (sum - low) * LOWS

@@ -150,7 +150,7 @@ try {
       const b = data[at + BASES[line] + whole + 1 & MASK];
       sum += (a + (b - a) * (delay - whole)) * amount;
     };
-    return (out, mix, tail) => {
+    return (out, tail) => {
       at = at - 1 & MASK;
       if ((at & 31) === 0) {
         time += 32 / rate;
@@ -158,12 +158,10 @@ try {
         slower = 0.5 + 0.5 * Math.cos(2 * Math.PI * 0.3 * time);
       }
       const input = 0.2 * (1 - 0.333 * tail);
-      const send = mix * (2 - mix);
-      const dry = (1 - mix) * (1 + mix);
       sum = 0;
       readAt(0, 10 + 80 * slow, 1);
       data[at + BASES[0] + 100 & MASK] = sum;
-      sum = (out[0] + out[1]) * send * (2 - send) * input;
+      sum = (out[0] + out[1]) * input;
       for (let line = 0; line < 4; line++) pass(line, DIFFUSION);
       const diffused = sum;
       readAt(9, 6261 + 50 * slower, tail);
@@ -171,14 +169,14 @@ try {
       pass(4, -DIFFUSION);
       pass(5, DIFFUSION);
       data[at + BASES[6] & MASK] = sum;
-      out[0] = out[0] * dry + sum * 0.4 / input;
+      out[0] = sum * 0.4 / input;
       sum = diffused;
       readAt(6, 4460 + 40 * slow, tail);
       sum = lp2 += DAMPING * (sum - lp2);
       pass(7, DIFFUSION);
       pass(8, -DIFFUSION);
       data[at + BASES[9] & MASK] = sum;
-      out[1] = out[1] * dry + sum * 0.4 / input;
+      out[1] = sum * 0.4 / input;
     };
   }
 
@@ -197,7 +195,6 @@ try {
     // semitones
     grainshape: [0.5, 0, 1],
     grainfeedback: [0, 0, 1],
-    grainroom: [0, 0, 1],
     grainfreeze: [0, 0, 1],
     grainwear: [0, 0, 1]
   };
@@ -225,7 +222,6 @@ try {
     const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
     const JUST = 0.05 * rate;
-    const TAIL2 = 15 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let head = 0;
     let isFrozen = false;
@@ -238,9 +234,8 @@ try {
     let alike = 0;
     let slot = NaN;
     let since = Infinity;
-    let [amount, feedback, room, open] = [0, 0, 0, 1];
+    let [amount, feedback, open] = [0, 0, 1];
     let isNew = true;
-    const around = [0, 0];
     const back = [0, 0];
     const lows = [0, 0];
     const dull = [0, 0];
@@ -248,12 +243,9 @@ try {
     let loud = 0;
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
-    const limitAround = parts.createLimiter(1 / (4 * rate), 0.9);
-    const reverb = parts.createReverb(rate);
     let wearing = 0;
     let flake = null;
     const FLAKE_STEPS = 50;
-    let quiet = TAIL2;
     let spread = 0;
     let lists;
     let coming = [];
@@ -405,7 +397,7 @@ try {
       freeze(p, output[0].length);
       const empty = reach(p);
       const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0;
-      if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom];
+      if (isNew) [amount, feedback] = [p.grains, p.grainfeedback];
       isNew = false;
       const isOn = p.grains > 0 && p.graindensity > 0;
       const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
@@ -415,13 +407,10 @@ try {
       const drive = 4 * Math.max(p.grainwear, 1e-3);
       const highs = 1 - Math.exp(-2 * Math.PI * 18e3 * 0.1 ** p.grainwear / rate);
       const worn = Math.min(1, p.grainwear * 20);
-      quiet = p.grainroom > 0 ? 0 : quiet + output[0].length;
       for (let i = 0; i < output[0].length; i++) {
         amount += (p.grains - amount) * SMOOTH;
         if (p.grains === 0 && amount < 1e-5) amount = 0;
         feedback += (p.grainfeedback - feedback) * SMOOTH;
-        room += (p.grainroom - room) * SMOOTH;
-        if (p.grainroom === 0 && room < 1e-5) room = 0;
         open += Math.min(FADE2, Math.max(-FADE2, isOpen - open));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
@@ -464,28 +453,17 @@ try {
         if (isOver) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
         loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE;
         if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud;
-        const [grainsLeft, grainsRight] = both;
-        let wet = 2 * amount * (2 - amount) * open;
-        wet *= limitGrains(both[0] * wet, both[1] * wet);
-        const dry = (1 - amount) * (1 + amount);
-        both[0] = left * dry + both[0] * wet;
-        both[1] = right * dry + both[1] * wet;
-        const [heardLeft, heardRight] = both;
-        const mix = room * room * 0.9;
-        const tail = 0.3 + 0.6 * room ** 3;
-        if (quiet < TAIL2) reverb(both, mix, tail);
-        const without = (1 - mix) * (1 + mix);
-        const share = room > 0 ? (1 - tail * tail) * limitAround(both[0], both[1]) ** 2 : 0;
-        around[0] = grainsLeft * without + (both[0] - heardLeft * without) * share;
-        around[1] = grainsRight * without + (both[1] - heardRight * without) * share;
         for (let c = 0; c < 2; c++) {
-          lows[c] += (around[c] - lows[c]) * LOWS;
-          back[c] = around[c] - lows[c];
+          lows[c] += (both[c] - lows[c]) * LOWS;
+          back[c] = both[c] - lows[c];
           dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
           back[c] += (dull[c] - back[c]) * worn;
         }
-        output[0][i] = both[0];
-        if (output[1]) output[1][i] = both[1];
+        let wet = 2 * amount * (2 - amount) * open;
+        wet *= limitGrains(both[0] * wet, both[1] * wet);
+        const dry = (1 - amount) * (1 + amount);
+        output[0][i] = left * dry + both[0] * wet;
+        if (output[1]) output[1][i] = right * dry + both[1] * wet;
       }
     };
     return Object.assign(play, { receive });
@@ -505,8 +483,8 @@ try {
       param("open", [1, 0, 1]),
       param("playing", [1, 0, 1])
     ],
-    { createEnvelope, createLimiter, createReverb, randomPan, createGrains },
-    `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomPan }, (m) => this.port.postMessage(m))`
+    { createEnvelope, createLimiter, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, randomPan }, (m) => this.port.postMessage(m))`
   );
 
   // src/effects/per-grain.ts
@@ -688,7 +666,7 @@ try {
           const again = shifted * around * (even / 0.62);
           wet[0] = left * send + again / 2;
           wet[1] = right * send + again / 2;
-          reverb(wet, 1, tail);
+          reverb(wet, tail);
           const sum = (wet[0] + wet[1]) * limit(wet[0], wet[1]) ** 2;
           low += (sum - low) * LOWS;
           dull += (sum - low - dull) * highs;

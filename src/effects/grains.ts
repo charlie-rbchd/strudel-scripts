@@ -1,6 +1,6 @@
 import * as strudel from '../shared/strudel'
 import { defineWorklet, type Param } from '../shared/worklet'
-import { createEnvelope, createLimiter, createReverb, randomPan } from './grain-parts'
+import { createEnvelope, createLimiter, randomPan } from './grain-parts'
 
 // Grains: records what comes in, and plays many short pieces of it at once. After Beads, a module by Mutable
 // Instruments. Where it says so in grain-parts.ts, the code is from there too.
@@ -15,7 +15,6 @@ const SETTINGS = {
   grainpitch: [0, -48, 48], // semitones
   grainshape: [0.5, 0, 1],
   grainfeedback: [0, 0, 1],
-  grainroom: [0, 0, 1],
   grainfreeze: [0, 0, 1],
   grainwear: [0, 0, 1],
 } as const
@@ -53,7 +52,6 @@ export const grainClock = () => {
 interface Parts {
   createEnvelope: typeof createEnvelope
   createLimiter: typeof createLimiter
-  createReverb: typeof createReverb
   randomPan: typeof randomPan
 }
 interface Grain {
@@ -78,7 +76,6 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate))
   const LOWS = 1 - Math.exp((-2 * Math.PI * 40) / rate) // feedback would pile up what is below 40 Hz
   const JUST = 0.05 * rate // samples: a sound that began with the note that freezes it
-  const TAIL = 15 * rate // samples until the reverb is over for sure
 
   const tape = [new Float32Array(SIZE), new Float32Array(SIZE)]
   let head = 0 // where it records next
@@ -92,9 +89,8 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   let alike = 0 // how much of the grains play the same moment, from 0 to 1
   let slot = NaN // of the grid
   let since = Infinity // samples since the last one on the grid
-  let [amount, feedback, room, open] = [0, 0, 0, 1]
+  let [amount, feedback, open] = [0, 0, 1]
   let isNew = true
-  const around = [0, 0] // the grains and their reverb
   const back = [0, 0] // what goes around of them
   const lows = [0, 0]
   const dull = [0, 0] // what goes around, without its highs
@@ -102,13 +98,10 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   let loud = 0 // compared to what they are made of, on average
   const limitInput = parts.createLimiter(1 / rate, 0.95)
   const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9)
-  const limitAround = parts.createLimiter(1 / (4 * rate), 0.9)
-  const reverb = parts.createReverb(rate)
   // Playing a frozen piece wears it out, as it does a tape: it loses its highs, and then its sound falls off bit by bit
   let wearing = 0 // how much of the highs a grain takes away as it goes over them
   let flake: { from: number; size: number; depth: number; steps: number } | null = null
   const FLAKE_STEPS = 50 // it falls off little by little, as it would click under a grain that plays it
-  let quiet = TAIL // samples since the reverb was on
   let spread = 0 // how much the grains differ
 
   // values that each grain has for itself
@@ -275,7 +268,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     freeze(p, output[0].length)
     const empty = reach(p)
     const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0
-    if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom]
+    if (isNew) [amount, feedback] = [p.grains, p.grainfeedback]
     isNew = false
     const isOn = p.grains > 0 && p.graindensity > 0
     const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0
@@ -286,14 +279,11 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     const drive = 4 * Math.max(p.grainwear, 0.001)
     const highs = 1 - Math.exp((-2 * Math.PI * 18000 * 0.1 ** p.grainwear) / rate)
     const worn = Math.min(1, p.grainwear * 20)
-    quiet = p.grainroom > 0 ? 0 : quiet + output[0].length
 
     for (let i = 0; i < output[0].length; i++) {
       amount += (p.grains - amount) * SMOOTH
       if (p.grains === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
       feedback += (p.grainfeedback - feedback) * SMOOTH
-      room += (p.grainroom - room) * SMOOTH
-      if (p.grainroom === 0 && room < 1e-5) room = 0
       open += Math.min(FADE, Math.max(-FADE, isOpen - open))
 
       const left = input[0]?.[i] ?? 0
@@ -342,31 +332,18 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       // are made of. They are heard twice as loud, see `wet`. It goes by the average, which leaves each grain its shape.
       loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE
       if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud
-      const [grainsLeft, grainsRight] = both
+      for (let c = 0; c < 2; c++) {
+        lows[c] += (both[c] - lows[c]) * LOWS
+        back[c] = both[c] - lows[c]
+        dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs
+        back[c] += (dull[c] - back[c]) * worn
+      }
 
       let wet = 2 * amount * (2 - amount) * open
       wet *= limitGrains(both[0] * wet, both[1] * wet) // as loud as they are heard, or they would still get too loud
       const dry = (1 - amount) * (1 + amount)
-      both[0] = left * dry + both[0] * wet
-      both[1] = right * dry + both[1] * wet
-      const [heardLeft, heardRight] = both
-      const mix = room * room * 0.9
-      const tail = 0.3 + 0.6 * room ** 3
-      if (quiet < TAIL) reverb(both, mix, tail)
-      // The reverb goes around too, so what the grains do to the pitch happens again to its tail: a shimmer. The larger
-      // the room, the more it adds up, so that comes off. And a tone that the room favors could still get too loud.
-      const without = (1 - mix) * (1 + mix)
-      const share = room > 0 ? (1 - tail * tail) * limitAround(both[0], both[1]) ** 2 : 0
-      around[0] = grainsLeft * without + (both[0] - heardLeft * without) * share
-      around[1] = grainsRight * without + (both[1] - heardRight * without) * share
-      for (let c = 0; c < 2; c++) {
-        lows[c] += (around[c] - lows[c]) * LOWS
-        back[c] = around[c] - lows[c]
-        dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs
-        back[c] += (dull[c] - back[c]) * worn
-      }
-      output[0][i] = both[0]
-      if (output[1]) output[1][i] = both[1]
+      output[0][i] = left * dry + both[0] * wet
+      if (output[1]) output[1][i] = right * dry + both[1] * wet
     }
   }
   return Object.assign(play, { receive })
@@ -387,6 +364,6 @@ export const grains = defineWorklet(
     param('open', [1, 0, 1]),
     param('playing', [1, 0, 1]),
   ],
-  { createEnvelope, createLimiter, createReverb, randomPan, createGrains },
-  `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomPan }, (m) => this.port.postMessage(m))`,
+  { createEnvelope, createLimiter, randomPan, createGrains },
+  `createGrains(sampleRate, { createEnvelope, createLimiter, randomPan }, (m) => this.port.postMessage(m))`,
 )

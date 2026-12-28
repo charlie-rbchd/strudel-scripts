@@ -172,28 +172,6 @@ describe('the grains', () => {
     expect(Math.max(...loud.map((x) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)))).toBeLessThan(2.5)
   })
 
-  it('shimmer when the reverb goes around with them, and die away', () => {
-    const input = [sine(16, 220, 1)]
-    const settings = { grains: 0.5, grainpitch: 12, grainjitter: 1, graintime: 0.25, grainfeedback: 0.6 }
-    const total = (grainroom: number) => {
-      let seed = 1
-      vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
-      return run(input, { ...settings, grainroom })[0]
-    }
-    const [plain, shimmer] = [0, 0.8].map(total)
-    const climbed = (x: Float32Array) => level(between(x, 3, 5), 880) / level(between(x, 0.5, 1), 220)
-    expect(climbed(shimmer)).toBeGreaterThan(5 * climbed(plain))
-    expect(rms(between(shimmer, 13, 16))).toBeLessThan(0.001)
-  })
-
-  it('stay in hand with everything going around in the largest room', () => {
-    for (const grainpitch of [0, 12]) {
-      const settings = { ...WET, grainpitch, graintime: 0.25, grainfeedback: 1, grainroom: 1 }
-      const [left] = run([sine(16, 220, 8)], settings)
-      expect(left.reduce((max, v) => Math.max(max, Math.abs(v)), 0)).toBeLessThan(2.5)
-    }
-  })
-
   it('fall apart as they play while frozen, the highs first', () => {
     let seed = 1 // what falls off is random, so the same each time here
     vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
@@ -259,13 +237,6 @@ describe('the grains', () => {
           expect(left.every(Number.isFinite)).toBe(true)
           expect(steepest(left)).toBeLessThan(0.5)
         }
-  })
-
-  it('have a reverb that rings, and dies away', () => {
-    const [left, right] = run([sine(12, 440, 0.5)], { grains: 0, grainroom: 0.7 })
-    expect(rms(between(left, 0.8, 1.2))).toBeGreaterThan(0.005)
-    expect(rms(between(right, 0.8, 1.2))).toBeGreaterThan(0.005)
-    expect(rms(between(left, 11, 12))).toBeLessThan(0.0001)
   })
 
   it('do not fire for each step that a turning knob skips', () => {
