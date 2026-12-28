@@ -169,9 +169,21 @@ export function hookScheduler(wrap: (pat: Pattern) => Pattern) {
   }
 }
 
-// the pattern that is open. Only updated once its evaluation has run.
+// the pattern that was evaluated last. Only updated once its evaluation has run.
 const ACTIVE_PATTERN = 'activePattern'
-export const activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN)
+export const activePatternId = () => {
+  const id = sessionStorage.getItem(ACTIVE_PATTERN)
+  return id === 'null' ? null : id // as Strudel stores it when you delete the pattern
+}
+// the pattern in the editor, also before it is evaluated. A new one has no id yet.
+export const openPatternId = (): string | null => {
+  try {
+    const open: { id?: string } | null = JSON.parse(sessionStorage.getItem('viewingPatternData') || 'null')
+    return open ? open.id || null : activePatternId()
+  } catch (e) {
+    return activePatternId()
+  }
+}
 
 // the patterns saved in the repl. Empty when there are none, or when they can't be read.
 const USER_PATTERNS = 'strudel-settingsuserPatterns'

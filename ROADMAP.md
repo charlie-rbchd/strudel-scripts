@@ -8,17 +8,16 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For      | Size   | Builds on |
-| --- | ----------------------------------------------------------------- | -------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer    | Large  |           |
-| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer    | Medium |           |
-| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths   | Small  |           |
-| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths   | Medium |           |
-| 5   | [Bowed strings](#5-bowed-strings)                                 | Synths   | Medium |           |
-| 6   | [Filtered echoes](#6-filtered-echoes)                             | Effects  | Medium |           |
-| 7   | [Sound on sound](#7-sound-on-sound)                               | Effects  | Medium |           |
-| 8   | [Loops that mutate](#8-loops-that-mutate)                         | Patterns | Small  |           |
-| 9   | [Chaos](#9-chaos)                                                 | Patterns | Small  |           |
+| #   | Feature                                     | For      | Size   | Builds on |
+| --- | ------------------------------------------- | -------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)     | Mixer    | Large  |           |
+| 2   | [Low-pass gate](#2-low-pass-gate)           | Synths   | Small  |           |
+| 3   | [Complex oscillator](#3-complex-oscillator) | Synths   | Medium |           |
+| 4   | [Bowed strings](#4-bowed-strings)           | Synths   | Medium |           |
+| 5   | [Filtered echoes](#5-filtered-echoes)       | Effects  | Medium |           |
+| 6   | [Sound on sound](#6-sound-on-sound)         | Effects  | Medium |           |
+| 7   | [Loops that mutate](#7-loops-that-mutate)   | Patterns | Small  |           |
+| 8   | [Chaos](#8-chaos)                           | Patterns | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -34,21 +33,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Picking up where you left off
-
-After a page reload, a pattern comes back as you left it: its knobs, mutes, solos and active scene. Today, what you didn't store in a scene is lost, and a stored scene has to be recalled by hand. It should work as on an Elektron machine, where what you are editing survives turning it off, and saving gives you a point to go back to.
-
-- What you hear is kept for each pattern, shortly after each change, so that a crash loses next to nothing.
-- It comes back by itself, the first time you evaluate the pattern after a reload. No keys, and nothing new on the overlay: knobs that differ from the scene show what they were, as they do now.
-- Scenes only change when you save. Alt+R still goes back to the active scene, or to the code when there is none.
-- Only knobs that you moved are kept. The others follow the code, also when their default changes there.
-- A scene you hold in momentary mode isn't kept, only what is underneath.
-
-**In the way:** the scenes of a pattern are found by the id that Strudel gives it, and patterns without one share a bank. Their knobs and mutes must not end up in another pattern. The id is also only known once the evaluation has run, so the first notes could still play with the values of the code.
-
-**To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
-
-## 3. Low-pass gate
+## 2. Low-pass gate
 
 Closes the level and the brightness of a note together, for the woody, plucked sounds of Buchla's 292 and the modules after it. It works on any sound, on a track with or without a filter.
 
@@ -59,9 +44,9 @@ Closes the level and the brightness of a note together, for the woody, plucked s
 
 **To decide:** its name and that of the control, and whether it is part of the synths or of the effects.
 
-## 4. Complex oscillator
+## 3. Complex oscillator
 
-A sound for the other half of synth history, after Buchla's 259 and Make Noise's DPO: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#3-low-pass-gate), it makes a whole West Coast voice.
+A sound for the other half of synth history, after Buchla's 259 and Make Noise's DPO: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#2-low-pass-gate), it makes a whole West Coast voice.
 
 - Two oscillators in one sound. The second one modulates the first, at a ratio of its pitch, and the first can modulate the second back, as on the DPO.
 - Feedback: an oscillator that modulates itself, from a sine to a ramp to noise. The FM of Strudel can't do this, because browsers silence such a loop between two audio nodes.
@@ -72,7 +57,7 @@ A sound for the other half of synth history, after Buchla's 259 and Make Noise's
 
 **To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own. Also whether the struck one is a way to play this sound, or one of its own next to [`modal`](MANUAL.md#strings-and-bells), with the same four controls.
 
-## 5. Bowed strings
+## 4. Bowed strings
 
 A sound that lasts for as long as its note, from a cello to a string that is kept ringing by feedback. The [plucked and struck ones](MANUAL.md#strings-and-bells) can only fade.
 
@@ -85,7 +70,7 @@ A sound that lasts for as long as its note, from a cello to a string that is kep
 
 **To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
 
-## 6. Filtered echoes
+## 5. Filtered echoes
 
 One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings. The [shimmer](MANUAL.md#shimmer) can do that, but it only gets softer and higher, and has no echoes.
 
@@ -104,7 +89,7 @@ Make Noise doesn't publish how these work, so this can only go for their charact
 
 **To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
 
-## 7. Sound on sound
+## 6. Sound on sound
 
 A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
 
@@ -115,7 +100,7 @@ A loop that new sound is added to, for building up a track out of its own past, 
 
 **To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
 
-## 8. Loops that mutate
+## 7. Loops that mutate
 
 A random loop that slowly changes, as on a Turing Machine or Marbles: the melody stays recognizable, and now and then one of its notes is another. Strudel can repeat a piece of randomness with `ribbon`, but that is either the same forever or all new.
 
@@ -132,7 +117,7 @@ n(irand(8).segment(8).mutate(0.1)).scale('C:minor').s('modal')
 
 **To decide:** how to hold a loop, how to loop more than one cycle, and which file it goes in, as it would be the first function for patterns that isn't about the mixer or the grains.
 
-## 9. Chaos
+## 8. Chaos
 
 Movement between an LFO and randomness, from two strange attractors: paths that keep going around without ever repeating. Each has three outputs that belong together, so settings that follow them move as one, but never the same way twice. Several `perlin` have nothing to do with each other.
 
@@ -145,7 +130,7 @@ A prototype of Lorenz in plain Strudel code sounded clearly better than three `p
 
 **Limits:** each note takes its value when it starts, so a long note doesn't move. For that, it would have to be a shape of `lfo({...})`, which runs in the audio thread. There is no control for how chaotic it is, as the path would jump each time that changes.
 
-**To decide:** the names of the outputs, and which file it goes in, together with [`mutate`](#8-loops-that-mutate).
+**To decide:** the names of the outputs, and which file it goes in, together with [`mutate`](#7-loops-that-mutate).
 
 ## To propose to Strudel
 

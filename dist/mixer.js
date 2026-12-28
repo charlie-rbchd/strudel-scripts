@@ -163,7 +163,18 @@
     };
   }
   var ACTIVE_PATTERN = "activePattern";
-  var activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN);
+  var activePatternId = () => {
+    const id = sessionStorage.getItem(ACTIVE_PATTERN);
+    return id === "null" ? null : id;
+  };
+  var openPatternId = () => {
+    try {
+      const open2 = JSON.parse(sessionStorage.getItem("viewingPatternData") || "null");
+      return open2 ? open2.id || null : activePatternId();
+    } catch (e) {
+      return activePatternId();
+    }
+  };
   var USER_PATTERNS = "strudel-settingsuserPatterns";
   var userPatternIds = () => {
     try {
@@ -250,15 +261,15 @@
       seen = /* @__PURE__ */ new Set();
       M.links.length = 0;
     });
-    const keep = (names) => Object.keys(M.knobs).filter((n) => !names.has(n)).forEach(drop);
+    const others = (names) => Object.keys(M.knobs).filter((n) => !names.has(n));
     const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
     let playing = declared();
     evaluation.onSettled(() => {
-      keep(seen);
+      others(seen).forEach(drop);
       playing = declared();
     });
     evaluation.onFailed(() => {
-      keep(new Set(Object.keys(playing.knobs)));
+      others(new Set(Object.keys(playing.knobs))).forEach((n) => delete M.knobs[n]);
       Object.assign(M.knobs, playing.knobs);
       M.links.splice(0, Infinity, ...playing.links);
     });
@@ -542,12 +553,17 @@
     const setSaved = (mix) => {
       M.saved = mix;
     };
+    const replace = (live, saved) => {
+      M.live = live;
+      M.saved = saved;
+    };
     const forget = () => {
       leave();
       M.saved = empty();
       M.prev = M.staged = M.morph = null;
     };
     return {
+      lasting,
       edit,
       declare,
       setParam,
@@ -568,6 +584,7 @@
       arrive,
       save,
       setSaved,
+      replace,
       forget
     };
   }
@@ -652,6 +669,7 @@
   function createEvaluation({ rt }) {
     const SETTLE_MS = 100;
     const startFns = [];
+    const readyFns = [];
     const settleFns = [];
     const failFns = [];
     let timer;
@@ -676,13 +694,17 @@
     rt.onCleanup(() => clearTimeout(timer));
     return {
       onStart: (fn) => startFns.push(fn),
+      onReady: (fn) => readyFns.push(fn),
       onSettled: (fn) => settleFns.push(fn),
       onFailed: (fn) => failFns.push(fn),
       // wrap what `name: pattern` calls
       hookP: (wrap) => rt.onCleanup(hookRegister(wrap, begin)),
       // the last step before the scheduler plays a pattern: nothing can change its events after this
       hookPlaying(wrap) {
-        const { hook, unhook } = hookScheduler(wrap);
+        const { hook, unhook } = hookScheduler((pat) => {
+          run(readyFns);
+          return wrap(pat);
+        });
         startFns.push(hook);
         rt.onCleanup(unhook);
       }
@@ -929,6 +951,81 @@
     return { queueing, launch, releaseAll };
   }
 
+  // src/mixer/pattern-store.ts
+  var NO_ID = "default";
+  function createPatternStore(key, what) {
+    const read = () => {
+      try {
+        return JSON.parse(localStorage.getItem(key) || "{}") || {};
+      } catch (e) {
+        return {};
+      }
+    };
+    const write = (all3) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(all3));
+      } catch (e) {
+        console.warn(`mixer: could not save ${what}`, e);
+      }
+    };
+    return {
+      get: (id) => read()[id],
+      set: (id, value) => write({ ...read(), [id]: value }),
+      // forget the patterns that were deleted in the repl
+      prune(current) {
+        const patterns = userPatternIds();
+        if (!patterns.length) return;
+        const all3 = read();
+        const left = Object.entries(all3).filter(([id]) => id === NO_ID || id === current || patterns.includes(id));
+        if (left.length < Object.keys(all3).length) write(Object.fromEntries(left));
+      }
+    };
+  }
+
+  // src/mixer/keep.ts
+  function createKeep({ rt, M, mixes, store }) {
+    const EVERY_MS = 500;
+    const kept = createPatternStore("mixer-kept", "what you hear");
+    const { toSnap, fromSnap } = mixes;
+    const now = () => ({
+      scene: M.scene,
+      live: toSnap(store.lasting()),
+      saved: toSnap(M.saved),
+      marks: { ...M.marks }
+    });
+    let last = "";
+    const save = () => {
+      if (M.bankId === null || M.bankId === NO_ID) return;
+      const mix = now();
+      const text = JSON.stringify(mix);
+      if (text === last) return;
+      last = text;
+      kept.set(M.bankId, mix);
+    };
+    const bringBack = () => {
+      const mix = M.bankId !== null && M.bankId !== NO_ID ? kept.get(M.bankId) : void 0;
+      last = "";
+      if (!mix) return false;
+      M.scene = mix.scene;
+      M.marks = { ...mix.marks };
+      store.replace(fromSnap(mix.live), fromSnap(mix.saved));
+      last = JSON.stringify(now());
+      return true;
+    };
+    const startOver = () => {
+      M.marks = {};
+      store.replace(mixes.empty(), M.saved);
+      last = JSON.stringify(now());
+    };
+    const timer = setInterval(save, EVERY_MS);
+    rt.listen("pagehide", save);
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      save();
+    });
+    return { save, bringBack, startOver, prune: kept.prune };
+  }
+
   // src/mixer/scene-file.ts
   var KIND = "strudel-scripts scenes";
   var toFile = (scenes) => JSON.stringify({ kind: KIND, version: 1, scenes }, null, 2) + "\n";
@@ -1025,30 +1122,12 @@
     mixer,
     mixes,
     store,
-    evaluation
+    evaluation,
+    keep
   }) {
     const { toSnap, fromSnap } = mixes;
-    const SCENES_KEY = "mixer-scenes";
-    const readBanks = () => {
-      try {
-        return JSON.parse(localStorage.getItem(SCENES_KEY) || "{}") || {};
-      } catch (e) {
-        return {};
-      }
-    };
-    const writeBanks = (banks) => {
-      try {
-        localStorage.setItem(SCENES_KEY, JSON.stringify(banks));
-      } catch (e) {
-        console.warn("mixer: could not save scenes", e);
-      }
-    };
-    const currentBankId = () => activePatternId() || "default";
-    const persist = () => {
-      const banks = readBanks();
-      banks[M.bankId ?? "default"] = M.scenes;
-      writeBanks(banks);
-    };
+    const banks = createPatternStore("mixer-scenes", "scenes");
+    const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes);
     const remember = (stored = null) => {
       M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
     };
@@ -1072,32 +1151,23 @@
       const rest = names.length ? ` · ${count(names.length, "name")} not in the code, see the console` : "";
       say(`${count(Object.keys(scenes).length, "scene")} imported${rest}`, true);
     };
-    const sync = () => {
-      const id = currentBankId();
+    const open2 = (id, otherwise) => {
+      id ||= NO_ID;
       if (id === M.bankId) return;
-      const first2 = M.bankId === null;
+      keep.save();
       M.bankId = id;
-      M.scenes = readBanks()[id] ?? {};
+      M.scenes = banks.get(id) ?? {};
       M.scene = 1;
-      if (!first2) store.forget();
+      store.forget();
       if (M.scenes[1]) store.setSaved(fromSnap(M.scenes[1]));
+      if (!keep.bringBack()) otherwise();
     };
-    const prune = () => {
-      const patterns = userPatternIds();
-      if (!patterns.length) return;
-      const banks = readBanks();
-      let changed = false;
-      Object.keys(banks).forEach((id) => {
-        if (id !== "default" && id !== M.bankId && !patterns.includes(id)) {
-          delete banks[id];
-          changed = true;
-        }
-      });
-      if (changed) writeBanks(banks);
-    };
-    sync();
-    prune();
-    evaluation.onSettled(sync);
+    open2(activePatternId(), keep.startOver);
+    banks.prune(M.bankId);
+    keep.prune(M.bankId);
+    evaluation.onReady(() => open2(openPatternId(), keep.startOver));
+    evaluation.onSettled(() => open2(openPatternId(), () => {
+    }));
     let holds = [];
     const hold = (source, scene, enter = store.enter) => {
       if (!M.scenes[scene]) return;
@@ -2457,8 +2527,10 @@
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
     let anon = 0;
+    let marks2 = [];
     evaluation.onStart(() => {
       anon = 0;
+      marks2 = [];
       M.tracks.length = 0;
     });
     let playing = [...M.tracks];
@@ -2498,6 +2570,7 @@
         flip(s.soloed, key, mark === "solo");
       });
     };
+    evaluation.onReady(() => marks2.splice(0).forEach(([key, mark]) => applyMark(key, mark)));
     const wrap = (register) => function(id) {
       const { name, mark } = parseId(id);
       const anonymous = name === void 0 || name === "" || name === "$";
@@ -2505,7 +2578,7 @@
       audio.forget(key);
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
-      applyMark(key, mark);
+      marks2.push([key, mark]);
       return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? "$" : name);
     };
     evaluation.hookP(wrap);
@@ -3985,7 +4058,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const evaluation = createEvaluation({ rt });
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
-    const scenes = createScenes({ M, mixer, mixes, store, evaluation });
+    const keep = createKeep({ rt, M, mixes, store });
+    const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep });
     const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize });
     const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });

@@ -53,6 +53,7 @@
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
     nameWorkletParams: () => nameWorkletParams,
+    openPatternId: () => openPatternId,
     partName: () => partName,
     partOf: () => partOf,
     pitchPartName: () => pitchPartName,
@@ -183,7 +184,18 @@
     };
   }
   var ACTIVE_PATTERN = "activePattern";
-  var activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN);
+  var activePatternId = () => {
+    const id = sessionStorage.getItem(ACTIVE_PATTERN);
+    return id === "null" ? null : id;
+  };
+  var openPatternId = () => {
+    try {
+      const open = JSON.parse(sessionStorage.getItem("viewingPatternData") || "null");
+      return open ? open.id || null : activePatternId();
+    } catch (e) {
+      return activePatternId();
+    }
+  };
   var USER_PATTERNS = "strudel-settingsuserPatterns";
   var userPatternIds = () => {
     try {

@@ -168,13 +168,24 @@ During a morph:
 A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the overlay compares against, that Alt+R reverts to, and that Alt+S writes to.
 
 - **Slots 1-9.** The overlay shows four slots, and more once higher ones are used.
-- **Banks.** Scenes are stored per pattern, keyed by the id the REPL keeps in `sessionStorage.activePattern`. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
+- **Banks.** Scenes are stored per pattern, keyed by the id the REPL gives it. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
 - **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
+- **Picking up where you left off.** What you hear is kept too, without storing it: after a page reload, mutes, solos, the knobs you moved and the active scene are as you left them. See [below](#picking-up-where-you-left-off).
 - **Going back.** Alt+Shift+R returns to the scene you were in before the last recall, with what you had changed by hand. Pressing it again returns to the other one.
 - **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
 - **Undo.** Alt+Z undoes the last change to the scenes of the pattern (storing, saving, clearing or importing), unless you changed a take after it. What you hear stays as it is.
 - **Export and import.** Scenes only live in the browser, so clearing its data loses them. Alt+Q then E downloads the scenes of the pattern as a file. Alt+Q then I loads such a file into the pattern that is open, on this computer or another. It replaces all of its scenes, which Alt+Z undoes, and doesn't change what you hear. The mode line tells when the scenes have tracks or knobs that the code doesn't, and the console which ones.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
+
+#### Picking up where you left off
+
+Each pattern remembers how you left it, within half a second of a change. It comes back after a page reload, and when you open another pattern and return to this one.
+
+- **Scenes only change when you store or save.** Alt+R still goes back to the active scene, or to the code when there is none.
+- **Knobs that you didn't move** follow the code, also when their default changes there.
+- **Another pattern starts as its code says,** or as you left it. Mutes and knobs of the one before don't carry over, and neither do they to a duplicate.
+- **What isn't kept:** a scene or a track that you hold, changes that wait, and what Alt+Shift+R and Alt+Z go back to. After a reload in the middle of a [morph](#morphing), the knobs are where they were, and the scene is the one it came from.
+- **A new tab** starts with a copy of your last code, which Strudel treats as a new pattern. To get your mutes, knobs and scenes, open the pattern itself in Strudel's patterns panel.
 
 #### Scenes that change what plays
 
@@ -362,7 +373,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Recording | `toggleRecording`, `deleteRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
-`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, but not what is stored, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
 ### 11. What the mixer changes
 
@@ -377,10 +388,10 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
-| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
-| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
+| Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -395,12 +406,13 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
 | `createMixStore` | The live, saved, queued and previous mix. The only code that changes them. |
 | `createPrefs` | Settings saved across page reloads |
-| `createEvaluation` | The start, settled and failed events of an evaluation |
+| `createEvaluation` | The start, ready, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
 | `createMorph` | Glides to a scene |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |
+| `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, and the scenes. |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
@@ -433,7 +445,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 ### 13. Limits and troubleshooting
 
-- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and `viewingPatternData`, and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
 - **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
 - **Shared orbits.** When you mute a track on an orbit that an audible track also uses, a note that is already ringing plays to its end, and the next ones are silent. After unmuting, you hear the track again from its next note. Give each track its own orbit to mute at once. An orbit set in `all()`, as in `all(x => x.orbit(3))`, is shared by every track.
 - **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.

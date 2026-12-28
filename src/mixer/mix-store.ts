@@ -157,6 +157,10 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const setSaved = (mix: Mix) => {
     M.saved = mix
   }
+  const replace = (live: Mix, saved: Mix) => {
+    M.live = live
+    M.saved = saved
+  }
   // another pattern was opened: nothing but what you hear carries over
   const forget = () => {
     leave()
@@ -165,6 +169,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   }
 
   return {
+    lasting,
     edit,
     declare,
     setParam,
@@ -185,6 +190,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     arrive,
     save,
     setSaved,
+    replace,
     forget,
   }
 }

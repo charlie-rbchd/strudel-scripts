@@ -31,8 +31,10 @@ export function createTracks({
   const { isMuted, flip } = mutes
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
   let anon = 0
+  let marks: [key: string, mark: Mark][] = [] // in the code that is being evaluated
   evaluation.onStart(() => {
     anon = 0
+    marks = []
     M.tracks.length = 0
   })
   let playing = [...M.tracks] // the tracks of the last evaluation that worked
@@ -88,6 +90,9 @@ export function createTracks({
     })
   }
 
+  // once it is known which pattern they are for (see scenes.ts)
+  evaluation.onReady(() => marks.splice(0).forEach(([key, mark]) => applyMark(key, mark)))
+
   const wrap = (register: Strudel.Register): Strudel.Register =>
     function (id) {
       const { name, mark } = parseId(id)
@@ -96,7 +101,7 @@ export function createTracks({
       audio.forget(key) // rebuilt as its events are queried
       fills.declare(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
-      applyMark(key, mark)
+      marks.push([key, mark])
       return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
     }
 
