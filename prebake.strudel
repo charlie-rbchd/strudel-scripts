@@ -7260,6 +7260,35 @@ try {
   // src/entries/master.ts
   installFeature("master", installMaster);
 
+  // src/keep-hydra.ts
+  function keepHydra() {
+    const start = globalThis.initHydra;
+    if (!start) return;
+    globalThis.initHydra = async (options) => {
+      const hydra = await start(options);
+      const isNew = hydra.keeps === void 0;
+      hydra.keeps = true;
+      if (!isNew) return hydra;
+      const canvas = document.getElementById("hydra-canvas");
+      const hush = hydra.hush.bind(hydra);
+      hydra.hush = () => {
+        if (!hydra.keeps) return hush();
+        hydra.keeps = false;
+        const { s0, speed } = globalThis;
+        const nothing = () => {
+        };
+        const { clear } = s0;
+        s0.clear = canvas.remove = nothing;
+        queueMicrotask(() => {
+          s0.clear = clear;
+          Reflect.deleteProperty(canvas, "remove");
+          globalThis.speed = speed;
+        });
+      };
+      return hydra;
+    };
+  }
+
   // src/prebake.ts
   setGainCurve((x) => Math.pow(x, 2));
   globalThis.AudioContext = class extends AudioContext {
@@ -7267,6 +7296,7 @@ try {
       super({ latencyHint: 0, ...options });
     }
   };
+  keepHydra();
 })();
 /*!
  * The envelope, panning, randomness, limiter and reverb of the grains are ported to TypeScript from Beads:

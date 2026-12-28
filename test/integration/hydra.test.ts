@@ -1,14 +1,18 @@
 import { expect, test } from './strudel'
 
-test('hydra fills the window after it is resized', async ({ strudel }) => {
-  const { page } = strudel
-  await page.route('https://unpkg.com/hydra-synth', (route) =>
+// after Strudel is open, whose tests block the internet
+test.beforeEach(({ strudel }) =>
+  strudel.page.route('https://unpkg.com/hydra-synth', (route) =>
     route.fulfill({
       path: 'node_modules/hydra-synth/dist/hydra-synth.js',
       contentType: 'application/javascript',
       headers: { 'access-control-allow-origin': '*' },
     }),
-  )
+  ),
+)
+
+test('hydra fills the window after it is resized', async ({ strudel }) => {
+  const { page } = strudel
   // what hydra draws into, which then goes on its canvas
   const drawn = () =>
     page.evaluate(() => {
@@ -27,4 +31,29 @@ test('hydra fills the window after it is resized', async ({ strudel }) => {
       size.width,
     )
   }
+})
+
+test('my own prebake keeps hydra when the audio stops, until it is stopped again', async ({ strudel }) => {
+  const { page } = strudel
+  const canvas = page.locator('#hydra-canvas')
+  const stop = () => page.locator('.cm-content').press('Control+.')
+  const time = () => page.evaluate(() => (globalThis as any).time as number) // of hydra, NaN once `speed` isn't a number
+  const HYDRA = 'await initHydra()\nosc(3).out()\na: s("sine")'
+
+  await strudel.evaluate(HYDRA)
+  await strudel.expectAudible('a')
+  await stop()
+  await strudel.expectSilent('a')
+  await expect(canvas).toHaveCount(1)
+  const stopped = await time()
+  await expect.poll(time).toBeGreaterThan(stopped)
+  await stop()
+  await expect(canvas).toHaveCount(0)
+
+  await strudel.evaluate(HYDRA)
+  await stop()
+  await strudel.evaluate('a: s("sine")') // without hydra, so the next stop is the last one
+  await expect(canvas).toHaveCount(1)
+  await stop()
+  await expect(canvas).toHaveCount(0)
 })

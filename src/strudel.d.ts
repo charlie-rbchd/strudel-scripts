@@ -4,6 +4,9 @@
 // and ships no types, so these are written by hand, and only cover what is needed here.
 
 declare namespace Strudel {
+  interface Hydra {
+    hush(): void
+  }
   // a fraction of cycles
   interface Time {
     valueOf(): number
@@ -189,6 +192,9 @@ declare var __effectsCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __master: import('./master').Master
 declare var __masterCleanup: ((reinstall?: boolean) => void) | undefined
 declare var setResolution: ((width: number, height: number) => void) | undefined // of hydra, once a pattern uses it
+declare var initHydra: ((options?: object) => Promise<Strudel.Hydra>) | undefined
+declare var s0: { clear(): void } // a source of hydra, once a pattern uses it
+declare var speed: unknown // of hydra while it draws, otherwise the control
 declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerState: import('./mixer/state').State
 declare var __mixerFillKeys: import('./mixer/fills').FillKeys

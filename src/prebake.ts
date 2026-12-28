@@ -8,6 +8,7 @@ import './entries/mixer'
 import './entries/dco'
 import './entries/effects'
 import './entries/master'
+import { keepHydra } from './keep-hydra'
 
 // a steeper gain curve than Strudel's: this changes how loud every pattern is
 setGainCurve((x) => Math.pow(x, 2))
@@ -19,3 +20,5 @@ globalThis.AudioContext = class extends AudioContext {
     super({ latencyHint: 0, ...options })
   }
 }
+
+keepHydra()
