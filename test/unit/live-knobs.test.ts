@@ -72,6 +72,25 @@ describe('live knobs', () => {
     expect(values()[0].bmod.knob_cutoff.dc).toBe(-2000)
   })
 
+  it('reach the settings of an LFO', () => {
+    const { bmod } = play(() =>
+      note()
+        .lpf(800)
+        .lfo({ c: 'lpf', r: k(), depth: k().div(1000) }),
+    )
+    expect([...bmod.__ids]).toEqual(['knob_lfo/0/rate', 'knob_lfo/0/depth'])
+    const { bus, ...rate } = bmod['knob_lfo/0/rate']
+    expect(rate).toEqual({ control: 'lfo_0', subControl: 'rate', dc: -800, depthabs: 0.3 })
+    expect(bmod['knob_lfo/0/depth']).toMatchObject({ subControl: 'depth', dc: -0.8, depthabs: 0.3 * 800 })
+    mixer.set('k', 2000)
+    wait(15)
+    expect(buses[bus].offset.value).toBe(2000)
+    expect(buses[bmod['knob_lfo/0/depth'].bus].offset.value).toBe(2)
+    // a depth that is relative to something unknown
+    expect(play(() => note().lfo({ c: 'pan', depth: k() })).bmod).toBeUndefined()
+    expect(play(() => note().lpf(800).lfo({ sh: k() })).bmod).toBeUndefined()
+  })
+
   it('come back after superdough is reset', () => {
     play(() => note().lpf(k()))
     delete buses['knob:cutoff:k']
@@ -284,7 +303,7 @@ describe('live knobs', () => {
 
   it.each([
     ['was set again', () => note().lpf(k()).lpf(300)],
-    ['the audio engine cannot change', () => note().phaser(1).phasersweep(k())],
+    ['the audio engine cannot change', () => note().s('pulse').drive(k())],
     ['needs whole numbers', () => note().lpf(800).lpshape(k())],
     ['this kind of sound does not have', () => note().s('white').note(k())],
     [

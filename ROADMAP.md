@@ -12,6 +12,7 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 | --- | ----------------------------------------------------------------------------- | ----- | ------ | --------- |
 | 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer | Large  |           |
 | 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer | Medium |           |
+| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -36,6 +37,20 @@ A crash or an impact that plays by itself on the drop, when a scene or a morph l
 
 **To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
 
+## 3. Picking up where you left off
+
+After a page reload, a pattern comes back as you left it: its knobs, mutes, solos and active scene. Today, what you didn't store in a scene is lost, and a stored scene has to be recalled by hand. It should work as on an Elektron machine, where what you are editing survives turning it off, and saving gives you a point to go back to.
+
+- What you hear is kept for each pattern, shortly after each change, so that a crash loses next to nothing.
+- It comes back by itself, the first time you evaluate the pattern after a reload. No keys, and nothing new on the overlay: knobs that differ from the scene show what they were, as they do now.
+- Scenes only change when you save. Alt+R still goes back to the active scene, or to the code when there is none.
+- Only knobs that you moved are kept. The others follow the code, also when their default changes there.
+- A scene you hold in momentary mode isn't kept, only what is underneath.
+
+**In the way:** the scenes of a pattern are found by the id that Strudel gives it, and patterns without one share a bank. Their knobs and mutes must not end up in another pattern. The id is also only known once the evaluation has run, so the first notes could still play with the values of the code.
+
+**To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
+
 ## To propose to Strudel
 
 Small changes to Strudel itself. The mixer works around most of these, mainly for [live knobs](MANUAL.md#live-knobs), and the workarounds in `src/shared/strudel.ts` could go once Strudel has them.
@@ -43,6 +58,7 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 - **Name the nodes** of the level envelope and of FM, as it does for the others, so that `bmod` and the like can reach them. The mixer finds them by how they are connected, so an update can break that. The integration tests would show it.
 - **Find worklet parameters by their own name.** The speed of filter LFOs and the resonance of the ladder filter are listed under names that the worklets don't have, so modulating them fails. The mixer adds the missing names.
 - **Don't end a note before it begins.** The worklets of `pulse`, `bytebeat`, `goabd`, LFOs and envelopes have an `end` of 0 until Strudel sets it, right after making them. If the browser is busy in between, they stop for good, and a `pulse` note is silent. `supersaw` and wavetables start from -1, which avoids it. The [Strudel fixes](MANUAL.md#strudel-fixes) work around it, and an integration test tells when they are no longer needed.
+- **Tell hydra when the window changes size.** `getDrawContext` resizes the canvas, but hydra goes on drawing at the old size until its `setResolution` is called. The Strudel fixes do that, and an integration test covers it.
 - **Fade modulators in.** They are connected a few milliseconds after the note starts, which clicks when they already have a value by then. The mixer fades in its own, but `bmod` in a pattern can still click.
 - **Let the LFO round its shape.** Any value between two shapes stops it with an error for the rest of the note. With that fixed, `lpshape` and the like could be live too.
 - **Limit modulated frequencies as intended.** `clampWithWaveShaper` builds the nodes that keep a frequency in range, but returns the signal from before them, so nothing is limited.

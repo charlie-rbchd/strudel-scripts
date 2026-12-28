@@ -56,7 +56,7 @@
 
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
-  var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q" };
+  var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q", dc: "dcoffset" };
   function nameWorkletParams() {
     const proto = globalThis.AudioWorkletNode?.prototype;
     const missing = Object.entries(PARAM_NAMES).filter(([name]) => proto && !(name in proto));
@@ -72,6 +72,21 @@
   }
   var partName = (part) => "busgain_" + part;
   var pitchPartName = (part) => "lfo_" + part;
+  var lfos = /* @__PURE__ */ new WeakMap();
+  function watchLfo(node) {
+    if (!(node instanceof AudioWorkletNode)) return;
+    const [depth, offset, min, max] = ["depth", "dcoffset", "min", "max"].map((name) => node.parameters.get(name));
+    if (!depth || !offset || !min || !max) return;
+    const isAt = (param, value) => Math.abs(param.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
+    if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return;
+    const free = () => {
+      min.value = -1e9;
+      max.value = 1e9;
+    };
+    lfos.set(depth, free);
+    lfos.set(offset, free);
+  }
+  var freeLfo = (param) => lfos.get(param)?.();
   var watched = /* @__PURE__ */ new WeakSet();
   function watchSound(name, see) {
     const sound = globalThis.getSound?.(name);
@@ -1156,69 +1171,6 @@
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
 
-  // src/mixer/ask-again.ts
-  function createAskAgain({ M, quantize }) {
-    let playing;
-    const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
-    const nameOf = ({ value, whole }) => {
-      const { orbit, s, bank } = value;
-      return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
-    };
-    const starts = (h) => isControls(h.value) && h.whole?.begin.valueOf() === h.part.begin.valueOf();
-    const byName = (haps) => {
-      const names = /* @__PURE__ */ new Map();
-      haps.filter(starts).forEach((h) => {
-        const name = nameOf(h);
-        names.set(name, [...names.get(name) ?? [], h.value]);
-      });
-      return names;
-    };
-    const elsewhere = () => {
-      const params = { ...M.live.params };
-      for (const [name, spec] of Object.entries(M.knobs)) {
-        const pos = posIn(spec, params[name] ?? spec.def);
-        params[name] = valIn(spec, pos < 0.5 ? pos + 0.37 : pos - 0.37);
-      }
-      return { ...M.live, params };
-    };
-    const start = (pat) => {
-      playing = pat;
-    };
-    const about = (pat, haps, { span, controls = {} }) => {
-      if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
-      const now = byName(haps);
-      const moved = byName(ask(pat, span.begin, span.end, controls, elsewhere()));
-      const answers = /* @__PURE__ */ new Map();
-      const notesAt = (begin, mix) => {
-        const params = JSON.stringify(mix.params);
-        const known = answers.get(begin.valueOf());
-        if (known?.params === params) return known.notes;
-        const notes = byName(ask(pat, begin, begin.add(1e-4), controls, mix));
-        answers.set(begin.valueOf(), { params, notes });
-        return notes;
-      };
-      return (h, control) => {
-        if (!starts(h)) return;
-        const name = nameOf(h);
-        const same2 = now.get(name);
-        const i = same2.indexOf(h.value);
-        const pick = (notes) => {
-          const found = notes.get(name);
-          const value = found?.length === same2.length ? found[i][control] : void 0;
-          return typeof value === "number" ? value : void 0;
-        };
-        let last = same2[i][control];
-        const other = pick(moved);
-        if (other === void 0 || other === last) return;
-        return (mix) => {
-          if (pat === playing) last = pick(notesAt(h.whole.begin, mix)) ?? last;
-          return last;
-        };
-      };
-    };
-    return { start, about };
-  }
-
   // src/mixer/live-envelopes.ts
   var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
   var FLOOR = 1e-3;
@@ -1326,7 +1278,8 @@
   var stages = (p) => ["attack", "decay", "sustain", "release"].map((stage) => p + stage);
   var has = (...controls) => (v) => controls.every((c) => v[c] !== void 0);
   var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
-  var FM_SYNTHS = [...OSCILLATORS, "supersaw", "pulse"];
+  var PULSES = ["pulse", "dco"];
+  var FM_SYNTHS = [...OSCILLATORS, "supersaw", ...PULSES];
   var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd"];
   var soundOf = (v) => {
     const name = String(v.s ?? "triangle").toLowerCase();
@@ -1338,6 +1291,7 @@
     return type === "synth" && names.includes(name);
   };
   var isWavetable = (v) => soundOf(v).type === "wavetable";
+  var hasWarp = (v) => isWavetable(v) || isSynth(v, ["dco"]);
   var isSample = (v) => soundOf(v).type === "sample";
   var isSoundfont = (v) => soundOf(v).type === "soundfont" && !!soundOf(v).fonts;
   var toHz = (note) => 440 * 2 ** ((note - 69) / 12);
@@ -1367,13 +1321,15 @@
       [p + "dc"]: { scale: same, ready: hasLfo }
     };
   };
-  var wavetableLfo = (p) => {
-    const hasLfo = (v) => isWavetable(v) && num2(v[p + "depth"], 1) !== 0;
+  var tableTargets = (p, has2) => {
+    const hasLfo = (v) => has2(v) && num2(v[p + "depth"], 1) !== 0;
     return {
-      [p]: { scale: same, ready: isWavetable },
+      [p]: { scale: same, ready: has2 },
       [p + "rate"]: { scale: same, ready: (v) => hasLfo(v) && v[p + "sync"] == null },
       [p + "sync"]: { scale: same, times: cps, ready: hasLfo },
-      [p + "skew"]: { scale: same, ready: hasLfo }
+      [p + "skew"]: { scale: same, ready: hasLfo },
+      [p + "depth"]: { scale: same, ready: hasLfo },
+      [p + "dc"]: { scale: same, ready: hasLfo }
     };
   };
   var MODULATORS = [1, 2, 3, 4, 5, 6, 7, 8];
@@ -1476,6 +1432,7 @@
     tremolosync: { scale: same, times: cps },
     tremoloskew: { scale: same, ready: hasTremolo },
     phaserrate: { scale: same, ready: hasPhaser },
+    phasersweep: { scale: same, times: () => 2, ready: hasPhaser },
     phasercenter: { scale: same, ready: hasPhaser },
     phaserdepth: { scale: (v) => 2 - between(0, 1.9)(v * 2), ready: hasPhaser },
     // pitch
@@ -1498,12 +1455,48 @@
     // synths
     detune: { scale: same, ready: (v) => isSynth(v, ["supersaw"]) || isWavetable(v) },
     spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ["supersaw"]) || isWavetable(v)) && num2(v.unison, 5) > 1 },
-    pw: { scale: same, ready: (v) => isSynth(v, ["pulse"]) },
-    pwrate: { scale: same, ready: (v) => isSynth(v, ["pulse"]) && v.pwsweep !== 0 },
-    ...wavetableLfo("wt"),
-    ...wavetableLfo("warp"),
+    ...Object.fromEntries(
+      ["dcoramp", "dcopulse", "dcosub"].map((level) => [
+        level,
+        { scale: same, as: partName(level), ready: (v) => isSynth(v, ["dco"]) }
+      ])
+    ),
+    pw: { scale: same, ready: (v) => isSynth(v, PULSES) },
+    pwrate: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+    pwsweep: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+    ...tableTargets("wt", isWavetable),
+    ...tableTargets("warp", hasWarp),
     ...Object.assign({}, ...MODULATORS.map(fmTargets))
   };
+  var lfosOf = (v) => {
+    const lfos2 = v.lfo;
+    return [...lfos2?.__ids ?? []].map((id) => ({ id: String(id), lfo: lfos2[id] }));
+  };
+  var settingOf = (v, name) => {
+    const [lfo, id, setting] = name.split("/");
+    return setting ? v[lfo]?.[id]?.[setting] : v[name];
+  };
+  var startOf2 = (v, { control = "", subControl }) => {
+    if (subControl) return;
+    if (["s", "note", "freq"].includes(control)) return hasFm(v) ? startHz(v) : void 0;
+    const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready: ready2 }) => ready2?.(v) ?? true);
+    if (!target || target.as || target.parts || typeof v[control] !== "number") return;
+    return target.scale(v[control]) * (target.times?.(v) ?? 1) || 1;
+  };
+  var lfoTargets = (v) => lfosOf(v).flatMap(({ id, lfo }) => {
+    const synced = lfo.sync !== void 0;
+    const times = {
+      rate: synced ? void 0 : 1,
+      sync: cps(),
+      depth: lfo.depthabs == null ? startOf2(v, lfo) : void 0,
+      depthabs: 1,
+      skew: 1,
+      dcoffset: 1
+    };
+    return Object.entries(times).flatMap(
+      ([setting, times2]) => times2 === void 0 ? [] : [{ name: `lfo/${id}/${setting}`, as: "lfo_" + id, setting, times: times2 }]
+    );
+  });
   var lfoStarts = (cutoff, p) => ({
     [p + "depth"]: { ready: (v) => has(cutoff)(v) && v[p + "depthfrequency"] === void 0 },
     [p + "depthfrequency"]: { ready: has(cutoff) }
@@ -1515,6 +1508,9 @@
       Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets))).filter((control) => control.startsWith("fmi")).map((control) => [control, { ready: hasFm, unless: ["penv", ...stages("p")] }])
     ),
     vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
+    pwsweep: { ready: (v) => isSynth(v, PULSES) },
+    wtdepth: { ready: isWavetable },
+    warpdepth: { ready: hasWarp },
     room: { ready: () => true },
     delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
     ...lfoStarts("cutoff", "lp"),
@@ -1531,13 +1527,13 @@
       curve: (v, seconds) => filterCurve(v, cutoff, p, seconds)
     };
   };
-  var heldTable = (v, seconds) => seconds * Math.min(1, num2(v.clip, 1));
-  var tableEnvelope = (p) => {
+  var heldTable = (v, seconds) => isWavetable(v) ? seconds * Math.min(1, num2(v.clip, 1)) : seconds;
+  var tableEnvelope = (p, has2) => {
     const own = [p + "env", ...stages(p)];
     return {
       controls: [p, ...own],
       as: p,
-      ready: (v) => isWavetable(v) && any(...own)(v),
+      ready: (v) => has2(v) && any(...own)(v),
       curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds))
     };
   };
@@ -1546,12 +1542,12 @@
   var pitchEnvelope = {
     controls: [...pitchControls, "panchor"],
     as: "note",
-    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds)
+    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldTable(v, seconds))
   };
   var NOISES = ["pink", "blue", "white", "brown", "crackle"];
   var levelOf = (v) => {
     if (isSynth(v, ["supersaw"])) return [0.3 / Math.sqrt(between(1, 100)(num2(v.unison, 5))), SYNTH_LEVEL];
-    if (isSynth(v, [...OSCILLATORS, ...NOISES, "pulse", "bytebeat"])) return [1, SYNTH_LEVEL];
+    if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, "bytebeat"])) return [1, SYNTH_LEVEL];
     if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL];
     return isSample(v) ? [1, PLAIN_LEVEL] : void 0;
   };
@@ -1565,11 +1561,10 @@
     controls: stages(""),
     as: partName("level"),
     ready: (v) => !!levelOf(v) && any(...stages(""))(v),
-    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldLevel(before, seconds)),
+    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldTable(before, seconds)),
     part: (handle, v, { inputOf }) => isSample(v) ? inputOf(handle.node) : handle.node
     // samples add a gain for cut
   };
-  var heldLevel = (v, seconds) => isWavetable(v) ? heldTable(v, seconds) : seconds;
   var fmEnvelope = (i) => {
     const suffix = i === 1 ? "" : String(i);
     const controls = stages("fm").map((stage) => stage + suffix);
@@ -1590,8 +1585,8 @@
     lpenv: filterEnvelope("cutoff", "lp"),
     hpenv: filterEnvelope("hcutoff", "hp"),
     bpenv: filterEnvelope("bandf", "bp"),
-    wtenv: tableEnvelope("wt"),
-    warpenv: tableEnvelope("warp"),
+    wtenv: tableEnvelope("wt", isWavetable),
+    warpenv: tableEnvelope("warp", hasWarp),
     // it is in cents, but of a synth only the frequency can be reached
     penvHz: {
       ...pitchEnvelope,
@@ -1601,17 +1596,82 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
+  var resets = (v) => Number(v.delay) > 0;
   var ORBIT_TARGETS = {
     djf: { scale: same, params: (o) => [o.djfNode?.parameters.get("value")] },
-    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
+    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay, resets },
     delaysync: {
       scale: (v) => v / cps(),
       params: (o) => [o.delayNode?.delayTime],
-      ready: (v) => hasDelay(v) && v.delaytime === void 0
+      ready: (v) => hasDelay(v) && v.delaytime === void 0,
+      resets
     },
-    delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay }
+    delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay, resets }
   };
   var orbitTargets = () => Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live));
+
+  // src/mixer/ask-again.ts
+  function createAskAgain({ M, quantize }) {
+    let playing;
+    const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
+    const nameOf = ({ value, whole }) => {
+      const { orbit, s, bank } = value;
+      return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
+    };
+    const starts = (h) => isControls(h.value) && h.whole?.begin.valueOf() === h.part.begin.valueOf();
+    const byName = (haps) => {
+      const names = /* @__PURE__ */ new Map();
+      haps.filter(starts).forEach((h) => {
+        const name = nameOf(h);
+        names.set(name, [...names.get(name) ?? [], h.value]);
+      });
+      return names;
+    };
+    const elsewhere = () => {
+      const params = { ...M.live.params };
+      for (const [name, spec] of Object.entries(M.knobs)) {
+        const pos = posIn(spec, params[name] ?? spec.def);
+        params[name] = valIn(spec, pos < 0.5 ? pos + 0.37 : pos - 0.37);
+      }
+      return { ...M.live, params };
+    };
+    const start = (pat) => {
+      playing = pat;
+    };
+    const about = (pat, haps, { span, controls = {} }) => {
+      if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
+      const now = byName(haps);
+      const moved = byName(ask(pat, span.begin, span.end, controls, elsewhere()));
+      const answers = /* @__PURE__ */ new Map();
+      const notesAt = (begin, mix) => {
+        const params = JSON.stringify(mix.params);
+        const known = answers.get(begin.valueOf());
+        if (known?.params === params) return known.notes;
+        const notes = byName(ask(pat, begin, begin.add(1e-4), controls, mix));
+        answers.set(begin.valueOf(), { params, notes });
+        return notes;
+      };
+      return (h, control) => {
+        if (!starts(h)) return;
+        const name = nameOf(h);
+        const same2 = now.get(name);
+        const i = same2.indexOf(h.value);
+        const pick = (notes) => {
+          const found = notes.get(name);
+          const value = found?.length === same2.length ? settingOf(found[i], control) : void 0;
+          return typeof value === "number" ? value : void 0;
+        };
+        let last = settingOf(same2[i], control);
+        const other = pick(moved);
+        if (other === void 0 || other === last) return;
+        return (mix) => {
+          if (pat === playing) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          return last;
+        };
+      };
+    };
+    return { start, about };
+  }
 
   // src/mixer/live-knobs.ts
   var DRAG = 0.015;
@@ -1652,6 +1712,7 @@
     const arriving = /* @__PURE__ */ new WeakSet();
     const held = /* @__PURE__ */ new WeakMap();
     audio.onConnect((node, dest) => {
+      if (dest instanceof AudioParam) watchLfo(node);
       if (arriving.delete(node) && dest instanceof GainNode) {
         held.set(dest, dest.gain.value);
         dest.gain.value = 0;
@@ -1660,6 +1721,7 @@
         node.gain.setValueAtTime(0, currentTime);
         node.gain.linearRampToValueAtTime(held.get(node), currentTime + FADE_IN);
         held.delete(node);
+        freeLfo(dest);
       }
     });
     const createSource = (context, offset, onConnect, onRelease) => {
@@ -1797,6 +1859,12 @@
           modulators["knob_" + control + (n || "")] = modulator;
         });
       }
+      for (const { name, as, setting, times } of lfoTargets(v)) {
+        const from = find(name);
+        const bus = from && busFor(name, (x) => x, from);
+        if (!bus) continue;
+        modulators["knob_" + name] = { control: as, subControl: setting, bus, dc: -from.value, depthabs: UNIT * times };
+      }
       const added = Object.keys(modulators);
       if (!added.length) return v;
       const own = v.bmod;
@@ -1813,7 +1881,7 @@
     };
     const follow = (v, find, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready: ready2, each }] of Object.entries(orbitTargets())) {
+      for (const [control, { ready: ready2, each, resets: resets2 }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
           following.delete(id);
@@ -1823,7 +1891,7 @@
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
-        } else if (v[control] !== void 0 || control !== "djf" && Number(v.delay) > 0) {
+        } else if (v[control] !== void 0 || resets2?.(v)) {
           following.delete(id);
         }
       }
@@ -1844,7 +1912,7 @@
           const find = (control) => {
             const direct = knobOf(v, control, mix) ?? knobOf(v, control, quantize.mixAt(h.part.begin, controls));
             if (direct) return direct;
-            const value = v[control];
+            const value = settingOf(v, control);
             const read = typeof value === "number" && again(h, control);
             return read ? { key, read, value, note: true } : null;
           };
@@ -1885,7 +1953,11 @@
         const target = orbitTargets()[f.control];
         const orbit = ctrl?.nodes[f.orbit];
         if (!orbit || !target) return;
-        target.params(orbit, f.orbit).forEach((param) => param && glide(param, target.scale(value), ctrl.audioContext.currentTime, at));
+        target.params(orbit, f.orbit).forEach((param) => {
+          const [to, now] = [target.scale(value), ctrl.audioContext.currentTime];
+          if (param && target.jumps) param.cancelScheduledValues(now).setValueAtTime(to, Math.max(now, at ?? 0));
+          else if (param) glide(param, to, now, at);
+        });
       });
     };
     const timer = setInterval(() => sync(), 15);
@@ -1926,6 +1998,7 @@
       t: 0
     };
     const ALL = "";
+    const controlsOf = /* @__PURE__ */ new Map();
     let hasOther = false;
     let counted = null;
     let pending = false;
@@ -2056,10 +2129,29 @@
       }
       return pat.query(state);
     });
+    const bySlot = (pat) => new Pattern((state) => {
+      const { begin, end } = state.span;
+      const steps = stepsNow();
+      const cuts = [begin];
+      for (let slot = slotAt(begin.valueOf(), steps) + 1; slot < end.valueOf() * steps - 1e-9; slot++)
+        cuts.push(begin.sub(begin).add(slot).div(steps));
+      return cuts.flatMap(
+        (from2, i) => pat.query(state.withSpan((span) => span.withTime((t) => t === begin ? from2 : cuts[i + 1] ?? end)))
+      );
+    });
     const countAt = (cycle) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next;
-    const apply = (pat, key) => withCount(applyFills(pat, key));
-    const applyFills = (pat, key) => pat.withHaps((haps, state) => {
+    const apply = (pat, key) => {
+      const controls = /* @__PURE__ */ new Set();
+      controlsOf.set(key, controls);
+      return withCount(applyFills(pat, key, controls));
+    };
+    const applyFills = (pat, key, controls) => pat.withHaps((haps, state) => {
       const scheduling = !!state.controls?.cyclist;
+      for (const { value } of haps) {
+        if (!isControls(value)) continue;
+        for (const from2 of [value._fill === "alt" && value, value._fillSet])
+          if (isControls(from2)) Object.keys(from2).forEach((name) => controls.add(name));
+      }
       return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
     }).withValue(strip);
     const defineMethod = (name, fn) => {
@@ -2092,7 +2184,7 @@
         })
       );
     });
-    const applyOther = (make) => {
+    const applyOther = (make, controls = /* @__PURE__ */ new Set()) => {
       const before = pending;
       pending = false;
       try {
@@ -2101,7 +2193,7 @@
           hasOther = true;
           fillSeen.add(ALL);
         }
-        return applyFills(pat, ALL);
+        return applyFills(bySlot(pat), ALL, controls);
       } finally {
         pending = before;
       }
@@ -2135,6 +2227,7 @@
       if (!hasOther) fillSeen.delete(ALL);
       if (!M.tracks.length) return;
       fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k));
+      controlsOf.forEach((_, k) => !M.tracks.includes(k) && controlsOf.delete(k));
     });
     const followingGrid = ([quant, steps]) => {
       const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
@@ -2162,6 +2255,7 @@
       applyOther,
       decide,
       fillSeen,
+      controlsOf: (key) => controlsOf.get(key) ?? [],
       isUsed: () => fillSeen.has(ALL) || M.tracks.some((k) => fillSeen.has(k)),
       // called by the track hook as each track registers
       declare(key) {
@@ -2276,6 +2370,7 @@
     const syncOrbits = (at) => {
       refreshGates();
       const s = M.live;
+      const hears = extensions().filter((x) => x.muted);
       const tc = s.soloed.size > 0 && at === void 0 ? SOLO_RAMP : RAMP;
       gates.forEach((e, node) => {
         const live = ctrl?.nodes?.[e.orbit];
@@ -2286,6 +2381,7 @@
         const keys = users.get(e.orbit);
         if (!keys?.size) return;
         const g = isSilent(e.orbit) ? 0 : 1;
+        if (e.dry) hears.forEach((x) => x.muted(e.orbit, !g, at));
         if (e.g !== g) {
           const now = ctrl.audioContext.currentTime;
           e.gate.gain.cancelScheduledValues(now);
@@ -3357,13 +3453,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/dials.ts
+  var DIAL_WIDTH = 58;
   function createDials({ ui, M, mixer, knobs }) {
     const { short, def, live, saved, toPos, fromPos, valIn: valIn2, clamp01: clamp012 } = knobs;
     const { box, refs, setText, esc, mix, CHANGED } = ui;
     const CELL = `
-    display:flex; flex-direction:column; align-items:center; gap:2px;
-    padding:4px 2px; width:58px;`;
-    const LABEL = "font-size:10px; max-width:58px; overflow:hidden; text-overflow:ellipsis;";
+    display:flex; flex-direction:column; align-items:center; gap:1px;
+    padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`;
+    const LABEL = "font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
     const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;";
     const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
@@ -3396,7 +3493,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const knob = (name) => {
       const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`);
       el.innerHTML = `
-      <div data-r="label" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
+      <div data-r="label" title="${esc(name)}" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
       <div data-r="dial" style="
         ${DIAL} background:${mix("var(--mx-fg)", 8)}; border:2px solid var(--mx-dim);
         cursor:ns-resize; touch-action:none;
@@ -3407,7 +3504,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <div data-r="val" style="font-weight:bold"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
-        white-space:nowrap; max-width:100%; overflow:hidden; text-overflow:ellipsis;
+        width:100%; text-align:center;
+        white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
@@ -3433,7 +3531,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const follower = () => {
       const el = box(`${CELL} color:var(--mx-dim); opacity:.55; pointer-events:none;`);
       el.innerHTML = `
-      <div data-r="label" style="${LABEL} white-space:nowrap"></div>
+      <div data-r="label" style="${LABEL}"></div>
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
         <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
       </div>
@@ -3464,13 +3562,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const { box, mix, setText, STATUS } = ui;
     const el = box(`
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
-    border-radius:8px; padding:4px 4px 6px;
+    border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
   `);
     const head = box(`
     font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
-    margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `);
-    const inner = box("display:flex; gap:2px;");
+    const inner = box("display:grid; gap:2px;");
     el.append(head, inner);
     const render = () => {
       const track = knobs.trackOf(group);
@@ -3480,10 +3579,20 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
       el.style.opacity = st === "mute" || st === "off" ? "0.4" : "1";
     };
-    return { el, render, place: (els) => els.forEach((n) => inner.appendChild(n)) };
+    return {
+      el,
+      render,
+      place: (els) => els.forEach((n) => inner.appendChild(n)),
+      setColumns(most) {
+        const columns = Math.max(1, Math.min(most, inner.children.length));
+        inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`;
+      }
+    };
   }
 
   // src/mixer/ui/knob-panel.ts
+  var LEAST = 5;
+  var MARGIN = 24;
   function createKnobPanel({
     ui,
     M,
@@ -3494,7 +3603,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
     const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;
+    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
     pointer-events:auto; user-select:none;
   `);
     const knobDials = /* @__PURE__ */ new Map();
@@ -3549,6 +3658,16 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       return layout;
     };
+    const fit = (width, height) => {
+      const frames = [...knobGroups.values()];
+      const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)));
+      for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
+        frames.forEach((frame) => frame.setColumns(columns));
+        el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`;
+        if (el.offsetHeight <= height) return;
+      }
+    };
+    let lastSpace = "";
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
@@ -3562,12 +3681,22 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         return { frame, els: items.map((it) => it.draw()) };
       });
       const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]));
-      if (sig === lastSig) return;
+      const isNew = sig !== lastSig;
       lastSig = sig;
-      drawn.forEach(({ frame, els }) => {
-        frame.place(els);
-        el.appendChild(frame.el);
-      });
+      if (isNew)
+        drawn.forEach(({ frame, els }) => {
+          frame.place(els);
+          el.appendChild(frame.el);
+        });
+      const overlay = el.parentElement;
+      const pane = overlay?.parentElement;
+      if (!overlay || !pane || !drawn.length) return;
+      const width = pane.clientWidth - MARGIN;
+      const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight);
+      const space = `${width} ${height}`;
+      if (!isNew && space === lastSpace) return;
+      lastSpace = space;
+      fit(width, height);
     };
     return { el, render };
   }
@@ -3772,7 +3901,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
-    rt.onCleanup(extend("mixer", { follow: liveKnobs.mark, fills: fills.applyOther }));
+    rt.onCleanup(
+      extend("mixer", {
+        follow: liveKnobs.mark,
+        fills: fills.applyOther,
+        inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
+      })
+    );
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });

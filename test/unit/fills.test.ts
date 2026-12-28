@@ -64,6 +64,20 @@ describe('fills', () => {
     expect(notes(0)).toEqual(['main'])
   })
 
+  it('tell which controls they have before one is on', () => {
+    const inFills = () => [...extensions().find((x) => x.inFills)!.inFills!(state().orbitOf.a)]
+    evaluate(() =>
+      note('main')
+        .fill((x: any) => x.lpf(1))
+        .p('a'),
+    )
+    values('a', 0)
+    expect(inFills()).toContain('cutoff')
+    evaluate(() => note('main').p('a'))
+    values('a', 0)
+    expect(inFills()).toEqual([])
+  })
+
   it('fillAdd plays on top, fillSet replaces values', () => {
     evaluate(() => {
       note('main').fillAdd(note('extra')).p('a')
@@ -224,7 +238,7 @@ describe('fills', () => {
   describe('of a pattern that is not a track, such as master()', () => {
     const { lpf, s } = core as any
     let effects: any
-    const other = (make: () => any) => (effects = extensions().find((x) => x.fills)!.fills!(make))
+    const other = (make: () => any) => (effects = extensions().find((x) => x.fills)!.fills!(make, new Set()))
     const heard = (cycle: number) =>
       effects.queryArc(cycle, cycle + 0.01, { heard: true }).map((h: any) => h.value.cutoff)
 

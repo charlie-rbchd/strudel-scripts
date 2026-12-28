@@ -59,7 +59,8 @@ const has =
 // --- what a note is played with, since each kind of sound has other parameters
 
 const OSCILLATORS = ['triangle', 'square', 'sawtooth', 'sine', 'user', 'tri', 'sqr', 'saw', 'sin']
-const FM_SYNTHS = [...OSCILLATORS, 'supersaw', 'pulse']
+const PULSES = ['pulse', 'dco'] // with a pulse width. The dco is ours, see src/dco.
+const FM_SYNTHS = [...OSCILLATORS, 'supersaw', ...PULSES]
 const PITCHED_SYNTHS = [...FM_SYNTHS, 'sbd', 'goabd']
 
 const soundOf = (v: Controls) => {
@@ -72,6 +73,7 @@ const isSynth = (v: Controls, names: string[]) => {
   return type === 'synth' && names.includes(name)
 }
 const isWavetable = (v: Controls) => soundOf(v).type === 'wavetable'
+const hasWarp = (v: Controls) => isWavetable(v) || isSynth(v, ['dco'])
 const isSample = (v: Controls) => soundOf(v).type === 'sample'
 const isSoundfont = (v: Controls) => soundOf(v).type === 'soundfont' && !!soundOf(v).fonts
 
@@ -111,15 +113,17 @@ const filter = (cutoff: string, q: string, p: string): Record<string, NoteTarget
   }
 }
 
-// --- LFOs of the wavetable's position and warp
+// --- the wavetable's position and warp, and their LFOs
 
-const wavetableLfo = (p: string): Record<string, NoteTarget> => {
-  const hasLfo = (v: Controls) => isWavetable(v) && num(v[p + 'depth'], 1) !== 0
+const tableTargets = (p: string, has: (v: Controls) => boolean): Record<string, NoteTarget> => {
+  const hasLfo = (v: Controls) => has(v) && num(v[p + 'depth'], 1) !== 0
   return {
-    [p]: { scale: same, ready: isWavetable },
+    [p]: { scale: same, ready: has },
     [p + 'rate']: { scale: same, ready: (v) => hasLfo(v) && v[p + 'sync'] == null },
     [p + 'sync']: { scale: same, times: strudel.cps, ready: hasLfo },
     [p + 'skew']: { scale: same, ready: hasLfo },
+    [p + 'depth']: { scale: same, ready: hasLfo },
+    [p + 'dc']: { scale: same, ready: hasLfo },
   }
 }
 
@@ -251,6 +255,7 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   tremolosync: { scale: same, times: strudel.cps },
   tremoloskew: { scale: same, ready: hasTremolo },
   phaserrate: { scale: same, ready: hasPhaser },
+  phasersweep: { scale: same, times: () => 2, ready: hasPhaser },
   phasercenter: { scale: same, ready: hasPhaser },
   phaserdepth: { scale: (v) => 2 - between(0, 1.9)(v * 2), ready: hasPhaser },
 
@@ -275,12 +280,61 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   // synths
   detune: { scale: same, ready: (v) => isSynth(v, ['supersaw']) || isWavetable(v) },
   spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ['supersaw']) || isWavetable(v)) && num(v.unison, 5) > 1 },
-  pw: { scale: same, ready: (v) => isSynth(v, ['pulse']) },
-  pwrate: { scale: same, ready: (v) => isSynth(v, ['pulse']) && v.pwsweep !== 0 },
-  ...wavetableLfo('wt'),
-  ...wavetableLfo('warp'),
+  ...Object.fromEntries(
+    ['dcoramp', 'dcopulse', 'dcosub'].map((level) => [
+      level,
+      { scale: same, as: strudel.partName(level), ready: (v: Controls) => isSynth(v, ['dco']) },
+    ]),
+  ),
+  pw: { scale: same, ready: (v) => isSynth(v, PULSES) },
+  pwrate: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+  pwsweep: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
+  ...tableTargets('wt', isWavetable),
+  ...tableTargets('warp', hasWarp),
   ...(Object.assign({}, ...MODULATORS.map(fmTargets)) as Record<string, NoteTarget>),
 }
+
+// --- the settings of lfo({...}), which a note can have several of
+
+type Lfo = Record<string, unknown> & { control?: string; subControl?: string }
+const lfosOf = (v: Controls) => {
+  const lfos = v.lfo as (Record<string, Lfo> & { __ids?: Set<string | number> }) | undefined
+  return [...(lfos?.__ids ?? [])].map((id) => ({ id: String(id), lfo: lfos![id] }))
+}
+// The value of a control of a note, or of a setting of one of its LFOs, which go by a name such as lfo/0/rate
+export const settingOf = (v: Controls, name: string) => {
+  const [lfo, id, setting] = name.split('/')
+  return setting ? (v[lfo] as Record<string, Lfo> | undefined)?.[id]?.[setting] : v[name]
+}
+// what a relative depth is relative to: the value that the parameter starts with. Undefined when that isn't known.
+const startOf = (v: Controls, { control = '', subControl }: Lfo) => {
+  if (subControl) return
+  if (['s', 'note', 'freq'].includes(control)) return hasFm(v) ? startHz(v) : undefined
+  const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready }) => ready?.(v) ?? true)
+  if (!target || target.as || target.parts || typeof v[control] !== 'number') return
+  return target.scale(v[control]) * (target.times?.(v) ?? 1) || 1
+}
+export interface LfoTarget {
+  name: string // for settingOf
+  as: string
+  setting: string
+  times: number
+}
+export const lfoTargets = (v: Controls): LfoTarget[] =>
+  lfosOf(v).flatMap(({ id, lfo }) => {
+    const synced = lfo.sync !== undefined
+    const times: Record<string, number | undefined> = {
+      rate: synced ? undefined : 1,
+      sync: strudel.cps(),
+      depth: lfo.depthabs == null ? startOf(v, lfo) : undefined,
+      depthabs: 1,
+      skew: 1,
+      dcoffset: 1,
+    }
+    return Object.entries(times).flatMap(([setting, times]) =>
+      times === undefined ? [] : [{ name: `lfo/${id}/${setting}`, as: 'lfo_' + id, setting, times }],
+    )
+  })
 
 // --- effects that a note doesn't have at 0, so that there would be nothing to turn up
 
@@ -299,6 +353,9 @@ export const STARTS: Record<string, { ready: (v: Controls) => boolean; unless?: 
       .map((control) => [control, { ready: hasFm, unless: ['penv', ...stages('p')] }]),
   ),
   vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
+  pwsweep: { ready: (v) => isSynth(v, PULSES) },
+  wtdepth: { ready: isWavetable },
+  warpdepth: { ready: hasWarp },
   room: { ready: () => true },
   delay: { ready: (v) => v.delaytime !== 0 && v.delayfeedback !== 0 },
   ...lfoStarts('cutoff', 'lp'),
@@ -324,13 +381,13 @@ const filterEnvelope = (cutoff: string, p: string): EnvelopeTarget => {
   }
 }
 // superdough applies clip to wavetables twice
-const heldTable = (v: Controls, seconds: number) => seconds * Math.min(1, num(v.clip, 1))
-const tableEnvelope = (p: string): EnvelopeTarget => {
+const heldTable = (v: Controls, seconds: number) => (isWavetable(v) ? seconds * Math.min(1, num(v.clip, 1)) : seconds)
+const tableEnvelope = (p: string, has: (v: Controls) => boolean): EnvelopeTarget => {
   const own = [p + 'env', ...stages(p)]
   return {
     controls: [p, ...own],
     as: p,
-    ready: (v) => isWavetable(v) && any(...own)(v),
+    ready: (v) => has(v) && any(...own)(v),
     curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds)),
   }
 }
@@ -340,15 +397,14 @@ const isHeld = any('clip', 'loop', 'release')
 const pitchEnvelope: Omit<EnvelopeTarget, 'ready'> = {
   controls: [...pitchControls, 'panchor'],
   as: 'note',
-  curve: (v, seconds) =>
-    pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : isWavetable(v) ? heldTable(v, seconds) : seconds),
+  curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldTable(v, seconds)),
 }
 
 // how loud a sound is at the peak of its envelope, and the envelope it has by default
 const NOISES = ['pink', 'blue', 'white', 'brown', 'crackle']
 const levelOf = (v: Controls): [peak: number, defaults: typeof PLAIN_LEVEL] | undefined => {
   if (isSynth(v, ['supersaw'])) return [0.3 / Math.sqrt(between(1, 100)(num(v.unison, 5))), SYNTH_LEVEL]
-  if (isSynth(v, [...OSCILLATORS, ...NOISES, 'pulse', 'bytebeat'])) return [1, SYNTH_LEVEL]
+  if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, 'bytebeat'])) return [1, SYNTH_LEVEL]
   if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL]
   return isSample(v) ? [1, PLAIN_LEVEL] : undefined
 }
@@ -363,10 +419,9 @@ const levelEnvelope: EnvelopeTarget = {
   controls: stages(''),
   as: strudel.partName('level'),
   ready: (v) => !!levelOf(v) && any(...stages(''))(v),
-  curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before)!, heldLevel(before, seconds)),
+  curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before)!, heldTable(before, seconds)),
   part: (handle, v, { inputOf }) => (isSample(v) ? inputOf(handle.node) : handle.node), // samples add a gain for cut
 }
-const heldLevel = (v: Controls, seconds: number) => (isWavetable(v) ? heldTable(v, seconds) : seconds)
 
 const fmEnvelope = (i: number): EnvelopeTarget => {
   const suffix = i === 1 ? '' : String(i)
@@ -389,8 +444,8 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   lpenv: filterEnvelope('cutoff', 'lp'),
   hpenv: filterEnvelope('hcutoff', 'hp'),
   bpenv: filterEnvelope('bandf', 'bp'),
-  wtenv: tableEnvelope('wt'),
-  warpenv: tableEnvelope('warp'),
+  wtenv: tableEnvelope('wt', isWavetable),
+  warpenv: tableEnvelope('warp', hasWarp),
   // it is in cents, but of a synth only the frequency can be reached
   penvHz: {
     ...pitchEnvelope,
@@ -402,15 +457,17 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
+const resets = (v: Controls) => Number(v.delay) > 0
 const ORBIT_TARGETS: Record<string, LiveControl> = {
   djf: { scale: same, params: (o) => [o.djfNode?.parameters.get('value')] },
-  delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
+  delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay, resets },
   delaysync: {
     scale: (v) => v / strudel.cps(),
     params: (o) => [o.delayNode?.delayTime],
     ready: (v) => hasDelay(v) && v.delaytime === undefined,
+    resets,
   },
-  delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
+  delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay, resets },
 }
 export const orbitTargets = (): Record<string, LiveControl> =>
   Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live))

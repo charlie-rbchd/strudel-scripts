@@ -1,0 +1,74 @@
+// Effects of our own, which run in an audio worklet. The worklet gets them as text, so their functions can't use
+// anything from outside of themselves, and get each other as arguments.
+
+// What an effect does with a block. `frame` is the time of its first sample, in samples.
+export type Run<Params> = (input: Float32Array[], output: Float32Array[], params: Params, frame: number) => void
+
+export interface Param {
+  name: string
+  defaultValue: number
+  minValue: number
+  maxValue: number
+  each?: boolean // the effect gets a list with its value for each sample, or a single one while it stays the same
+}
+
+const TAIL = 0.03 // seconds that an effect goes on after its input ended, for what it still has to play
+
+export function defineWorklet(
+  title: string,
+  params: Param[],
+  functions: Record<string, (...args: never[]) => unknown>, // by name, as the build may give them another one
+  make: string, // JavaScript that makes the Run, from those functions, `sampleRate` and the `options` of the node
+) {
+  const code = `
+${Object.entries(functions)
+  .map(([name, fn]) => `const ${name} = ${fn}`)
+  .join('\n')}
+const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name }) => name))})
+class Effect extends AudioWorkletProcessor {
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param }) => ({ ...param, automationRate: each ? 'a-rate' : 'k-rate' })))}
+  constructor({ processorOptions: options }) {
+    super()
+    this.run = ${make}
+    this.values = {}
+    this.waiting = true // until it is connected, which may be a moment after it was made
+    this.left = 0
+    this.port.onmessage = () => (this.waiting = false)
+  }
+  process([input = []], [output], parameters) {
+    if (input.length) {
+      this.waiting = false
+      this.left = ${TAIL} * sampleRate
+    } else this.left -= output[0].length
+    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
+    this.run(input, output, this.values, currentFrame)
+    return this.waiting || this.left > 0 // false ends it for good
+  }
+}
+try {
+  registerProcessor(NAME, Effect)
+} catch (_) {
+  // another feature was adding it at the same time
+}`
+  const name = title + '-' + [...code].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
+
+  const create = (context: BaseAudioContext, options: AudioWorkletNodeOptions = {}) =>
+    new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} })
+  const add = async (context: BaseAudioContext) => {
+    try {
+      // another feature, or an earlier run of the prebake, may have added it already. The message ends this one.
+      create(context).port.postMessage(0)
+    } catch (_) {
+      const text = `const NAME = '${name}'` + code
+      const url = URL.createObjectURL(new Blob([`{${text}}`], { type: 'text/javascript' }))
+      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
+    }
+  }
+  // Has to be done once for an audio context, before the first node
+  const ready = new WeakMap<BaseAudioContext, Promise<void>>()
+  const prepare = (context: BaseAudioContext) => {
+    if (!ready.has(context)) ready.set(context, add(context))
+    return ready.get(context)!
+  }
+  return { create, prepare }
+}

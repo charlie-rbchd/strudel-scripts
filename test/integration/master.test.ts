@@ -17,6 +17,12 @@ const loudness = (strudel: Strudel, ms = 200) =>
     output.destinationGain.disconnect(analyser)
     return peak
   }, ms)
+// the same for each part of a longer time
+const loudnesses = async (strudel: Strudel, ms: number, each: number) => {
+  const parts: number[] = []
+  while (parts.length < ms / each) parts.push(await loudness(strudel, each))
+  return parts
+}
 const RINGS = 'a: note("c7").s("sine").slow(64)' // 2093 Hz
 
 test('filters the whole mix, and a knob moves it while a note rings', async ({ strudel }) => {
@@ -51,9 +57,63 @@ test('fills the whole mix with the fill key, also when no track has a fill', asy
   await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
 })
 
+test('repeats the first beat, and stops as a tape does, for as long as a fill lasts', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  const hold = async (check: () => Promise<void>) => {
+    await keyboard.down('Alt')
+    await keyboard.down('KeyF')
+    await check()
+    await keyboard.up('KeyF')
+    await keyboard.up('Alt')
+  }
+  const beat = 'setcps(1)\na: s("sine*4").note("c7").gain("1 0 0 0").release(.01)'
+  const quietest = async () => Math.min(...(await loudnesses(strudel, 1500, 200)))
+  await strudel.evaluate(`${beat}\nmaster(x => x.fill(x => x.stutter(8)))`)
+  await strudel.expectAudible('a')
+  expect(await quietest()).toBeLessThan(0.0001)
+  await hold(() => listen(quietest).toBeGreaterThan(0.05))
+  await listen(quietest).toBeLessThan(0.0001)
+  await strudel.reload() // the note only starts in the first cycle
+  await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x.fill(x => x.tapestop(1)))`)
+  const open = await loudness(strudel)
+  await hold(() => listen(() => loudness(strudel, 1200)).toBeLessThan(0.0001))
+  await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
+})
+
+test('catches the attack of the beat it starts on, also in the first fill', async ({ strudel }) => {
+  const { page } = strudel
+  const beat = 's("sine*4").note("c7").attack(0).decay(.02).sustain(0).release(.001)'
+  await strudel.evaluate(`setcps(1)\na: ${beat}\nmaster(x => x.fill(x => x.stutter(16)))`)
+  await page.waitForTimeout(1500)
+  await strudel.alt('KeyC')
+  await page.waitForTimeout(500)
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('KeyF')
+  await page.waitForTimeout(2200)
+  await page.keyboard.up('KeyF')
+  await page.keyboard.up('Alt')
+  const downloading = page.waitForEvent('download')
+  await strudel.alt('KeyC')
+  const { rate, samples } = await readWav(await downloading)
+  const hits: { at: number; peak: number }[] = []
+  for (let i = 0; i < samples.length / 2; i++) {
+    const [x, last, at] = [Math.abs(samples[i * 2]), hits.at(-1), i / rate]
+    if (last && at - last.at < 0.04) last.peak = Math.max(last.peak, x)
+    else if (x > 0.01) hits.push({ at, peak: x })
+  }
+  const first = hits.findIndex(({ at }, i) => hits[i + 1]?.at - at < 0.1)
+  const repeats = hits.slice(first, first + 12)
+  expect(repeats).toHaveLength(12)
+  repeats.forEach(({ at, peak }, i) => {
+    expect(Math.abs(at - repeats[0].at - i / 16)).toBeLessThan(0.001)
+    expect(peak / repeats[0].peak).toBeGreaterThan(0.95)
+  })
+})
+
 test('has every effect, and none of them stops in a silence', async ({ strudel }) => {
   const all =
-    'x.gain(1).lpf(9000).hpf(100).bpf(2000).distort("1:1:hard").compressor("-20:4").postgain(1).djf(.5).limit(0)'
+    'x.gain(1).lpf(9000).hpf(100).bpf(2000).coarse(2).crush(12).distort("1:1:hard").compressor("-20:4").postgain(1)' +
+    '.djf(.5).wow(.2).flutter(.2).tapespeed(1).wear(.2).dropout(.2).hiss(0).stutter(0).tapestop(0).limit(0)'
   await strudel.evaluate(`a: note("c7").s("sine").clip(.1).slow(2)\nmaster(x => ${all})`)
   const { page } = strudel
   await listen(() => loudness(strudel, 100)).toBeGreaterThan(0.05)

@@ -1,16 +1,29 @@
 // Everything the mixer uses of Strudel that Strudel doesn't promise to keep.
 // When an update of Strudel breaks the mixer, this is the file to fix.
 
+import type { Controls } from './controls'
+
 // superdough's audio graph
 export const audioController = () => globalThis.getSuperdoughAudioController?.()
 
 export const registerSound = (name: string, trigger: Strudel.SoundTrigger, data?: object) =>
   globalThis.registerSound?.(name, trigger, data)
 
+// Lets `see` look at each note that is about to start, when its orbit is there already. Superdough calls an effect for
+// notes that have its control, and it gives all of them a duration. Returns a function that undoes this.
+export function watchNotes(see: (value: Controls, context: BaseAudioContext, start: number) => void) {
+  const register = globalThis.registerChainEffect
+  register?.('duration', ({ value, audioContext, start }) => void see(value as Controls, audioContext, start))
+  return () => register?.('duration', () => undefined)
+}
+
+// what superdough makes its own synths with
+export const helpers = () => globalThis as unknown as Strudel.Helpers
+
 // Superdough's list of what can be modulated calls some parameters of its worklets by another name than
 // the worklets do, and fails on them. It also looks for a property of the node, so give it one.
 // Returns a function that undoes this.
-const PARAM_NAMES = { rate: 'frequency', sync: 'frequency', Q: 'q' }
+const PARAM_NAMES = { rate: 'frequency', sync: 'frequency', Q: 'q', dc: 'dcoffset' }
 export function nameWorkletParams() {
   const proto = globalThis.AudioWorkletNode?.prototype
   const missing = Object.entries(PARAM_NAMES).filter(([name]) => proto && !(name in proto))
@@ -30,6 +43,29 @@ export function nameWorkletParams() {
 // node for busgain, which is a gain, so this reaches the gain of a node called busgain_...
 export const partName = (part: string) => 'busgain_' + part
 export const pitchPartName = (part: string) => 'lfo_' + part // the same, for a frequency
+
+// An LFO of superdough cuts off what is outside of the depth it started with. These let one go further, for when
+// something changes that depth: watchLfo is for when it is connected, and freeLfo for when its depth or offset is.
+const lfos = new WeakMap<AudioParam, () => void>()
+export function watchLfo(node: AudioNode) {
+  if (!(node instanceof AudioWorkletNode)) return
+  const [depth, offset, min, max] = ['depth', 'dcoffset', 'min', 'max'].map((name) => node.parameters.get(name))
+  if (!depth || !offset || !min || !max) return
+  const isAt = (param: AudioParam, value: number) => Math.abs(param.value - value) <= 1e-6 * Math.abs(value) + 1e-9
+  // other limits are there for a reason, such as to keep a frequency above 0
+  if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return
+  const free = () => {
+    min.value = -1e9
+    max.value = 1e9
+  }
+  lfos.set(depth, free)
+  lfos.set(offset, free)
+}
+export const freeLfo = (param: AudioParam) => lfos.get(param)?.()
+
+// a parameter of a worklet as a part of its own, which bmod finds by `name`
+export const partOf = (name: string, param: AudioParam) =>
+  ({ parameters: new Map([[name, param]]) }) as unknown as AudioNode
 
 type Sound = NonNullable<ReturnType<NonNullable<typeof globalThis.getSound>>>
 // Lets `see` look at each note of a sound right after it is made. Returns a function that undoes this.

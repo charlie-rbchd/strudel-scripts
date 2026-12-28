@@ -1,0 +1,1200 @@
+// https://github.com/charlie-rbchd/strudel-scripts, AGPL-3.0-or-later
+// Generated from src/ by `pnpm build`: edit the sources, not this file.
+// mini-off
+"use strict";
+(() => {
+  // src/shared/strudel.ts
+  var audioController = () => globalThis.getSuperdoughAudioController?.();
+  function watchNotes(see) {
+    const register = globalThis.registerChainEffect;
+    register?.("duration", ({ value, audioContext, start }) => void see(value, audioContext, start));
+    return () => register?.("duration", () => void 0);
+  }
+  var repl = () => globalThis.strudelMirror?.repl;
+  var scheduler = () => {
+    const s = repl()?.scheduler;
+    return s?.started ? s : void 0;
+  };
+  var playing = () => repl()?.scheduler?.pattern;
+  var cps = () => repl()?.scheduler?.cps ?? 0.5;
+  var startOf = (cycle) => {
+    const s = repl()?.scheduler;
+    return s?.checkpoint && (cycle - s.checkpoint.cycles) / s.cps + s.checkpoint.seconds + s.latency;
+  };
+
+  // src/shared/worklet.ts
+  var TAIL = 0.03;
+  function defineWorklet(title, params, functions, make) {
+    const code = `
+${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
+const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
+class Effect extends AudioWorkletProcessor {
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
+  constructor({ processorOptions: options }) {
+    super()
+    this.run = ${make}
+    this.values = {}
+    this.waiting = true // until it is connected, which may be a moment after it was made
+    this.left = 0
+    this.port.onmessage = () => (this.waiting = false)
+  }
+  process([input = []], [output], parameters) {
+    if (input.length) {
+      this.waiting = false
+      this.left = ${TAIL} * sampleRate
+    } else this.left -= output[0].length
+    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
+    this.run(input, output, this.values, currentFrame)
+    return this.waiting || this.left > 0 // false ends it for good
+  }
+}
+try {
+  registerProcessor(NAME, Effect)
+} catch (_) {
+  // another feature was adding it at the same time
+}`;
+    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+    const create = (context, options = {}) => new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} });
+    const add = async (context) => {
+      try {
+        create(context).port.postMessage(0);
+      } catch (_) {
+        const text = `const NAME = '${name}'` + code;
+        const url = URL.createObjectURL(new Blob([`{${text}}`], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    const ready = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (!ready.has(context)) ready.set(context, add(context));
+      return ready.get(context);
+    };
+    return { create, prepare };
+  }
+
+  // src/effects/grain-parts.ts
+  function createEnvelope(rate, length, shape) {
+    const sustain = Math.max(1 - 3 * shape, 0);
+    let attack = Math.max((shape - 1 / 3) * 1.5, 0);
+    if (attack < 0.5) attack = attack ** 3 * 4;
+    const release = (1 - attack) * (1 - sustain);
+    const smoothness = attack < 0.5 ? 2 * attack : 2 - 2 * attack;
+    const steps = [
+      1 / Math.max(length * attack, 5e-4 * rate * (1 + 3 * sustain)),
+      1 / Math.max(length * sustain, 2),
+      1 / Math.max(length * release, 0.01 * rate)
+    ];
+    let stage = 0;
+    let phase = 0;
+    return {
+      isDone: () => stage > 2,
+      next() {
+        if (stage > 2) return 0;
+        let level = 1;
+        if (stage !== 1) {
+          const t = stage ? 1 - phase : phase;
+          const sharp = stage ? t * t * (t * t) : t;
+          level = sharp + (t * t * (3 - 2 * t) - sharp) * smoothness;
+        }
+        phase += steps[stage];
+        if (phase >= 1) {
+          const over = (phase - 1) / steps[stage];
+          stage++;
+          phase = stage > 2 ? 0 : over * steps[stage];
+        }
+        return level;
+      }
+    };
+  }
+  function randomAround() {
+    const u = Math.random();
+    return u * (u * (4 * u - 6) + 4) - 1;
+  }
+  function randomPan(spread) {
+    const pan = 0.5 + (Math.random() - 0.5) * Math.min(spread * Math.random(), 1);
+    const side = 2 * Math.min(pan, 1 - pan);
+    const [near, far] = [side * (2 - side), (1 - side) * (1 + side)];
+    return pan < 0.5 ? [1, far, 0, near] : [near, 0, far, 1];
+  }
+  function createLimiter(decay, most) {
+    let peak = 0.5;
+    let slow = 0.5;
+    return (left, right) => {
+      const now = Math.min(40, Math.max(Math.abs(left), Math.abs(right)));
+      peak += (now - peak) * (now > peak ? 0.1 : decay);
+      slow += (peak - slow) * (peak > slow ? 0.5 : decay);
+      return slow <= most ? 1 : most / slow;
+    };
+  }
+  function createReverb(rate) {
+    const MASK = 32767;
+    const data = new Float32Array(MASK + 1);
+    const LENGTHS = [150, 214, 319, 527, 2182, 2690, 4501, 2525, 2197, 6312];
+    const BASES = LENGTHS.map((_, i) => LENGTHS.slice(0, i).reduce((sum2, length) => sum2 + length + 1, 0));
+    const DIFFUSION = 0.625;
+    const DAMPING = 0.6;
+    let at = 0;
+    let sum = 0;
+    let before = 0;
+    let [lp1, lp2] = [0, 0];
+    let time = 0;
+    let [slow, slower] = [0, 0];
+    const pass = (line, amount) => {
+      before = data[at + BASES[line] + LENGTHS[line] - 1 & MASK];
+      sum += before * amount;
+      data[at + BASES[line] & MASK] = sum;
+      sum = sum * -amount + before;
+    };
+    const readAt = (line, delay, amount) => {
+      const whole = Math.floor(delay);
+      const a = data[at + BASES[line] + whole & MASK];
+      const b = data[at + BASES[line] + whole + 1 & MASK];
+      sum += (a + (b - a) * (delay - whole)) * amount;
+    };
+    return (out, mix, tail) => {
+      at = at - 1 & MASK;
+      if ((at & 31) === 0) {
+        time += 32 / rate;
+        slow = 0.5 + 0.5 * Math.cos(2 * Math.PI * 0.5 * time);
+        slower = 0.5 + 0.5 * Math.cos(2 * Math.PI * 0.3 * time);
+      }
+      const input = 0.2 * (1 - 0.333 * tail);
+      const send = mix * (2 - mix);
+      const dry = (1 - mix) * (1 + mix);
+      sum = 0;
+      readAt(0, 10 + 80 * slow, 1);
+      data[at + BASES[0] + 100 & MASK] = sum;
+      sum = (out[0] + out[1]) * send * (2 - send) * input;
+      for (let line = 0; line < 4; line++) pass(line, DIFFUSION);
+      const diffused = sum;
+      readAt(9, 6261 + 50 * slower, tail);
+      sum = lp1 += DAMPING * (sum - lp1);
+      pass(4, -DIFFUSION);
+      pass(5, DIFFUSION);
+      data[at + BASES[6] & MASK] = sum;
+      out[0] = out[0] * dry + sum * 0.4 / input;
+      sum = diffused;
+      readAt(6, 4460 + 40 * slow, tail);
+      sum = lp2 += DAMPING * (sum - lp2);
+      pass(7, DIFFUSION);
+      pass(8, -DIFFUSION);
+      data[at + BASES[9] & MASK] = sum;
+      out[1] = out[1] * dry + sum * 0.4 / input;
+    };
+  }
+
+  // src/effects/grains.ts
+  var SETTINGS = {
+    grains: [0, 0, 1],
+    // default, from, to
+    graindensity: [16, 0, 256],
+    // in a cycle
+    grainjitter: [0, 0, 1],
+    graintime: [0, 0, 1e3],
+    // cycles
+    grainsize: [0.25, -1e3, 1e3],
+    // cycles
+    grainpitch: [0, -48, 48],
+    // semitones
+    grainshape: [0.5, 0, 1],
+    graintimerand: [0, 0, 1e3],
+    // cycles
+    grainpitchrand: [0, 0, 48],
+    // semitones
+    grainfeedback: [0, 0, 1],
+    grainroom: [0, 0, 1],
+    grainfreeze: [0, 0, 1],
+    grainwear: [0, 0, 1]
+  };
+  var GRAIN_CONTROLS = Object.keys(SETTINGS);
+  var grainDefault = (control) => SETTINGS[control][0];
+  var grainClock = () => {
+    const cycle = 1 / cps();
+    const many = 64 * cycle;
+    return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
+  };
+  function createGrains(rate, parts) {
+    const MOST2 = 30;
+    const LONGEST = 4 * rate;
+    const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
+    const EDGE = 256;
+    const FARTHEST = SIZE - EDGE;
+    const FADE2 = 1 / (5e-3 * rate);
+    const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
+    const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
+    const JUST = 0.05 * rate;
+    const TAIL2 = 15 * rate;
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let head = 0;
+    let isFrozen = false;
+    let silent = Infinity;
+    let age = 0;
+    let wait = 0;
+    let recording = 1;
+    let grains2 = [];
+    let waiting = [];
+    let slot = NaN;
+    let since = Infinity;
+    let [amount, feedback, room, open] = [0, 0, 0, 1];
+    let isNew = true;
+    const back = [0, 0];
+    const lows = [0, 0];
+    const dull = [0, 0];
+    const both = [0, 0];
+    const limitInput = parts.createLimiter(1 / rate, 0.95);
+    const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
+    const reverb = parts.createReverb(rate);
+    let wearing = 0;
+    let flake = null;
+    const FLAKE_STEPS = 50;
+    let quiet = TAIL2;
+    const start = (p) => {
+      const cycle = p.cycle * rate;
+      const playing2 = grains2.filter(({ leaving }) => leaving === 1);
+      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
+      const count = Math.min(MOST2, playing2.length + 1);
+      const spread = p.grainjitter + p.graintimerand + p.grainpitchrand / 24;
+      const speed = 2 ** ((p.grainpitch + p.grainpitchrand * parts.randomAround()) / 12) * (p.grainsize < 0 ? -1 : 1);
+      const closer = speed - (recording > 0 ? 1 : 0);
+      let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
+      if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
+      let delay = EDGE + (p.graintime + p.graintimerand * Math.random()) * cycle;
+      delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
+      delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      grains2.push({
+        delay,
+        speed,
+        left: length,
+        envelope: parts.createEnvelope(rate, length, p.grainshape),
+        pan: parts.randomPan(0.5 * count * Math.min(1, spread)),
+        gain: 1 / Math.sqrt(count),
+        leaving: 1,
+        worn: NaN
+      });
+      const apart = p.cycle / p.graindensity;
+      if (wearing > 0 && !flake && Math.random() < apart * p.grainwear ** 2) {
+        const size = Math.round((0.01 + 0.05 * Math.random()) * rate);
+        const middle = head - 1 - delay + Math.random() * length * speed;
+        flake = { from: Math.round(middle - size / 2), size, depth: 0.4 + 0.5 * Math.random(), steps: FLAKE_STEPS };
+      }
+    };
+    const flakeOff = () => {
+      if (!flake) return;
+      for (let i = 0; i < flake.size; i++) {
+        const at = flake.from + i & SIZE - 1;
+        const kept = 1 - flake.depth / FLAKE_STEPS * (1 - Math.cos(2 * Math.PI * i / flake.size));
+        tape2[0][at] *= kept;
+        tape2[1][at] *= kept;
+      }
+      if (--flake.steps === 0) flake = null;
+    };
+    const wearOut = (grain, to, amount2) => {
+      const step = grain.speed < 0 ? -1 : 1;
+      for (let at = Number.isNaN(grain.worn) ? to : grain.worn + step; (to - at) * step >= 0; at += step)
+        for (const data of tape2) {
+          const i = at & SIZE - 1;
+          data[i] += (0.5 * (data[at - 1 & SIZE - 1] + data[at + 1 & SIZE - 1]) - data[i]) * amount2;
+        }
+      grain.worn = to;
+    };
+    const render = (grain) => {
+      grain.delay += (recording > 0 ? 1 : 0) - grain.speed;
+      grain.left--;
+      const { delay, pan } = grain;
+      if (delay < 0 || delay >= SIZE - 4) {
+        grain.leaving = 0;
+        return;
+      }
+      const envelope = grain.envelope.next();
+      let level = envelope * grain.gain;
+      const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
+      if (near < 1) level *= near * near * (3 - 2 * near);
+      if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE2);
+      const place = head - 1 - delay + SIZE;
+      const whole = Math.floor(place);
+      const part = place - whole;
+      const read = (data) => {
+        const a = data[whole - 1 & SIZE - 1];
+        const b = data[whole & SIZE - 1];
+        const c = data[whole + 1 & SIZE - 1];
+        const d = data[whole + 2 & SIZE - 1];
+        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+      };
+      const left = read(tape2[0]) * level;
+      const right = read(tape2[1]) * level;
+      both[0] += left * pan[0] + right * pan[1];
+      both[1] += left * pan[2] + right * pan[3];
+      if (wearing > 0) wearOut(grain, whole, wearing * envelope);
+    };
+    const reach = (p) => {
+      const cycle = p.cycle * rate;
+      const [time, size] = [(p.graintime + p.graintimerand) * cycle, Math.min(LONGEST, Math.abs(p.grainsize) * cycle)];
+      const covers = size * 2 ** (p.grainpitch / 12);
+      return Math.min(FARTHEST, EDGE + (p.grainsize < 0 ? time + covers : Math.max(time, covers)));
+    };
+    const freeze = (p, samples) => {
+      if (p.playing < 0.5) silent = Infinity;
+      if (p.grainfreeze <= 0.5) {
+        isFrozen = false;
+        wait = 0;
+      } else if (!isFrozen) {
+        if (silent >= reach(p) || age < JUST && !wait) wait = reach(p);
+        else if (wait > 0) wait -= samples;
+        else isFrozen = true;
+      }
+    };
+    return function play(input, output, p, frame) {
+      const cycle = p.cycle * rate;
+      freeze(p, output[0].length);
+      const empty = reach(p);
+      const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0;
+      if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom];
+      isNew = false;
+      const isOn = p.grains > 0 && p.graindensity > 0;
+      const interval = cycle / p.graindensity;
+      const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
+      wearing = isWearing ? Math.min(0.5, 3 * p.grainwear ** 2 * p.cycle / p.graindensity) : 0;
+      if (!isWearing) flake = null;
+      else if (Math.floor(frame / rate / 0.02) !== Math.floor((frame + output[0].length) / rate / 0.02)) flakeOff();
+      const drive = 4 * Math.max(p.grainwear, 1e-3);
+      const highs = 1 - Math.exp(-2 * Math.PI * 18e3 * 0.1 ** p.grainwear / rate);
+      const worn = Math.min(1, p.grainwear * 20);
+      quiet = p.grainroom > 0 ? 0 : quiet + output[0].length;
+      for (let i = 0; i < output[0].length; i++) {
+        amount += (p.grains - amount) * SMOOTH;
+        if (p.grains === 0 && amount < 1e-5) amount = 0;
+        feedback += (p.grainfeedback - feedback) * SMOOTH;
+        room += (p.grainroom - room) * SMOOTH;
+        if (p.grainroom === 0 && room < 1e-5) room = 0;
+        open += Math.min(FADE2, Math.max(-FADE2, isOpen - open));
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
+        if (recording > 0) {
+          const around = feedback * feedback * 3;
+          const [l, r] = [left + back[0] * around, right + back[1] * around];
+          const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4;
+          if (isHeard && silent >= empty) age = 0;
+          silent = isHeard ? 0 : silent + 1;
+          age++;
+          const level = limitInput(l, r) * recording;
+          tape2[0][head] = l * level;
+          tape2[1][head] = r * level;
+          head = head + 1 & SIZE - 1;
+        }
+        since++;
+        if (isOn) {
+          const now = Math.floor((frame + i - p.origin * rate) / interval + 1e-6);
+          if (now !== slot && since > 0.6 * interval) {
+            if (!Number.isNaN(slot)) waiting.push(p.grainjitter * Math.random() * interval);
+            since = 0;
+          }
+          slot = now;
+        }
+        if (waiting.length) {
+          for (const wait2 of waiting) if (wait2 < 1) start(p);
+          waiting = waiting.filter((wait2) => wait2 >= 1).map((wait2) => wait2 - 1);
+        }
+        both[0] = both[1] = 0;
+        let isOver = false;
+        for (const grain of grains2) {
+          render(grain);
+          isOver ||= grain.leaving <= 0 || grain.envelope.isDone();
+        }
+        if (isOver) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
+        for (let c = 0; c < 2; c++) {
+          lows[c] += (both[c] - lows[c]) * LOWS;
+          back[c] = both[c] - lows[c];
+          dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
+          back[c] += (dull[c] - back[c]) * worn;
+        }
+        const wet = 2 * amount * (2 - amount) * open * limitGrains(both[0], both[1]);
+        const dry = (1 - amount) * (1 + amount);
+        both[0] = left * dry + both[0] * wet;
+        both[1] = right * dry + both[1] * wet;
+        if (quiet < TAIL2) reverb(both, room * room * 0.9, 0.3 + 0.6 * room ** 3);
+        output[0][i] = both[0];
+        if (output[1]) output[1][i] = both[1];
+      }
+    };
+  }
+  var param = (name, [defaultValue, minValue, maxValue]) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue
+  });
+  var grains = defineWorklet(
+    "grains",
+    [
+      ...GRAIN_CONTROLS.map((name) => param(name, SETTINGS[name])),
+      param("cycle", [2, 0.01, 1e3]),
+      param("origin", [0, 0, 1e5]),
+      param("open", [1, 0, 1]),
+      param("playing", [1, 0, 1])
+    ],
+    { createEnvelope, createLimiter, createReverb, randomAround, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomAround, randomPan })`
+  );
+
+  // src/effects/stutter.ts
+  function createStutter(rate, start) {
+    const LONGEST = Math.ceil(4 * rate);
+    const EARLY = Math.round(5e-3 * rate);
+    const FADE2 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE2);
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let now = 0;
+    let begin = -1;
+    let at = -1;
+    let before = 0;
+    let fading = 0;
+    return function play(input, output, seconds, frame) {
+      const length = Math.min(LONGEST, Math.max(FADE2, seconds * rate));
+      for (let i = 0; i < output[0].length; i++, now++) {
+        const on = seconds > 0 && frame + i >= start;
+        if (!on) begin = -1;
+        else if (begin < 0) begin = Math.max(0, now - EARLY);
+        const since = now - begin;
+        const isWriting = !on || since < SIZE;
+        const to = on && since >= length ? begin + Math.floor(since % length) : now;
+        if (to !== at + 1) {
+          before = at + 1;
+          fading = at < 0 ? 0 : FADE2;
+        }
+        at = to;
+        for (let c = 0; c < output.length; c++) {
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          if (isWriting) tape2[c][now % SIZE] = x;
+          const y = at === now ? x : tape2[c][at % SIZE];
+          const old = before === now ? x : tape2[c][before % SIZE];
+          output[c][i] = y + (old - y) * fading / FADE2;
+        }
+        if (fading > 0) {
+          fading--;
+          before++;
+        }
+      }
+    };
+  }
+  var stutter = defineWorklet(
+    "stutter",
+    [
+      { name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+      // 0 while the track is muted, which would go on
+    ],
+    { createStutter },
+    `(play => (input, output, { seconds, open }, frame) => play(input, output, open > 0.5 ? seconds : 0, frame))(
+    createStutter(sampleRate, (options.start || 0) * sampleRate))`
+  );
+
+  // src/effects/line.ts
+  function createLine(size) {
+    const data = new Float32Array(size);
+    let at = 0;
+    return {
+      write(x) {
+        data[at] = x;
+        at = (at + 1) % size;
+      },
+      // `delay` is in samples, from 1 to 3 less than the size
+      read(delay) {
+        const place = at - 1 - delay + size;
+        const whole = Math.floor(place);
+        const part = place - whole;
+        const [a, b, c, d] = [
+          data[(whole - 1 + size) % size],
+          data[whole % size],
+          data[(whole + 1) % size],
+          data[(whole + 2) % size]
+        ];
+        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+      }
+    };
+  }
+
+  // src/effects/tape.ts
+  function createTape(rate, line) {
+    const [WOW, WOW_DEPTH] = [2, 5e-3];
+    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
+    const DIP = 0.25;
+    const LEAST = 2;
+    const settle = 1 - Math.exp(-1 / (0.5 * rate));
+    const random = (n) => {
+      const x = Math.sin(n * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const wander = (at, shift) => {
+      const n = Math.floor(at);
+      const part = at - n;
+      const from = random(n + shift);
+      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
+    };
+    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
+    const lines = [line(size), line(size)];
+    let [wow, flutter] = [-1, -1];
+    return function play(input, output, wanted, frame) {
+      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
+      for (let i = 0; i < output[0].length; i++) {
+        wow += (wanted.wow - wow) * settle;
+        flutter += (wanted.flutter - flutter) * settle;
+        const time = (frame + i) / rate;
+        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
+        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
+        for (let c = 0; c < 2; c++) {
+          lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
+          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
+        }
+      }
+    };
+  }
+  var tape = defineWorklet(
+    "tape",
+    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    { createLine, createTape },
+    `createTape(sampleRate, createLine)`
+  );
+
+  // src/effects/tape-speed.ts
+  function createTapeSpeed(rate) {
+    const SIZE = 2 ** Math.ceil(Math.log2(20 * rate));
+    const SLIDE = 0.05 * rate;
+    const FADE2 = Math.round(5e-3 * rate);
+    const EDGE = 3;
+    const FARTHEST = SIZE - 2 * FADE2 - 8;
+    const SHORTEST = 0.02 * rate;
+    const ON_TIME = 0.01 * rate;
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let head = 0;
+    let isLive = true;
+    let speed = 1;
+    let delay = 0;
+    let piece = NaN;
+    let last = 1;
+    let old = [];
+    const levelNow = () => old.reduce((rest, { level }) => rest - level, 1);
+    const jump = (to, live = false) => {
+      old.push({ delay, speed, isLive, level: levelNow() });
+      isLive = live;
+      delay = live ? 0 : Math.min(FARTHEST, Math.max(EDGE, to));
+    };
+    const at = (data, delay2) => {
+      const place = head - delay2 + SIZE;
+      const whole = Math.floor(place);
+      const part = place - whole;
+      const a = data[whole - 1 & SIZE - 1];
+      const b = data[whole & SIZE - 1];
+      if (part === 0) return b;
+      const c = data[whole + 1 & SIZE - 1];
+      const d = data[whole + 2 & SIZE - 1];
+      return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+    };
+    const read = (data, { delay: delay2, speed: speed2, isLive: isLive2 }) => {
+      if (isLive2) return data[head];
+      const steps = Math.max(1, Math.ceil(Math.abs(speed2)));
+      let sum = 0;
+      for (let i = 0; i < steps; i++) sum += at(data, delay2 + i * speed2 / steps);
+      return sum / steps * Math.min(1, Math.abs(speed2) * 5);
+    };
+    return function play(input, output, p, frame) {
+      const target = p.open > 0.5 ? p.tapespeed : 1;
+      let length = Math.max(SHORTEST, p.tapelength * p.cycle * rate);
+      while (length * Math.abs(1 - target) > FARTHEST - SLIDE) length /= 2;
+      for (let i = 0; i < output[0].length; i++) {
+        head = head + 1 & SIZE - 1;
+        for (let c = 0; c < 2; c++) tape2[c][head] = (input[c] ?? input[0])?.[i] ?? 0;
+        const time = (frame + i - p.origin * rate) / length;
+        const now = Math.floor(time + 1e-6);
+        const since = Math.max(0, time - now) * length;
+        if (target === 1) {
+          if (!isLive) jump(0, true);
+          speed = 1;
+        } else {
+          const isOnTime = target !== last && since < ON_TIME;
+          if (isOnTime || now !== piece && !isLive) {
+            jump(target > 1 ? (target - 1) * (length - since) : (1 - target) * since);
+            if (isOnTime) speed = target;
+          } else if (isLive) jump(EDGE);
+          speed += (target - speed) / SLIDE;
+          delay += 1 - speed;
+          if (delay < EDGE) {
+            if (target > 1 && speed > 1) jump((target - 1) * (length - since));
+            delay = Math.max(EDGE, delay);
+          }
+          if (delay > FARTHEST) jump(EDGE);
+        }
+        piece = now;
+        last = target;
+        const current = { delay, speed, isLive };
+        const level = old.length ? levelNow() : 1;
+        for (let c = 0; c < output.length; c++) {
+          let y = read(tape2[c], current) * level;
+          for (const head2 of old) y += read(tape2[c], head2) * head2.level;
+          output[c][i] = y;
+        }
+        if (old.length) {
+          for (const head2 of old) {
+            head2.level -= 1 / FADE2;
+            if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
+          }
+          old = old.filter(({ level: level2 }) => level2 > 1e-6);
+        }
+      }
+    };
+  }
+  var tapeSpeed = defineWorklet(
+    "tape-speed",
+    [
+      { name: "tapespeed", defaultValue: 1, minValue: -4, maxValue: 4 },
+      { name: "tapelength", defaultValue: 1, minValue: 0, maxValue: 1e3 },
+      { name: "cycle", defaultValue: 2, minValue: 0.01, maxValue: 1e3 },
+      { name: "origin", defaultValue: 0, minValue: 0, maxValue: 1e5 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+    ],
+    { createTapeSpeed },
+    `createTapeSpeed(sampleRate)`
+  );
+
+  // src/effects/tape-stop.ts
+  function createTapeStop(rate, start) {
+    const LONGEST = Math.ceil(16 * rate);
+    const SIZE = LONGEST / 2 + 4;
+    const FADE2 = Math.round(5e-3 * rate);
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let since = -1;
+    let at = 0;
+    let mix = 0;
+    return function play(input, output, seconds, frame) {
+      const length = Math.min(LONGEST, seconds * rate);
+      for (let i = 0; i < output[0].length; i++) {
+        const on = seconds > 0 && frame + i >= start;
+        if (on && since < 0) {
+          since = at = 0;
+          mix = 1;
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE2));
+        if (mix === 0) since = -1;
+        const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
+        const level = Math.min(1, speed * 4) * mix;
+        const from = Math.floor(at);
+        const part = at - from;
+        for (let c = 0; c < output.length; c++) {
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          if (since >= 0 && since < SIZE) tape2[c][since] = x;
+          const y = tape2[c][from] + (part ? (tape2[c][from + 1] - tape2[c][from]) * part : 0);
+          output[c][i] = y * level + x * (1 - mix);
+        }
+        if (since >= 0) {
+          at = Math.min(SIZE - 2, at + speed);
+          since++;
+        }
+      }
+    };
+  }
+  var tapeStop = defineWorklet(
+    "tape-stop",
+    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
+    { createTapeStop },
+    `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
+    createTapeStop(sampleRate, (options.start || 0) * sampleRate))`
+  );
+
+  // src/effects/wear.ts
+  function createWear(rate) {
+    const SMOOTH = 1 - Math.exp(-1 / (0.02 * rate));
+    const [BRIGHT, DULL] = [18e3, 2500];
+    const LOUD = 0.25;
+    const [HISS, HOLD, FADE2] = [0.03, rate, rate];
+    const HEARD = 1e-4;
+    const amounts = { wear: 0, hiss: 0 };
+    let isNew = true;
+    const pole = (hz) => 1 - Math.exp(-2 * Math.PI * Math.min(hz, rate / 2) / rate);
+    const createWander = (seconds) => {
+      let [from, to, at] = [Math.random(), Math.random(), Math.random()];
+      return (samples) => {
+        at += samples / (seconds * rate);
+        if (at >= 1) [from, to, at] = [to, Math.random(), at % 1];
+        return from + (to - from) * at * at * (3 - 2 * at);
+      };
+    };
+    const [tone, volume] = [createWander(0.7), createWander(0.4)];
+    let wait = Infinity;
+    let [since, length, depth] = [0, 0, 0];
+    const next = (dropout) => -Math.log(1 - Math.random()) * 4 * 0.05 ** dropout * rate;
+    let silent = Infinity;
+    let gate = 0;
+    const channels = [0, 1].map(() => ({ low: 0, dull: 0, duller: 0, gone: 0, noise: 0 }));
+    return function play(input, output, wanted) {
+      const size = output[0].length;
+      if (isNew) Object.assign(amounts, { wear: wanted.wear, hiss: wanted.hiss });
+      isNew = false;
+      const { dropout } = wanted;
+      if (dropout === 0) wait = Infinity;
+      else if (wait === Infinity) wait = next(dropout);
+      else if (wait > 4 * 4 * 0.05 ** dropout * rate) wait = next(dropout);
+      const highs = pole(BRIGHT * (DULL / BRIGHT) ** amounts.wear * 2 ** (-1.5 * amounts.wear * tone(size)));
+      const lows = pole(20 + 100 * amounts.wear);
+      const uneven = 1 - 0.3 * volume(size);
+      const drive = 8 * Math.max(amounts.wear, 1e-3);
+      const level = LOUD / Math.tanh(drive * LOUD);
+      for (let i = 0; i < size; i++) {
+        for (const name of ["wear", "hiss"]) {
+          amounts[name] += (wanted[name] - amounts[name]) * SMOOTH;
+          if (wanted[name] === 0 && amounts[name] < 1e-5) amounts[name] = 0;
+        }
+        const isWorn = Math.min(1, amounts.wear * 20);
+        const loudness = 1 + (uneven - 1) * amounts.wear;
+        if (length === 0 && --wait <= 0) {
+          length = Math.round((0.5 + Math.random()) * 0.5 * 0.12 ** dropout * rate);
+          depth = 0.6 + 0.4 * Math.random();
+          since = 0;
+        }
+        let gone = 0;
+        if (length > 0) {
+          gone = depth * (0.5 - 0.5 * Math.cos(2 * Math.PI * ++since / length));
+          if (since >= length) {
+            length = 0;
+            wait = dropout > 0 ? next(dropout) : Infinity;
+          }
+        }
+        const near = gone > 0 ? pole(BRIGHT * (800 / BRIGHT) ** gone) : 1;
+        const left = input[0]?.[i] ?? 0;
+        silent = Math.abs(left) > HEARD || Math.abs(input[1]?.[i] ?? 0) > HEARD ? 0 : silent + 1;
+        gate = Math.min(1, Math.max(0, gate + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE2)));
+        for (let c = 0; c < output.length; c++) {
+          const s = channels[c];
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          let y = x;
+          if (isWorn > 0) {
+            s.low += (x - s.low) * lows;
+            s.dull += (Math.tanh((x - s.low) * drive) * level - s.dull) * highs;
+            s.duller += (s.dull - s.duller) * highs;
+            y += (s.duller * loudness - y) * isWorn;
+          }
+          if (amounts.hiss > 0 && gate > 0) {
+            const white = 2 * Math.random() - 1;
+            s.noise += (white - s.noise) * 0.1;
+            y += (white - s.noise) * HISS * amounts.hiss * amounts.hiss * gate;
+          }
+          s.gone += (y - s.gone) * near;
+          output[c][i] = gone > 0 ? s.gone * (1 - 0.95 * gone) : y;
+        }
+      }
+    };
+  }
+  var WEAR_CONTROLS = ["wear", "dropout", "hiss"];
+  var wear = defineWorklet(
+    "wear",
+    WEAR_CONTROLS.map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    { createWear },
+    `createWear(sampleRate)`
+  );
+
+  // src/effects/running.ts
+  var paramValue = ({ def, to = (x) => x }, param2, value) => {
+    const given = Number(value ?? def);
+    return Math.min(param2.maxValue, Math.max(param2.minValue, to(Number.isFinite(given) ? given : def)));
+  };
+  var STEREO = {
+    channelCount: 2,
+    channelCountMode: "explicit",
+    outputChannelCount: [2]
+  };
+  var RUNNING = [
+    {
+      on: "grains",
+      controls: Object.fromEntries(
+        GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
+      ),
+      also: grainClock,
+      endless: ["grainfreeze", "grainfeedback"],
+      make: (context) => grains.create(context, STEREO),
+      prepare: grains.prepare
+    },
+    {
+      on: ["wow", "flutter"],
+      controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
+      make: (context) => tape.create(context, STEREO),
+      prepare: tape.prepare
+    },
+    {
+      on: "tapespeed",
+      controls: {
+        tapespeed: { param: "tapespeed", def: 1, jumps: true },
+        tapelength: { param: "tapelength", def: 1, jumps: true }
+        // cycles
+      },
+      also: grainClock,
+      endless: ["tapespeed"],
+      make: (context) => tapeSpeed.create(context, STEREO),
+      prepare: tapeSpeed.prepare
+    },
+    {
+      on: WEAR_CONTROLS,
+      controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
+      make: (context) => wear.create(context, STEREO),
+      prepare: wear.prepare
+    },
+    {
+      on: "stutter",
+      // repeats a cycle
+      controls: { stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true } },
+      endless: ["stutter"],
+      make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
+      prepare: stutter.prepare
+    },
+    {
+      on: "tapestop",
+      // cycles
+      controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true } },
+      make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
+      prepare: tapeStop.prepare
+    }
+  ];
+  var ENDLESS = Object.fromEntries(
+    RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
+  );
+  var turnsOn = ({ on }, names) => [on].flat().some((name) => names.has(name));
+  var NEUTRAL = Object.fromEntries(
+    RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
+  );
+  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
+
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
+
+  // src/effects/bypass.ts
+  var FADE = 0.01;
+  function createBypass(context, node) {
+    const stereo = { channelCount: 2, channelCountMode: "explicit" };
+    const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo));
+    const through = new GainNode(context, { ...stereo, gain: 0 });
+    input.connect(node);
+    node.connect(through);
+    through.connect(output);
+    input.connect(around);
+    around.connect(output);
+    return {
+      input,
+      output,
+      // returns when it is done
+      turn(on, at) {
+        for (const [gain, value] of [[through.gain, on ? 1 : 0], [around.gain, on ? 0 : 1]]) {
+          gain.setValueAtTime(1 - value, at);
+          gain.linearRampToValueAtTime(value, at + FADE);
+        }
+        return at + FADE;
+      },
+      remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
+    };
+  }
+
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/effects/look-ahead.ts
+  var AHEAD = 8;
+  var STEP = 1 / 4;
+  var MOST = 4;
+  function createLookAhead() {
+    let pattern;
+    let next = 0;
+    let isDone = false;
+    return function look(pat, now, see) {
+      if (pat !== pattern) isDone = false;
+      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
+      pattern = pat;
+      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
+        const from = next;
+        next += STEP;
+        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+      }
+      isDone ||= next >= now + AHEAD;
+      return isDone;
+    };
+  }
+
+  // src/effects/track.ts
+  var IDLE = 30;
+  var SAME = 1e-3;
+  function installTrackEffects(rt, isReady) {
+    const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
+    const param2 = (slot, name) => slot?.node.parameters.get(name);
+    const nodesOf = () => audioController()?.nodes ?? {};
+    const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.bypass.output ?? orbit.djfNode ?? orbit.summingNode;
+    const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output;
+    const addInsert = (orbit) => {
+      const insert = { slots: [], isResting: false };
+      if (orbit.getDjf) {
+        insert.own = orbit.getDjf;
+        orbit.getDjf = function(...args) {
+          const isNew = !orbit.djfNode;
+          const djf = insert.own.apply(orbit, args);
+          const first = after(orbit, insert, -1);
+          if (isNew && first !== orbit.output) {
+            djf.disconnect(orbit.output);
+            djf.connect(first);
+          }
+          return djf;
+        };
+      }
+      inserts.set(orbit, insert);
+      return insert;
+    };
+    const addSlot = (orbit, insert, i, context, v, start) => {
+      const node = RUNNING[i].make(context, v, start);
+      const bypass = createBypass(context, node);
+      const awake = new ConstantSourceNode(context, { offset: 0 });
+      awake.connect(node);
+      awake.start();
+      bypass.turn(true, context.currentTime + 0.02);
+      const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)];
+      from.disconnect(to);
+      from.connect(bypass.input);
+      bypass.output.connect(to);
+      const slot = { context, bypass, node, awake, latest: start, since: null };
+      if (insert.isMuted) param2(slot, "open")?.setValueAtTime(0, 0);
+      return insert.slots[i] = slot;
+    };
+    const removeSlot = (orbit, insert, i) => {
+      const { bypass, awake } = insert.slots[i];
+      const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)];
+      delete insert.slots[i];
+      try {
+        from.connect(to);
+        from.disconnect(bypass.input);
+      } catch (_) {
+      }
+      awake.stop();
+      awake.disconnect();
+      bypass.remove();
+    };
+    const remove = (orbit, insert) => {
+      insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i));
+      if (insert.own) orbit.getDjf = insert.own;
+      inserts.delete(orbit);
+    };
+    const isOn = ({ on }, v) => [on].flat().some((name) => v[name] !== void 0);
+    const see = (v, context, start) => {
+      if (context instanceof OfflineAudioContext) return;
+      const orbit = nodesOf()[v.orbit ?? 1];
+      if (!orbit) return;
+      let insert = inserts.get(orbit);
+      if (!insert && !RUNNING.some((effect) => isOn(effect, v))) return;
+      if (!isReady(context)) return;
+      insert ??= addInsert(orbit);
+      insert.isResting = false;
+      RUNNING.forEach((effect, i) => {
+        let slot = insert.slots[i];
+        const has = isOn(effect, v);
+        if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return;
+        slot ??= addSlot(orbit, insert, i, context, v, start);
+        const set = (name, value) => param2(slot, name)?.setValueAtTime(value, start);
+        slot.since = has ? null : start;
+        if (has) {
+          slot.latest = start;
+          Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value));
+        }
+        for (const [name, control] of Object.entries(effect.controls)) {
+          if (!has && control.def !== 0 && name !== effect.on) continue;
+          const to = param2(slot, control.param);
+          if (to) set(control.param, paramValue(control, to, has ? v[name] : void 0));
+        }
+      });
+    };
+    rt.onCleanup(watchNotes(see));
+    const endless = (slot, i) => {
+      const { endless: endless2 = [], controls } = RUNNING[i];
+      return endless2.map((name) => ({ param: param2(slot, controls[name].param), rest: controls[name].def }));
+    };
+    const rest = (insert) => {
+      insert.isResting = true;
+      insert.slots.forEach((slot, i) => {
+        const now = slot.context.currentTime;
+        endless(slot, i).forEach(({ param: param3, rest: rest2 }) => param3?.cancelScheduledValues(now).setValueAtTime(rest2, now));
+        if (!scheduler()) param2(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
+      });
+    };
+    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param3, rest: rest2 }) => param3 && param3.value !== rest2));
+    const look = createLookAhead();
+    let playing2;
+    let coming = /* @__PURE__ */ new Map();
+    let isSearching = false;
+    const lookAhead = (scheduler2) => {
+      const pattern = playing();
+      if (!pattern) return;
+      if (pattern !== playing2) {
+        playing2 = pattern;
+        coming = /* @__PURE__ */ new Map();
+        isSearching = true;
+      }
+      const isDone = look(pattern, scheduler2.now(), (v) => {
+        const orbit = String(v.orbit ?? 1);
+        const names = coming.get(orbit) ?? /* @__PURE__ */ new Set();
+        coming.set(orbit, names);
+        for (const name in NEUTRAL) if (v[name] !== void 0) names.add(name);
+      });
+      if (!isDone || !isSearching) return;
+      isSearching = false;
+      for (const [number, orbit] of Object.entries(nodesOf())) {
+        const insert = inserts.get(orbit);
+        if (insert && isEndless(insert) && !coming.has(number)) rest(insert);
+      }
+    };
+    const prepare = () => {
+      const inFills = extensions().find((x) => x.inFills)?.inFills;
+      for (const [number, orbit] of Object.entries(nodesOf())) {
+        const names = /* @__PURE__ */ new Set([...coming.get(number) ?? [], ...inFills?.(+number) ?? []]);
+        if (!RUNNING.some((effect) => turnsOn(effect, names))) continue;
+        const { context } = orbit.summingNode;
+        if (!isReady(context)) return;
+        const insert = inserts.get(orbit) ?? addInsert(orbit);
+        const now = context.currentTime;
+        RUNNING.forEach((effect, i) => {
+          if (!turnsOn(effect, names)) return;
+          const slot = insert.slots[i];
+          if (!slot) addSlot(orbit, insert, i, context, {}, now).since = now;
+          else if (slot.since !== null) slot.since = Math.max(slot.since, now);
+        });
+      }
+    };
+    const timer = setInterval(() => {
+      const scheduler2 = scheduler();
+      try {
+        if (scheduler2) lookAhead(scheduler2);
+      } catch (err) {
+        console.debug("effects:", err);
+      }
+      prepare();
+      if (!inserts.size) return;
+      const orbits = new Set(Object.values(nodesOf()));
+      inserts.forEach((insert, orbit) => {
+        if (!orbits.has(orbit)) return remove(orbit, insert);
+        insert.slots.forEach((slot, i) => {
+          if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i);
+        });
+        if (!insert.slots.some((slot) => slot)) remove(orbit, insert);
+        else if (!scheduler2 && !insert.isResting) rest(insert);
+      });
+    }, 100);
+    const live = Object.fromEntries(
+      RUNNING.flatMap(
+        ({ controls }, i) => Object.entries(controls).map(([name, control]) => [
+          name,
+          {
+            scale: control.to ?? ((value) => value),
+            params: (orbit) => [param2(inserts.get(orbit)?.slots[i], control.param)],
+            resets: () => true,
+            jumps: control.jumps
+          }
+        ])
+      )
+    );
+    rt.onCleanup(
+      extend("trackEffects", {
+        live,
+        muted(orbit, isMuted, at) {
+          const insert = inserts.get(nodesOf()[orbit]);
+          if (!insert || insert.isMuted === isMuted) return;
+          insert.isMuted = isMuted;
+          insert.slots.forEach(
+            (slot) => param2(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
+          );
+        }
+      })
+    );
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      inserts.forEach((insert, orbit) => remove(orbit, insert));
+      Reflect.deleteProperty(globalThis, "__trackEffects");
+    });
+  }
+
+  // src/effects/index.ts
+  function installEffects(rt) {
+    if (!globalThis.registerChainEffect || !globalThis.registerControl) return;
+    RUNNING_CONTROLS.forEach((name) => globalThis.registerControl(name));
+    const loaded = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (loaded.has(context)) return;
+      loaded.set(context, "loading");
+      Promise.all(RUNNING.map((effect) => effect.prepare(context))).then(
+        () => loaded.set(context, "ready"),
+        (err) => console.warn("effects:", err)
+      );
+    };
+    installTrackEffects(rt, (context) => {
+      prepare(context);
+      return loaded.get(context) === "ready";
+    });
+    const timer = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (context?.audioWorklet) prepare(context);
+    });
+    rt.onCleanup(() => {
+      clearTimeout(timer);
+      RUNNING_CONTROLS.forEach((name) => {
+        Reflect.deleteProperty(Pattern.prototype, name);
+      });
+    });
+  }
+
+  // src/feature.ts
+  function installFeature(name, setup) {
+    const key = "__" + name + "Cleanup";
+    const cleanups = [];
+    const ctx = {
+      reinstalling: false,
+      onCleanup: (fn) => cleanups.push(fn),
+      listen: (type, fn, capture) => {
+        window.addEventListener(type, fn, capture);
+        cleanups.push(() => window.removeEventListener(type, fn, capture));
+      }
+    };
+    const registry = globalThis;
+    registry[key]?.(true);
+    registry[key] = (reinstall) => {
+      ctx.reinstalling = !!reinstall;
+      cleanups.splice(0).reverse().forEach((fn) => {
+        try {
+          fn();
+        } catch (err) {
+          console.warn(name + " cleanup:", err);
+        }
+      });
+    };
+    const own = setup(ctx);
+    if (typeof own === "function") cleanups.push(own);
+  }
+
+  // src/entries/effects.ts
+  installFeature("effects", installEffects);
+})();
+/*!
+ * The envelope, panning, randomness, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * https://github.com/pichenettes/eurorack/tree/master/beads
+ *
+ * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+ * documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+ * persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+ * Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+// mini-on

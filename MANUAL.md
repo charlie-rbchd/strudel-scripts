@@ -6,6 +6,8 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
+| [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
+| [Juno oscillator](#juno-oscillator) | `dco.js` | The sound `dco`: a ramp, a pulse and a sub in one, with hard sync |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -255,19 +257,22 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
 | Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd`, and not with FM |
-| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables |
+| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#juno-oscillator) too |
 | FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
-| Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
+| Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phasersweep`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
 | Pitch | `note`, `freq` | on synths, wavetables, samples and the `gm_` soundfonts |
 | | `octave` | on synths and wavetables, with a `note` or `freq` |
 | | `speed` | on samples. It can't change direction, and the sample still stops when it would have. |
+| LFOs | `rate`, `sync`, `depth`, `depthabs`, `skew` and `dcoffset` of [`lfo({...})`](#knobs-in-an-lfo) | `depth`: see there |
 | Vibrato | `vib`, `vibmod` | on synths, wavetables, samples and the `gm_` soundfonts |
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
-| | `pw`, `pwrate` | on `pulse` |
-| | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate` | on wavetables |
+| | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#juno-oscillator) |
+| | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
+| | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
+| | [`grains`](#grains) and its settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
@@ -278,20 +283,21 @@ These can't be live. They change at the next note:
 | `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
-| `phasersweep`, `pwsweep`, `wtdepth`, `warpdepth`, `wtdc`, `warpdc` | The LFO keeps the limits it started with, and would be cut off there. |
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
 | `tremolodepth`, and the pitch envelope with FM | Two things have to change together, and Strudel only reaches one. The result would be a sound no new note has. |
 | `dry`, `busgain`, `drive`, `noise`, `density`, `transsustain` | Strudel offers no way to reach them on a ringing note. |
-| Settings inside `lfo()`, `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
+| The other settings of `lfo()` | They choose the shape of the LFO, or what it moves, when the note starts. |
+| Settings inside `env()` and `bmod()` | They are read as part of the modulator, so the mixer can't tell a knob is there. |
 
 A ringing note continues with the envelope it would have had, had it started with the new value. So a change to `lpattack` is only heard while the note is still in its attack or decay, and a change to `lpenv` for as long as the filter is away from where it started. With `.lpsustain(0)`, that is until the decay is over.
 
 The code can do anything with a knob on its way to a live control. `.lpf(knob(...).mul(2))`, `.lpf(knob(...).mul(sine))`, `.lpf(knob(...)).add(lpf(100))` and knobs in `all(...)` are all live. When the value isn't simply that of the knob, the mixer asks your pattern for the same note again each time a knob moves. Two things then only change at the next note:
 
 - **Rhythm.** When a knob decides which notes there are, as in `.fast(knob(...))`, a ringing note may not be found again. It keeps its value.
+- **Flat calculations.** The mixer tries the knob in one other position to see whether a value depends on it. If the calculation gives the same value there, as `Math.min(1, ...)` can, the note keeps its value.
 - **New code.** After you evaluate the pattern again, notes that still ring from before keep a calculated value. Plain knobs go on.
 
-A knob at 0 on `fm`, `vib`, `room`, `delay` or the depth of a filter LFO still starts the effect, too quiet to hear, so that there is something to turn up. For `room` and `delay`, that also means the track's reverb or delay is running.
+A knob at 0 on `fm`, `vib`, `room`, `delay`, `pwsweep`, `wtdepth`, `warpdepth` or the depth of a filter LFO still starts the effect, too quiet to hear, so that there is something to turn up. For `room` and `delay`, that also means the track's reverb or delay is running.
 
 Some controls are approximate until the next note:
 
@@ -304,12 +310,23 @@ Each live knob adds a few audio nodes to each note. On an Apple M4, with 48 note
 - **Dragging a knob** took about 4% more of a core on the main thread. When the knob is on an envelope, it took about 10% more, because the envelope is drawn again for each ringing note.
 - **A knob at 0 on `room`** keeps a reverb running, which took about 4% of a core for each track, the same as a reverb you can hear.
 
+##### Knobs in an LFO
+
+`lfo` moves any control, and its settings can be knobs:
+
+```js
+pad: note("c3").s("sawtooth").lpf(800)
+  .lfo({ c: 'lpf', rate: knob('pad.rate', 1, .1, 8, 'log'), depthabs: knob('pad.depth', 200, 0, 800) })
+```
+
+`depth` is relative to the value of the control when the note starts, and `depthabs` is in the unit of the control. A `depth` is live for `s`, `note` and `freq` on synths and wavetables, and for controls that are set on the note. Use `depthabs` for the rest.
+
 ### 8. Overlay
 
 The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. From top to bottom:
 
 1. Help panel (only while `/` is held).
-2. Knob groups.
+2. Knob groups. The first ones are at the bottom, and the others go up along the right side, five knobs wide, to stay off the code. They only get wider when they don't fit in the height. A name that is too long is cut off: point at it to see all of it.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
 5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, the live input, a recording, a restore marker, launch quantization, the fill grid, and always the mode.
@@ -440,25 +457,149 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | --- | --- |
 | Level into the effects | `gain` |
 | Filters | `lpf` and `lpq`, `hpf` and `hpq`, `bpf` and `bpq` |
+| Lo-fi | `coarse`, `crush` |
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
+| Grains | [`grains`](#grains) and its settings |
+| Worn tape | [`wow`, `flutter`](#effects) |
+| Tape speed | [`tapespeed`, `tapelength`](#tape-speed) |
+| Wear | [`wear`, `dropout`, `hiss`](#effects) |
+| Repeat | [`stutter`](#effects) |
+| Tape stop | [`tapestop`](#effects) |
 | Limiter | `limit` |
 
-Except for `limit`, they mean the same as on a track, with the same defaults. They go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+`limit` only exists in `master`, and does nothing on a track. The six above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
 - **Knobs** move it at once, also while notes ring, and follow scenes, morphs and launch quantization. Name them `master.` and something to group them on the overlay.
 - **Patterns** change it over time, such as `lpf("<800 2000>")`, `lpf(sine.range(200, 2000).slow(8))` or `x.every(4, x => x.hpf(500))`. Changes are smoothed over about 10 ms, so that they don't click.
+- **`stutter`** repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. It keeps what it caught until it is gone or at 0, so it belongs in a fill: `x.fill(x => x.stutter("8 16 32 64"))` gets faster and faster, on the beat. A part can last up to 4 seconds.
+- **`tapestop`** slows everything down until it stands still, over a number of cycles, and is silent from then on: `x.fill(x => x.tapestop(1))`. The sound is back at once when the fill ends. It can take up to 16 seconds.
 - **Fills** work here too, with the mixer: with `master(x => x.fill(x => x.hpf(800)))`, the lows of the whole mix are gone for as long as you hold Alt+F. A tap lasts one slot of the [fill grid](#6-fills), also when no track has a fill, and `fillAdd`, `fillSet` and `perFill` work as on a track. The mode line shows it, next to the fill grid: `fill` turns amber while it waits for the boundary, and is a bold `FILL` while it plays. Everything in the code before `fill` stays: `x.compressor("-20:4").fill(x => x.djf(.8))` always compresses.
 - **Recordings** have the effects too, when you [record with the mixer](#9-recording). Strudel's own export to a file doesn't.
-- **The limiter** keeps the mix below a level in dB, from -40 to 0: with `limit(-1)`, no peak goes over -1 dB. Without it, the browser cuts off what is over 0 dB, which sounds harsh. It comes last, so `gain` and `postgain` set how hard you push into it: `postgain(1.5).limit(-1)` makes the mix louder. It delays everything by 2 ms. It only exists in `master`, and does nothing on a track.
+- **The limiter** keeps the mix below a level in dB, from -40 to 0: with `limit(-1)`, no peak goes over -1 dB. Without it, the browser cuts off what is over 0 dB, which sounds harsh. It comes last, so `gain` and `postgain` set how hard you push into it: `postgain(1.5).limit(-1)` makes the mix louder. It delays everything by 2 ms.
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the control `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the only one that isn't Strudel's. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `grains` and its settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+
+## Effects
+
+More effects, for any sound. They also work on the whole mix in [`master`](#master-effects):
+
+```js
+keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.2)
+master(x => x.wow(.3).hiss(.3))
+```
+
+| Control | What it does |
+| --- | --- |
+| `wow` | Bends the pitch slowly up and down, as a tape that doesn't run evenly. From 0 to 1, where it goes up to half a semitone off. |
+| `flutter` | Makes the pitch and the level tremble, faster than `wow`. From 0 to 1. |
+| `wear` | Makes the sound of the tape old: the highs fade, loud parts saturate, and the tone and level are uneven. From 0 to 1. |
+| `dropout` | Loses the sound for a moment, at random: from a long dip every few seconds, close to 0, to short ones several times a second, at 1. |
+| `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
+| [`tapespeed`](#tape-speed) | Plays at another speed, or backwards. 1 is the sound as it is. |
+| `stutter` | Repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. At 0, the sound is back. |
+| `tapestop` | Slows down until it stands still, over a number of cycles, and is silent from then on. At 0, the sound is back. |
+
+- **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 5 ms, and by 2.5 ms on average with `wow(1)`.
+- **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
+- **They are on the whole track,** after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
+- **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes without `wear` turn it off and the ones with it turn it on again, so it flips all the time. The same goes for a `stack` with an effect on one of its patterns. Put the effect after the `off` or `stack`, so that every note has it, or make the layer a track of its own. Layers whose notes start together, as with `superimpose`, are fine: the effect is on.
+- **They have what came before to play,** also the first time. `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, and so does `x.lastOf(4, x => x.tapespeed(-1))`. They look 8 cycles ahead in the code, and see what a fill has in store, so an effect is there and records before it is used, at a value that does nothing. Only when you turn a knob that chooses between patterns, it starts to record at that moment.
+- **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
+- **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
+
+### Tape speed
+
+`tapespeed` plays a track, or the whole mix, slower, faster or backwards, and its pitch goes along:
+
+```js
+drums: s("bd hh sd hh").tapespeed("<1 1 -1 .5>")
+```
+
+The third cycle is backwards here, and the fourth at half speed, an octave lower. It goes from -4 to 4.
+
+A live sound can't be played faster than it comes in, or backwards before it was heard. So it plays in pieces that start over on the beat, a cycle long unless you change that with `tapelength`:
+
+| `tapespeed` | What a piece plays |
+| --- | --- |
+| Between 0 and 1 | The same piece from its start. At 0.5, that is its first half. |
+| Above 1 | What was just heard, so that it has caught up at the end. At 2, that is the piece before and this one. |
+| Below 0 | The piece before, from its end. At -2, that is the two before. |
+| 0 | Nothing, as the tape stands still |
+
+- **`tapelength`** is in cycles: `tapespeed(-1).tapelength(1/4)` turns each beat around. Pieces that need more than about 20 seconds of sound are halved until they fit.
+- **On the beat or sliding.** A change at the start of a piece is there at once, so that rhythms stay in time. Anywhere else, as with a knob, it slides to the new speed like a tape does.
+- **Muting the track or stopping** ends it at once.
+
+### Grains
+
+`grains` records a sound all the time, and plays many short pieces of it at once: a cloud, a shimmer, or a rhythm. It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning, feedback and reverb come from there.
+
+```js
+shimmer: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).grainroom(.6)
+rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graintime("<.25 .5>")
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `grains` | | How much of it you hear, from 0 (only the sound) to 1 (only the grains). It turns the others on. |
+| `graindensity` | 16 | How many there are in a cycle, up to 256. Below 1, a cycle can go by without one. |
+| `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
+| `graintime` | 0 | How long ago they play from, in cycles |
+| `grainsize` | 0.25 | How long they are, in cycles. Below 0, they play backwards. |
+| `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
+| `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
+| `graintimerand` | 0 | How much longer ago some of them play from, up to this many cycles |
+| `grainpitchrand` | 0 | How far off some of them are, up to this many semitones. Most stay close. |
+| `grainfeedback` | 0 | How much of them is recorded again, from 0 to 1. With `grainpitch`, they climb each time around. |
+| `grainroom` | 0 | The reverb, from 0 to 1, on the sound and the grains |
+| `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
+| `grainwear` | 0 | How fast they wear out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` each time around |
+
+- **It is one effect for the whole track,** on its orbit, like `delay` and `room`. It comes after everything else on the track, with those two included. Without the mixer, tracks share an orbit unless they have an `.orbit(n)`, and then they share their grains too.
+- **The latest note sets it,** and one without `grains` turns it off, also when it is from [another layer](#effects) of the track. At 0, the sound is recorded but stays as it is.
+- **Knobs** move it at once, also while a note rings. A grain that is playing stays as it is.
+- **It remembers the last 10 seconds.** A grain lasts 4 seconds at most, and up to 30 play at once. The higher they play, the longer ago they have to start from, or they would catch up with what is being recorded.
+- **Left and right.** Grains spread out once something about them is random.
+- **Muting a track** lets its grains ring out, like a reverb, but silences frozen ones. When you stop playing, freeze and feedback end.
+- **With `grainfreeze` at 1 from the start,** they first record as much as they play from, and then freeze. The same goes for when you stop and play again. While you play, it freezes at once.
+- **With `grainwear`,** a frozen cloud slowly falls apart, as a tape loop that plays for too long: `x.grains(1).grainfreeze(1).grainwear(.5)`. First its highs go, then bits of the sound itself. At 1, not much is left after a minute, and at 0.3 it takes many. Grains that play from many places wear each of them less. Unfreeze it for a new recording.
+- **When you delete a track,** its freeze and feedback end about a second after you evaluate.
+- **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
+
+**What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track.
+
+## Juno oscillator
+
+`dco` is a sound with the three waves of a Juno, made by one oscillator:
+
+```js
+bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("dco").dcoramp(.5).dcopulse(.8).pw(0).pwrate(.4).pwsweep(.6).lpf(2000)
+lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
+```
+
+| Control | What it does |
+| --- | --- |
+| `dcoramp` | Level of the ramp. 1 unless you set it. |
+| `dcopulse` | Level of the pulse. 0 unless you set it. |
+| `dcosub` | Level of the sub, a square an octave lower. 0 unless you set it. |
+| `pw`, `pwrate`, `pwsweep` | Width of the pulse and an LFO that moves it, as on Strudel's `pulse`: 0 is a square, and it gets thinner towards 1. |
+| `warp` | Hard sync, as `warpmode("sync")` does for wavetables. The note stays, and the sound gets brighter: `.5` is an octave up, `.71` is two and 1 is four. `warpenv`, `warprate` and the others that go with it work too. |
+
+- **The waves are locked together,** as in the synth, so they add up the same way in every note. It is also one sound for the computer, where a `stack` would be three.
+- **The sub follows the sync,** as on Winterbloom's [Castor & Pollux](https://gemini.wntr.dev/). It flips once in every cycle of the ramp, so it leaves the low end when you turn `warp` up. To keep that, play a second `dco` without `warp` under it, which is what Castor does for Pollux.
+- **The levels are plain.** Your gain curve doesn't change them. They add up, so turn `gain` down when you use all three.
+- **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
+- **With the mixer,** all of its controls follow [live knobs](#live-knobs).
+
+**What it changes:** the sound `dco` and the controls `dcoramp`, `dcopulse` and `dcosub`. It lives in `src/dco/`, and the oscillator itself is in `oscillator.ts`.
 
 ## Live input
 
@@ -686,5 +827,6 @@ Makes Strudel's Vim mode use the system clipboard, as `set clipboard=unnamedplus
 Fixes for clear bugs in Strudel, until it has them itself. They don't change how a pattern sounds that already plays as it should. The other features don't need this one.
 
 - **Missing notes.** A note of `pulse`, `bytebeat` or `goabd`, an LFO or an envelope could stay silent when the browser was busy as it was made. Strudel makes these first and then tells them when to play, and until then they took it that they had already ended. Now they wait.
+- **Hydra in a window that changes size.** Strudel gave the canvas its new size but didn't tell hydra, so the picture was cropped or stretched until you reloaded the page. Now it follows the window, a quarter of a second after you stop resizing. A picture that builds on itself, such as with `src(o0)`, may start over.
 
-**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown.
+**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.

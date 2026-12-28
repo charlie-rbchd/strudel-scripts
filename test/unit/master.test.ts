@@ -2,6 +2,7 @@ import * as strudel from '@strudel/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFeature } from '../../src/feature'
 import { installMaster } from '../../src/master'
+import { extend } from '../../src/shared/extensions'
 
 const g = globalThis as any
 const core = strudel as any
@@ -11,12 +12,16 @@ class Param {
   minValue = -1e9
   maxValue = 1e9
   events: [value: number, at: number][] = []
+  jumps: [value: number, at: number][] = []
   constructor(public value: number) {}
   setTargetAtTime(v: number, at: number) {
     this.events.push([Math.round(v), Math.round(at * 1000) / 1000])
     this.value = v
   }
-  setValueAtTime = (v: number) => void (this.value = v)
+  setValueAtTime(v: number, at = 0) {
+    this.jumps.push([v, Math.round(at * 1000) / 1000])
+    this.value = v
+  }
   linearRampToValueAtTime = this.setValueAtTime
 }
 class Node {
@@ -54,13 +59,14 @@ class Worklet extends Node {
     ['distort', new Param(0)],
     ['postgain', new Param(1)],
     ['ceiling', new Param(0)],
+    ['seconds', new Param(0)],
   ])
   constructor(
     context: unknown,
     readonly name: string,
     options: any,
   ) {
-    if (!loaded || (name.startsWith('limiter') && !limiterLoaded)) throw new Error('not loaded')
+    if (!loaded || (!name.endsWith('-processor') && !limiterLoaded)) throw new Error('not loaded')
     super(context, options)
   }
 }
@@ -120,6 +126,7 @@ beforeEach(() => {
   g.getSuperdoughAudioController = () => ({ output, audioContext: context })
   install()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
+  Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }) // jsdom has neither
 })
 afterEach(() => {
   g.__masterCleanup()
@@ -220,6 +227,56 @@ describe('master', () => {
     expect(names()).toEqual(['Filter'])
   })
 
+  it('keeps the other effects as they are when one comes or goes', () => {
+    evaluate(() =>
+      master((x: any) =>
+        x
+          .lpf(800)
+          .postgain(0.5)
+          .every(2, (x: any) => x.hpf(100)),
+      ),
+    )
+    const [low, high, gain] = effects()
+    expect(high.frequency.value).toBe(100)
+    pass(1)
+    expect(effects()).toEqual([low, gain])
+    pass(1)
+    expect(names()).toEqual(['Filter', 'Filter', 'Gain'])
+    expect([effects()[0], effects()[2]]).toEqual([low, gain])
+  })
+
+  it('has what a fill can bring in from the start, at a value that does nothing', async () => {
+    const fills = (make: () => unknown, controls: Set<string>) => {
+      const pat = make()
+      ;['cutoff', 'stutter'].forEach((name) => controls.add(name))
+      return pat as any
+    }
+    const undo = extend('mixer', { fills })
+    evaluate(() => {
+      master((x: any) => x.hpf(100))
+      master((x: any) => x.postgain(0.5))
+    })
+    undo()
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    const [, , stutter] = effects() as Worklet[]
+    expect(names()).toEqual(['Filter', 'Gain', 'Worklet']) // a filter has nothing to prepare
+    expect([stutter.name, stutter.parameters.get('seconds')!.value]).toEqual([expect.stringMatching(/^stutter/), 0])
+  })
+
+  it('has an effect before it comes, and keeps it', async () => {
+    evaluate(() => master((x: any) => x.lpf(800).every(4, (x: any) => x.stutter(8))))
+    await vi.advanceTimersByTimeAsync(0)
+    pass(1.2)
+    const [, stutter] = effects() as Worklet[]
+    const seconds = stutter.parameters.get('seconds')!
+    expect([stutter.name, seconds.value]).toEqual([expect.stringMatching(/^stutter/), 0])
+    pass(3)
+    expect([effects()[1], seconds.value]).toEqual([stutter, 0.125])
+    pass(1)
+    expect([effects()[1], seconds.value]).toEqual([stutter, 0])
+  })
+
   it('starts from the first cycle again', () => {
     evaluate(() => master((x: any) => x.lpf(core.slowcat(100, 200))))
     pass(1)
@@ -250,7 +307,6 @@ describe('master', () => {
   })
 
   it('limits last, once the limiter is there, and also while the prebake is evaluated again', async () => {
-    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} }) // jsdom has neither
     evaluate(() => master((x: any) => x.limit(-1).djf(0.5).lpf(800)))
     expect(names()).toEqual([])
     await vi.advanceTimersByTimeAsync(0)
@@ -268,14 +324,31 @@ describe('master', () => {
     expect(core.Pattern.prototype.limit).toBeUndefined()
   })
 
+  it('repeats and stops in cycles, which change at once', async () => {
+    scheduler.cps = 0.5
+    evaluate(() => master((x: any) => x.stutter(core.sequence(8, 16)).tapestop(2)))
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    const [stutter, stop] = effects() as Worklet[]
+    expect([stutter.name, stop.name]).toEqual([expect.stringMatching(/^stutter/), expect.stringMatching(/^tape-stop/)])
+    expect(stutter.options.processorOptions.start).toBeGreaterThan(time - 0.2) // when it is first heard
+    const seconds = stutter.parameters.get('seconds')!
+    expect([seconds.value, stop.parameters.get('seconds')!.value]).toEqual([0.25, 4])
+    pass(0.4)
+    expect([seconds.value, seconds.events, seconds.jumps.length]).toEqual([0.125, [], 1])
+  })
+
   it('has the other effects when the limiter can not be loaded', async () => {
-    Object.assign(URL, { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} })
     context.audioWorklet.addModule = async () => Promise.reject(new Error('blocked'))
     evaluate(() => master((x: any) => x.limit(-1).lpf(800)))
     await vi.advanceTimersByTimeAsync(0)
     pass(0.2)
     expect(names()).toEqual(['Filter'])
-    expect(vi.mocked(console.warn).mock.calls).toEqual([["master: limit can't be used: Error: blocked"]])
+    expect(vi.mocked(console.warn).mock.calls).toEqual([
+      [
+        "master: grains, wow, flutter, tapespeed, wear, dropout, hiss, stutter, tapestop, limit can't be used: Error: blocked",
+      ],
+    ])
   })
 
   it('follows a new output', () => {

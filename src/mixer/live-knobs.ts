@@ -7,9 +7,11 @@ import { isControls, type Controls } from '../shared/controls'
 import { createAskAgain, type Read } from './ask-again'
 import {
   ENVELOPE_TARGETS,
+  lfoTargets,
   NOTE_TARGETS,
   orbitTargets,
   sampleSeconds,
+  settingOf,
   STARTS,
   TOO_LITTLE_TO_HEAR,
   type Part,
@@ -105,6 +107,7 @@ export function createLiveKnobs({
   const arriving = new WeakSet<AudioNode>() // what our sources go into, until superdough adds the depth
   const held = new WeakMap<AudioNode, number>() // depths that are still at 0, and what they were
   audio.onConnect((node, dest) => {
+    if (dest instanceof AudioParam) strudel.watchLfo(node)
     if (arriving.delete(node) && dest instanceof GainNode) {
       held.set(dest, dest.gain.value)
       dest.gain.value = 0
@@ -113,6 +116,7 @@ export function createLiveKnobs({
       node.gain.setValueAtTime(0, currentTime)
       node.gain.linearRampToValueAtTime(held.get(node)!, currentTime + FADE_IN)
       held.delete(node)
+      strudel.freeLfo(dest)
     }
   })
 
@@ -271,6 +275,12 @@ export function createLiveKnobs({
         modulators['knob_' + control + (n || '')] = modulator
       })
     }
+    for (const { name, as, setting, times } of lfoTargets(v)) {
+      const from = find(name)
+      const bus = from && busFor(name, (x) => x, from)
+      if (!bus) continue
+      modulators['knob_' + name] = { control: as, subControl: setting, bus, dc: -from.value, depthabs: UNIT * times }
+    }
     const added = Object.keys(modulators)
     if (!added.length) return v
     const own = v.bmod as Modulators | undefined // the code can use bmod too
@@ -290,7 +300,7 @@ export function createLiveKnobs({
   }
   const follow = (v: Controls, find: Find, begin: number, starts: boolean) => {
     if (v.orbit === undefined) return
-    for (const [control, { ready, each }] of Object.entries(orbitTargets())) {
+    for (const [control, { ready, each, resets }] of Object.entries(orbitTargets())) {
       const id = v.orbit + ':' + control
       if (each?.(v) && differs(id, begin, v[control], starts)) {
         following.delete(id)
@@ -300,7 +310,7 @@ export function createLiveKnobs({
       if (from) {
         const last = (from.note ? undefined : following.get(id)?.last) ?? from.read(M.live)
         following.set(id, { orbit: v.orbit, control, read: from.read, last })
-      } else if (v[control] !== undefined || (control !== 'djf' && Number(v.delay) > 0)) {
+      } else if (v[control] !== undefined || resets?.(v)) {
         following.delete(id) // another note set it, if only to the default
       }
     }
@@ -324,7 +334,7 @@ export function createLiveKnobs({
           // the rest of a long note reads the knob again, which moves during a morph
           const direct = knobOf(v, control, mix) ?? knobOf(v, control, quantize.mixAt(h.part.begin, controls))
           if (direct) return direct
-          const value = v[control]
+          const value = settingOf(v, control)
           const read = typeof value === 'number' && again(h, control)
           return read ? { key, read, value, note: true } : null
         }
@@ -370,9 +380,11 @@ export function createLiveKnobs({
       const target = orbitTargets()[f.control]
       const orbit = ctrl?.nodes[f.orbit]
       if (!orbit || !target) return
-      target
-        .params(orbit, f.orbit)
-        .forEach((param) => param && glide(param, target.scale(value), ctrl.audioContext.currentTime, at))
+      target.params(orbit, f.orbit).forEach((param) => {
+        const [to, now] = [target.scale(value), ctrl.audioContext.currentTime]
+        if (param && target.jumps) param.cancelScheduledValues(now).setValueAtTime(to, Math.max(now, at ?? 0))
+        else if (param) glide(param, to, now, at)
+      })
     })
   }
   const timer = setInterval(() => sync(), 15)

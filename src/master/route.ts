@@ -1,7 +1,5 @@
 import type { Controls } from '../shared/controls'
-import { createChain, kindOf, type Chain } from './effects'
-
-const FADE = 0.02 // seconds, from one chain of effects to another
+import { createChain } from './effects'
 
 // Strudel may have let go of its end already, and then this throws
 const cut = (from: AudioNode, to: AudioNode) => {
@@ -23,8 +21,7 @@ export function createRoute(mix: AudioNode, output: AudioNode, channels: number)
   let from = mix
   let to = output
   const own: AudioNode[] = [] // what isn't part of a chain
-  let chain = createChain(context, {})
-  chain.output.gain.value = 1
+  const chain = createChain(context)
   if (channels > 2) {
     const splitter = new ChannelSplitterNode(context, { numberOfOutputs: channels })
     const pair = new ChannelMergerNode(context, { numberOfInputs: 2 })
@@ -39,48 +36,17 @@ export function createRoute(mix: AudioNode, output: AudioNode, channels: number)
     merger.connect(output)
     mix.connect(splitter)
   }
-  const add = ({ input, output }: Chain) => {
-    from.connect(input)
-    output.connect(to)
-  }
-  add(chain)
+  from.connect(chain.input)
+  chain.output.connect(to)
   cut(mix, output)
-
-  const leaving = new Map<Chain, ReturnType<typeof setTimeout>>()
-  const drop = (old: Chain) => {
-    clearTimeout(leaving.get(old))
-    leaving.delete(old)
-    cut(from, old.input)
-    old.dispose()
-  }
-  const fade = ({ output: { gain } }: Chain, to: number, at: number) => {
-    gain.setValueAtTime(1 - to, at)
-    gain.linearRampToValueAtTime(to, at + FADE)
-  }
 
   return {
     mix,
-    set(v, at) {
-      if (chain.kind !== kindOf(v)) {
-        const next = createChain(context, v)
-        const old = chain
-        add(next)
-        // from when both are there, so that neither fades by itself
-        const start = Math.max(at, context.currentTime + 0.01)
-        fade(next, 1, start)
-        fade(old, 0, start)
-        const seconds = start + FADE - context.currentTime + 0.1
-        leaving.set(
-          old,
-          setTimeout(() => drop(old), seconds * 1000),
-        )
-        chain = next
-      }
-      chain.set(v, at)
-    },
+    set: chain.set,
     remove() {
       mix.connect(output)
-      ;[...leaving.keys(), chain].forEach(drop)
+      cut(from, chain.input)
+      chain.dispose()
       if (own.length) cut(mix, own[0])
       own.forEach((node) => node.disconnect())
     },

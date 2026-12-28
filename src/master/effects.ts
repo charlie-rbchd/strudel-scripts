@@ -1,15 +1,18 @@
 import type { Controls } from '../shared/controls'
-import { createLimiterNode } from './limiter'
+import { createBypass, type Bypass } from '../effects/bypass'
+import { RUNNING, STEREO, type Control } from '../effects/running'
+import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
-// same nodes, defaults and order. Only the limiter isn't one of Strudel's.
+// same nodes, defaults and order. Those of our own come after them, and the limiter last.
 
 type Params = Record<string, AudioParam | undefined>
 interface Effect {
-  on: string // the control that turns it on
+  on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
-  controls: Record<string, { param: string; def: number; curved?: boolean }> // `curved`: goes by setGainCurve
-  make(context: BaseAudioContext, v: Controls): AudioNode
+  controls: Record<string, Control>
+  also?(): Record<string, number> // parameters that aren't controls
+  make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
 }
 
 const filter = (type: BiquadFilterType, on: string, q: string): Effect => ({
@@ -22,12 +25,19 @@ const gain = (on: string): Effect => ({
   controls: { [on]: { param: 'gain', def: 1, curved: true } },
   make: (context) => new GainNode(context),
 })
+const worklet = (on: string, name: string, param: string, def: number): Effect => ({
+  on,
+  controls: { [on]: { param, def } },
+  make: (context) => new AudioWorkletNode(context, name),
+})
 
 const EFFECTS: Effect[] = [
   gain('gain'),
   filter('lowpass', 'cutoff', 'resonance'),
   filter('highpass', 'hcutoff', 'hresonance'),
   filter('bandpass', 'bandf', 'bandq'),
+  worklet('coarse', 'coarse-processor', 'coarse', 1),
+  worklet('crush', 'crush-processor', 'crush', 16),
   {
     on: 'distort',
     is: 'distorttype',
@@ -47,70 +57,133 @@ const EFFECTS: Effect[] = [
     make: (context) => new DynamicsCompressorNode(context),
   },
   gain('postgain'),
-  {
-    on: 'djf',
-    controls: { djf: { param: 'value', def: 0.5 } },
-    make: (context) => new AudioWorkletNode(context, 'djf-processor'),
-  },
+  worklet('djf', 'djf-processor', 'value', 0.5),
+]
+
+const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
+  ...RUNNING,
   {
     on: 'limit',
     controls: { limit: { param: 'ceiling', def: 0 } },
-    make: createLimiterNode,
+    make: (context) => limiter.create(context, STEREO),
+    prepare: limiter.prepare,
   },
 ]
+EFFECTS.push(...OWN)
+export const OWN_NAMES = OWN.flatMap(({ on }) => on)
+export const OWN_CONTROLS = [...new Set(OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat()))]
+export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
 const KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]))
 
-const isOn = (v: Controls) => (effect: Effect) => v[effect.on] !== undefined
-// what needs other nodes when it changes
-export const kindOf = (v: Controls) =>
-  EFFECTS.filter(isOn(v))
-    .map(({ on, is }) => on + (is ? ':' + (v[is] ?? '') : ''))
-    .join()
+const isOn = (v: Controls) => (effect: Effect) => [effect.on].flat().some((control) => v[control] !== undefined)
 export const unknownIn = (v: Controls) => Object.keys(v).filter((control) => !KNOWN.has(control))
 
 const SMOOTH = 0.01 // seconds, time constant for a value that changes
 
 export interface Chain {
-  kind: string
   input: AudioNode
-  output: GainNode // to fade it in and out
+  output: AudioNode
   set(v: Controls, at: number): void
   dispose(): void
 }
+// an effect in the chain
+interface Link {
+  place: number // in EFFECTS
+  is: unknown // what it was made with, and can't change
+  effect: Effect
+  node: AudioNode
+  bypass: Bypass
+  last: Map<AudioParam, number> // the values it was given
+  leaving?: ReturnType<typeof setTimeout>
+}
 
-// Throws when the worklets aren't loaded yet
-export function createChain(context: BaseAudioContext, v: Controls): Chain {
+// Effects come and go one by one, so that the others go on: grains ring, and a tape keeps what it has
+export function createChain(context: BaseAudioContext): Chain {
   const stereo = { channelCount: 2, channelCountMode: 'explicit' } as const
-  const effects = EFFECTS.filter(isOn(v)).map((effect) => ({ ...effect, node: effect.make(context, v) }))
-  const input = new GainNode(context, stereo)
-  const output = new GainNode(context, { ...stereo, gain: 0 })
+  const [input, output] = [0, 1].map(() => new GainNode(context, stereo))
+  input.connect(output)
   // the distortion stops for good when nothing comes in, such as between two notes
   const awake = new ConstantSourceNode(context, { offset: 0 })
   awake.connect(input)
   awake.start()
-  const nodes = [input, ...effects.map(({ node }) => node), output]
-  nodes.slice(1).forEach((node, i) => nodes[i].connect(node))
+  let links: Link[] = [] // in order
 
-  const last = new Map<AudioParam, number>()
-  const set = (v: Controls, at: number) => {
-    for (const { controls, node } of effects) {
-      const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : (node as object as Params)
-      for (const [control, { param: name, def, curved }] of Object.entries(controls)) {
-        const param = params[name]
-        const given = Number(v[control] ?? def)
-        if (!param || !Number.isFinite(given)) continue
-        const curve = curved ? (globalThis.applyGainCurve ?? ((x) => x)) : (x: number) => x
-        const value = Math.min(param.maxValue, Math.max(param.minValue, curve(given)))
-        if (value === last.get(param)) continue
-        if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH)
-        else param.value = value
-        last.set(param, value)
-      }
+  const around = (link: Link) => {
+    const i = links.indexOf(link)
+    return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output]
+  }
+  const add = (link: Link) => {
+    links = [...links, link].sort((a, b) => a.place - b.place)
+    const [from, to] = around(link)
+    from.connect(link.bypass.input)
+    link.bypass.output.connect(to)
+    from.disconnect(to)
+  }
+  const drop = (link: Link) => {
+    clearTimeout(link.leaving)
+    const [from, to] = around(link)
+    links = links.filter((x) => x !== link)
+    from.connect(to)
+    from.disconnect(link.bypass.input)
+    link.bypass.remove()
+  }
+
+  const setLink = ({ effect: { controls, also }, node, last }: Link, v: Controls, at: number) => {
+    const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : (node as object as Params)
+    for (const [control, { param: name, def, curved, to = (x: number) => x, jumps }] of Object.entries(controls)) {
+      const param = params[name]
+      const given = Number(v[control] ?? def)
+      if (!param || !Number.isFinite(given)) continue
+      const curve = curved ? (globalThis.applyGainCurve ?? ((x) => x)) : (x: number) => x
+      const value = Math.min(param.maxValue, Math.max(param.minValue, curve(to(given))))
+      if (value === last.get(param)) continue
+      if (last.has(param) && jumps) param.setValueAtTime(value, at)
+      else if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH)
+      else param.value = value
+      last.set(param, value)
+    }
+    for (const [name, value] of Object.entries(also?.() ?? {})) {
+      const param = params[name]
+      if (!param || value === last.get(param)) continue
+      param.setValueAtTime(value, at)
+      last.set(param, value)
     }
   }
-  const dispose = () => {
-    awake.stop()
-    nodes.forEach((node) => node.disconnect())
+
+  return {
+    input,
+    output,
+    // Throws when the worklets aren't loaded yet, and then nothing changes
+    set(v, at) {
+      const soon = () => Math.max(at, context.currentTime + 0.01)
+      const start = soon()
+      const stays = new Set<Link>()
+      const added: Link[] = []
+      EFFECTS.forEach((effect, place) => {
+        if (!isOn(v)(effect)) return
+        const is = effect.is && v[effect.is]
+        const link = links.find((x) => !x.leaving && x.place === place && x.is === is)
+        if (link) return stays.add(link)
+        const node = effect.make(context, v, start)
+        added.push({ place, is, effect, node, bypass: createBypass(context, node), last: new Map() })
+      })
+      const gone = links.filter((link) => !link.leaving && !stays.has(link))
+      added.forEach(add)
+      const turn = soon() // from when all are there, so that none fades by itself
+      added.forEach(({ bypass }) => bypass.turn(true, turn))
+      gone.forEach((link) => {
+        const end = link.bypass.turn(false, turn)
+        link.leaving = setTimeout(() => drop(link), (end - context.currentTime + 0.1) * 1000)
+      })
+      links.forEach((link) => link.leaving || setLink(link, v, at))
+    },
+    dispose() {
+      awake.stop()
+      links.forEach(({ leaving, bypass }) => {
+        clearTimeout(leaving)
+        bypass.remove()
+      })
+      ;[awake, input, output].forEach((node) => node.disconnect())
+    },
   }
-  return { kind: kindOf(v), input, output, set, dispose }
 }

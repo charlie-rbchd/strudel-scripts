@@ -1,0 +1,156 @@
+import { expect, listen, type Strudel, test } from './strudel'
+
+// one short sound in a cycle, and silence for the rest of it
+const BEAT = 's("sine*4").note("c7").gain("1 0 0 0").release(.01)'
+const TIME = { timeout: 15000 }
+
+const quietest = async (strudel: Strudel, track: string) => {
+  const orbit = await strudel.orbitOf(track)
+  let least = Infinity
+  for (let i = 0; i < 6; i++) least = Math.min(least, await strudel.peak(orbit, 200))
+  return least
+}
+const orbits = (strudel: Strudel) =>
+  strudel.page.evaluate(() => Object.keys((globalThis as any).getSuperdoughAudioController().nodes).map(Number))
+const everything = async (strudel: Strudel) =>
+  Math.max(...(await Promise.all((await orbits(strudel)).map((orbit) => strudel.peak(orbit, 300)))))
+
+test('repeats one track until a note without it, or until it is muted', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)\na: ${BEAT}.stutter("<0 8 8 8 8 8 8 8>")\nb: ${BEAT}`)
+  await listen(() => quietest(strudel, 'a'), TIME).toBeGreaterThan(0.05)
+  expect(await quietest(strudel, 'b')).toBeLessThan(0.0001)
+  await strudel.evaluate(`setcps(1)\na: ${BEAT}\nb: ${BEAT}`)
+  await listen(() => quietest(strudel, 'a'), TIME).toBeLessThan(0.0001)
+  await strudel.evaluate(`setcps(1)\na: ${BEAT}.stutter("<0 8 8 8 8 8 8 8>")\nb: ${BEAT}`)
+  await listen(() => quietest(strudel, 'a'), TIME).toBeGreaterThan(0.05)
+  await strudel.alt('Digit1')
+  await strudel.expectSilent('a')
+})
+
+test('stops one track as a tape machine, and starts it again', async ({ strudel }) => {
+  const note = (hz: string) => `note("${hz}").s("sine")`
+  await strudel.evaluate(`setcps(1)\na: ${note('a4')}.tapestop("<0 1 1 1 1 1 1 1>")\nb: ${note('a5')}`)
+  await strudel.expectAudible('a')
+  await listen(async () => strudel.peak(await strudel.orbitOf('a'), 1200), TIME).toBeLessThan(0.0001)
+  await strudel.expectAudible('b')
+  await strudel.evaluate(`setcps(1)\na: ${note('a4')}\nb: ${note('a5')}`)
+  await strudel.expectAudible('a')
+})
+
+test('follows a knob while a note rings', async ({ strudel }) => {
+  await strudel.hold(`setcps(1)\na: note("a4").s("sine").slow(64).tapestop(knob('a.stop', 0, 0, 2))`)
+  await strudel.mixer((m) => m.set('a.stop', 1))
+  await listen(async () => strudel.peak(await strudel.orbitOf('a')), TIME).toBeLessThan(0.0001)
+  await strudel.mixer((m) => m.set('a.stop', 0))
+  await strudel.expectAudible('a')
+})
+
+test('plays one track at another speed, and the others as they are', async ({ strudel }) => {
+  // how often the sound of a track goes up through 0 in a second
+  const pitch = async (track: string) => {
+    const orbit = await strudel.orbitOf(track)
+    return strudel.page.evaluate((orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 8192 })
+      nodes[orbit].output.connect(analyser)
+      return new Promise<number>((resolve) =>
+        setTimeout(() => {
+          const samples = new Float32Array(8192)
+          analyser.getFloatTimeDomainData(samples)
+          nodes[orbit].output.disconnect(analyser)
+          const ups = [...samples.keys()].filter((i) => i && samples[i - 1] <= 0 && samples[i] > 0)
+          resolve(((ups.length - 1) / (ups.at(-1)! - ups[0])) * audioContext.sampleRate)
+        }, 250),
+      )
+    }, orbit)
+  }
+  const near = (hz: number) => (value: number) => Math.abs(value - hz) < 0.05 * hz
+  const code = (effect: string) => `a: note("a4").s("sine").slow(64)${effect}\nb: note("a4").s("sine").slow(64)`
+  await strudel.hold(`setcps(1)\n${code(".tapespeed(knob('a.speed', 1, -4, 4))")}`, { tracks: ['a', 'b'] })
+  for (const [speed, hz] of [
+    [1, 440],
+    [0.5, 220],
+    [2, 880],
+    [-1, 440],
+  ]) {
+    await strudel.page.evaluate((speed) => (globalThis as any).mixer.set('a.speed', speed), speed)
+    await listen(async () => near(hz)(await pitch('a')), TIME).toBe(true)
+    expect(near(440)(await pitch('b'))).toBe(true)
+  }
+})
+
+for (const [where, code] of [
+  ['the first fill on a track', 'a: note("a4*4").s("sine").fill(x => x.tapespeed(-1))'],
+  ['the first fill on the whole mix', 'a: note("a4*4").s("sine")\nmaster(x => x.fill(x => x.tapespeed(-1)))'],
+  ['an effect that is new in a pattern on a track', 'a: note("a4*4").s("sine").lastOf(5, x => x.tapespeed(-1))'],
+  [
+    'an effect that is new in a pattern on the whole mix',
+    'a: note("a4*4").s("sine")\nmaster(x => x.lastOf(5, x => x.tapespeed(-1)))',
+  ],
+])
+  test(`${where} plays what was heard before it`, async ({ strudel }) => {
+    await strudel.evaluate(`setcps(1)\n${code}`)
+    await strudel.expectAudible('a')
+    await strudel.waitForCycle(3.3, 3.5, 5)
+    // the quietest 50 ms from before the fill until well into it
+    const quietest = strudel.page.evaluate(async () => {
+      const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser = new AnalyserNode(audioContext, { fftSize: 4096 })
+      output.destinationGain.connect(analyser)
+      const samples = new Float32Array(4096)
+      let least = Infinity
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      for (const end = performance.now() + 2500; performance.now() < end;) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        analyser.getFloatTimeDomainData(samples)
+        least = Math.min(least, Math.max(...samples.map(Math.abs)))
+      }
+      output.destinationGain.disconnect(analyser)
+      return least
+    })
+    await strudel.page.keyboard.down('Alt')
+    await strudel.page.keyboard.down('KeyF')
+    expect(await quietest).toBeGreaterThan(0.02)
+    await strudel.page.keyboard.up('KeyF')
+    await strudel.page.keyboard.up('Alt')
+  })
+
+test('wears out one track as a tape, and leaves the others alone', async ({ strudel }) => {
+  const high = (track: string) => `${track}: note("c8").s("sine").slow(64)`
+  await strudel.hold(`setcps(1)\n${high('a')}.wear(knob('a.wear', 0, 0, 1))\n${high('b')}`, { tracks: ['a', 'b'] })
+  const levels = () => Promise.all(['a', 'b'].map(async (track) => strudel.peak(await strudel.orbitOf(track))))
+  const [a, b] = await levels()
+  expect(a).toBeCloseTo(b, 2)
+  await strudel.mixer((m) => m.set('a.wear', 1))
+  await listen(async () => (await levels())[0], TIME).toBeLessThan(a * 0.5)
+  expect((await levels())[1]).toBeCloseTo(b, 2)
+})
+
+test('hisses while there is a sound, and a while after it', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)\na: note("a4*4").s("sine").hiss(1)`)
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(500)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await strudel.page.waitForTimeout(500)
+  expect(await everything(strudel)).toBeGreaterThan(0.005)
+  await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
+})
+
+for (const [name, controls] of [
+  ['a stutter', 'stutter(8)'],
+  ['a tape that plays backwards', 'tapespeed(-1)'],
+  ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
+])
+  test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {
+    const code = `setcps(1)\na: note("a4*4").s("sine").${controls}\nb: note("a5").s("sine").gain(0)`
+    for (const end of [
+      () => strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop()),
+      () => strudel.evaluate('setcps(1)\nb: note("a5").s("sine").gain(0)'),
+    ]) {
+      await strudel.evaluate(code)
+      await strudel.expectAudible('a')
+      await strudel.page.waitForTimeout(2500)
+      await end()
+      await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
+    }
+  })

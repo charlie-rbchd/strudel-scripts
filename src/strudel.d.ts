@@ -54,8 +54,17 @@ declare namespace Strudel {
   type Register = (this: Pattern, id?: unknown) => Pattern
 
   // superdough's audio graph
+  // what an effect gets to know about a note
+  interface ChainNote {
+    audioContext: BaseAudioContext
+    fx: object
+    value: object
+    start: number // the audio time
+  }
   interface Orbit {
     summingNode: AudioNode
+    output: AudioNode
+    getDjf?(value: number, at?: number): AudioWorkletNode // makes it the first time, between the two above
     reverbNode?: AudioNode
     delayNode?: AudioNode & { delayGain?: AudioNode; delayTime?: AudioParam; feedback?: AudioParam }
     djfNode?: AudioWorkletNode
@@ -80,6 +89,31 @@ declare namespace Strudel {
     onended?: () => void,
     cps?: number,
   ) => SoundHandle | undefined | Promise<SoundHandle | undefined>
+  type Envelope = [attack: number, decay: number, sustain: number, release: number]
+  interface Running {
+    nodes?: SoundHandle['nodes']
+    stop(when?: number): void
+  }
+  interface Helpers {
+    getFrequencyFromValue(value: object): number
+    getADSRValues(given: unknown[], curve: string, otherwise: Envelope): Envelope
+    getParamADSR(
+      param: AudioParam,
+      ...rest: [...Envelope, min: number, max: number, begin: number, end: number, curve: string]
+    ): void
+    getPitchEnvelope(param: AudioParam, value: object, begin: number, end: number): void
+    getVibratoOscillator(param: AudioParam, value: object, begin: number): Running | undefined
+    applyFM(param: AudioParam, value: object, begin: number): Running | undefined
+    applyParameterModulators(
+      context: BaseAudioContext,
+      param: AudioParam,
+      begin: number,
+      end: number,
+      envelope: object,
+      lfo: object,
+    ): AudioNode | undefined
+    webAudioTimeout(context: BaseAudioContext, done: () => void, begin: number, end: number): Running
+  }
   interface SoundHandle {
     node: AudioNode
     nodes?: Record<string, AudioNode | (AudioNode | undefined)[]>
@@ -123,8 +157,7 @@ declare var onTriggerSample:
 declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerChainEffect:
-  | ((name: string, effect: (note: { audioContext: BaseAudioContext; fx: object }) => AudioNode | undefined) => void)
-  | undefined
+  ((name: string, effect: (note: Strudel.ChainNote) => AudioNode | undefined) => void) | undefined
 declare var soundMap: { setKey(name: string, sound: undefined): void } | undefined
 declare var registerControl: ((name: string) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
@@ -152,8 +185,10 @@ declare var knobLink: (
 declare var __extensions: Map<string, import('./shared/extensions').Extension>
 declare var __liveInput: import('./live-input').Input
 declare var __liveInputCleanup: ((reinstall?: boolean) => void) | undefined
+declare var __effectsCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __master: import('./master').Master
 declare var __masterCleanup: ((reinstall?: boolean) => void) | undefined
+declare var setResolution: ((width: number, height: number) => void) | undefined // of hydra, once a pattern uses it
 declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerState: import('./mixer/state').State
 declare var __mixerFillKeys: import('./mixer/fills').FillKeys

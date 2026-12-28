@@ -11,7 +11,9 @@ In Strudel, open the settings, go to the prebake tab, and paste the lines of the
 ```js
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/mixer.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/master.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/effects.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/live-input.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/dco.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/theme.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.3.0/dist/strudel-fixes.js')
@@ -52,6 +54,30 @@ It works on its own. With the mixer, knobs in it move at once, scenes and morphs
 
 File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
+### Effects
+
+More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, and `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments:
+
+<!-- prettier-ignore -->
+```js
+keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
+lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(1).grainroom(.6)
+```
+
+File: `effects.js`. More in the [manual](MANUAL.md#effects).
+
+### Juno oscillator
+
+A sound with the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator. It has hard sync too, for the metallic sounds that a Juno can't make.
+
+<!-- prettier-ignore -->
+```js
+bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
+lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
+```
+
+File: `dco.js`. More in the [manual](MANUAL.md#juno-oscillator).
+
 ### Live input
 
 Sing or play into Strudel: `s('liveinput')` is your microphone or line input as a sound. It can correct your pitch, from subtle to robotic, sing harmonies and chords, and turn your voice into another one.
@@ -84,7 +110,7 @@ File: `theme.js`. More in the [manual](MANUAL.md#theme).
 
 ### Strudel fixes
 
-Fixes for clear bugs in Strudel itself, until it has them. For now there is one: notes of `pulse` and a few other sounds that sometimes go missing. Patterns that already play as they should sound the same.
+Fixes for clear bugs in Strudel itself, until it has them. For now there are two: notes of `pulse` and a few other sounds that sometimes go missing, and hydra visuals that are cropped or stretched after the window changes size. Patterns that already play as they should sound the same.
 
 File: `strudel-fixes.js`. More in the [manual](MANUAL.md#strudel-fixes).
 
@@ -103,3 +129,5 @@ Much of the code, tests and documentation here was written with Claude, Anthropi
 ## License
 
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
+
+Parts of the grains come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The notice is in [the source](src/effects/grain-parts.ts) and in the built files.

@@ -1,9 +1,10 @@
 import type { FeatureContext } from '../feature'
+import { createLookAhead } from '../effects/look-ahead'
+import { ENDLESS, NEUTRAL } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
 import { extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
-import { unknownIn } from './effects'
-import { prepareLimiter } from './limiter'
+import { OWN_CONTROLS, OWN_NAMES, prepareOwn, unknownIn } from './effects'
 import { createRoute, type Route } from './route'
 
 // Master: effects on the whole mix, as master(x => x.compressor("-20:4"))
@@ -17,6 +18,7 @@ const STEP = 0.005 // seconds between two values of a pattern that moves all the
 export interface Master {
   effects: Pattern | null // of the code that plays
   declared: Pattern | null // of the code that is being evaluated
+  coming: WeakMap<Pattern, Set<string>> // the controls that are still to come in effects, or that a fill can bring in
   playing?: Pattern // what Strudel plays, to notice when that changes
   route?: Route
 }
@@ -34,9 +36,9 @@ const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
 }
 
 export function installMaster(rt: FeatureContext) {
-  globalThis.registerControl?.('limit') // Strudel has the others
+  OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name)) // Strudel has the others
   // survives evaluating the prebake again, so that the effects stay
-  const M = (globalThis.__master ??= { effects: null, declared: null })
+  const M = (globalThis.__master ??= { effects: null, declared: null, coming: new WeakMap() })
 
   // Strudel plays another pattern once code was evaluated without an error
   const settle = () => {
@@ -57,7 +59,9 @@ export function installMaster(rt: FeatureContext) {
       throw new Error('master needs a function that returns its pattern: x => x.lpf(800)')
     }
     const fills = extensions().find((x) => x.fills)?.fills // of the mixer
-    M.declared = fills ? fills(make) : make()
+    const controls = (M.declared && M.coming.get(M.declared)) ?? new Set()
+    M.declared = fills ? fills(make, controls) : make()
+    M.coming.set(M.declared, controls)
     return silence
   }
 
@@ -77,30 +81,33 @@ export function installMaster(rt: FeatureContext) {
     }
     // Strudel's export to a file renders faster than it plays, so these can't follow it
     if (!ctrl || !mix || !output || ctrl.audioContext instanceof OfflineAudioContext) return
-    if (!M.route && M.effects) M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount)
+    if (!M.route && M.effects) {
+      M.route = createRoute(mix, output, ctrl.audioContext.destination.channelCount)
+      ownOf(M.route) // now, since a fill has to start on the beat
+    }
     return M.route
   }
-  const limiters = new WeakMap<BaseAudioContext, 'loading' | 'ready' | 'missing'>()
-  const limiterOf = ({ mix: { context } }: Route) => {
-    if (!limiters.has(context)) {
-      limiters.set(context, 'loading')
-      prepareLimiter(context).then(
-        () => limiters.set(context, 'ready'),
+  const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready' | 'missing'>()
+  const ownOf = ({ mix: { context } }: Route) => {
+    if (!loaded.has(context)) {
+      loaded.set(context, 'loading')
+      prepareOwn(context).then(
+        () => loaded.set(context, 'ready'),
         (err) => {
-          limiters.set(context, 'missing')
-          warn(`limit can't be used: ${err}`)
+          loaded.set(context, 'missing')
+          warn(`${OWN_NAMES.join(', ')} can't be used: ${err}`)
         },
       )
     }
-    return limiters.get(context)
+    return loaded.get(context)
   }
   const set = (route: Route, v: Controls, at: number) => {
     const unknown = unknownIn(v)
     if (unknown.length) warn(`${unknown.join(', ')} can't be used on the whole mix`)
-    if (v.limit !== undefined) {
-      const limiter = limiterOf(route)
-      if (limiter === 'loading') return // for a moment, or the others would be too loud without it
-      if (limiter === 'missing') v = { ...v, limit: undefined }
+    if (OWN_CONTROLS.some((name) => v[name] !== undefined)) {
+      const own = ownOf(route)
+      if (own === 'loading') return // for a moment, or the others would be too loud without the limiter
+      if (own === 'missing') v = { ...v, ...Object.fromEntries(OWN_CONTROLS.map((name) => [name, undefined])) }
     }
     try {
       route.set(v, at)
@@ -109,6 +116,17 @@ export function installMaster(rt: FeatureContext) {
     }
   }
 
+  // these would never end
+  const atRest = (v: Controls): Controls => ({
+    ...v,
+    ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== undefined)),
+  })
+  // An effect that is still to come, or that a fill can bring in, is there already, at a value that does nothing
+  const look = createLookAhead()
+  const withComing = (v: Controls): Controls => {
+    const names = Object.keys(NEUTRAL).filter((name) => M.coming.get(M.effects!)?.has(name))
+    return { ...Object.fromEntries(names.map((name) => [name, NEUTRAL[name]])), ...v }
+  }
   let until = 0 // the cycle up to which it knows the values
   const follow = () => {
     settle()
@@ -117,6 +135,8 @@ export function installMaster(rt: FeatureContext) {
     const now = route.mix.context.currentTime
     if (!M.effects) return set(route, {}, now)
     const s = strudel.scheduler()
+    const coming = M.coming.get(M.effects)
+    if (s) look(M.effects, s.now(), (v) => Object.keys(v).forEach((name) => coming?.add(name)))
     // while nothing plays, knobs still move what rings
     let end = s ? strudel.heardNow(s) + AHEAD * s.cps : until
     const step = STEP * strudel.cps()
@@ -131,7 +151,7 @@ export function installMaster(rt: FeatureContext) {
     until = end
     for (let i = 0; i < steps; i++) {
       for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-        set(route, value, Math.max(now, s ? strudel.heardAt(s, at) : now))
+        set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
   const timer = setInterval(() => {
@@ -146,7 +166,7 @@ export function installMaster(rt: FeatureContext) {
     clearInterval(timer)
     if (rt.reinstalling) return
     M.route?.remove()
-    Reflect.deleteProperty(Pattern.prototype, 'limit')
+    OWN_CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name))
     Reflect.deleteProperty(globalThis, '__master')
   })
 }

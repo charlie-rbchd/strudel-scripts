@@ -1,0 +1,256 @@
+import type { FeatureContext } from '../feature'
+import type { Controls } from '../shared/controls'
+import { extend, extensions, type LiveControl } from '../shared/extensions'
+import * as strudel from '../shared/strudel'
+import { createBypass, type Bypass } from './bypass'
+import { createLookAhead } from './look-ahead'
+import { NEUTRAL, paramValue, RUNNING, turnsOn, type RunningEffect } from './running'
+
+// The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
+// off those that it doesn't have.
+
+const IDLE = 30 // seconds without a note that has it, after which an effect is taken out again
+const SAME = 0.001 // seconds: notes this close start together
+
+// one effect on an orbit
+interface Slot {
+  context: BaseAudioContext
+  bypass: Bypass // for the sound without it, until the worklet runs
+  node: AudioWorkletNode
+  awake: ConstantSourceNode // the worklet would end when no note plays
+  latest: number // when the latest note that has it starts
+  since: number | null // the time at which it was turned off, or when it was last still to come
+}
+// what is between the notes of an orbit and its output
+interface Insert {
+  slots: (Slot | undefined)[] // in the order of RUNNING
+  own?: Strudel.Orbit['getDjf']
+  isResting: boolean
+  isMuted?: boolean
+}
+
+export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseAudioContext) => boolean) {
+  // survives evaluating the prebake again, since it goes on sounding
+  const inserts = (globalThis.__trackEffects ??= new Map<Strudel.Orbit, Insert>())
+  const param = (slot: Slot | undefined, name: string) => slot?.node.parameters.get(name)
+  const nodesOf = () => strudel.audioController()?.nodes ?? {}
+
+  // the nodes around a place in the row of effects
+  const before = (orbit: Strudel.Orbit, { slots }: Insert, i: number) =>
+    slots
+      .slice(0, i)
+      .filter((slot) => slot)
+      .at(-1)?.bypass.output ??
+    orbit.djfNode ??
+    orbit.summingNode
+  const after = (orbit: Strudel.Orbit, { slots }: Insert, i: number) =>
+    slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output
+
+  const addInsert = (orbit: Strudel.Orbit) => {
+    const insert: Insert = { slots: [], isResting: false }
+    // superdough puts it right in front of the output, and takes away all that was there
+    if (orbit.getDjf) {
+      insert.own = orbit.getDjf
+      orbit.getDjf = function (...args) {
+        const isNew = !orbit.djfNode
+        const djf = insert.own!.apply(orbit, args)
+        const first = after(orbit, insert, -1)
+        if (isNew && first !== orbit.output) {
+          djf.disconnect(orbit.output)
+          djf.connect(first)
+        }
+        return djf
+      }
+    }
+    inserts.set(orbit, insert)
+    return insert
+  }
+  const addSlot = (
+    orbit: Strudel.Orbit,
+    insert: Insert,
+    i: number,
+    context: BaseAudioContext,
+    v: Controls,
+    start: number,
+  ) => {
+    const node = RUNNING[i].make(context, v, start)
+    const bypass = createBypass(context, node)
+    const awake = new ConstantSourceNode(context, { offset: 0 })
+    awake.connect(node)
+    awake.start()
+    bypass.turn(true, context.currentTime + 0.02)
+    const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)]
+    from.disconnect(to)
+    from.connect(bypass.input)
+    bypass.output.connect(to)
+    const slot: Slot = { context, bypass, node, awake, latest: start, since: null }
+    if (insert.isMuted) param(slot, 'open')?.setValueAtTime(0, 0)
+    return (insert.slots[i] = slot)
+  }
+  const removeSlot = (orbit: Strudel.Orbit, insert: Insert, i: number) => {
+    const { bypass, awake } = insert.slots[i]!
+    const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)]
+    delete insert.slots[i]
+    try {
+      from.connect(to)
+      from.disconnect(bypass.input)
+    } catch (_) {} // Strudel let go of the orbit already
+    awake.stop()
+    awake.disconnect()
+    bypass.remove()
+  }
+  const remove = (orbit: Strudel.Orbit, insert: Insert) => {
+    insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i))
+    if (insert.own) orbit.getDjf = insert.own
+    inserts.delete(orbit)
+  }
+
+  const isOn = ({ on }: RunningEffect, v: Controls) => [on].flat().some((name) => v[name] !== undefined)
+  const see = (v: Controls, context: BaseAudioContext, start: number) => {
+    if (context instanceof OfflineAudioContext) return // Strudel's export, which has no orbits that last
+    const orbit = nodesOf()[v.orbit ?? 1]
+    if (!orbit) return
+    let insert = inserts.get(orbit)
+    if (!insert && !RUNNING.some((effect) => isOn(effect, v))) return
+    if (!isReady(context)) return
+    insert ??= addInsert(orbit)
+    insert.isResting = false
+    RUNNING.forEach((effect, i) => {
+      let slot = insert.slots[i]
+      const has = isOn(effect, v)
+      if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return
+      slot ??= addSlot(orbit, insert, i, context, v, start)
+      const set = (name: string, value: number) => param(slot, name)?.setValueAtTime(value, start)
+      slot.since = has ? null : start
+      if (has) {
+        slot.latest = start
+        Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value))
+      }
+      for (const [name, control] of Object.entries(effect.controls)) {
+        // without it, what makes it sound goes to its default. The rest stays as it is, for what rings out.
+        if (!has && control.def !== 0 && name !== effect.on) continue
+        const to = param(slot, control.param)
+        if (to) set(control.param, paramValue(control, to, has ? v[name] : undefined))
+      }
+    })
+  }
+  rt.onCleanup(strudel.watchNotes(see))
+
+  const endless = (slot: Slot | undefined, i: number) => {
+    const { endless = [], controls } = RUNNING[i]
+    return endless.map((name) => ({ param: param(slot, controls[name].param), rest: controls[name].def }))
+  }
+  // Ends what would go on forever
+  const rest = (insert: Insert) => {
+    insert.isResting = true
+    insert.slots.forEach((slot, i) => {
+      const now = slot!.context.currentTime
+      endless(slot, i).forEach(({ param, rest }) => param?.cancelScheduledValues(now).setValueAtTime(rest, now))
+      if (!strudel.scheduler()) param(slot, 'playing')?.cancelScheduledValues(now).setValueAtTime(0, now)
+    })
+  }
+  const isEndless = ({ slots }: Insert) =>
+    slots.some((slot, i) => endless(slot, i).some(({ param, rest }) => param && param.value !== rest))
+  // What is still to come in the code that plays: the orbits that have notes, and the effects they turn on
+  const look = createLookAhead()
+  let playing: Pattern | undefined
+  let coming = new Map<string, Set<string>>()
+  let isSearching = false
+  const lookAhead = (scheduler: Strudel.Scheduler) => {
+    const pattern = strudel.playing()
+    if (!pattern) return
+    if (pattern !== playing) {
+      playing = pattern
+      coming = new Map()
+      isSearching = true
+    }
+    const isDone = look(pattern, scheduler.now(), (v) => {
+      const orbit = String(v.orbit ?? 1)
+      const names = coming.get(orbit) ?? new Set()
+      coming.set(orbit, names)
+      for (const name in NEUTRAL) if (v[name] !== undefined) names.add(name)
+    })
+    if (!isDone || !isSearching) return
+    isSearching = false
+    // a track that is no longer in the code has no note that turns it off
+    for (const [number, orbit] of Object.entries(nodesOf())) {
+      const insert = inserts.get(orbit)
+      if (insert && isEndless(insert) && !coming.has(number)) rest(insert)
+    }
+  }
+  // Puts in what is still to come, and what a fill could bring in, at values that do nothing
+  const prepare = () => {
+    const inFills = extensions().find((x) => x.inFills)?.inFills // of the mixer
+    for (const [number, orbit] of Object.entries(nodesOf())) {
+      const names = new Set([...(coming.get(number) ?? []), ...(inFills?.(+number) ?? [])])
+      if (!RUNNING.some((effect) => turnsOn(effect, names))) continue
+      const { context } = orbit.summingNode
+      if (!isReady(context)) return
+      const insert = inserts.get(orbit) ?? addInsert(orbit)
+      const now = context.currentTime
+      RUNNING.forEach((effect, i) => {
+        if (!turnsOn(effect, names)) return
+        const slot = insert.slots[i]
+        if (!slot) addSlot(orbit, insert, i, context, {}, now).since = now
+        else if (slot.since !== null) slot.since = Math.max(slot.since, now)
+      })
+    }
+  }
+
+  const timer = setInterval(() => {
+    const scheduler = strudel.scheduler()
+    try {
+      if (scheduler) lookAhead(scheduler)
+    } catch (err) {
+      console.debug('effects:', err) // an error in the pattern, which Strudel tells about
+    }
+    prepare()
+    if (!inserts.size) return
+    const orbits = new Set(Object.values(nodesOf()))
+    inserts.forEach((insert, orbit) => {
+      if (!orbits.has(orbit)) return remove(orbit, insert)
+      insert.slots.forEach((slot, i) => {
+        if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i)
+      })
+      if (!insert.slots.some((slot) => slot)) remove(orbit, insert)
+      else if (!scheduler && !insert.isResting) rest(insert)
+    })
+  }, 100)
+
+  const live = Object.fromEntries(
+    RUNNING.flatMap(({ controls }, i) =>
+      Object.entries(controls).map(([name, control]): [string, LiveControl] => [
+        name,
+        {
+          scale: control.to ?? ((value) => value),
+          params: (orbit) => [param(inserts.get(orbit)?.slots[i], control.param)],
+          resets: () => true,
+          jumps: control.jumps,
+        },
+      ]),
+    ),
+  )
+  rt.onCleanup(
+    extend('trackEffects', {
+      live,
+      muted(orbit, isMuted, at) {
+        const insert = inserts.get(nodesOf()[orbit])
+        if (!insert || insert.isMuted === isMuted) return
+        insert.isMuted = isMuted
+        insert.slots.forEach((slot) =>
+          param(slot, 'open')?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot!.context.currentTime)),
+        )
+      },
+    }),
+  )
+  rt.onCleanup(() => {
+    clearInterval(timer)
+    if (rt.reinstalling) return
+    inserts.forEach((insert, orbit) => remove(orbit, insert))
+    Reflect.deleteProperty(globalThis, '__trackEffects')
+  })
+}
+
+declare global {
+  var __trackEffects: Map<Strudel.Orbit, Insert> | undefined
+}

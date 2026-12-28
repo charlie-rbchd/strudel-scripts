@@ -72,6 +72,7 @@ export function createFills({
     t: 0,
   })
   const ALL = '' // has slots of its own, like a track: for the count, and for fills that aren't of a track
+  const controlsOf = new Map<string, Set<string>>() // track -> the controls that its fills have, as far as it played
   let hasOther = false // the code has fills that aren't of a track
   let counted: number | null = null // for the events being queried
   let pending = false // .fill() was called since the last .p()
@@ -222,15 +223,37 @@ export function createFills({
       }
       return pat.query(state)
     })
+  // asks for each slot by itself, for a pattern without events that start on their own
+  const bySlot = (pat: Pattern): Pattern =>
+    new Pattern((state) => {
+      const { begin, end } = state.span
+      const steps = stepsNow()
+      const cuts = [begin]
+      for (let slot = slotAt(begin.valueOf(), steps) + 1; slot < end.valueOf() * steps - 1e-9; slot++)
+        cuts.push(begin.sub(begin).add(slot).div(steps)) // as an exact fraction
+      return cuts.flatMap((from, i) =>
+        pat.query(state.withSpan((span) => span.withTime((t) => (t === begin ? from : (cuts[i + 1] ?? end))))),
+      )
+    })
   // outside of a track, such as in all() or while drawing, only its own time can tell
   const countAt = (cycle: number) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next
 
   // the events of a track, with its fills applied
-  const apply = (pat: Pattern, key: string): Pattern => withCount(applyFills(pat, key))
-  const applyFills = (pat: Pattern, key: string): Pattern =>
+  const apply = (pat: Pattern, key: string): Pattern => {
+    const controls = new Set<string>()
+    controlsOf.set(key, controls)
+    return withCount(applyFills(pat, key, controls))
+  }
+  // `controls` gets what the fills have, also while none is on
+  const applyFills = (pat: Pattern, key: string, controls: Set<string>): Pattern =>
     pat
       .withHaps((haps, state) => {
         const scheduling = !!state.controls?.cyclist // only the scheduler's queries carry this
+        for (const { value } of haps) {
+          if (!isControls(value)) continue
+          for (const from of [value._fill === 'alt' && value, value._fillSet])
+            if (isControls(from)) Object.keys(from).forEach((name) => controls.add(name))
+        }
         return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling))
       })
       .withValue(strip)
@@ -271,7 +294,7 @@ export function createFills({
   })
 
   // a pattern that isn't a track, with its fills applied. Its fills aren't of the track that comes next in the code.
-  const applyOther = (make: () => Pattern): Pattern => {
+  const applyOther = (make: () => Pattern, controls = new Set<string>()): Pattern => {
     const before = pending
     pending = false
     try {
@@ -280,7 +303,7 @@ export function createFills({
         hasOther = true
         fillSeen.add(ALL)
       }
-      return applyFills(pat, ALL)
+      return applyFills(bySlot(pat), ALL, controls)
     } finally {
       pending = before
     }
@@ -318,6 +341,7 @@ export function createFills({
     if (!hasOther) fillSeen.delete(ALL)
     if (!M.tracks.length) return // evaluation threw or declared nothing: don't forget everything
     fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k))
+    controlsOf.forEach((_, k) => !M.tracks.includes(k) && controlsOf.delete(k))
   })
 
   const followingGrid = ([quant, steps]: FillGrid) => {
@@ -348,6 +372,7 @@ export function createFills({
     applyOther,
     decide,
     fillSeen,
+    controlsOf: (key: string) => controlsOf.get(key) ?? [],
     isUsed: () => fillSeen.has(ALL) || M.tracks.some((k) => fillSeen.has(k)),
     // called by the track hook as each track registers
     declare(key: string) {
