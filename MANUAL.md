@@ -708,7 +708,7 @@ lead: note("c3 eb3 g3 bb3").s("dco").glide(.2)
 acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 ```
 
-- **The way there.** Fast at first, then slower, as in an analog synth. When the next note comes in the middle of a slide, it goes on from there.
+- **The way there.** Fast at first, then slower, as in an analog synth. It never takes longer than the note, so that each gets to its pitch. When the next note comes in the middle of a slide, it goes on from there.
 - **Chords** slide note by note, in the order in which they are written. When the last chord had fewer notes, the others start from its last one.
 - **After a rest,** a note still slides from the last one that played. Give it `glide(0)` if it shouldn't.
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.

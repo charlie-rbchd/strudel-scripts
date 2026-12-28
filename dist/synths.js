@@ -428,7 +428,7 @@ try {
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
       getPitchEnvelope(param3("detune"), v, time, held);
-      glide(param3("glide"), v, hz, time);
+      glide(param3("glide"), v, hz, time, v.duration);
       const vibrato = getVibratoOscillator(param3("detune"), v, time);
       const fm = applyFM(param3("frequency"), v, time);
       const lfos2 = {
@@ -505,7 +505,7 @@ try {
   function createGlide() {
     const REMEMBERED = 8;
     const orbits = /* @__PURE__ */ new Map();
-    return (param3, v, hz, time) => {
+    return (param3, v, hz, time, length) => {
       let chords = orbits.get(v.orbit) ?? [];
       if ((chords.at(-1)?.time ?? 0) > time + 10) chords = [];
       orbits.set(v.orbit, chords);
@@ -517,7 +517,7 @@ try {
       }
       const last = chords[chords.indexOf(chord) - 1];
       const from = last?.notes[Math.min(chord.notes.length, last.notes.length - 1)];
-      const seconds = Number(v.glide) || 0;
+      const seconds = Math.min(Number(v.glide) || 0, length);
       const note = { hz, cents: 0, speed: seconds / 5 };
       if (from && seconds > 0 && hz > 0) {
         const left = from.cents ? from.cents * Math.exp(-(time - last.time) / from.speed) : 0;
@@ -895,7 +895,7 @@ try {
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
       getPitchEnvelope(param3("detune"), v, time, held);
       const vibrato = getVibratoOscillator(param3("detune"), v, time);
-      glide(param3("glide"), v, hz, time);
+      glide(param3("glide"), v, hz, time, v.duration);
       const orbit = `${model}:${v.orbit}`;
       const others = ringing.get(orbit) ?? [];
       const voice = { time, level: param3("level") };

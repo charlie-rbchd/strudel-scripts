@@ -17,7 +17,8 @@ export function createGlide() {
   const orbits = new Map<unknown, Chord[]>()
 
   // Has to be called for every note, also those without glide, as the next one can slide from it
-  return (param: AudioParam, v: Controls, hz: number, time: number) => {
+  // `length` is how long the note is, in seconds
+  return (param: AudioParam, v: Controls, hz: number, time: number, length: number) => {
     let chords = orbits.get(v.orbit) ?? []
     if ((chords.at(-1)?.time ?? 0) > time + 10) chords = [] // of an audio context that is gone
     orbits.set(v.orbit, chords)
@@ -30,7 +31,8 @@ export function createGlide() {
     // the notes of a chord slide from those of the last one, in order. When it had fewer, the rest share its last note.
     const last = chords[chords.indexOf(chord) - 1]
     const from = last?.notes[Math.min(chord.notes.length, last.notes.length - 1)]
-    const seconds = Number(v.glide) || 0
+    // no longer than the note, which would end before it is in tune
+    const seconds = Math.min(Number(v.glide) || 0, length)
     const note = { hz, cents: 0, speed: seconds / 5 } // within a few cents by the end
     if (from && seconds > 0 && hz > 0) {
       const left = from.cents ? from.cents * Math.exp(-(time - last.time) / from.speed) : 0

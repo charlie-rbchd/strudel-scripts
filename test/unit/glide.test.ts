@@ -1,15 +1,25 @@
 import { describe, expect, it } from 'vitest'
 import { createGlide } from '../../src/synths/glide'
 
-// where a note starts, in cents from its own pitch, and undefined when it doesn't slide
-const starts = () => {
+// where a note starts, in cents from its own pitch, and how fast it slides. Undefined when it doesn't.
+const slides = () => {
   const glide = createGlide()
-  return (hz: number, time: number, controls: object = { glide: 0.1 }) => {
+  return (hz: number, time: number, controls: object = { glide: 0.1 }, length = 1) => {
     let start: number | undefined
-    const param = { setValueAtTime: (v: number) => (start = v), setTargetAtTime: () => {} }
-    glide(param as unknown as AudioParam, { orbit: 1, ...controls }, hz, time)
-    return start
+    let speed = 0
+    const param = {
+      setValueAtTime: (v: number) => (start = v),
+      setTargetAtTime: (_: number, __: number, constant: number) => (speed = constant),
+    }
+    glide(param as unknown as AudioParam, { orbit: 1, ...controls }, hz, time, length)
+    return start === undefined ? undefined : { start, speed }
   }
+}
+
+// only where it starts
+const starts = () => {
+  const play = slides()
+  return (...args: Parameters<typeof play>) => play(...args)?.start
 }
 
 describe('glide', () => {
@@ -34,6 +44,13 @@ describe('glide', () => {
     play(200, 1, { glide: 1 })
     expect(play(200, 1.2)).toBeCloseTo(-1200 / Math.E)
     expect(play(200, 9)).toBeCloseTo(0)
+  })
+
+  it('takes no longer than the note, so that it gets there', () => {
+    const play = slides()
+    play(100, 0)
+    expect(play(200, 1, { glide: 0.4 }, 0.3)!.speed).toBeCloseTo(0.3 / 5)
+    expect(play(100, 2, { glide: 0.4 }, 2)!.speed).toBeCloseTo(0.4 / 5)
   })
 
   it('goes from chord to chord, note by note', () => {

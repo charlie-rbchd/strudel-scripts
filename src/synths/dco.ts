@@ -58,7 +58,7 @@ export function installDco(rt: FeatureContext, glide: Glide) {
     getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, 'linear')
 
     getPitchEnvelope(param('detune'), v, time, held)
-    glide(param('glide'), v, hz, time)
+    glide(param('glide'), v, hz, time, v.duration)
     const vibrato = getVibratoOscillator(param('detune'), v, time)
     const fm = applyFM(param('frequency'), v, time)
     // as Strudel does it for its pulse, and for the warp of a wavetable

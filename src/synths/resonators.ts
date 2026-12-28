@@ -52,7 +52,7 @@ export function installResonators(rt: FeatureContext, glide: Glide) {
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, 'linear')
       getPitchEnvelope(param('detune'), v, time, held)
       const vibrato = getVibratoOscillator(param('detune'), v, time)
-      glide(param('glide'), v, hz, time)
+      glide(param('glide'), v, hz, time, v.duration)
 
       const orbit = `${model}:${v.orbit}`
       const others = ringing.get(orbit) ?? []
