@@ -47,37 +47,43 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 
 ## 3. Low-pass gate
 
-One control that closes the level and the brightness of a note together, for the woody, plucked sounds of Buchla's 292 and the modules after it. It works on any sound, on a track with or without a filter.
+Closes the level and the brightness of a note together, for the woody, plucked sounds of Buchla's 292 and the modules after it. It works on any sound, on a track with or without a filter.
 
 - It opens at once and closes slowly, first quickly and then with a long tail, as the light-sensitive part in the real ones does.
 - Loud notes are brighter and ring longer than quiet ones.
 - It remembers: when notes come fast, it doesn't close fully in between, so they blend into each other. An envelope on `lpf` can't do that, because a note in Strudel doesn't know about the one before it. `glide` solves the same problem (`src/synths/glide.ts`).
+- A control sets how slowly it closes, from tight to a long ring, as the slow and fast response of Make Noise's QXG.
 
-**To decide:** its name, whether how long it rings is a control of its own, and whether it is part of the synths or of the effects.
+**To decide:** its name and that of the control, and whether it is part of the synths or of the effects.
 
 ## 4. Complex oscillator
 
-A sound for the other half of synth history, after Buchla's 259: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#3-low-pass-gate), it makes a whole West Coast voice.
+A sound for the other half of synth history, after Buchla's 259 and Make Noise's DPO: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#3-low-pass-gate), it makes a whole West Coast voice.
 
-- Two oscillators in one sound. The second one modulates the first, at a ratio of its pitch.
+- Two oscillators in one sound. The second one modulates the first, at a ratio of its pitch, and the first can modulate the second back, as on the DPO.
 - Feedback: an oscillator that modulates itself, from a sine to a ramp to noise. The FM of Strudel can't do this, because browsers silence such a loop between two audio nodes.
 - A wavefolder, with a control for how symmetric it is. It has to be smoothed, or high notes get false tones.
+- Wide: the left and the right can be folded by different amounts, as on Make Noise's XPO. The note itself stays in the middle.
 - It is a sound of its own, next to `dco`, since the two share no controls. `glide`, the envelopes, vibrato and live knobs work as they do there.
 
 **To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own.
 
 ## 5. Filtered echoes
 
-A delay whose echoes get darker and dirtier each time around, up to a drone, after the delay and filter of Make Noise's Bruxa and Strega. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter.
+One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings.
 
 - Several echoes at once, which feed each other through filters.
+- The main control sets how many of them there are and how much they feed each other: from a few echoes, through a blur, to a room.
+- The time is that of the echoes, or the size of the room, and can move at any moment.
 - The sound of a cheap delay chip, which stretches a small memory for longer times, so they get duller and noisier.
 - What builds up saturates, and a limiter keeps it from getting out of hand.
 - Moving the time bends the pitch of the echoes, as on a tape.
-- About five controls: how much of it you hear, the time, the decay, the filter, and how much the loop absorbs.
+- About six controls: how much of it you hear, how dense it is, the time, the decay, the filter, and how much the loop absorbs.
 - For tracks and for the whole mix, like the other effects. The delay line, the hiss and the saturation of the tape and the limiter of the grains can be used again.
 
-Make Noise doesn't publish how it works, so this can only go for its character, by ear.
+**Apart from the grains:** those cut the sound into pieces and play them elsewhere, while this never cuts it. So it gets no freeze, pitch shifting or reverse, and the grains get no more of a delay or a reverb than they have. A single echo that wears out isn't enough reason for it, since `grainfeedback` with `grainwear` comes close to that.
+
+Make Noise doesn't publish how these work, so this can only go for their character, by ear.
 
 **To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
 
