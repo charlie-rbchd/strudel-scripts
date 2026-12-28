@@ -152,6 +152,18 @@ describe('the resonators', () => {
     for (const ratio of [2.76, 5.4]) expect(near(ratio)).toBeGreaterThan(20 * near((ratio * 2) / 3)) // those of a bar
   })
 
+  it('clack as a toy piano at the end of the structure, and only there', () => {
+    // what differs between two notes is the noise of the hammer
+    const clack = (structure: number) => {
+      const [a, b] = [0, 1].map(() => play('modal', { hz: 523, structure, brightness: 0.4 }, 0.2).output)
+      return a.map((x, i) => x - b[i])
+    }
+    expect(peak(clack(0.78))).toBe(0)
+    const toy = clack(1)
+    expect(peak(toy)).toBeGreaterThan(0.03)
+    expect(peak(toy.subarray(4800))).toBeLessThan(0.1 * peak(toy))
+  })
+
   it('sound hollow when struck in the middle', () => {
     for (const model of ['modal', 'string'] as const) {
       // each burst is other noise, so take a few

@@ -326,6 +326,7 @@ export function createResonator(
   const LOUDNESS = 0.6 // about that of the synths of Strudel
   const HAMMER = 0.8 // as loud as a pluck
   const KNOCK = 5 // of the hammer on the wood
+  const CLACK = 1.3 // of those
   const DEEP = 1 - Math.exp((-2 * Math.PI * 250) / rate)
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
@@ -349,6 +350,7 @@ export function createResonator(
   let [click, repeat] = [0, 0]
   let noise = new Float64Array(0)
   let rumble = 0
+  let box = 0 // how much of a toy piano it is: thin rods in a wooden box, hit by hammers of plastic
   let [hammer, hit] = [0, 1] // how much of a soft hammer there is instead, and how many samples it touches the string
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
@@ -359,7 +361,12 @@ export function createResonator(
     const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5) + (kind?.hard ?? 0)))
     burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1)
     const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3) // or dark notes are hard to hear
-    if (isModal) return void (click = (force * 2 ** (2 * cutoff * cutoff)) / cutoff)
+    if (isModal) {
+      click = (force * 2 ** (2 * cutoff * cutoff)) / cutoff
+      const x = Math.max(0, (structure - 0.88) / 0.12)
+      box = x * x * (3 - 2 * x)
+      return
+    }
     wait = (position * 0.9 + 0.05) / f
     // always as strong, since that of a high note is only a few samples long, and could be almost silent
     noise = new Float64Array(Math.max(1, Math.floor(wait))).map(() => 2 * Math.random() - 1)
@@ -391,6 +398,7 @@ export function createResonator(
         rumble += (2 * Math.random() - 1 - rumble) * DEEP
         thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate))
       }
+      if (box) thump[i] = box * CLACK * (2 * Math.random() - 1) * Math.exp(-(time + i) / (0.004 * rate))
       if (!isModal) {
         dcOut = dcOut * (1 - 10 / rate) + x - dcIn
         dcIn = x
@@ -433,6 +441,8 @@ export function createResonator(
       if (isModal) {
         modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
         modes.add(input, output, length, time < rate / 10)
+        if (box)
+          for (let j = 0; j < length; j++) output[j] += 2 * body(thump[j] + 0.3 * box * output[j]) + 0.1 * thump[j]
       } else if (model === 'string') {
         const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud } = parts.mixStrings(structure)
         heard.forEach((x) => x.fill(0))
