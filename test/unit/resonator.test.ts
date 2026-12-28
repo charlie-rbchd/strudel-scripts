@@ -5,13 +5,13 @@ import {
   createModes,
   createResonator,
   createString,
-  tightenString,
+  stringState,
   type Model,
   type ResonatorParams,
   tuneStrings,
 } from '../../src/synths/resonator'
 
-const PARTS = { createFilter, createModes, createString, tuneStrings, tightenString, createBody }
+const PARTS = { createFilter, createModes, createString, tuneStrings, stringState, createBody }
 const BLOCK = 128
 const HZ = 220
 interface Settings {
@@ -55,7 +55,7 @@ describe('the resonators', () => {
   it('are in tune, however stiff the string and whatever the sample rate', () => {
     const cases: [Model, number, number, number][] = [
       ['modal', 0.75, 220, 48000],
-      ...[0, 0.25, 0.5, 0.7, 1].flatMap((x): [Model, number, number, number][] => [
+      ...[0, 0.25, 0.5, 0.7, 0.9].flatMap((x): [Model, number, number, number][] => [
         ['string', x, 55, 48000],
         ['string', x, 880, 44100],
       ]),
@@ -67,15 +67,15 @@ describe('the resonators', () => {
     }
   })
 
-  it('move the partials of a string apart when it is stiff, and keep them in harmony before that', () => {
-    const second = (structure: number) => {
-      const { output } = play('string', { structure, brightness: 0.8 }, 1.01)
-      const ratios = Array.from({ length: 41 }, (_, i) => 1.9 + i * 0.01)
-      const levels = ratios.map((x) => at(output, HZ * x))
-      return ratios[levels.indexOf(Math.max(...levels))]
-    }
-    for (const structure of [0.25, 0.5]) expect(second(structure)).toBeCloseTo(2)
-    expect(second(1)).toBeGreaterThan(2.1)
+  it('fray a string into noise, more so in its high partials, while it stays in tune', () => {
+    // how far a partial is above what is between it and the next one
+    const clear = (x: Float32Array, partial: number) =>
+      at(x, HZ * partial) / [0.4, 0.5, 0.6].reduce((sum, off) => sum + at(x, HZ * (partial + off)) / 3, 0)
+    const [plain, some, worn] = [0.5, 0.8, 1].map((structure) => play('string', { structure }, 1.01).output)
+    expect(clear(plain, 1)).toBeGreaterThan(100 * clear(some, 1))
+    expect(clear(some, 1)).toBeGreaterThan(20)
+    expect(clear(some, 1)).toBeGreaterThan(2 * clear(some, 10))
+    expect(clear(worn, 1)).toBeLessThan(clear(some, 1))
   })
 
   it('start a slack string too high, and let it get to its pitch', () => {

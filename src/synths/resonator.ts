@@ -140,13 +140,12 @@ export function createString(rate: number, filter: Filter) {
   let now = 0
   // what moves smoothly from one block to the next: the delay, where it is plucked, how much it buzzes, the length of a
   // cycle, and the losses
-  const from = [NaN, 0, 0, 0, 0, 0]
-  const by = [0, 0, 0, 0, 0, 0]
+  const from = [NaN, 0, 0, 0, 0, 0, 0]
+  const by = [0, 0, 0, 0, 0, 0, 0]
+  let tremble = 0
   let [loud, most, touch] = [0, 0, 0] // how far it swings, and did before, and how hard it touches the bridge
   let [level, limit] = [0, 0] // how loud a sitar is, and may be
   let [x1, x2] = [0, 0]
-  const STAGES = 8
-  const stages = new Float64Array(STAGES + 1) // the last sample into each of them, and out of the last one
 
   const read = (delay: number) => {
     const whole = Math.floor(delay)
@@ -170,7 +169,7 @@ export function createString(rate: number, filter: Filter) {
     input: Float64Array,
     output: Float64Array,
     length: number,
-    [f, buzz, brightness, damping, position, spread]: number[],
+    [f, buzz, brightness, damping, position, fray = 0]: number[],
     sum?: Float64Array, // gets what it adds to the output
   ) {
     const delay = Math.min(size - 4, Math.max(4, 1 / f))
@@ -181,19 +180,14 @@ export function createString(rate: number, filter: Filter) {
     // What the filters delay the note by, in cycles. Rings only estimates this, and gets out of tune: high notes by a
     // quarter of a semitone.
     const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI
-    // A stiff string is faster for its high partials, so they are further apart than in harmony. So are these stages: `slow`
-    // is how many samples they delay the low ones by, at least 1, and `spread` is their part of the whole cycle.
-    const isLong = spread !== undefined && delay > 4 * STAGES
-    const slow = Math.max(1, ((spread || 0) * delay) / STAGES)
-    const pass = (1 - slow) / (1 + slow)
-    const staged = isLong ? (STAGES * Math.atan(slow * Math.tan(Math.PI * f))) / (Math.PI * f) : 0
     const to = [
-      Math.max(3, delay * (1 - late) - staged),
+      Math.max(3, delay * (1 - late)),
       0.5 - 0.9 * Math.abs(position - 0.5), // not all the way to the end, where it would hardly sound
       buzz,
       delay,
       10 ** ((-3 * delay) / (seconds * rate)),
       Math.min(1, brightness) ** 2,
+      fray,
     ]
     const isNew = isNaN(from[0])
     for (let i = 0; i < to.length; i++) {
@@ -201,8 +195,10 @@ export function createString(rate: number, filter: Filter) {
       by[i] = (to[i] - from[i]) / length
     }
 
-    let [time, pluck, buzzing, cycle, loss, light] = from
-    const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by
+    let [time, pluck, buzzing, cycle, loss, light, fraying] = from
+    const [time1, pluck1, buzzing1, cycle1, loss1, light1, fraying1] = by
+    const slowly = 1 - Math.exp(-2 * Math.PI * f)
+    const even = Math.sqrt((3 * (2 - slowly)) / slowly) // so that it is as strong for any note
     for (let j = 0; j < length; j++) {
       time += time1
       pluck += pluck1
@@ -210,7 +206,14 @@ export function createString(rate: number, filter: Filter) {
       cycle += cycle1
       loss += loss1
       light += light1
-      let s = read(time)
+      fraying += fraying1
+      let shaken = time
+      if (fraying > 0) {
+        // Its length trembles, which matters more for the high partials: they turn into a sizzle, while the low ones ring on
+        tremble += slowly * (2 * Math.random() - 1 - tremble)
+        shaken = Math.max(2, time + fraying * cycle * tremble * even)
+      }
+      let s = read(shaken)
       if (buzzing > 0.001) {
         // The string of a sitar lies on a wide, curved bridge, and touches it at the end of each swing. That gives it a
         // small kick without the note itself in it, so the highs grow after the pluck, and last as long as the note.
@@ -228,13 +231,6 @@ export function createString(rate: number, filter: Filter) {
         touch = now
       }
 
-      if (isLong)
-        for (let i = 0; i < STAGES; i++) {
-          const next = stages[i] + pass * (s - stages[i + 1])
-          stages[i] = s
-          s = next
-        }
-      stages[STAGES] = s
       s += input[j]
       const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2))
       x2 = x1
@@ -254,12 +250,12 @@ export function createString(rate: number, filter: Filter) {
   }
 }
 
-// How tight a string is. At 0 it is slack: it starts too high, as the pluck pulls it, and buzzes. In the middle it is a
-// plain string, and from there it gets as stiff as a rod of metal.
-export function tightenString(structure: number) {
+// What state a string is in. At 0 it is slack: it starts too high, as the pluck pulls it, and buzzes. In the middle it is a
+// plain string, and from there it frays, until there is more noise than string.
+export function stringState(structure: number) {
   const slack = Math.max(0, 1 - 2 * structure)
-  const stiff = Math.max(0, 2 * structure - 1)
-  return { sag: 4 * slack ** 2, buzz: slack, spread: 0.85 * stiff ** 0.6 } // sag is in semitones
+  const worn = Math.max(0, 2 * structure - 1)
+  return { sag: 4 * slack ** 2, buzz: slack, fray: 0.05 * worn ** 3 } // semitones, a level, and a part of a cycle
 }
 
 // A wooden box: a few wide resonances that stay where they are, so that each note sounds a bit different
@@ -313,7 +309,7 @@ export function createResonator(
     createModes: typeof createModes
     createString: typeof createString
     tuneStrings: typeof tuneStrings
-    tightenString: typeof tightenString
+    stringState: typeof stringState
     createBody: typeof createBody
   },
 ) {
@@ -428,13 +424,13 @@ export function createResonator(
         if (box)
           for (let j = 0; j < length; j++) output[j] += 2 * body(thump[j] + 0.3 * box * output[j]) + 0.1 * thump[j]
       } else if (model === 'string') {
-        const { sag, buzz, spread } = parts.tightenString(structure)
+        const { sag, buzz, fray } = parts.stringState(structure)
         const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate))) // or high notes are much louder
         const own = Math.min(0.45, f * 2 ** ((sag * Math.exp(-time / SAG)) / 12))
         const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
         // where it is heard moves slowly, so that a long note doesn't stand still
         const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos((2 * Math.PI * DRIFT * time) / rate))
-        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, spread])
+        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, fray])
       } else {
         const light = 1 - (1 - brightness) ** 4
         const long = 0.4 + 0.55 * damping
@@ -487,6 +483,6 @@ export const resonator = defineWorklet(
     param('position', 0.3),
     param('level', 1),
   ],
-  { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createResonator },
-  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody })`,
+  { createFilter, createModes, createString, tuneStrings, stringState, createBody, createResonator },
+  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, stringState, createBody })`,
 )

@@ -621,13 +621,12 @@ try {
     const last = size - 1;
     const KICK = 0.04;
     let now = 0;
-    const from = [NaN, 0, 0, 0, 0, 0];
-    const by = [0, 0, 0, 0, 0, 0];
+    const from = [NaN, 0, 0, 0, 0, 0, 0];
+    const by = [0, 0, 0, 0, 0, 0, 0];
+    let tremble = 0;
     let [loud, most, touch] = [0, 0, 0];
     let [level, limit] = [0, 0];
     let [x1, x2] = [0, 0];
-    const STAGES = 8;
-    const stages = new Float64Array(STAGES + 1);
     const read = (delay) => {
       const whole = Math.floor(delay);
       const f = delay - whole;
@@ -643,33 +642,32 @@ try {
       const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
       return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
     };
-    return function add(input, output, length, [f, buzz, brightness, damping, position, spread], sum) {
+    return function add(input, output, length, [f, buzz, brightness, damping, position, fray = 0], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
       const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
       const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
       filter.tune(edge, 0.5);
       const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
-      const isLong = spread !== void 0 && delay > 4 * STAGES;
-      const slow = Math.max(1, (spread || 0) * delay / STAGES);
-      const pass = (1 - slow) / (1 + slow);
-      const staged = isLong ? STAGES * Math.atan(slow * Math.tan(Math.PI * f)) / (Math.PI * f) : 0;
       const to = [
-        Math.max(3, delay * (1 - late) - staged),
+        Math.max(3, delay * (1 - late)),
         0.5 - 0.9 * Math.abs(position - 0.5),
         // not all the way to the end, where it would hardly sound
         buzz,
         delay,
         10 ** (-3 * delay / (seconds * rate)),
-        Math.min(1, brightness) ** 2
+        Math.min(1, brightness) ** 2,
+        fray
       ];
       const isNew = isNaN(from[0]);
       for (let i = 0; i < to.length; i++) {
         if (isNew) from[i] = to[i];
         by[i] = (to[i] - from[i]) / length;
       }
-      let [time, pluck, buzzing, cycle, loss, light] = from;
-      const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by;
+      let [time, pluck, buzzing, cycle, loss, light, fraying] = from;
+      const [time1, pluck1, buzzing1, cycle1, loss1, light1, fraying1] = by;
+      const slowly = 1 - Math.exp(-2 * Math.PI * f);
+      const even = Math.sqrt(3 * (2 - slowly) / slowly);
       for (let j = 0; j < length; j++) {
         time += time1;
         pluck += pluck1;
@@ -677,7 +675,13 @@ try {
         cycle += cycle1;
         loss += loss1;
         light += light1;
-        let s = read(time);
+        fraying += fraying1;
+        let shaken = time;
+        if (fraying > 0) {
+          tremble += slowly * (2 * Math.random() - 1 - tremble);
+          shaken = Math.max(2, time + fraying * cycle * tremble * even);
+        }
+        let s = read(shaken);
         if (buzzing > 1e-3) {
           const swing = around(time, cycle / 12) - around(time, cycle / 2);
           loud = Math.max(Math.abs(swing), loud * (1 - 0.05 / cycle));
@@ -691,13 +695,6 @@ try {
           s += (now2 - touch) * cycle * KICK * buzzing * Math.sqrt(calm) * Math.max(0, 1 - level / (limit + 1e-9));
           touch = now2;
         }
-        if (isLong)
-          for (let i2 = 0; i2 < STAGES; i2++) {
-            const next = stages[i2] + pass * (s - stages[i2 + 1]);
-            stages[i2] = s;
-            s = next;
-          }
-        stages[STAGES] = s;
         s += input[j];
         const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2));
         x2 = x1;
@@ -716,10 +713,10 @@ try {
       for (let i = 0; i < to.length; i++) from[i] = to[i];
     };
   }
-  function tightenString(structure) {
+  function stringState(structure) {
     const slack = Math.max(0, 1 - 2 * structure);
-    const stiff = Math.max(0, 2 * structure - 1);
-    return { sag: 4 * slack ** 2, buzz: slack, spread: 0.85 * stiff ** 0.6 };
+    const worn = Math.max(0, 2 * structure - 1);
+    return { sag: 4 * slack ** 2, buzz: slack, fray: 0.05 * worn ** 3 };
   }
   function createBody(rate) {
     const WOOD = [
@@ -862,12 +859,12 @@ try {
           if (box)
             for (let j = 0; j < length; j++) output[j] += 2 * body(thump[j] + 0.3 * box * output[j]) + 0.1 * thump[j];
         } else if (model === "string") {
-          const { sag, buzz, spread } = parts.tightenString(structure);
+          const { sag, buzz, fray } = parts.stringState(structure);
           const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
           const own = Math.min(0.45, f * 2 ** (sag * Math.exp(-time / SAG) / 12));
           const light = 1 - (1 - brightness) ** 2.5;
           const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
-          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, spread]);
+          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, fray]);
         } else {
           const light = 1 - (1 - brightness) ** 4;
           const long = 0.4 + 0.55 * damping;
@@ -918,8 +915,8 @@ try {
       param2("position", 0.3),
       param2("level", 1)
     ],
-    { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createResonator },
-    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody })`
+    { createFilter, createModes, createString, tuneStrings, stringState, createBody, createResonator },
+    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, stringState, createBody })`
   );
 
   // src/synths/resonators.ts
