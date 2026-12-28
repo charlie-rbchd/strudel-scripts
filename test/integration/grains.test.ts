@@ -102,3 +102,22 @@ test('stays in place when the djf comes in after it', async ({ strudel }) => {
   const samples = await record(strudel, 1500)
   expect(level(samples, 880)).toBeGreaterThan(4 * level(samples, 440))
 })
+
+test('come in with a fill, with what was heard before it', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  await strudel.hold(`setcps(1)\na: note("a4*4").s("sine")${HIGHER.replace('(1)', '(0)')}.fill(x => x.grains(1))`)
+  const before = await record(strudel, 1000)
+  expect(level(before, 880)).toBeLessThan(0.05 * level(before, 440))
+  await keyboard.down('Alt')
+  await keyboard.down('KeyF')
+  await strudel.page.waitForTimeout(2500)
+  await keyboard.press('KeyC')
+  await strudel.page.waitForTimeout(1500)
+  const downloading = strudel.page.waitForEvent('download')
+  await keyboard.press('KeyC')
+  await keyboard.up('KeyF')
+  await keyboard.up('Alt')
+  const { samples } = await readWav(await downloading)
+  const during = samples.filter((_, i) => i % 2 === 0)
+  expect(level(during, 880)).toBeGreaterThan(4 * level(during, 440))
+})

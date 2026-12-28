@@ -533,7 +533,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
 
 - **It is one effect for the whole track,** on its orbit, like `delay` and `room`. It comes after everything else on the track, with those two included. Without the mixer, tracks share an orbit unless they have an `.orbit(n)`, and then they share their grains too.
-- **The latest note sets it,** and one without `grains` turns it off. The sound is still recorded for half a minute, so that grains in a fill have something to play: `x.fillSet(grains(.6))`.
+- **The latest note sets it,** and one without `grains` turns it off. At 0, the sound is recorded but stays as it is, so that grains in a fill have something to play: `x.grains(0).fill(x => x.grains(.6))`.
 - **Knobs** move it at once, also while a note rings. A grain that is playing stays as it is.
 - **It remembers the last 10 seconds.** A grain lasts 4 seconds at most, and up to 30 play at once. The higher they play, the longer ago they have to start from, or they would catch up with what is being recorded.
 - **Left and right.** Grains spread out once something about them is random.
