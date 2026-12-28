@@ -94,13 +94,15 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   let since = Infinity // samples since the last one on the grid
   let [amount, feedback, room, open] = [0, 0, 0, 1]
   let isNew = true
-  const back = [0, 0] // what goes around
+  const around = [0, 0] // the grains and their reverb
+  const back = [0, 0] // what goes around of them
   const lows = [0, 0]
   const dull = [0, 0] // what goes around, without its highs
   const both = [0, 0]
   let loud = 0 // compared to what they are made of, on average
   const limitInput = parts.createLimiter(1 / rate, 0.95)
   const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9)
+  const limitAround = parts.createLimiter(1 / (4 * rate), 0.9)
   const reverb = parts.createReverb(rate)
   // Playing a frozen piece wears it out, as it does a tape: it loses its highs, and then its sound falls off bit by bit
   let wearing = 0 // how much of the highs a grain takes away as it goes over them
@@ -298,8 +300,8 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       const right = (input[1] ?? input[0])?.[i] ?? 0
       recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE : FADE)))
       if (recording > 0) {
-        const around = feedback * feedback * 3
-        const [l, r] = [left + back[0] * around, right + back[1] * around]
+        const gain = feedback * feedback * 3
+        const [l, r] = [left + back[0] * gain, right + back[1] * gain]
         const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4
         if (isHeard && silent >= empty) age = 0
         silent = isHeard ? 0 : silent + 1
@@ -340,19 +342,29 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       // are made of. They are heard twice as loud, see `wet`. It goes by the average, which leaves each grain its shape.
       loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE
       if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud
-      for (let c = 0; c < 2; c++) {
-        lows[c] += (both[c] - lows[c]) * LOWS
-        back[c] = both[c] - lows[c]
-        dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs
-        back[c] += (dull[c] - back[c]) * worn
-      }
+      const [grainsLeft, grainsRight] = both
 
       let wet = 2 * amount * (2 - amount) * open
       wet *= limitGrains(both[0] * wet, both[1] * wet) // as loud as they are heard, or they would still get too loud
       const dry = (1 - amount) * (1 + amount)
       both[0] = left * dry + both[0] * wet
       both[1] = right * dry + both[1] * wet
-      if (quiet < TAIL) reverb(both, room * room * 0.9, 0.3 + 0.6 * room ** 3)
+      const [heardLeft, heardRight] = both
+      const mix = room * room * 0.9
+      const tail = 0.3 + 0.6 * room ** 3
+      if (quiet < TAIL) reverb(both, mix, tail)
+      // The reverb goes around too, so what the grains do to the pitch happens again to its tail: a shimmer. The larger
+      // the room, the more it adds up, so that comes off. And a tone that the room favors could still get too loud.
+      const without = (1 - mix) * (1 + mix)
+      const share = room > 0 ? (1 - tail * tail) * limitAround(both[0], both[1]) ** 2 : 0
+      around[0] = grainsLeft * without + (both[0] - heardLeft * without) * share
+      around[1] = grainsRight * without + (both[1] - heardRight * without) * share
+      for (let c = 0; c < 2; c++) {
+        lows[c] += (around[c] - lows[c]) * LOWS
+        back[c] = around[c] - lows[c]
+        dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs
+        back[c] += (dull[c] - back[c]) * worn
+      }
       output[0][i] = both[0]
       if (output[1]) output[1][i] = both[1]
     }

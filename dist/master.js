@@ -270,6 +270,7 @@ try {
     let since = Infinity;
     let [amount, feedback, room, open] = [0, 0, 0, 1];
     let isNew = true;
+    const around = [0, 0];
     const back = [0, 0];
     const lows = [0, 0];
     const dull = [0, 0];
@@ -277,6 +278,7 @@ try {
     let loud = 0;
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
+    const limitAround = parts.createLimiter(1 / (4 * rate), 0.9);
     const reverb = parts.createReverb(rate);
     let wearing = 0;
     let flake = null;
@@ -455,8 +457,8 @@ try {
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
         if (recording > 0) {
-          const around = feedback * feedback * 3;
-          const [l, r] = [left + back[0] * around, right + back[1] * around];
+          const gain2 = feedback * feedback * 3;
+          const [l, r] = [left + back[0] * gain2, right + back[1] * gain2];
           const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4;
           if (isHeard && silent >= empty) age = 0;
           silent = isHeard ? 0 : silent + 1;
@@ -492,18 +494,26 @@ try {
         if (isOver) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
         loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE;
         if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud;
-        for (let c = 0; c < 2; c++) {
-          lows[c] += (both[c] - lows[c]) * LOWS;
-          back[c] = both[c] - lows[c];
-          dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
-          back[c] += (dull[c] - back[c]) * worn;
-        }
+        const [grainsLeft, grainsRight] = both;
         let wet = 2 * amount * (2 - amount) * open;
         wet *= limitGrains(both[0] * wet, both[1] * wet);
         const dry = (1 - amount) * (1 + amount);
         both[0] = left * dry + both[0] * wet;
         both[1] = right * dry + both[1] * wet;
-        if (quiet < TAIL2) reverb(both, room * room * 0.9, 0.3 + 0.6 * room ** 3);
+        const [heardLeft, heardRight] = both;
+        const mix = room * room * 0.9;
+        const tail = 0.3 + 0.6 * room ** 3;
+        if (quiet < TAIL2) reverb(both, mix, tail);
+        const without = (1 - mix) * (1 + mix);
+        const share = room > 0 ? (1 - tail * tail) * limitAround(both[0], both[1]) ** 2 : 0;
+        around[0] = grainsLeft * without + (both[0] - heardLeft * without) * share;
+        around[1] = grainsRight * without + (both[1] - heardRight * without) * share;
+        for (let c = 0; c < 2; c++) {
+          lows[c] += (around[c] - lows[c]) * LOWS;
+          back[c] = around[c] - lows[c];
+          dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
+          back[c] += (dull[c] - back[c]) * worn;
+        }
         output[0][i] = both[0];
         if (output[1]) output[1][i] = both[1];
       }

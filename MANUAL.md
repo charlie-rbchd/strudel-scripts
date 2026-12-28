@@ -542,7 +542,7 @@ A live sound can't be played faster than it comes in, or backwards before it was
 `grains` records a sound all the time, and plays many short pieces of it at once: a cloud, a shimmer, or a rhythm. It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning, feedback and reverb come from there.
 
 ```js
-shimmer: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).grainroom(.6)
+shimmer: note("<c3 eb3>").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).graintime(.25).grainfeedback(.6).grainroom(.8)
 rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graintime("<.25 .5>")
 ```
 
@@ -555,7 +555,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainsize` | 0.25 | How long they are, in cycles. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
-| `grainfeedback` | 0 | How much of them is recorded again, from 0 to 1. With `grainpitch`, they climb each time around. |
+| `grainfeedback` | 0 | How much of them is recorded again, from 0 to 1. With `grainpitch`, they climb each time around. With `grainroom`, the reverb goes around too. |
 | `grainroom` | 0 | The reverb, from 0 to 1, on the sound and the grains |
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
 | `grainwear` | 0 | How fast they wear out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` each time around |
