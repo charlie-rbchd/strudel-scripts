@@ -626,6 +626,8 @@ try {
     let [loud, most, touch] = [0, 0, 0];
     let [level, limit] = [0, 0];
     let [x1, x2] = [0, 0];
+    const STAGES = 4;
+    const stages = new Float64Array(STAGES + 1);
     const read = (delay) => {
       const whole = Math.floor(delay);
       const f = delay - whole;
@@ -641,15 +643,20 @@ try {
       const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
       return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
     };
-    return function add(input, output, length, [f, buzz, brightness, damping, position], sum) {
+    return function add(input, output, length, [f, buzz, brightness, damping, position, stiff], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
       const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
       const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
       filter.tune(edge, 0.5);
       const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
+      const isLong = stiff !== void 0 && delay > 8 * STAGES;
+      let slow = 1;
+      if (isLong && stiff) for (let i = 0; i < 12; i++) slow = Math.cbrt(0.152 * stiff * delay ** 3 / STAGES + slow);
+      const pass = (1 - slow) / (1 + slow);
+      const staged = isLong ? STAGES * Math.atan(slow * Math.tan(Math.PI * f)) / (Math.PI * f) : 0;
       const to = [
-        Math.max(3, delay * (1 - late)),
+        Math.max(3, delay * (1 - late) - staged),
         0.5 - 0.9 * Math.abs(position - 0.5),
         // not all the way to the end, where it would hardly sound
         buzz,
@@ -685,6 +692,13 @@ try {
           s += (now2 - touch) * cycle * KICK * buzzing * Math.sqrt(calm) * Math.max(0, 1 - level / (limit + 1e-9));
           touch = now2;
         }
+        if (isLong)
+          for (let i2 = 0; i2 < STAGES; i2++) {
+            const next = stages[i2] + pass * (s - stages[i2 + 1]);
+            stages[i2] = s;
+            s = next;
+          }
+        stages[STAGES] = s;
         s += input[j];
         const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2));
         x2 = x1;
@@ -725,6 +739,8 @@ try {
       body: [0.5, 0.8, 1.3, 1.2, 1.2, 0.9],
       apart: [1.5, 1.5, 1.5, 2.8, 1.8, 4],
       // cents between them
+      stiff: [0, 0, 0, 0.5, 0.5, 0],
+      // how sharp its high partials are, and 1 is as on a real piano
       later: [0, 0, 0, 0, 0, 8],
       // ms, until the pick gets to the others
       swell: [0, 0, 0, 4, 4, 0],
@@ -913,11 +929,12 @@ try {
           if (box)
             for (let j = 0; j < length; j++) output[j] += 2 * body(thump[j] + 0.3 * box * output[j]) + 0.1 * thump[j];
         } else if (model === "string") {
-          const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud } = parts.mixStrings(structure);
+          const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud, stiff } = parts.mixStrings(structure);
+          const sharp = stiff * 1e-4 * (1 + (f * rate / 150) ** 1.5);
           heard.forEach((x) => x.fill(0));
           const light = tone * (1 - (1 - brightness) ** 2.5);
           const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping));
-          strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)]);
+          strings[0](input, heard[0], length, [f, buzz, light, first, placed(position), sharp]);
           const high = pick * Math.min(1, Math.max(0, 3 * Math.log2(f * rate / 196)));
           const to = [pair, octave * (1 - high), wood, 10 ** (loud / 20)];
           if (isNaN(levels[0])) to.forEach((x, n) => levels[n] = x);
@@ -925,7 +942,7 @@ try {
           const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f * 2 ** (-apart / 1200))];
           others.forEach((own, n) => {
             if (Math.max(to[n], levels[n]) < 1e-3) return;
-            strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position)]);
+            strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position), sharp]);
           });
           for (let j = 0; j < length; j++) {
             for (let n = 0; n < to.length; n++) levels[n] += (to[n] - levels[n]) * SMOOTH;

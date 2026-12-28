@@ -145,6 +145,8 @@ export function createString(rate: number, filter: Filter) {
   let [loud, most, touch] = [0, 0, 0] // how far it swings, and did before, and how hard it touches the bridge
   let [level, limit] = [0, 0] // how loud a sitar is, and may be
   let [x1, x2] = [0, 0]
+  const STAGES = 4
+  const stages = new Float64Array(STAGES + 1) // the last sample into each of them, and out of the last one
 
   const read = (delay: number) => {
     const whole = Math.floor(delay)
@@ -168,7 +170,7 @@ export function createString(rate: number, filter: Filter) {
     input: Float64Array,
     output: Float64Array,
     length: number,
-    [f, buzz, brightness, damping, position]: number[],
+    [f, buzz, brightness, damping, position, stiff]: number[],
     sum?: Float64Array, // gets what it adds to the output
   ) {
     const delay = Math.min(size - 4, Math.max(4, 1 / f))
@@ -179,8 +181,15 @@ export function createString(rate: number, filter: Filter) {
     // What the filters delay the note by, in cycles. Rings only estimates this, and gets out of tune: high notes by a
     // quarter of a semitone.
     const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI
+    // A stiff string is faster for its high partials, which makes them sharp. So are these stages: `slow` is how many samples
+    // they delay the low ones by, at least 1.
+    const isLong = stiff !== undefined && delay > 8 * STAGES
+    let slow = 1
+    if (isLong && stiff) for (let i = 0; i < 12; i++) slow = Math.cbrt((0.152 * stiff * delay ** 3) / STAGES + slow)
+    const pass = (1 - slow) / (1 + slow)
+    const staged = isLong ? (STAGES * Math.atan(slow * Math.tan(Math.PI * f))) / (Math.PI * f) : 0
     const to = [
-      Math.max(3, delay * (1 - late)),
+      Math.max(3, delay * (1 - late) - staged),
       0.5 - 0.9 * Math.abs(position - 0.5), // not all the way to the end, where it would hardly sound
       buzz,
       delay,
@@ -220,6 +229,13 @@ export function createString(rate: number, filter: Filter) {
         touch = now
       }
 
+      if (isLong)
+        for (let i = 0; i < STAGES; i++) {
+          const next = stages[i] + pass * (s - stages[i + 1])
+          stages[i] = s
+          s = next
+        }
+      stages[STAGES] = s
       s += input[j]
       const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2))
       x2 = x1
@@ -255,6 +271,7 @@ export function mixStrings(structure: number) {
     octave: [0.25, 0, 0, 0, 0, 0.5],
     body: [0.5, 0.8, 1.3, 1.2, 1.2, 0.9],
     apart: [1.5, 1.5, 1.5, 2.8, 1.8, 4], // cents between them
+    stiff: [0, 0, 0, 0.5, 0.5, 0], // how sharp its high partials are, and 1 is as on a real piano
     later: [0, 0, 0, 0, 0, 8], // ms, until the pick gets to the others
     swell: [0, 0, 0, 4, 4, 0], // ms, until the wood of a piano moves as much as the strings
     loud: [0, 1, 3, 2, 2, -3], // dB, so that all are about as loud
@@ -467,12 +484,13 @@ export function createResonator(
         if (box)
           for (let j = 0; j < length; j++) output[j] += 2 * body(thump[j] + 0.3 * box * output[j]) + 0.1 * thump[j]
       } else if (model === 'string') {
-        const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud } = parts.mixStrings(structure)
+        const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud, stiff } = parts.mixStrings(structure)
+        const sharp = stiff * 1e-4 * (1 + ((f * rate) / 150) ** 1.5) // from the same recordings
         heard.forEach((x) => x.fill(0))
         const light = tone * (1 - (1 - brightness) ** 2.5) // that of a single string in Rings is dull for most of the way
         // the first ends sooner than the second, so that a note first fades fast, and then slowly
         const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping))
-        strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)])
+        strings[0](input, heard[0], length, [f, buzz, light, first, placed(position), sharp])
         // the high strings of a 12-string have a second one at the same pitch, and none an octave higher
         const high = pick * Math.min(1, Math.max(0, 3 * Math.log2((f * rate) / 196)))
         const to = [pair, octave * (1 - high), wood, 10 ** (loud / 20)]
@@ -482,7 +500,7 @@ export function createResonator(
         others.forEach((own, n) => {
           // it stays silent until the next note when it comes in later, which is worth the CPU of all the others
           if (Math.max(to[n], levels[n]) < 0.001) return
-          strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position)])
+          strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position), sharp])
         })
         for (let j = 0; j < length; j++) {
           for (let n = 0; n < to.length; n++) levels[n] += (to[n] - levels[n]) * SMOOTH

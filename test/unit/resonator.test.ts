@@ -55,7 +55,7 @@ describe('the resonators', () => {
   it('are in tune, however stiff the string and whatever the sample rate', () => {
     const cases: [Model, number, number, number][] = [
       ['modal', 0.75, 220, 48000],
-      ...[0.1, 0.25, 0.4, 0.9].flatMap((x): [Model, number, number, number][] => [
+      ...[0.1, 0.25, 0.4, 0.6, 0.8, 0.9].flatMap((x): [Model, number, number, number][] => [
         ['string', x, 55, 48000],
         ['string', x, 880, 44100],
       ]),
@@ -67,14 +67,16 @@ describe('the resonators', () => {
     }
   })
 
-  it('keep the partials of a string in harmony, whatever it is', () => {
+  it('keep the partials of a string in harmony, but the high ones of a piano a little sharp', () => {
     for (const structure of [0.2, 0.4, 0.6, 0.8, 1])
       for (const partial of [2, 4, 10]) {
         const { output } = play('string', { structure, brightness: 1, position: 0.3 }, 1.01)
         const cents = Array.from({ length: 61 }, (_, i) => 2 * i - 60)
         const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
         const off = cents[levels.indexOf(Math.max(...levels))]
-        expect(Math.abs(off), [structure, partial].join()).toBeLessThan(6)
+        const isSharp = partial === 10 && (structure === 0.6 || structure === 0.8)
+        expect(off, [structure, partial].join()).toBeGreaterThan(isSharp ? 5 : -6)
+        expect(off, [structure, partial].join()).toBeLessThan(isSharp ? 16 : 6)
       }
   })
 
