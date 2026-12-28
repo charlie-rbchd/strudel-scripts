@@ -308,6 +308,29 @@ test('exports scenes to a file, and imports them again', async ({ strudel }) => 
   await strudel.expectAudible('b')
 })
 
+test('the brackets go through the knobs as they are on screen', async ({ strudel }) => {
+  const { page } = strudel
+  const knobs = (track: string, count: number) =>
+    `${track}: s("sine")` + Array.from({ length: count }, (_, i) => `.gain(knob('${track}.k${i}', 1))`).join('')
+  // b and c fit next to each other, above a
+  await strudel.evaluate([knobs('a', 7), knobs('b', 2), knobs('c', 2)].join('\n'))
+  const panel = strudel.overlay().locator('> div:nth-child(2)')
+  await expect(panel.locator('[data-r=dial]')).toHaveCount(11)
+  const boxes = await Promise.all((await panel.locator('> div').all()).map(async (el) => (await el.boundingBox())!))
+  expect(boxes[1].y).toBe(boxes[2].y)
+  expect(boxes[0].y).toBeGreaterThan(boxes[1].y)
+  const order: (string | null)[] = []
+  for (let i = 0; i < 11; i++) {
+    await strudel.alt('BracketRight')
+    order.push(await page.evaluate(() => (globalThis as any).__mixerState.selected))
+  }
+  const names = (track: string, from: number, to: number) =>
+    Array.from({ length: to - from }, (_, i) => `${track}.k${from + i}`)
+  expect(order).toEqual([...names('a', 1, 7), ...names('b', 0, 2), ...names('c', 0, 2), 'a.k0'])
+  await strudel.alt('BracketLeft')
+  expect(await page.evaluate(() => (globalThis as any).__mixerState.selected)).toBe('c.k1')
+})
+
 test('knobs go up along the side, and only get wider when they do not fit', async ({ strudel }) => {
   const { page } = strudel
   const knobs = (track: string, count: number) =>
