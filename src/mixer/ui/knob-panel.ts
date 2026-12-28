@@ -44,6 +44,7 @@ export function createKnobPanel({
     display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
     pointer-events:auto; user-select:none;
   `)
+  el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus, and with it its shortcuts
   const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
   const followerDials: ByKey<ReturnType<Dials['follower']>> = new Map()
   const knobGroups: Map<string | null, KnobGroup> = new Map() // by name, null = global
