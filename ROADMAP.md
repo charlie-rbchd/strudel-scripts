@@ -8,12 +8,14 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For    | Size   | Builds on |
-| --- | ----------------------------------------------------------------- | ------ | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer  | Large  |           |
-| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer  | Medium |           |
-| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths | Small  |           |
-| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths | Medium |           |
+| #   | Feature                                                           | For     | Size   | Builds on |
+| --- | ----------------------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer   | Large  |           |
+| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer   | Medium |           |
+| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths  | Small  |           |
+| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths  | Medium |           |
+| 5   | [Filtered echoes](#5-filtered-echoes)                             | Effects | Medium |           |
+| 6   | [Sound on sound](#6-sound-on-sound)                               | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -63,6 +65,32 @@ A sound for the other half of synth history, after Buchla's 259: it starts as a 
 - It is a sound of its own, next to `dco`, since the two share no controls. `glide`, the envelopes, vibrato and live knobs work as they do there.
 
 **To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own.
+
+## 5. Filtered echoes
+
+A delay whose echoes get darker and dirtier each time around, up to a drone, after the delay and filter of Make Noise's Bruxa and Strega. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter.
+
+- Several echoes at once, which feed each other through filters.
+- The sound of a cheap delay chip, which stretches a small memory for longer times, so they get duller and noisier.
+- What builds up saturates, and a limiter keeps it from getting out of hand.
+- Moving the time bends the pitch of the echoes, as on a tape.
+- About five controls: how much of it you hear, the time, the decay, the filter, and how much the loop absorbs.
+- For tracks and for the whole mix, like the other effects. The delay line, the hiss and the saturation of the tape and the limiter of the grains can be used again.
+
+Make Noise doesn't publish how it works, so this can only go for its character, by ear.
+
+**To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
+
+## 6. Sound on sound
+
+A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
+
+- The loop lasts a number of cycles and stays on the beat.
+- A control sets how much of the old sound stays each time around: at 1 everything piles up, below that the oldest layers fade.
+- The grains play from the loop, so their size, pitch, place and wear work on it.
+- It needs more memory than the grains have now, for loops of 4 or 8 cycles.
+
+**To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
 
 ## To propose to Strudel
 
