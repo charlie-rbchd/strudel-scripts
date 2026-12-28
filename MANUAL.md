@@ -667,7 +667,6 @@ Three sounds that are struck or plucked. Each note is a short burst that rings i
 ```js
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 marimba: note("c3 eb3 g3 c4").s("modal").brightness(.3).damping(.25)
-toy: note("c5 e5 g5 e5").s("modal").structure(1).brightness(.4).damping(.35)
 guitar: note("c3 g3 eb3 bb3").s("string").damping(.6)
 sitar: note("c3 g3 eb3 bb3").s("string").structure(0).damping(.7)
 piano: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("string").structure(.8).damping(.7)
@@ -691,7 +690,7 @@ They have the same controls, all from 0 to 1:
 
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
-| `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, they are far apart. `1` is a toy piano, with the clack of its hammers. | `.78` |
+| `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, they are far apart. | `.78` |
 | `string` | `0` is a sitar, which buzzes on its bridge, with strings that ring along. `.2` is a steel string played with a pick, as on an acoustic guitar. | `.4` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp. `.6` is a felt piano: a pair of strings hit by a soft hammer. | `.8` is a grand piano, with a harder hammer, and `1` is a 12-string: pairs of steel strings that the pick hits one after the other, an octave apart for low notes | `.4` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
