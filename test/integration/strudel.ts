@@ -153,6 +153,15 @@ export const test = base.extend<{ settings: Record<string, string>; prebake: str
       const devtools = await page.context().newCDPSession(page)
       await devtools.send('Emulation.setCPUThrottlingRate', { rate: +process.env.SLOW })
     }
+    if (process.env.RATE)
+      // the sample rate of the audio, as it differs between computers: 44100 on a CI runner, 48000 on a Mac
+      await page.addInitScript((sampleRate) => {
+        globalThis.AudioContext = class extends AudioContext {
+          constructor(options?: AudioContextOptions) {
+            super({ ...options, sampleRate })
+          }
+        }
+      }, +process.env.RATE)
     await page.addInitScript((settings) => {
       for (const [name, value] of Object.entries(settings)) localStorage.setItem('strudel-settings' + name, value)
     }, settings)

@@ -17,23 +17,27 @@ const loudest = (strudel: Strudel, ms = 300) =>
     output.destinationGain.disconnect(analyser)
     return peak
   }, ms)
+interface Sound {
+  samples: Float32Array
+  rate: number // of the audio, which differs between computers
+}
+const leftOf = ({ samples, rate }: Sound): Sound => ({ samples: samples.filter((_, i) => i % 2 === 0), rate })
 const record = async (strudel: Strudel, ms: number) => {
   await strudel.alt('KeyC')
   await strudel.page.waitForTimeout(ms)
   const downloading = strudel.page.waitForEvent('download')
   await strudel.alt('KeyC')
-  const { samples } = await readWav(await downloading)
-  return samples.filter((_, i) => i % 2 === 0)
+  return leftOf(await readWav(await downloading))
 }
 // how much there is of a frequency, in pieces, as grains can cancel each other out
-const level = (samples: number[] | Float32Array, hz: number) => {
-  const size = 4800
+const level = ({ samples, rate }: Sound, hz: number) => {
+  const size = rate / 10
   let sum = 0
   for (let from = 0; from + size <= samples.length; from += size) {
     let [re, im] = [0, 0]
     for (let i = 0; i < size; i++) {
-      re += samples[from + i] * Math.cos((2 * Math.PI * hz * i) / 48000)
-      im += samples[from + i] * Math.sin((2 * Math.PI * hz * i) / 48000)
+      re += samples[from + i] * Math.cos((2 * Math.PI * hz * i) / rate)
+      im += samples[from + i] * Math.sin((2 * Math.PI * hz * i) / rate)
     }
     sum += (2 * Math.hypot(re, im)) / size
   }
@@ -130,7 +134,6 @@ test('come in with a fill, with what was heard before it', async ({ strudel }) =
   await keyboard.press('KeyC')
   await keyboard.up('KeyF')
   await keyboard.up('Alt')
-  const { samples } = await readWav(await downloading)
-  const during = samples.filter((_, i) => i % 2 === 0)
+  const during = leftOf(await readWav(await downloading))
   expect(level(during, 880)).toBeGreaterThan(4 * level(during, 440))
 })
