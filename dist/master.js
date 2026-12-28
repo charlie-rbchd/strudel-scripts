@@ -676,6 +676,100 @@ try {
     };
   }
 
+  // src/effects/shimmer.ts
+  var SETTINGS2 = {
+    shimmer: [0, 0, 1],
+    // default, from, to
+    shimmersize: [0.7, 0, 1],
+    shimmerfeedback: [0.5, 0, 1],
+    shimmerpitch: [12, -24, 24]
+    // semitones
+  };
+  var SHIMMER_CONTROLS = Object.keys(SETTINGS2);
+  var shimmerDefault = (control) => SETTINGS2[control][0];
+  function createShimmer(rate, parts) {
+    const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
+    const PIECE = Math.round(0.16 * rate);
+    const SPREAD = 0.04 * rate;
+    const SIZE = 2 ** Math.ceil(Math.log2(4 * PIECE + SPREAD + 4));
+    const pole = (hz) => 1 - Math.exp(-2 * Math.PI * hz / rate);
+    const LOWS = pole(40);
+    const QUIET = 1e-5;
+    const REST = 0.5 * rate;
+    const reverb = parts.createReverb(rate);
+    const limit = parts.createLimiter(1 / (4 * rate), 0.9);
+    const tape2 = new Float32Array(SIZE);
+    let head = 0;
+    const pieces = [0, PIECE >> 1].map((at) => ({ at, delay: 1, speed: 1 }));
+    let [amount, size, feedback] = [0, 0, 0];
+    let last;
+    let [low, dull, duller] = [0, 0, 0];
+    let quiet = REST;
+    const wet = [0, 0];
+    return function play(input, output, p) {
+      if (!last) [amount, size, feedback] = [p.shimmer, p.shimmersize, p.shimmerfeedback];
+      if (!last || p.shimmer > 0) last = { ...p };
+      const { shimmersize, shimmerfeedback, shimmerpitch } = last;
+      const speed = 2 ** (shimmerpitch / 12);
+      const highs = pole(Math.min(9e3, 0.4 * rate / speed));
+      for (let i = 0; i < output[0].length; i++) {
+        amount += (p.shimmer - amount) * SMOOTH2;
+        if (p.shimmer === 0 && amount < 1e-5) amount = 0;
+        size += (shimmersize - size) * SMOOTH2;
+        feedback += (shimmerfeedback - feedback) * SMOOTH2;
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        const send = amount * (2 - amount);
+        const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
+        quiet = isHeard || Math.max(Math.abs(wet[0]), Math.abs(wet[1])) > QUIET ? 0 : quiet + 1;
+        if (quiet > REST) wet[0] = wet[1] = 0;
+        else {
+          let shifted = 0;
+          for (const piece of pieces) {
+            if (piece.at === 0) {
+              piece.speed = speed;
+              piece.delay = 2 + Math.max(0, speed - 1) * PIECE + Math.random() * SPREAD;
+            }
+            const place = head - 1 - piece.delay + SIZE;
+            const whole = Math.floor(place);
+            const [a, b] = [tape2[whole & SIZE - 1], tape2[whole + 1 & SIZE - 1]];
+            shifted += (a + (b - a) * (place - whole)) * Math.sin(Math.PI * piece.at / PIECE);
+            piece.delay += 1 - piece.speed;
+            piece.at = (piece.at + 1) % PIECE;
+          }
+          const tail = 0.3 + 0.62 * size;
+          const even = Math.sqrt(1 - tail * tail);
+          const around = 0.9 * feedback;
+          const again = shifted * around * (even / 0.62);
+          wet[0] = left * send + again / 2;
+          wet[1] = right * send + again / 2;
+          reverb(wet, 1, tail);
+          const sum = (wet[0] + wet[1]) * limit(wet[0], wet[1]) ** 2;
+          low += (sum - low) * LOWS;
+          dull += (sum - low - dull) * highs;
+          duller += (dull - duller) * highs;
+          tape2[head] = duller;
+          head = head + 1 & SIZE - 1;
+          const level = 1.2 * even * Math.sqrt(1 - around * around);
+          wet[0] *= level;
+          wet[1] *= level;
+        }
+        const dry = (1 - amount) * (1 + amount);
+        output[0][i] = left * dry + wet[0];
+        if (output[1]) output[1][i] = right * dry + wet[1];
+      }
+    };
+  }
+  var shimmer = defineWorklet(
+    "shimmer",
+    SHIMMER_CONTROLS.map((name) => {
+      const [defaultValue, minValue, maxValue] = SETTINGS2[name];
+      return { name, defaultValue, minValue, maxValue };
+    }),
+    { createReverb, createLimiter, createShimmer },
+    `createShimmer(sampleRate, { createReverb, createLimiter })`
+  );
+
   // src/effects/stutter.ts
   function createStutter(rate, start) {
     const LONGEST = Math.ceil(4 * rate);
@@ -1047,6 +1141,14 @@ try {
       prepare: grains.prepare,
       follow: feedGrains,
       end: stopFeeding
+    },
+    {
+      on: "shimmer",
+      controls: Object.fromEntries(
+        SHIMMER_CONTROLS.map((name) => [name, { param: name, def: shimmerDefault(name), jumps: true }])
+      ),
+      make: (context) => shimmer.create(context, STEREO),
+      prepare: shimmer.prepare
     },
     {
       on: ["wow", "flutter"],
@@ -1500,7 +1602,7 @@ try {
   installFeature("master", installMaster);
 })();
 /*!
- * The envelope, panning, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * The envelope, panning, limiter and reverb of the grains and the shimmer are ported to TypeScript from Beads:
  * https://github.com/pichenettes/eurorack/tree/master/beads
  *
  * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)

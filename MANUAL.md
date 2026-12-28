@@ -272,7 +272,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
-| | [`grains`](#grains) and its settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
+| | [`grains`](#grains), [`shimmer`](#shimmer) and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
@@ -463,6 +463,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
 | Grains | [`grains`](#grains) and its settings |
+| Shimmer | [`shimmer`](#shimmer) and its settings |
 | Worn tape | [`wow`, `flutter`](#effects) |
 | Tape speed | [`tapespeed`, `tapelength`](#tape-speed) |
 | Wear | [`wear`, `dropout`, `hiss`](#effects) |
@@ -470,7 +471,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Tape stop | [`tapestop`](#effects) |
 | Limiter | `limit` |
 
-`limit` only exists in `master`, and does nothing on a track. The six above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+`limit` only exists in `master`, and does nothing on a track. The seven above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
@@ -484,7 +485,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the controls `grains` and its settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `grains`, `shimmer` and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
@@ -502,6 +503,7 @@ master(x => x.wow(.3).hiss(.3))
 | `wear` | Makes the sound of the tape old: the highs fade, loud parts saturate, and the tone and level are uneven. From 0 to 1. |
 | `dropout` | Loses the sound for a moment, at random: from a long dip every few seconds, close to 0, to short ones several times a second, at 1. |
 | `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
+| [`shimmer`](#shimmer) | A reverb that climbs. From 0 to 1. |
 | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards. 1 is the sound as it is. |
 | `stutter` | Repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. At 0, the sound is back. |
 | `tapestop` | Slows down until it stands still, over a number of cycles, and is silent from then on. At 0, the sound is back. |
@@ -536,6 +538,27 @@ A live sound can't be played faster than it comes in, or backwards before it was
 - **`tapelength`** is in cycles: `tapespeed(-1).tapelength(1/4)` turns each beat around. Pieces that need more than about 20 seconds of sound are halved until they fit.
 - **On the beat or sliding.** A change at the start of a piece is there at once, so that rhythms stay in time. Anywhere else, as with a knob, it slides to the new speed like a tape does.
 - **Muting the track or stopping** ends it at once.
+
+### Shimmer
+
+`shimmer` is a reverb of which the tail goes around again an octave higher, and then another, so that it climbs:
+
+```js
+pad: note("<c3 eb3>").s("sawtooth").lpf(2000).shimmer(.5)
+room: s("bd*2, hh*8").shimmer(.2).shimmerfeedback(0) // a plain reverb
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `shimmer` | | How much of it you hear, from 0 (only the sound) to 1 (only the reverb). At 0.5, both are about as loud. |
+| `shimmersize` | 0.7 | How large it is, and how long it lasts, from 0 to 1 |
+| `shimmerfeedback` | 0.5 | How much of the tail climbs again, from 0 to 1. At 0, it is a plain reverb. |
+| `shimmerpitch` | 12 | How far it climbs each time, from -24 to 24 semitones: 7 for fifths, -12 to go down |
+
+- **It rings out.** After a fill, a note without it, muting the track or stopping, you hear the rest of the tail. It always ends, though with everything at 1 that can take a minute.
+- **Notes can send different amounts:** `shimmer("<0 0 0 .6>")` only puts every fourth into it. The other settings are for the whole track, and the latest note sets them.
+- **After [grains](#grains),** it puts them in a room: `x.grains(.5).shimmer(.4)`.
+- **It differs from `room`:** its size can change while it rings, so all of its settings follow knobs.
 
 ### Grains
 

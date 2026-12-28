@@ -1,5 +1,5 @@
 /*!
- * The envelope, panning, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * The envelope, panning, limiter and reverb of the grains and the shimmer are ported to TypeScript from Beads:
  * https://github.com/pichenettes/eurorack/tree/master/beads
  *
  * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)

@@ -2,6 +2,7 @@ import type { Controls } from '../shared/controls'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { feedGrains, stopFeeding } from './per-grain'
+import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
 import { tape } from './tape'
 import { tapeSpeed } from './tape-speed'
@@ -53,6 +54,14 @@ export const RUNNING: RunningEffect[] = [
     prepare: grains.prepare,
     follow: feedGrains,
     end: stopFeeding,
+  },
+  {
+    on: 'shimmer',
+    controls: Object.fromEntries(
+      SHIMMER_CONTROLS.map((name) => [name, { param: name, def: shimmerDefault(name), jumps: true }]),
+    ),
+    make: (context) => shimmer.create(context, STEREO),
+    prepare: shimmer.prepare,
   },
   {
     on: ['wow', 'flutter'],

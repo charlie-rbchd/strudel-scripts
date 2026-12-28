@@ -130,4 +130,4 @@ Much of the code, tests and documentation here was written with Claude, Anthropi
 
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
 
-Parts of the grains come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The notice is in [the source](src/effects/grain-parts.ts) and in the built files.
+Parts of the grains and the shimmer come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The notice is in [the source](src/effects/grain-parts.ts) and in the built files.
