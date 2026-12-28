@@ -5973,7 +5973,7 @@ try {
     let [loud, most, touch] = [0, 0, 0];
     let [level, limit] = [0, 0];
     let [x1, x2] = [0, 0];
-    const STAGES = 4;
+    const STAGES = 8;
     const stages2 = new Float64Array(STAGES + 1);
     const read2 = (delay) => {
       const whole = Math.floor(delay);
@@ -5990,16 +5990,15 @@ try {
       const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
       return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
     };
-    return function add(input, output, length, [f, buzz, brightness, damping, position, stiff], sum) {
+    return function add(input, output, length, [f, buzz, brightness, damping, position, spread], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
       const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
       const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
       filter3.tune(edge, 0.5);
       const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
-      const isLong = stiff !== void 0 && delay > 8 * STAGES;
-      let slow = 1;
-      if (isLong && stiff) for (let i = 0; i < 12; i++) slow = Math.cbrt(0.152 * stiff * delay ** 3 / STAGES + slow);
+      const isLong = spread !== void 0 && delay > 4 * STAGES;
+      const slow = Math.max(1, (spread || 0) * delay / STAGES);
       const pass = (1 - slow) / (1 + slow);
       const staged = isLong ? STAGES * Math.atan(slow * Math.tan(Math.PI * f)) / (Math.PI * f) : 0;
       const to = [
@@ -6064,54 +6063,10 @@ try {
       for (let i = 0; i < to.length; i++) from[i] = to[i];
     };
   }
-  function mixStrings(structure) {
-    const KINDS = {
-      buzz: [1, 0, 0, 0, 0, 0],
-      // of the bridge
-      hammer: [0, 0, 0, 1, 1, 0],
-      // instead of a pluck
-      pick: [0, 0.95, 0, 0, 0, 0.95],
-      // instead of a finger. What is left of that is the scrape of the pick.
-      hard: [1, 1.5, -1.3, 0, 1.3, 1.5],
-      // how bright the pluck or the hammer is, in octaves
-      place: [1.8, 1.2, 0.6, 1.4, 1.4, 1.2],
-      // from closer to the middle, below 1, to closer to the end
-      tone: [1, 1.35, 0.7, 1.05, 1.5, 1.2],
-      // how long its highs ring
-      ring: [1.1, 1, 0.92, 1.08, 1.08, 1],
-      // and all of it
-      pair: [0.35, 0, 0.2, 0.9, 0.9, 0.8],
-      // levels: a second string, one an octave higher, and the body
-      octave: [0.25, 0, 0, 0, 0, 0.5],
-      body: [0.5, 0.8, 1.3, 1.2, 1.2, 0.9],
-      apart: [1.5, 1.5, 1.5, 2.8, 1.8, 4],
-      // cents between them
-      stiff: [0, 0, 0, 0.5, 0.5, 0],
-      // how sharp its high partials are, and 1 is as on a real piano
-      later: [0, 0, 0, 0, 0, 8],
-      // ms, until the pick gets to the others
-      swell: [0, 0, 0, 4, 4, 0],
-      // ms, until the wood of a piano moves as much as the strings
-      loud: [0, 1, 3, 2, 2, -3]
-      // dB, so that all are about as loud
-    };
-    const last = KINDS.buzz.length - 1;
-    const place = last * Math.min(1, Math.max(0, structure));
-    const i = Math.min(last - 1, Math.floor(place));
-    const mix = {};
-    for (const name in KINDS) {
-      const [from, to] = KINDS[name].slice(i);
-      mix[name] = from + (to - from) * (place - i);
-    }
-    const { place: closer, ...others } = mix;
-    return {
-      ...others,
-      // where a position is on this kind of string. The middle stays the middle.
-      placed: (position) => {
-        const end = 0.5 * (2 * Math.min(position, 1 - position)) ** closer;
-        return position < 0.5 ? end : 1 - end;
-      }
-    };
+  function tightenString(structure) {
+    const slack = Math.max(0, 1 - 2 * structure);
+    const stiff = Math.max(0, 2 * structure - 1);
+    return { sag: 4 * slack ** 2, buzz: slack, spread: 0.85 * stiff ** 0.6 };
   }
   function createBody(rate) {
     const WOOD = [
@@ -6155,24 +6110,20 @@ try {
   function createResonator(rate, start, model, parts) {
     const BLOCK = 32;
     const LOUDNESS = 0.6;
-    const HAMMER = 0.25;
-    const KNOCK = 1.6;
     const CLACK = 1.3;
     const PICK = 0.8;
-    const DEEP = 1 - Math.exp(-2 * Math.PI * 250 / rate);
+    const SAG = 0.09 * rate;
     const isModal = model === "modal";
     const modes = parts.createModes(isModal ? rate : 1);
     const strings = Array.from(
-      { length: isModal ? 0 : model === "string" ? 3 : 8 },
+      { length: isModal ? 0 : model === "string" ? 1 : 8 },
       () => parts.createString(rate, parts.createFilter())
     );
     const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171];
+    const DRIFT = 0.3;
     const burst = parts.createFilter();
     const [input, along, thump, output] = Array.from({ length: 4 }, () => new Float64Array(BLOCK));
     const body = parts.createBody(rate);
-    const heard = strings.map(() => new Float64Array(BLOCK));
-    const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
-    const levels = [NaN, 0, 0, 0];
     let level = 1;
     let loudest = 0.5;
     let time = -1;
@@ -6180,20 +6131,13 @@ try {
     let isOver = false;
     let [click, repeat] = [0, 0];
     let noise = new Float64Array(0);
-    let rumble = 0;
     let box = 0;
-    let [hammer, hit] = [0, 1];
     let [pick, release] = [0, 1];
-    let later = 0;
-    let swell = 0;
-    const plucks = new Float64Array(2 ** Math.ceil(Math.log2(0.01 * rate + BLOCK)));
     let [dcIn, dcOut] = [0, 0];
     const echo = new Float64Array(256);
     let wait = 1;
     const strike = (f, structure, brightness, position) => {
-      const kind = model === "string" ? parts.mixStrings(structure) : null;
-      if (kind) position = kind.placed(position);
-      const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5) + (kind?.hard ?? 0)));
+      const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)));
       burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1);
       const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3);
       if (isModal) {
@@ -6208,13 +6152,9 @@ try {
       noise = noise.map((x) => 0.577 * force * x / (strength || 1));
       while (wait >= 255) wait /= 2;
       repeat = (1 - position) * 0.8;
-      if (!kind) return;
-      hammer = kind.hammer;
-      pick = kind.pick;
+      if (model !== "string") return;
+      pick = PICK;
       release = 0.08 / f * 2 ** (3 * (0.5 - brightness));
-      later = Math.round(kind.later / 1e3 * rate);
-      swell = kind.swell / 1e3 * rate;
-      hit = 3e-4 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness) - kind.hard);
       noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25);
     };
     const excite = (length) => {
@@ -6228,14 +6168,8 @@ try {
           x += repeat * (p + (q - p) * (wait - whole));
           echo[time + i & 255] = x;
         }
-        x = burst.lowpass(x) * Math.sqrt(1 - hammer - pick);
-        if (pick) x += pick * PICK * Math.exp(-(time + i) / release);
-        if (hammer) {
-          const t = (time + i) / hit;
-          x += hammer * HAMMER * t * Math.exp(1 - t);
-          rumble += (2 * Math.random() - 1 - rumble) * DEEP;
-          thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate));
-        }
+        x = burst.lowpass(x) * Math.sqrt(1 - pick);
+        if (pick) x += pick * Math.exp(-(time + i) / release);
         if (box) thump[i] = box * CLACK * (2 * Math.random() - 1) * Math.exp(-(time + i) / (4e-3 * rate));
         if (!isModal) {
           dcOut = dcOut * (1 - 10 / rate) + x - dcIn;
@@ -6243,7 +6177,6 @@ try {
           x = dcOut;
         }
         input[i] = x;
-        plucks[time + i & plucks.length - 1] = x;
       }
     };
     return function play(_, [out], params, frame) {
@@ -6276,27 +6209,12 @@ try {
           if (box)
             for (let j = 0; j < length; j++) output[j] += 2 * body(thump[j] + 0.3 * box * output[j]) + 0.1 * thump[j];
         } else if (model === "string") {
-          const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud, stiff } = parts.mixStrings(structure);
-          const sharp = stiff * 1e-4 * (1 + (f * rate / 150) ** 1.5);
-          heard.forEach((x) => x.fill(0));
-          const light = tone * (1 - (1 - brightness) ** 2.5);
-          const [first2, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping));
-          strings[0](input, heard[0], length, [f, buzz, light, first2, placed(position), sharp]);
-          const high = pick * Math.min(1, Math.max(0, 3 * Math.log2(f * rate / 196)));
-          const to = [pair, octave * (1 - high), wood, 10 ** (loud / 20)];
-          if (isNaN(levels[0])) to.forEach((x, n) => levels[n] = x);
-          for (let j = 0; j < length; j++) along[j] = plucks[time + j - later & plucks.length - 1];
-          const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f * 2 ** (-apart / 1200))];
-          others.forEach((own, n) => {
-            if (Math.max(to[n], levels[n]) < 1e-3) return;
-            strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position), sharp]);
-          });
-          for (let j = 0; j < length; j++) {
-            for (let n = 0; n < to.length; n++) levels[n] += (to[n] - levels[n]) * SMOOTH2;
-            const x = heard[0][j] + levels[0] * heard[1][j] + levels[1] * heard[2][j];
-            output[j] = levels[3] * (x + levels[2] * (2 * body(x + thump[j]) - 0.4 * x));
-            if (time < 8 * swell) output[j] *= 1 - Math.exp(-(time + j + 1) / swell);
-          }
+          const { sag, buzz, spread } = parts.tightenString(structure);
+          const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
+          const own = Math.min(0.45, f * 2 ** (sag * Math.exp(-time / SAG) / 12));
+          const light = 1 - (1 - brightness) ** 2.5;
+          const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
+          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, spread]);
         } else {
           const light = 1 - (1 - brightness) ** 4;
           const long = 0.4 + 0.55 * damping;
@@ -6347,15 +6265,15 @@ try {
       param2("position", 0.3),
       param2("level", 1)
     ],
-    { createFilter, createModes, createString, tuneStrings, mixStrings, createBody, createResonator },
-    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, mixStrings, createBody })`
+    { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createResonator },
+    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody })`
   );
 
   // src/synths/resonators.ts
   var CONTROLS3 = ["structure", "brightness", "damping", "position"];
-  var STRUCTURE = { modal: 0.78, string: 0.4, sympathetic: 0.4 };
+  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
   var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
-  var RINGING = { modal: 16, string: 10, sympathetic: 4 };
+  var RINGING = { modal: 16, string: 16, sympathetic: 4 };
   var LONGEST = 30;
   var FADE2 = 0.01;
   function installResonators(rt, glide) {

@@ -1,17 +1,17 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import {
   createBody,
   createFilter,
   createModes,
   createResonator,
   createString,
-  mixStrings,
+  tightenString,
   type Model,
   type ResonatorParams,
   tuneStrings,
 } from '../../src/synths/resonator'
 
-const PARTS = { createFilter, createModes, createString, tuneStrings, mixStrings, createBody }
+const PARTS = { createFilter, createModes, createString, tuneStrings, tightenString, createBody }
 const BLOCK = 128
 const HZ = 220
 interface Settings {
@@ -55,7 +55,7 @@ describe('the resonators', () => {
   it('are in tune, however stiff the string and whatever the sample rate', () => {
     const cases: [Model, number, number, number][] = [
       ['modal', 0.75, 220, 48000],
-      ...[0.1, 0.25, 0.4, 0.6, 0.8, 0.9].flatMap((x): [Model, number, number, number][] => [
+      ...[0, 0.25, 0.5, 0.7, 1].flatMap((x): [Model, number, number, number][] => [
         ['string', x, 55, 48000],
         ['string', x, 880, 44100],
       ]),
@@ -67,62 +67,23 @@ describe('the resonators', () => {
     }
   })
 
-  it('keep the partials of a string in harmony, but the high ones of a piano a little sharp', () => {
-    for (const structure of [0.2, 0.4, 0.6, 0.8, 1])
-      for (const partial of [2, 4, 10]) {
-        const { output } = play('string', { structure, brightness: 1, position: 0.3 }, 1.01)
-        const cents = Array.from({ length: 61 }, (_, i) => 2 * i - 60)
-        const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
-        const off = cents[levels.indexOf(Math.max(...levels))]
-        const isSharp = partial === 10 && (structure === 0.6 || structure === 0.8)
-        expect(off, [structure, partial].join()).toBeGreaterThan(isSharp ? 5 : -6)
-        expect(off, [structure, partial].join()).toBeLessThan(isSharp ? 16 : 6)
-      }
-  })
-
-  it('go from one kind of string to the next, without jumps', () => {
-    const [sitar, steel, nylon, felt, grand, twelve] = [0, 0.2, 0.4, 0.6, 0.8, 1].map(mixStrings)
-    expect(sitar.buzz).toBe(1)
-    for (const name of ['buzz', 'hammer', 'pair', 'octave'] as const) expect(steel[name]).toBeCloseTo(0)
-    for (const { pick } of [steel, twelve]) expect(pick).toBeCloseTo(0.95)
-    expect(nylon.body).toBeGreaterThan(1)
-    for (const { hammer, pick, octave } of [felt, grand]) {
-      expect(hammer).toBeCloseTo(1)
-      expect(pick + octave).toBeCloseTo(0)
+  it('move the partials of a string apart when it is stiff, and keep them in harmony before that', () => {
+    const second = (structure: number) => {
+      const { output } = play('string', { structure, brightness: 0.8 }, 1.01)
+      const ratios = Array.from({ length: 41 }, (_, i) => 1.9 + i * 0.01)
+      const levels = ratios.map((x) => at(output, HZ * x))
+      return ratios[levels.indexOf(Math.max(...levels))]
     }
-    expect(grand.hard).toBeGreaterThan(felt.hard + 1)
-    expect(twelve.octave).toBeCloseTo(0.5)
-    const names = ['buzz', 'hammer', 'pick', 'hard', 'tone', 'ring', 'pair', 'octave', 'body'] as const
-    for (let x = 0; x < 1; x += 0.01)
-      for (const name of names) expect(Math.abs(mixStrings(x + 0.01)[name] - mixStrings(x)[name])).toBeLessThan(0.25)
+    for (const structure of [0.25, 0.5]) expect(second(structure)).toBeCloseTo(2)
+    expect(second(1)).toBeGreaterThan(2.1)
   })
 
-  it('start the highs of a steel string softer than its lows, and let them last, as with a pick', () => {
-    const levels = (structure: number) => {
-      const plucks = Array.from({ length: 6 }, () => play('string', { hz: 131, structure, position: 0.2 }, 1.01).output)
-      const total = (n: number) => plucks.reduce((sum, x) => sum + at(x, 131 * n), 0)
-      return [1, 2, 3].reduce((sum, n) => sum + total(n), 0) / [20, 21, 22].reduce((sum, n) => sum + total(n), 0)
-    }
-    expect(levels(0.2)).toBeGreaterThan(4)
-    expect(levels(0.2)).toBeLessThan(levels(0.4) / 10)
-  })
-
-  it('pluck the second strings of a 12-string later', () => {
-    // what is before that is a single string, so both start the same way
-    const noise = vi.spyOn(Math, 'random').mockReturnValue(0.5)
-    const { output } = play('string', { hz: 131, structure: 1 }, 0.1)
-    noise.mockRestore()
-    const loud = (from: number, to: number) => peak(output.subarray(from * 48, to * 48))
-    expect(loud(8, 9)).toBeGreaterThan(1.3 * loud(6.5, 7.5))
-  })
-
-  it('swell as a piano, and start at once when plucked', () => {
-    const start = (structure: number) => {
-      const { output } = play('string', { hz: 262, structure, position: 0.2 }, 0.2)
-      return peak(output.subarray(0, 48)) / peak(output)
-    }
-    for (const piano of [0.6, 0.8]) expect(start(piano)).toBeLessThan(0.4)
-    expect(start(0.2)).toBeGreaterThan(0.6)
+  it('start a slack string too high, and let it get to its pitch', () => {
+    const { output } = play('string', { structure: 0 }, 1.6)
+    const early = [0, 200].map((cents) => at(output.subarray(0, 4800), (HZ / 10) * 2 ** (cents / 1200), 4800))
+    expect(early[1]).toBeGreaterThan(early[0])
+    const late = [-10, 0, 10].map((cents) => at(output.subarray(28000), HZ * 2 ** (cents / 1200)))
+    expect(late.indexOf(Math.max(...late))).toBe(1)
   })
 
   it('keep a string about as loud, whatever it is', () => {
@@ -137,15 +98,15 @@ describe('the resonators', () => {
     }
   })
 
-  it('buzz in tune on a sitar, for as long as the note is loud', () => {
+  it('buzz in tune when a string is slack, for as long as the note is loud', () => {
     // several plucks, as each is other noise
     const highs = (structure: number) =>
       Array.from({ length: 4 }, () => play('string', { hz: 131, structure, damping: 0.7 }, 1.6).output.subarray(24000))
         .map((x) => [10, 12, 14, 16].reduce((sum, n) => sum + at(x, 131 * n), 0) / at(x, 131))
         .reduce((sum, x) => sum + x, 0)
-    expect(highs(0)).toBeGreaterThan(3 * highs(0.2))
-    const { output } = play('string', { hz: 220, structure: 0, brightness: 0.8 }, 1.01)
-    const tuned = [-10, -5, 0, 5, 10].map((c) => at(output, 220 * 2 ** (c / 1200)))
+    expect(highs(0)).toBeGreaterThan(3 * highs(0.5))
+    const { output } = play('string', { hz: 220, structure: 0, brightness: 0.8 }, 1.7)
+    const tuned = [-10, -5, 0, 5, 10].map((c) => at(output.subarray(30000), 220 * 2 ** (c / 1200)))
     expect(tuned.indexOf(Math.max(...tuned))).toBe(2)
   })
 
