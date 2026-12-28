@@ -689,12 +689,12 @@ They have the same controls, all from 0 to 1:
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
 | `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, far apart, almost only the note itself. | `.78` |
-| `string` | Buzzes, as on a sitar | `.25` is a plain string | Stiff, as in a piano. Above `.8` it gets rough. | `.25` |
+| `string` | Buzzes, as on a sitar | `.25` is a plain string | Stiffer and stiffer, as in a piano: the note stays, and its partials move up a little | `.25` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
 - **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
 - **How many ring at once.** For each track, 16 of `modal` and of `string`, and 4 of `sympathetic`, since that takes more of the computer. After that, the oldest one makes place.
-- **In tune.** The stiff strings of Rings are out of tune by up to more than a semitone, and its high ones a little. These aren't. Notes with other settings are also closer in level.
+- **In tune.** The stiff strings of Rings are out of tune, and so are its high ones a little. These aren't. Notes with other settings are also closer in level.
 - **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs). A note that rings changes with them, except for the burst that it started with.
 

@@ -65,6 +65,24 @@ describe('the resonators', () => {
     }
   })
 
+  it('get further from harmonic little by little, the stiffer the string', () => {
+    // how many cents a partial is above where it would be in harmony
+    const above = (structure: number, partial: number) => {
+      const { output } = play('string', { structure, brightness: 0.8, position: 0.13 }, 1.01)
+      const cents = Array.from({ length: 101 }, (_, i) => 4 * i - 200)
+      const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
+      return cents[levels.indexOf(Math.max(...levels))]
+    }
+    for (const partial of [2, 3, 5]) {
+      const [plain, half, most] = [0.25, 0.7, 1].map((structure) => above(structure, partial))
+      expect(Math.abs(plain)).toBeLessThan(5)
+      expect(half).toBeGreaterThanOrEqual(plain)
+      expect(most).toBeGreaterThan(half)
+      expect(most).toBeLessThan(100)
+    }
+    expect(above(1, 5)).toBeGreaterThan(above(1, 2))
+  })
+
   it('bend with the detune', () => {
     const { output } = play('string', { cents: 700 }, 1.01)
     expect(at(output, HZ * 2 ** (7 / 12))).toBeGreaterThan(20 * at(output, HZ))

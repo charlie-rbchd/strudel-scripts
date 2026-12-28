@@ -616,13 +616,14 @@ try {
   function createString(rate, isStiff, filter) {
     const size = 2 ** Math.ceil(Math.log2(rate / 11));
     const line = new Float32Array(size);
-    const stretched = new Float32Array(isStiff ? size : 1);
     const last = size - 1;
     let now = 0;
-    const from = [NaN, 0, 0, 0, 0, 0];
-    const by = [0, 0, 0, 0, 0, 0];
+    const from = [NaN, 0, 0, 0, 0, 0, 0];
+    const by = [0, 0, 0, 0, 0, 0, 0];
+    const STAGES = isStiff ? 4 : 0;
+    const [ins, outs] = [new Float64Array(STAGES), new Float64Array(STAGES)];
     let [x1, x2] = [0, 0];
-    let [noise, bridge] = [0, 0];
+    let bridge = 0;
     let [dcIn, dcOut] = [0, 0];
     const pole = 1 - 20 / rate;
     const read = (delay) => {
@@ -646,50 +647,40 @@ try {
       let late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
       const u = 20 / (rate * 2 * Math.PI * f);
       late -= Math.atan2(buzz * u, 1 + (1 - buzz) * u * u) / (2 * Math.PI);
-      const amount = bend > 0 ? -0.618 * bend / (0.15 + bend) : 0;
-      const part = bend > 0 ? Math.floor(delay * (1 - late) * bend * (2 - bend) * 0.475) : 0;
-      const isStretched = part >= 4 && delay - part >= 8;
-      if (isStretched) {
-        const [x, y] = [Math.cos(2 * Math.PI * f * part), -Math.sin(2 * Math.PI * f * part)];
-        late -= (Math.atan2(y, x - amount) - Math.atan2(-amount * y, 1 - amount * x)) / (2 * Math.PI);
-      }
+      const corner = Math.tan(Math.PI * Math.min(0.25, f * 18 * (5.5 / 18) ** Math.max(0, bend)));
+      late += STAGES * Math.atan(Math.tan(Math.PI * f) / corner) / Math.PI;
       const to = [
         Math.max(3, delay * (1 - late)),
         0.5 - 0.9 * Math.abs(position - 0.5),
         // not all the way to the end, where it would hardly sound
-        bend,
+        buzz,
         delay,
         10 ** (-3 * delay / (seconds * rate)),
-        brightness * brightness
+        brightness * brightness,
+        (corner - 1) / (corner + 1)
       ];
       const isNew = isNaN(from[0]);
-      for (let i = 0; i < 6; i++) {
+      for (let i = 0; i < to.length; i++) {
         if (isNew) from[i] = to[i];
         by[i] = (to[i] - from[i]) / length;
       }
-      const slow = 2 ** (4 * (brightness - 1));
       for (let j = 0; j < length; j++) {
-        for (let i2 = 0; i2 < 6; i2++) from[i2] += by[i2];
-        const [time, pluck, stiff, cycle, loss, light] = from;
-        let whole = time;
+        for (let i2 = 0; i2 < from.length; i2++) from[i2] += by[i2];
+        const [time, pluck, buzzing, cycle, loss, light, stiff] = from;
         let s;
         if (isStiff) {
-          noise += slow * ((2 * Math.random() - 1) / (0.2 + slow) - noise);
-          const rough = stiff > 0.75 ? 0.4 * (stiff - 0.75) ** 2 : 0;
-          whole *= 1 + noise * rough - bridge * buzz * buzz * 0.01;
-          s = read(Math.max(2, whole));
-          if (isStretched) {
-            const old = stretched[now - part & last];
-            const back2 = s + amount * old;
-            stretched[now & last] = back2;
-            s = old - back2 * amount;
+          s = read(Math.max(2, time * (1 - bridge * buzzing * buzzing * 0.01)));
+          for (let i2 = 0; i2 < STAGES; i2++) {
+            const y2 = stiff * (s - outs[i2]) + ins[i2];
+            ins[i2] = s;
+            s = outs[i2] = y2;
           }
           dcOut = dcOut * pole + s - dcIn;
           dcIn = s;
-          s += buzz * (dcOut - s);
+          s += buzzing * (dcOut - s);
           const over = Math.abs(s) - 0.025;
           bridge = over > 0 ? 2 * over * (s > 0 ? 1 : -1.5) : 0;
-        } else s = read(whole);
+        } else s = read(time);
         s += input[j];
         const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2));
         x2 = x1;
