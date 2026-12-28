@@ -173,7 +173,7 @@ export function createString(rate: number, filter: Filter) {
   ) {
     const delay = Math.min(size - 4, Math.max(4, 1 / f))
     const seconds = 0.07 * 2 ** (8 * damping * (2 - damping))
-    const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 84)
+    const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96)
     const edge = Math.min(0.497, f * 2 ** (cutoff / 12))
     filter.tune(edge, 0.5)
     // What the filters delay the note by, in cycles. Rings only estimates this, and gets out of tune: high notes by a
@@ -185,7 +185,7 @@ export function createString(rate: number, filter: Filter) {
       buzz,
       delay,
       10 ** ((-3 * delay) / (seconds * rate)),
-      brightness * brightness,
+      Math.min(1, brightness) ** 2,
     ]
     const isNew = isNaN(from[0])
     for (let i = 0; i < to.length; i++) {
@@ -232,21 +232,24 @@ export function createString(rate: number, filter: Filter) {
   }
 }
 
-// What `string` is made of. The structure goes from one to the next: a sitar, one bare string of steel, nylon strings on
-// a wooden body, two strings that are hit by a soft hammer, and a 12-string.
+// What `string` is made of. The structure goes from one to the next: a sitar, a steel string that is
+// picked, a nylon one that is plucked with a finger, two strings that are hit by a soft hammer, and a 12-string. The
+// levels of the steel ones are from comparing them with recordings of guitars.
 export function mixStrings(structure: number) {
   const KINDS = {
     buzz: [1, 0, 0, 0, 0], // of the bridge
     hammer: [0, 0, 0, 1, 0], // instead of a pluck
-    hard: [1, 1, -1.3, 0, 2], // how bright the pluck is, in octaves
-    place: [1.8, 1.7, 0.6, 1.4, 2], // from closer to the middle, below 1, to closer to the end
-    tone: [1, 1, 0.7, 1.05, 1], // how long its highs ring
+    pick: [0, 0.95, 0, 0, 0.95], // instead of a finger. What is left of that is the scrape of the pick.
+    hard: [1, 1.5, -1.3, 0, 1.5], // how bright the pluck is, in octaves
+    place: [1.8, 1.2, 0.6, 1.4, 1.2], // from closer to the middle, below 1, to closer to the end
+    tone: [1, 1.35, 0.7, 1.05, 1.2], // how long its highs ring
     ring: [1.1, 1, 0.92, 1.08, 1], // and all of it
-    pair: [0.35, 0, 0.2, 0.9, 0.6], // levels: a second string, one an octave higher, and the body
-    octave: [0.25, 0, 0, 0, 1],
-    body: [0.5, 0, 1.3, 0.9, 0.2],
-    apart: [1.5, 1.5, 1.5, 2.8, 1.5], // cents between the two
-    loud: [0, 6.5, 3, -9, -2], // dB, so that all are about as loud
+    pair: [0.35, 0, 0.2, 0.9, 0.8], // levels: a second string, one an octave higher, and the body
+    octave: [0.25, 0, 0, 0, 0.5],
+    body: [0.5, 0.8, 1.3, 0.9, 0.9],
+    apart: [1.5, 1.5, 1.5, 2.8, 4], // cents between them
+    later: [0, 0, 0, 0, 8], // ms, until the pick gets to the others
+    loud: [0, 1, 3, -9, -3.5], // dB, so that all are about as loud
   }
   const place = Math.min(3.9999, Math.max(0, structure * 4))
   const i = Math.floor(place)
@@ -327,6 +330,7 @@ export function createResonator(
   const HAMMER = 0.8 // as loud as a pluck
   const KNOCK = 5 // of the hammer on the wood
   const CLACK = 1.3 // of those
+  const PICK = 0.8 // as loud as a finger
   const DEEP = 1 - Math.exp((-2 * Math.PI * 250) / rate)
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
@@ -352,6 +356,9 @@ export function createResonator(
   let rumble = 0
   let box = 0 // how much of a toy piano it is: thin rods in a wooden box, hit by hammers of plastic
   let [hammer, hit] = [0, 1] // how much of a soft hammer there is instead, and how many samples it touches the string
+  let [pick, release] = [0, 1] // the same for a pick
+  let later = 0 // samples, until the other strings are plucked
+  const plucks = new Float64Array(2 ** Math.ceil(Math.log2(0.01 * rate + BLOCK)))
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
   let wait = 1
@@ -376,6 +383,9 @@ export function createResonator(
     repeat = (1 - position) * 0.8
     if (!kind) return
     hammer = kind.hammer
+    pick = kind.pick
+    release = (0.08 / f) * 2 ** (3 * (0.5 - brightness))
+    later = Math.round((kind.later / 1000) * rate)
     hit = 0.0003 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness)) // shorter for high notes
     noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25) // the ear hears low notes less
   }
@@ -390,11 +400,13 @@ export function createResonator(
         x += repeat * (p + (q - p) * (wait - whole))
         echo[(time + i) & 255] = x
       }
-      x = burst.lowpass(x)
+      x = burst.lowpass(x) * Math.sqrt(1 - hammer - pick)
+      // the string slips off a pick at once, which has all of its partials, each softer than the one below
+      if (pick) x += Math.sqrt(pick) * PICK * Math.exp(-(time + i) / release)
       if (hammer) {
         // felt gives in, so it pushes the string softly, and leaves it slowly
         const t = (time + i) / hit
-        x = Math.sqrt(1 - hammer) * x + Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t)
+        x += Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t)
         rumble += (2 * Math.random() - 1 - rumble) * DEEP
         thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate))
       }
@@ -405,6 +417,7 @@ export function createResonator(
         x = dcOut
       }
       input[i] = x
+      plucks[(time + i) & (plucks.length - 1)] = x
     }
   }
 
@@ -446,15 +459,18 @@ export function createResonator(
       } else if (model === 'string') {
         const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud } = parts.mixStrings(structure)
         heard.forEach((x) => x.fill(0))
-        const light = Math.min(1, tone * (1 - (1 - brightness) ** 2.5)) // that of a single string in Rings is dull for most of the way
+        const light = tone * (1 - (1 - brightness) ** 2.5) // that of a single string in Rings is dull for most of the way
         // the first ends sooner than the second, so that a note first fades fast, and then slowly
         const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping))
         strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)])
-        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f)]
+        for (let j = 0; j < length; j++) along[j] = plucks[(time + j - later) & (plucks.length - 1)]
+        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f * 2 ** (-apart / 1200))]
         others.forEach((own, n) =>
-          strings[n + 1](input, heard[n + 1], length, [own, buzz, light, second, placed(position)]),
+          strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position)]),
         )
-        const to = [pair, octave, wood, 10 ** (loud / 20)]
+        // the high strings of a 12-string have a second one at the same pitch, and none an octave higher
+        const high = pick * Math.min(1, Math.max(0, 3 * Math.log2((f * rate) / 196)))
+        const to = [pair, octave * (1 - high), wood, 10 ** (loud / 20)]
         if (isNaN(levels[0])) to.forEach((x, n) => (levels[n] = x))
         for (let j = 0; j < length; j++) {
           to.forEach((x, n) => (levels[n] += (x - levels[n]) * SMOOTH))

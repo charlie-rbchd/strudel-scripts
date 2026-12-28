@@ -692,7 +692,7 @@ They have the same controls, all from 0 to 1:
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
 | `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, they are far apart. `1` is a toy piano, with the clack of its hammers. | `.78` |
-| `string` | A sitar, which buzzes on its bridge, with strings that ring along. `.25` is one bare string of steel, plucked near its end. | `.5` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp | `.75` is a pair of strings hit by a soft hammer, as in a felt piano, and `1` is bright, with a pair and an octave, as on a 12-string | `.5` |
+| `string` | A sitar, which buzzes on its bridge, with strings that ring along. `.25` is a steel string played with a pick, as on an acoustic guitar. | `.5` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp | `.75` is a pair of strings hit by a soft hammer, as in a felt piano, and `1` is a 12-string: pairs of steel strings that the pick hits one after the other, an octave apart for low notes | `.5` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
 - **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.

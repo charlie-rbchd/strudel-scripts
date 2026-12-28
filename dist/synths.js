@@ -644,7 +644,7 @@ try {
     return function add(input, output, length, [f, buzz, brightness, damping, position], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
-      const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 84);
+      const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
       const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
       filter.tune(edge, 0.5);
       const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
@@ -655,7 +655,7 @@ try {
         buzz,
         delay,
         10 ** (-3 * delay / (seconds * rate)),
-        brightness * brightness
+        Math.min(1, brightness) ** 2
       ];
       const isNew = isNaN(from[0]);
       for (let i = 0; i < to.length; i++) {
@@ -702,21 +702,25 @@ try {
       // of the bridge
       hammer: [0, 0, 0, 1, 0],
       // instead of a pluck
-      hard: [1, 1, -1.3, 0, 2],
+      pick: [0, 0.95, 0, 0, 0.95],
+      // instead of a finger. What is left of that is the scrape of the pick.
+      hard: [1, 1.5, -1.3, 0, 1.5],
       // how bright the pluck is, in octaves
-      place: [1.8, 1.7, 0.6, 1.4, 2],
+      place: [1.8, 1.2, 0.6, 1.4, 1.2],
       // from closer to the middle, below 1, to closer to the end
-      tone: [1, 1, 0.7, 1.05, 1],
+      tone: [1, 1.35, 0.7, 1.05, 1.2],
       // how long its highs ring
       ring: [1.1, 1, 0.92, 1.08, 1],
       // and all of it
-      pair: [0.35, 0, 0.2, 0.9, 0.6],
+      pair: [0.35, 0, 0.2, 0.9, 0.8],
       // levels: a second string, one an octave higher, and the body
-      octave: [0.25, 0, 0, 0, 1],
-      body: [0.5, 0, 1.3, 0.9, 0.2],
-      apart: [1.5, 1.5, 1.5, 2.8, 1.5],
-      // cents between the two
-      loud: [0, 6.5, 3, -9, -2]
+      octave: [0.25, 0, 0, 0, 0.5],
+      body: [0.5, 0.8, 1.3, 0.9, 0.9],
+      apart: [1.5, 1.5, 1.5, 2.8, 4],
+      // cents between them
+      later: [0, 0, 0, 0, 8],
+      // ms, until the pick gets to the others
+      loud: [0, 1, 3, -9, -3.5]
       // dB, so that all are about as loud
     };
     const place = Math.min(3.9999, Math.max(0, structure * 4));
@@ -782,6 +786,7 @@ try {
     const HAMMER = 0.8;
     const KNOCK = 5;
     const CLACK = 1.3;
+    const PICK = 0.8;
     const DEEP = 1 - Math.exp(-2 * Math.PI * 250 / rate);
     const isModal = model === "modal";
     const modes = parts.createModes(isModal ? rate : 1);
@@ -806,6 +811,9 @@ try {
     let rumble = 0;
     let box = 0;
     let [hammer, hit] = [0, 1];
+    let [pick, release] = [0, 1];
+    let later = 0;
+    const plucks = new Float64Array(2 ** Math.ceil(Math.log2(0.01 * rate + BLOCK)));
     let [dcIn, dcOut] = [0, 0];
     const echo = new Float64Array(256);
     let wait = 1;
@@ -829,6 +837,9 @@ try {
       repeat = (1 - position) * 0.8;
       if (!kind) return;
       hammer = kind.hammer;
+      pick = kind.pick;
+      release = 0.08 / f * 2 ** (3 * (0.5 - brightness));
+      later = Math.round(kind.later / 1e3 * rate);
       hit = 3e-4 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness));
       noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25);
     };
@@ -843,10 +854,11 @@ try {
           x += repeat * (p + (q - p) * (wait - whole));
           echo[time + i & 255] = x;
         }
-        x = burst.lowpass(x);
+        x = burst.lowpass(x) * Math.sqrt(1 - hammer - pick);
+        if (pick) x += Math.sqrt(pick) * PICK * Math.exp(-(time + i) / release);
         if (hammer) {
           const t = (time + i) / hit;
-          x = Math.sqrt(1 - hammer) * x + Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t);
+          x += Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t);
           rumble += (2 * Math.random() - 1 - rumble) * DEEP;
           thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate));
         }
@@ -857,6 +869,7 @@ try {
           x = dcOut;
         }
         input[i] = x;
+        plucks[time + i & plucks.length - 1] = x;
       }
     };
     return function play(_, [out], params, frame) {
@@ -891,14 +904,16 @@ try {
         } else if (model === "string") {
           const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud } = parts.mixStrings(structure);
           heard.forEach((x) => x.fill(0));
-          const light = Math.min(1, tone * (1 - (1 - brightness) ** 2.5));
+          const light = tone * (1 - (1 - brightness) ** 2.5);
           const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping));
           strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)]);
-          const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f)];
+          for (let j = 0; j < length; j++) along[j] = plucks[time + j - later & plucks.length - 1];
+          const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f * 2 ** (-apart / 1200))];
           others.forEach(
-            (own, n) => strings[n + 1](input, heard[n + 1], length, [own, buzz, light, second, placed(position)])
+            (own, n) => strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position)])
           );
-          const to = [pair, octave, wood, 10 ** (loud / 20)];
+          const high = pick * Math.min(1, Math.max(0, 3 * Math.log2(f * rate / 196)));
+          const to = [pair, octave * (1 - high), wood, 10 ** (loud / 20)];
           if (isNaN(levels[0])) to.forEach((x, n) => levels[n] = x);
           for (let j = 0; j < length; j++) {
             to.forEach((x2, n) => levels[n] += (x2 - levels[n]) * SMOOTH);

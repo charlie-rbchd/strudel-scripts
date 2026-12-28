@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   createBody,
   createFilter,
@@ -81,13 +81,33 @@ describe('the resonators', () => {
   it('go from one kind of string to the next, without jumps', () => {
     const [sitar, steel, nylon, piano, twelve] = [0, 0.25, 0.5, 0.75, 1].map(mixStrings)
     expect(sitar.buzz).toBe(1)
-    expect(steel).toMatchObject({ buzz: 0, hammer: 0, pair: 0, octave: 0, body: 0 })
+    expect(steel).toMatchObject({ buzz: 0, hammer: 0, pair: 0, octave: 0 })
+    for (const { pick } of [steel, twelve]) expect(pick).toBeCloseTo(0.95)
     expect(nylon.body).toBeGreaterThan(1)
-    expect(piano).toMatchObject({ hammer: 1, octave: 0 })
-    expect(twelve.octave).toBeCloseTo(1)
-    const names = ['buzz', 'hammer', 'hard', 'tone', 'ring', 'pair', 'octave', 'body'] as const
+    expect(piano).toMatchObject({ hammer: 1, pick: 0, octave: 0 })
+    expect(twelve.octave).toBeCloseTo(0.5)
+    const names = ['buzz', 'hammer', 'pick', 'hard', 'tone', 'ring', 'pair', 'octave', 'body'] as const
     for (let x = 0; x < 1; x += 0.01)
       for (const name of names) expect(Math.abs(mixStrings(x + 0.01)[name] - mixStrings(x)[name])).toBeLessThan(0.25)
+  })
+
+  it('start the highs of a steel string softer than its lows, and let them last, as with a pick', () => {
+    const levels = (structure: number) => {
+      const plucks = Array.from({ length: 6 }, () => play('string', { hz: 131, structure, position: 0.2 }, 1.01).output)
+      const total = (n: number) => plucks.reduce((sum, x) => sum + at(x, 131 * n), 0)
+      return [1, 2, 3].reduce((sum, n) => sum + total(n), 0) / [20, 21, 22].reduce((sum, n) => sum + total(n), 0)
+    }
+    expect(levels(0.25)).toBeGreaterThan(4)
+    expect(levels(0.25)).toBeLessThan(levels(0.5) / 10)
+  })
+
+  it('pluck the second strings of a 12-string later', () => {
+    // what is before that is a single string, so both start the same way
+    const noise = vi.spyOn(Math, 'random').mockReturnValue(0.5)
+    const { output } = play('string', { hz: 131, structure: 1 }, 0.1)
+    noise.mockRestore()
+    const loud = (from: number, to: number) => peak(output.subarray(from * 48, to * 48))
+    expect(loud(8, 9)).toBeGreaterThan(1.3 * loud(6.5, 7.5))
   })
 
   it('keep a string about as loud, whatever it is', () => {
