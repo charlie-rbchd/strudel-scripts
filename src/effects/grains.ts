@@ -26,6 +26,7 @@ export type GrainSettings = Record<GrainControl, number> & {
   cycle: number // seconds that one takes
   origin: number // the audio time at which some cycle starts, so that the grains are on the beat
   open: number // 0 while the track is muted
+  playing: number // 0 while Strudel is stopped
 }
 export const GRAIN_CONTROLS = Object.keys(SETTINGS) as GrainControl[]
 export const grainDefault = (control: GrainControl) => SETTINGS[control][0]
@@ -34,7 +35,7 @@ export const grainDefault = (control: GrainControl) => SETTINGS[control][0]
 export const grainClock = () => {
   const cycle = 1 / strudel.cps()
   const many = 64 * cycle
-  return { cycle, origin: (((strudel.startOf(0) ?? 0) % many) + many) % many }
+  return { cycle, origin: (((strudel.startOf(0) ?? 0) % many) + many) % many, playing: strudel.scheduler() ? 1 : 0 }
 }
 
 interface Parts {
@@ -64,10 +65,15 @@ export function createGrains(rate: number, parts: Parts) {
   const FADE = 1 / (0.005 * rate)
   const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate))
   const LOWS = 1 - Math.exp((-2 * Math.PI * 40) / rate) // feedback would pile up what is below 40 Hz
+  const JUST = 0.05 * rate // samples: a sound that began with the note that freezes it
   const TAIL = 15 * rate // samples until the reverb is over for sure
 
   const tape = [new Float32Array(SIZE), new Float32Array(SIZE)]
   let head = 0 // where it records next
+  let isFrozen = false
+  let silent = Infinity // samples since there was something to record
+  let age = 0 // samples since that began, after a silence
+  let wait = 0 // samples to record before it freezes, when there was nothing
   let recording = 1 // fades to 0 when it freezes
   let grains: Grain[] = []
   let waiting: number[] = [] // samples until the next ones start
@@ -172,9 +178,30 @@ export function createGrains(rate: number, parts: Parts) {
     if (wearing > 0) wearOut(grain, whole, wearing * envelope)
   }
 
+  // how long ago the grains play from, in samples, when it is frozen
+  const reach = (p: GrainSettings) => {
+    const cycle = p.cycle * rate
+    const [time, size] = [(p.graintime + p.graintimerand) * cycle, Math.min(LONGEST, Math.abs(p.grainsize) * cycle)]
+    const covers = size * 2 ** (p.grainpitch / 12)
+    return Math.min(FARTHEST, EDGE + (p.grainsize < 0 ? time + covers : Math.max(time, covers)))
+  }
+  // It doesn't freeze silence, such as when it is on from the start. Then it waits for a sound, and records it first.
+  const freeze = (p: GrainSettings, samples: number) => {
+    if (p.playing < 0.5) silent = Infinity // so that it doesn't freeze the end of what played before
+    if (p.grainfreeze <= 0.5) {
+      isFrozen = false
+      wait = 0
+    } else if (!isFrozen) {
+      if (silent >= reach(p) || (age < JUST && !wait)) wait = reach(p)
+      else if (wait > 0) wait -= samples
+      else isFrozen = true
+    }
+  }
+
   return function play(input: Float32Array[], output: Float32Array[], p: GrainSettings, frame: number) {
     const cycle = p.cycle * rate
-    const isFrozen = p.grainfreeze > 0.5
+    freeze(p, output[0].length)
+    const empty = reach(p)
     const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0
     if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom]
     isNew = false
@@ -204,6 +231,10 @@ export function createGrains(rate: number, parts: Parts) {
       if (recording > 0) {
         const around = feedback * feedback * 3
         const [l, r] = [left + back[0] * around, right + back[1] * around]
+        const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4
+        if (isHeard && silent >= empty) age = 0
+        silent = isHeard ? 0 : silent + 1
+        age++
         const level = limitInput(l, r) * recording
         tape[0][head] = l * level
         tape[1][head] = r * level
@@ -263,6 +294,7 @@ export const grains = defineWorklet(
     param('cycle', [2, 0.01, 1000]),
     param('origin', [0, 0, 100000]),
     param('open', [1, 0, 1]),
+    param('playing', [1, 0, 1]),
   ],
   { createEnvelope, createLimiter, createReverb, randomAround, randomPan, createGrains },
   `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomAround, randomPan })`,

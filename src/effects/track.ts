@@ -156,6 +156,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     insert.slots.forEach((slot, i) => {
       const now = slot!.context.currentTime
       endless(slot, i).forEach((param) => param?.cancelScheduledValues(now).setValueAtTime(0, now))
+      if (!strudel.scheduler()) param(slot, 'playing')?.cancelScheduledValues(now).setValueAtTime(0, now)
     })
   }
   const isEndless = ({ slots }: Insert) =>

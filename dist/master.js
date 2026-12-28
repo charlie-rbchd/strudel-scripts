@@ -241,7 +241,7 @@ try {
   var grainClock = () => {
     const cycle = 1 / cps();
     const many = 64 * cycle;
-    return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many };
+    return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
   };
   function createGrains(rate, parts) {
     const MOST = 30;
@@ -252,9 +252,14 @@ try {
     const FADE2 = 1 / (5e-3 * rate);
     const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
+    const JUST = 0.05 * rate;
     const TAIL2 = 15 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let head = 0;
+    let isFrozen = false;
+    let silent = Infinity;
+    let age = 0;
+    let wait = 0;
     let recording = 1;
     let grains2 = [];
     let waiting = [];
@@ -351,9 +356,27 @@ try {
       both[1] += left * pan[2] + right * pan[3];
       if (wearing > 0) wearOut(grain, whole, wearing * envelope);
     };
+    const reach = (p) => {
+      const cycle = p.cycle * rate;
+      const [time, size] = [(p.graintime + p.graintimerand) * cycle, Math.min(LONGEST, Math.abs(p.grainsize) * cycle)];
+      const covers = size * 2 ** (p.grainpitch / 12);
+      return Math.min(FARTHEST, EDGE + (p.grainsize < 0 ? time + covers : Math.max(time, covers)));
+    };
+    const freeze = (p, samples) => {
+      if (p.playing < 0.5) silent = Infinity;
+      if (p.grainfreeze <= 0.5) {
+        isFrozen = false;
+        wait = 0;
+      } else if (!isFrozen) {
+        if (silent >= reach(p) || age < JUST && !wait) wait = reach(p);
+        else if (wait > 0) wait -= samples;
+        else isFrozen = true;
+      }
+    };
     return function play(input, output, p, frame) {
       const cycle = p.cycle * rate;
-      const isFrozen = p.grainfreeze > 0.5;
+      freeze(p, output[0].length);
+      const empty = reach(p);
       const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0;
       if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom];
       isNew = false;
@@ -380,6 +403,10 @@ try {
         if (recording > 0) {
           const around = feedback * feedback * 3;
           const [l, r] = [left + back[0] * around, right + back[1] * around];
+          const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4;
+          if (isHeard && silent >= empty) age = 0;
+          silent = isHeard ? 0 : silent + 1;
+          age++;
           const level = limitInput(l, r) * recording;
           tape2[0][head] = l * level;
           tape2[1][head] = r * level;
@@ -395,8 +422,8 @@ try {
           slot = now;
         }
         if (waiting.length) {
-          for (const wait of waiting) if (wait < 1) start(p);
-          waiting = waiting.filter((wait) => wait >= 1).map((wait) => wait - 1);
+          for (const wait2 of waiting) if (wait2 < 1) start(p);
+          waiting = waiting.filter((wait2) => wait2 >= 1).map((wait2) => wait2 - 1);
         }
         both[0] = both[1] = 0;
         let isOver = false;
@@ -433,7 +460,8 @@ try {
       ...GRAIN_CONTROLS.map((name) => param(name, SETTINGS[name])),
       param("cycle", [2, 0.01, 1e3]),
       param("origin", [0, 0, 1e5]),
-      param("open", [1, 0, 1])
+      param("open", [1, 0, 1]),
+      param("playing", [1, 0, 1])
     ],
     { createEnvelope, createLimiter, createReverb, randomAround, randomPan, createGrains },
     `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomAround, randomPan })`

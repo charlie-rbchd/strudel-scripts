@@ -10,6 +10,7 @@ const DEFAULTS = {
   cycle: CYCLE,
   origin: 0,
   open: 1,
+  playing: 1,
 } as GrainSettings
 type Settings = Partial<GrainSettings>
 const run = (input: Float32Array[], settings: Settings | ((time: number) => Settings)) => {
@@ -99,6 +100,30 @@ describe('the grains', () => {
     expect(steepest(between(left, 2, 8))).toBeLessThan(0.1)
     const [muted] = run(input, (time) => ({ ...frozen(time), open: time > 5 ? 0 : 1 }))
     expect(rms(between(muted, 5.1, 8))).toBe(0)
+  })
+
+  it('freeze once there is something, when it begins just before', () => {
+    const [left] = run([sine(4, 440)], (t) => ({ ...WET, graintime: 0.5, grainfreeze: t > 0.01 ? 1 : 0 }))
+    expect(level(between(left, 2, 4), 440)).toBeGreaterThan(0.05)
+  })
+
+  it('freeze once there is something, when that is on from the start or after a stop', () => {
+    const settings = { ...WET, graintime: 0.5, grainfreeze: 1 }
+    const [first] = run([sound(6, (t) => (t > 1 && t < 2 ? 0.3 * Math.sin(2 * Math.PI * 440 * t) : 0))], settings)
+    expect(level(between(first, 4, 6), 440)).toBeGreaterThan(0.05)
+    // stopped between 1 and 1.2 s, too short for the recording to run out
+    const input = [
+      sound(6, (t) =>
+        t < 1 ? 0.3 * Math.sin(2 * Math.PI * 440 * t) : t < 1.2 ? 0 : 0.3 * Math.sin(2 * Math.PI * 1000 * t),
+      ),
+    ]
+    const [again] = run(input, (t) => ({
+      ...settings,
+      playing: t > 1 && t < 1.2 ? 0 : 1,
+      grainfreeze: t > 1 && t < 1.2 ? 0 : 1,
+    }))
+    expect(level(between(again, 4, 6), 1000)).toBeGreaterThan(0.05)
+    expect(level(between(again, 4, 6), 440)).toBeLessThan(0.005)
   })
 
   it('climb with feedback, and never get out of hand', () => {

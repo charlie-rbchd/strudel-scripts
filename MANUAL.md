@@ -544,6 +544,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 - **Left and right.** Grains spread out once something about them is random.
 - **Muting a track** lets its grains ring out, like a reverb, but silences frozen ones. When you stop playing, freeze and feedback end.
 - **In `master`,** an effect that a fill turns on starts all of them over, and the grains with it. Have it in the code at a value that does nothing, such as `x.stutter(0).fill(x => x.stutter(16))`, or put the grains on a track.
+- **With `grainfreeze` at 1 from the start,** they first record as much as they play from, and then freeze. The same goes for when you stop and play again. While you play, it freezes at once.
 - **With `grainwear`,** a frozen cloud slowly falls apart, as a tape loop that plays for too long: `x.grains(1).grainfreeze(1).grainwear(.5)`. First its highs go, then bits of the sound itself. At 1, not much is left after a minute, and at 0.3 it takes many. Grains that play from many places wear each of them less. Unfreeze it for a new recording.
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
