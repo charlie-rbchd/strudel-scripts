@@ -68,8 +68,9 @@ A sound for the other half of synth history, after Buchla's 259 and Make Noise's
 - A wavefolder, with a control for how symmetric it is. It has to be smoothed, or high notes get false tones.
 - Wide: the left and the right can be folded by different amounts, as on Make Noise's XPO. The note itself stays in the middle.
 - It is a sound of its own, next to `dco`, since the two share no controls. `glide`, the envelopes, vibrato and live knobs work as they do there.
+- Struck, it makes electric pianos, glassy bells and metal basses. Rings has a hidden voice like that, where the amount of FM fades with the note, and one knob goes through the ratios that sound good.
 
-**To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own.
+**To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own. Also whether the struck one is a way to play this sound, or one of its own next to [`modal`](MANUAL.md#strings-and-bells), with the same four controls.
 
 ## 5. Bowed strings
 
