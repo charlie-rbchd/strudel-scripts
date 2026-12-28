@@ -109,6 +109,37 @@ describe('the grains', () => {
     expect(Math.max(...loud.map((x) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)))).toBeLessThan(2.5)
   })
 
+  it('fall apart as they play while frozen, the highs first', () => {
+    let seed = 1 // what falls off is random, so the same each time here
+    vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
+    const input = [sound(24, (t) => 0.15 * (Math.sin(2 * Math.PI * 320 * t) + Math.sin(2 * Math.PI * 6000 * t)))]
+    for (const grainpitch of [0, 12, -12]) {
+      const heard = (grainwear: number) => {
+        const [left] = run(input, (time) => ({
+          ...{ ...WET, graintime: 0.5, grainpitch, grainwear },
+          grainfreeze: time > 1.5 ? 1 : 0,
+        }))
+        expect(steepest(between(left, 2, 24))).toBeLessThan(0.6)
+        const [start, end] = [between(left, 1.6, 2.6), between(left, 23, 24)]
+        const kept = (hz: number) => level(end, hz * 2 ** (grainpitch / 12)) / level(start, hz * 2 ** (grainpitch / 12))
+        return { lows: kept(320), highs: kept(6000), all: rms(end) / rms(start) }
+      }
+      const [fresh, worn] = [heard(0), heard(1)]
+      expect(fresh.all).toBeCloseTo(1, 1)
+      expect(worn.highs).toBeLessThan(0.1)
+      expect(worn.lows).toBeGreaterThan(worn.highs * 2)
+      expect(worn.all).toBeLessThan(0.7)
+    }
+  })
+
+  it('get duller each time around with wear', () => {
+    const heard = (grainwear: number) => {
+      const input = [sound(6, (t) => (t < 1 ? 0.3 * Math.sin(2 * Math.PI * 5000 * t) : 0))]
+      return rms(between(run(input, { ...WET, graintime: 0.5, grainfeedback: 0.6, grainwear })[0], 3, 5))
+    }
+    expect(heard(1)).toBeLessThan(0.3 * heard(0))
+  })
+
   it('spread out with some randomness, and stay in the middle without', () => {
     const width = (settings: Settings) => {
       const [left, right] = run([sine(4, 440)], { ...WET, graindensity: 16, ...settings })

@@ -5830,7 +5830,8 @@ try {
     // semitones
     grainfeedback: [0, 0, 1],
     grainroom: [0, 0, 1],
-    grainfreeze: [0, 0, 1]
+    grainfreeze: [0, 0, 1],
+    grainwear: [0, 0, 1]
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
   var grainDefault = (control) => SETTINGS[control][0];
@@ -5860,10 +5861,14 @@ try {
     let isNew = true;
     const back = [0, 0];
     const lows = [0, 0];
+    const dull = [0, 0];
     const both = [0, 0];
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
     const reverb = parts.createReverb(rate);
+    let wearing = 0;
+    let flake = null;
+    const FLAKE_STEPS = 50;
     let quiet = TAIL2;
     const start = (p) => {
       const cycle = p.cycle * rate;
@@ -5885,8 +5890,34 @@ try {
         envelope: parts.createEnvelope(rate, length, p.grainshape),
         pan: parts.randomPan(0.5 * count * Math.min(1, spread)),
         gain: 1 / Math.sqrt(count),
-        leaving: 1
+        leaving: 1,
+        worn: NaN
       });
+      const apart = p.cycle / p.graindensity;
+      if (wearing > 0 && !flake && Math.random() < apart * p.grainwear ** 2) {
+        const size = Math.round((0.01 + 0.05 * Math.random()) * rate);
+        const middle = head - 1 - delay + Math.random() * length * speed;
+        flake = { from: Math.round(middle - size / 2), size, depth: 0.4 + 0.5 * Math.random(), steps: FLAKE_STEPS };
+      }
+    };
+    const flakeOff = () => {
+      if (!flake) return;
+      for (let i = 0; i < flake.size; i++) {
+        const at = flake.from + i & SIZE - 1;
+        const kept = 1 - flake.depth / FLAKE_STEPS * (1 - Math.cos(2 * Math.PI * i / flake.size));
+        tape2[0][at] *= kept;
+        tape2[1][at] *= kept;
+      }
+      if (--flake.steps === 0) flake = null;
+    };
+    const wearOut = (grain, to, amount2) => {
+      const step = grain.speed < 0 ? -1 : 1;
+      for (let at = Number.isNaN(grain.worn) ? to : grain.worn + step; (to - at) * step >= 0; at += step)
+        for (const data of tape2) {
+          const i = at & SIZE - 1;
+          data[i] += (0.5 * (data[at - 1 & SIZE - 1] + data[at + 1 & SIZE - 1]) - data[i]) * amount2;
+        }
+      grain.worn = to;
     };
     const render = (grain) => {
       grain.delay += (recording > 0 ? 1 : 0) - grain.speed;
@@ -5896,7 +5927,8 @@ try {
         grain.leaving = 0;
         return;
       }
-      let level = grain.envelope.next() * grain.gain;
+      const envelope = grain.envelope.next();
+      let level = envelope * grain.gain;
       const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
       if (near < 1) level *= near * near * (3 - 2 * near);
       if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE4);
@@ -5914,6 +5946,7 @@ try {
       const right = read2(tape2[1]) * level;
       both[0] += left * pan[0] + right * pan[1];
       both[1] += left * pan[2] + right * pan[3];
+      if (wearing > 0) wearOut(grain, whole, wearing * envelope);
     };
     return function play(input, output, p, frame) {
       const cycle = p.cycle * rate;
@@ -5923,6 +5956,13 @@ try {
       isNew = false;
       const isOn2 = p.grains > 0 && p.graindensity > 0;
       const interval = cycle / p.graindensity;
+      const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
+      wearing = isWearing ? Math.min(0.5, 3 * p.grainwear ** 2 * p.cycle / p.graindensity) : 0;
+      if (!isWearing) flake = null;
+      else if (Math.floor(frame / rate / 0.02) !== Math.floor((frame + output[0].length) / rate / 0.02)) flakeOff();
+      const drive = 4 * Math.max(p.grainwear, 1e-3);
+      const highs = 1 - Math.exp(-2 * Math.PI * 18e3 * 0.1 ** p.grainwear / rate);
+      const worn = Math.min(1, p.grainwear * 20);
       quiet = p.grainroom > 0 ? 0 : quiet + output[0].length;
       for (let i = 0; i < output[0].length; i++) {
         amount += (p.grains - amount) * SMOOTH2;
@@ -5965,6 +6005,8 @@ try {
         for (let c = 0; c < 2; c++) {
           lows[c] += (both[c] - lows[c]) * LOWS;
           back[c] = both[c] - lows[c];
+          dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
+          back[c] += (dull[c] - back[c]) * worn;
         }
         const wet = 2 * amount * (2 - amount) * open2 * limitGrains(both[0], both[1]);
         const dry = (1 - amount) * (1 + amount);

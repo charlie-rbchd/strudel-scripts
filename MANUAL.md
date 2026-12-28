@@ -535,6 +535,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainfeedback` | 0 | How much of them is recorded again, from 0 to 1. With `grainpitch`, they climb each time around. |
 | `grainroom` | 0 | The reverb, from 0 to 1, on the sound and the grains |
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
+| `grainwear` | 0 | How fast they wear out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` each time around |
 
 - **It is one effect for the whole track,** on its orbit, like `delay` and `room`. It comes after everything else on the track, with those two included. Without the mixer, tracks share an orbit unless they have an `.orbit(n)`, and then they share their grains too.
 - **The latest note sets it,** and one without `grains` turns it off. At 0, the sound is recorded but stays as it is, so that grains in a fill have something to play: `x.grains(0).fill(x => x.grains(.6))`.
@@ -543,6 +544,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 - **Left and right.** Grains spread out once something about them is random.
 - **Muting a track** lets its grains ring out, like a reverb, but silences frozen ones. When you stop playing, freeze and feedback end.
 - **In `master`,** an effect that a fill turns on starts all of them over, and the grains with it. Have it in the code at a value that does nothing, such as `x.stutter(0).fill(x => x.stutter(16))`, or put the grains on a track.
+- **With `grainwear`,** a frozen cloud slowly falls apart, as a tape loop that plays for too long: `x.grains(1).grainfreeze(1).grainwear(.5)`. First its highs go, then bits of the sound itself. At 1, not much is left after a minute, and at 0.3 it takes many. Grains that play from many places wear each of them less. Unfreeze it for a new recording.
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
 

@@ -95,6 +95,19 @@ test('frozen grains go on after the notes, but not on a muted track, or once it 
   await listen(() => loudest(strudel)).toBeLessThan(0.0001)
 })
 
+test('frozen grains wear out as they play', async ({ strudel }) => {
+  const code = (freeze: number) =>
+    `setcps(1)\na: note("a7*4").s("sine").grains(1).graintime(.25).grainfreeze(${freeze}).grainwear(1)`
+  await strudel.evaluate(code(0))
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(1500)
+  await strudel.evaluate(code(1))
+  await strudel.page.waitForTimeout(700)
+  const fresh = await loudest(strudel)
+  expect(fresh).toBeGreaterThan(0.02)
+  await listen(() => loudest(strudel), { timeout: 20000 }).toBeLessThan(fresh * 0.3)
+})
+
 test('stays in place when the djf comes in after it', async ({ strudel }) => {
   await strudel.hold(`setcps(1)\na: note("a4*4").s("sine")${HIGHER}`)
   await strudel.evaluate(`setcps(1)\na: note("a4*4").s("sine").djf(.5)${HIGHER}`)

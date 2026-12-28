@@ -19,6 +19,7 @@ const SETTINGS = {
   grainfeedback: [0, 0, 1],
   grainroom: [0, 0, 1],
   grainfreeze: [0, 0, 1],
+  grainwear: [0, 0, 1],
 } as const
 export type GrainControl = keyof typeof SETTINGS
 export type GrainSettings = Record<GrainControl, number> & {
@@ -51,6 +52,7 @@ interface Grain {
   pan: number[]
   gain: number
   leaving: number // from 1 to 0 while it makes room for another
+  worn: number // the last sample that it wore out
 }
 
 export function createGrains(rate: number, parts: Parts) {
@@ -75,10 +77,15 @@ export function createGrains(rate: number, parts: Parts) {
   let isNew = true
   const back = [0, 0] // what goes around
   const lows = [0, 0]
+  const dull = [0, 0] // what goes around, without its highs
   const both = [0, 0]
   const limitInput = parts.createLimiter(1 / rate, 0.95)
   const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9)
   const reverb = parts.createReverb(rate)
+  // Playing a frozen piece wears it out, as it does a tape: it loses its highs, and then its sound falls off bit by bit
+  let wearing = 0 // how much of the highs a grain takes away as it goes over them
+  let flake: { from: number; size: number; depth: number; steps: number } | null = null
+  const FLAKE_STEPS = 50 // it falls off little by little, as it would click under a grain that plays it
   let quiet = TAIL // samples since the reverb was on
 
   const start = (p: GrainSettings) => {
@@ -103,7 +110,34 @@ export function createGrains(rate: number, parts: Parts) {
       pan: parts.randomPan(0.5 * count * Math.min(1, spread)),
       gain: 1 / Math.sqrt(count),
       leaving: 1,
+      worn: NaN,
     })
+    const apart = p.cycle / p.graindensity // seconds, so that it doesn't wear out faster with more of them
+    if (wearing > 0 && !flake && Math.random() < apart * p.grainwear ** 2) {
+      const size = Math.round((0.01 + 0.05 * Math.random()) * rate)
+      const middle = head - 1 - delay + Math.random() * length * speed
+      flake = { from: Math.round(middle - size / 2), size, depth: 0.4 + 0.5 * Math.random(), steps: FLAKE_STEPS }
+    }
+  }
+  const flakeOff = () => {
+    if (!flake) return
+    for (let i = 0; i < flake.size; i++) {
+      const at = (flake.from + i) & (SIZE - 1)
+      const kept = 1 - (flake.depth / FLAKE_STEPS) * (1 - Math.cos((2 * Math.PI * i) / flake.size))
+      tape[0][at] *= kept
+      tape[1][at] *= kept
+    }
+    if (--flake.steps === 0) flake = null
+  }
+  // what a grain goes over until it is at a place
+  const wearOut = (grain: Grain, to: number, amount: number) => {
+    const step = grain.speed < 0 ? -1 : 1
+    for (let at = Number.isNaN(grain.worn) ? to : grain.worn + step; (to - at) * step >= 0; at += step)
+      for (const data of tape) {
+        const i = at & (SIZE - 1)
+        data[i] += (0.5 * (data[(at - 1) & (SIZE - 1)] + data[(at + 1) & (SIZE - 1)]) - data[i]) * amount
+      }
+    grain.worn = to
   }
 
   // adds a grain to `both`
@@ -115,7 +149,8 @@ export function createGrains(rate: number, parts: Parts) {
       grain.leaving = 0
       return
     }
-    let level = grain.envelope.next() * grain.gain
+    const envelope = grain.envelope.next()
+    let level = envelope * grain.gain
     const near = Math.min(delay, SIZE - 4 - delay) / EDGE
     if (near < 1) level *= near * near * (3 - 2 * near)
     if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE)
@@ -134,6 +169,7 @@ export function createGrains(rate: number, parts: Parts) {
     const right = read(tape[1]) * level
     both[0] += left * pan[0] + right * pan[1]
     both[1] += left * pan[2] + right * pan[3]
+    if (wearing > 0) wearOut(grain, whole, wearing * envelope)
   }
 
   return function play(input: Float32Array[], output: Float32Array[], p: GrainSettings, frame: number) {
@@ -144,6 +180,14 @@ export function createGrains(rate: number, parts: Parts) {
     isNew = false
     const isOn = p.grains > 0 && p.graindensity > 0
     const interval = cycle / p.graindensity // samples
+    const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0
+    wearing = isWearing ? Math.min(0.5, (3 * p.grainwear ** 2 * p.cycle) / p.graindensity) : 0
+    if (!isWearing) flake = null
+    else if (Math.floor(frame / rate / 0.02) !== Math.floor((frame + output[0].length) / rate / 0.02)) flakeOff()
+    // and what goes around gets duller and more saturated each time
+    const drive = 4 * Math.max(p.grainwear, 0.001)
+    const highs = 1 - Math.exp((-2 * Math.PI * 18000 * 0.1 ** p.grainwear) / rate)
+    const worn = Math.min(1, p.grainwear * 20)
     quiet = p.grainroom > 0 ? 0 : quiet + output[0].length
 
     for (let i = 0; i < output[0].length; i++) {
@@ -191,6 +235,8 @@ export function createGrains(rate: number, parts: Parts) {
       for (let c = 0; c < 2; c++) {
         lows[c] += (both[c] - lows[c]) * LOWS
         back[c] = both[c] - lows[c]
+        dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs
+        back[c] += (dull[c] - back[c]) * worn
       }
 
       const wet = 2 * amount * (2 - amount) * open * limitGrains(both[0], both[1])
