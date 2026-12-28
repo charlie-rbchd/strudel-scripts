@@ -4,13 +4,13 @@ import {
   createModes,
   createResonator,
   createString,
-  slacken,
+  tightenString,
   type Model,
   type ResonatorParams,
   tuneStrings,
 } from '../../src/synths/resonator'
 
-const PARTS = { createFilter, createModes, createString, tuneStrings, slacken }
+const PARTS = { createFilter, createModes, createString, tuneStrings, tightenString }
 const BLOCK = 128
 const HZ = 220
 interface Settings {
@@ -54,7 +54,7 @@ describe('the resonators', () => {
   it('are in tune, however stiff the string and whatever the sample rate', () => {
     const cases: [Model, number, number, number][] = [
       ['modal', 0.75, 220, 48000],
-      ...[0.7, 0.9, 1].flatMap((x): [Model, number, number, number][] => [
+      ...[0, 0.25, 0.5, 0.75, 1].flatMap((x): [Model, number, number, number][] => [
         ['string', x, 55, 48000],
         ['string', x, 880, 44100],
       ]),
@@ -66,19 +66,44 @@ describe('the resonators', () => {
     }
   })
 
-  it('start a slack string too high, more so than a tight one, and let it get to its pitch', () => {
-    const bends = (structure: number) => [0, 0.05, 3].map((time) => slacken(structure, time).bend)
-    expect(bends(1)).toEqual([0, 0, 0])
-    for (const [slack, tight] of [
-      [0, 0.3],
-      [0.3, 0.7],
-    ])
-      expect(bends(slack)[0]).toBeGreaterThan(2 * bends(tight)[0])
-    for (const structure of [0, 0.3, 0.7]) expect(Math.abs(bends(structure)[2])).toBeLessThan(0.01)
-    // and so it sounds
-    const { output } = play('string', { structure: 0.3 }, 1.6)
-    const early = [0, 300].map((cents) => at(output.subarray(0, 4800), (HZ / 10) * 2 ** (cents / 1200), 4800))
+  it('make the partials of a tight string uneven, but around where they belong', () => {
+    const off = (structure: number, partial: number) => {
+      const { output } = play('string', { structure, brightness: 0.8 }, 1.01)
+      const cents = Array.from({ length: 61 }, (_, i) => 5 * i - 150)
+      const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
+      return cents[levels.indexOf(Math.max(...levels))]
+    }
+    for (const partial of [2, 3, 5]) expect(Math.abs(off(0.5, partial))).toBeLessThan(6)
+    const [second, third, fifth] = [2, 3, 5].map((partial) => off(1, partial))
+    for (const cents of [second, third]) expect(Math.abs(cents)).toBeLessThan(60)
+    expect(third).toBeLessThan(-20)
+    expect(fifth).toBeGreaterThan(80)
+  })
+
+  it('keep a tight string from clicking when its pitch moves', () => {
+    const run = createResonator(48000, 0, 'string', PARTS)
+    const output = new Float32Array(BLOCK * 750)
+    for (let i = 0; i < output.length; i += BLOCK) {
+      const settings = { structure: 1, brightness: 0.3, damping: 0.9, position: 0.3, level: 1 }
+      const hz = 110 * 2 ** (2 * Math.min(1, Math.max(0, i / 48000 - 0.6)))
+      run(
+        undefined as never,
+        [output.subarray(i, i + BLOCK)],
+        { ...settings, frequency: [hz], detune: [0], glide: [0] },
+        i,
+      )
+    }
+    const late = output.subarray(24000)
+    expect(peak(late)).toBeGreaterThan(0.01)
+    expect(late.reduce((max, v, i) => (i ? Math.max(max, Math.abs(v - late[i - 1])) : 0), 0)).toBeLessThan(0.05)
+  })
+
+  it('start a slack string too high, and let it get to its pitch', () => {
+    const { output } = play('string', { structure: 0 }, 1.6)
+    const early = [0, 200].map((cents) => at(output.subarray(0, 4800), (HZ / 10) * 2 ** (cents / 1200), 4800))
     expect(early[1]).toBeGreaterThan(early[0])
+    const late = [-10, 0, 10].map((cents) => at(output.subarray(28000), HZ * 2 ** (cents / 1200)))
+    expect(late.indexOf(Math.max(...late))).toBe(1)
   })
 
   it('keep a string about as loud, whatever it is', () => {
@@ -99,8 +124,8 @@ describe('the resonators', () => {
       Array.from({ length: 4 }, () => play('string', { hz: 131, structure, damping: 0.7 }, 1.6).output.subarray(24000))
         .map((x) => [10, 12, 14, 16].reduce((sum, n) => sum + at(x, 131 * n), 0) / at(x, 131))
         .reduce((sum, x) => sum + x, 0)
-    expect(highs(0.4)).toBeGreaterThan(3 * highs(1))
-    const { output } = play('string', { hz: 220, structure: 0.4, brightness: 0.8 }, 1.7)
+    expect(highs(0)).toBeGreaterThan(3 * highs(0.5))
+    const { output } = play('string', { hz: 220, structure: 0, brightness: 0.8 }, 1.7)
     const tuned = [-10, -5, 0, 5, 10].map((c) => at(output.subarray(30000), 220 * 2 ** (c / 1200)))
     expect(tuned.indexOf(Math.max(...tuned))).toBe(2)
   })

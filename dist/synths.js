@@ -626,6 +626,9 @@ try {
     let [loud, most, touch] = [0, 0, 0];
     let [level, limit] = [0, 0];
     let [x1, x2] = [0, 0];
+    const PARTS = [0.17, 0.22];
+    const passes = PARTS.map(() => new Float32Array(0));
+    let lengths = [0, 0];
     const read = (delay) => {
       const whole = Math.floor(delay);
       const f = delay - whole;
@@ -641,15 +644,23 @@ try {
       const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
       return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
     };
-    return function add(input, output, length, [f, buzz, brightness, damping, position], sum) {
+    return function add(input, output, length, [f, buzz, brightness, damping, position, clang = 0], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
       const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
       const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
       filter.tune(edge, 0.5);
       const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
+      const amounts = [clang, -clang];
+      const wanted = PARTS.map((part) => clang ? Math.max(1, Math.round(part * delay)) : 0);
+      const isOther = wanted.some((length2, i) => Math.abs(length2 - lengths[i]) > 0.15 * length2 || !length2 !== !lengths[i]);
+      if (isOther) lengths = wanted;
+      const passed = lengths.reduce((sum2, length2, i) => {
+        const least = (1 + amounts[i]) / (1 - amounts[i]);
+        return sum2 + (length2 && Math.atan(least * Math.tan(Math.PI * f * length2)) / (Math.PI * f));
+      }, 0);
       const to = [
-        Math.max(3, delay * (1 - late)),
+        Math.max(3, delay * (1 - late) - passed),
         0.5 - 0.9 * Math.abs(position - 0.5),
         // not all the way to the end, where it would hardly sound
         buzz,
@@ -658,6 +669,13 @@ try {
         Math.min(1, brightness) ** 2
       ];
       const isNew = isNaN(from[0]);
+      if (isOther && !isNew) from[0] = to[0];
+      if (isOther && clang) {
+        passes.forEach((pass, n) => {
+          if (!pass.length) passes[n] = new Float32Array(size);
+          for (let i = 1; i <= lengths[n]; i++) passes[n][now - i & last] = read(to[0] + i + (n ? lengths[0] : 0));
+        });
+      }
       for (let i = 0; i < to.length; i++) {
         if (isNew) from[i] = to[i];
         by[i] = (to[i] - from[i]) / length;
@@ -685,6 +703,13 @@ try {
           s += (now2 - touch) * cycle * KICK * buzzing * Math.sqrt(calm) * Math.max(0, 1 - level / (limit + 1e-9));
           touch = now2;
         }
+        if (lengths[0])
+          for (let i2 = 0; i2 < 2; i2++) {
+            const old = passes[i2][now - lengths[i2] & last];
+            const back2 = s + amounts[i2] * old;
+            passes[i2][now & last] = back2;
+            s = old - amounts[i2] * back2;
+          }
         s += input[j];
         const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2));
         x2 = x1;
@@ -703,15 +728,10 @@ try {
       for (let i = 0; i < to.length; i++) from[i] = to[i];
     };
   }
-  function slacken(structure, time) {
-    const slack = 1 - structure;
-    const sway = 0.6 * Math.max(0, (slack - 0.4) / 0.6);
-    const sag = 14 * slack ** 3 * Math.exp(-time / (0.06 + 0.24 * slack ** 2));
-    return {
-      bend: sag * (1 - sway + sway * Math.cos(2 * Math.PI * 6 * time)),
-      // semitones
-      buzz: Math.min(1, 1.5 * slack)
-    };
+  function tightenString(structure) {
+    const slack = Math.max(0, 1 - 2 * structure);
+    const tight = Math.max(0, 2 * structure - 1);
+    return { sag: 4 * slack ** 2, buzz: slack, clang: 0.5 * tight };
   }
   function tuneStrings(structure) {
     const NOTES = [-24, -12, -7.01955, 0, 7.01955, 12, 19.01955, 24, 24];
@@ -735,6 +755,7 @@ try {
       () => parts.createString(rate, parts.createFilter())
     );
     const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171];
+    const SAG = 0.09 * rate;
     const DRIFT = 0.3;
     const burst = parts.createFilter();
     const [input, along, output] = Array.from({ length: 3 }, () => new Float64Array(BLOCK));
@@ -817,12 +838,12 @@ try {
           modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position);
           modes.add(input, output, length, time < rate / 10);
         } else if (model === "string") {
-          const { bend, buzz } = parts.slacken(structure, time / rate);
+          const { sag, buzz, clang } = parts.tightenString(structure);
           const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
-          const own = Math.min(0.45, f * 2 ** (bend / 12));
+          const own = Math.min(0.45, f * 2 ** (sag * Math.exp(-time / SAG) / 12));
           const light = 1 - (1 - brightness) ** 2.5;
           const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
-          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved]);
+          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang]);
         } else {
           const light = 1 - (1 - brightness) ** 4;
           const long = 0.4 + 0.55 * damping;
@@ -873,13 +894,13 @@ try {
       param2("position", 0.3),
       param2("level", 1)
     ],
-    { createFilter, createModes, createString, tuneStrings, slacken, createResonator },
-    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, slacken })`
+    { createFilter, createModes, createString, tuneStrings, tightenString, createResonator },
+    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString })`
   );
 
   // src/synths/resonators.ts
   var CONTROLS = ["structure", "brightness", "damping", "position"];
-  var STRUCTURE = { modal: 0.78, string: 0.7, sympathetic: 0.4 };
+  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
   var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
   var RINGING = { modal: 16, string: 16, sympathetic: 4 };
   var LONGEST = 30;

@@ -146,6 +146,13 @@ export function createString(rate: number, filter: Filter) {
   let [level, limit] = [0, 0] // how loud a sitar is, and may be
   let [x1, x2] = [0, 0]
 
+  // Two filters that delay each partial by another time, as the one of Rings for stiff strings. That one makes nearly all of
+  // them flat, by up to three semitones, so the note is hard to hear. These pull in opposite ways: the partials are as
+  // uneven, but around where they belong.
+  const PARTS = [0.17, 0.22] // of a cycle
+  const passes = PARTS.map(() => new Float32Array(0))
+  let lengths = [0, 0] // samples
+
   const read = (delay: number) => {
     const whole = Math.floor(delay)
     const f = delay - whole
@@ -168,7 +175,7 @@ export function createString(rate: number, filter: Filter) {
     input: Float64Array,
     output: Float64Array,
     length: number,
-    [f, buzz, brightness, damping, position]: number[],
+    [f, buzz, brightness, damping, position, clang = 0]: number[],
     sum?: Float64Array, // gets what it adds to the output
   ) {
     const delay = Math.min(size - 4, Math.max(4, 1 / f))
@@ -179,8 +186,17 @@ export function createString(rate: number, filter: Filter) {
     // What the filters delay the note by, in cycles. Rings only estimates this, and gets out of tune: high notes by a
     // quarter of a semitone.
     const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI
+    const amounts = [clang, -clang]
+    const wanted = PARTS.map((part) => (clang ? Math.max(1, Math.round(part * delay)) : 0))
+    // they stay as long as they are while the pitch moves a bit, as a change can be heard
+    const isOther = wanted.some((length, i) => Math.abs(length - lengths[i]) > 0.15 * length || !length !== !lengths[i])
+    if (isOther) lengths = wanted
+    const passed = lengths.reduce((sum, length, i) => {
+      const least = (1 + amounts[i]) / (1 - amounts[i])
+      return sum + (length && Math.atan(least * Math.tan(Math.PI * f * length)) / (Math.PI * f))
+    }, 0)
     const to = [
-      Math.max(3, delay * (1 - late)),
+      Math.max(3, delay * (1 - late) - passed),
       0.5 - 0.9 * Math.abs(position - 0.5), // not all the way to the end, where it would hardly sound
       buzz,
       delay,
@@ -188,6 +204,14 @@ export function createString(rate: number, filter: Filter) {
       Math.min(1, brightness) ** 2,
     ]
     const isNew = isNaN(from[0])
+    if (isOther && !isNew) from[0] = to[0]
+    if (isOther && clang) {
+      // what would be in them, had they been there all along
+      passes.forEach((pass, n) => {
+        if (!pass.length) passes[n] = new Float32Array(size)
+        for (let i = 1; i <= lengths[n]; i++) passes[n][(now - i) & last] = read(to[0] + i + (n ? lengths[0] : 0))
+      })
+    }
     for (let i = 0; i < to.length; i++) {
       if (isNew) from[i] = to[i]
       by[i] = (to[i] - from[i]) / length
@@ -220,6 +244,13 @@ export function createString(rate: number, filter: Filter) {
         touch = now
       }
 
+      if (lengths[0])
+        for (let i = 0; i < 2; i++) {
+          const old = passes[i][(now - lengths[i]) & last]
+          const back = s + amounts[i] * old
+          passes[i][now & last] = back
+          s = old - amounts[i] * back
+        }
       s += input[j]
       const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2))
       x2 = x1
@@ -239,16 +270,12 @@ export function createString(rate: number, filter: Filter) {
   }
 }
 
-// How a slack string moves, and 1 is a tight one, which doesn't. The pluck pulls it, so it starts too high and sags to its
-// pitch, which takes longer the slacker it is. A very slack one also sways on the way. `time` is in seconds.
-export function slacken(structure: number, time: number) {
-  const slack = 1 - structure
-  const sway = 0.6 * Math.max(0, (slack - 0.4) / 0.6)
-  const sag = 14 * slack ** 3 * Math.exp(-time / (0.06 + 0.24 * slack ** 2))
-  return {
-    bend: sag * (1 - sway + sway * Math.cos(2 * Math.PI * 6 * time)), // semitones
-    buzz: Math.min(1, 1.5 * slack),
-  }
+// What a string is like. At 0 it is slack: it starts too high, as the pluck pulls it, and buzzes. In the middle it is a plain
+// string, and from there it gets tighter, and its partials clang.
+export function tightenString(structure: number) {
+  const slack = Math.max(0, 1 - 2 * structure)
+  const tight = Math.max(0, 2 * structure - 1)
+  return { sag: 4 * slack ** 2, buzz: slack, clang: 0.5 * tight } // sag is in semitones
 }
 
 // how far each of the eight strings is from the note, in semitones
@@ -273,7 +300,7 @@ export function createResonator(
     createModes: typeof createModes
     createString: typeof createString
     tuneStrings: typeof tuneStrings
-    slacken: typeof slacken
+    tightenString: typeof tightenString
   },
 ) {
   const BLOCK = 32
@@ -285,6 +312,7 @@ export function createResonator(
     parts.createString(rate, parts.createFilter()),
   )
   const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171] // Hz, at which the strings that ring along move
+  const SAG = 0.09 * rate // samples, for a slack string to get to its pitch
   const DRIFT = 0.3 // the same for a string on its own
   const burst = parts.createFilter()
   const [input, along, output] = Array.from({ length: 3 }, () => new Float64Array(BLOCK))
@@ -378,13 +406,13 @@ export function createResonator(
         modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
         modes.add(input, output, length, time < rate / 10)
       } else if (model === 'string') {
-        const { bend, buzz } = parts.slacken(structure, time / rate)
+        const { sag, buzz, clang } = parts.tightenString(structure)
         const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate))) // or high notes are much louder
-        const own = Math.min(0.45, f * 2 ** (bend / 12))
+        const own = Math.min(0.45, f * 2 ** ((sag * Math.exp(-time / SAG)) / 12))
         const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
         // where it is heard moves slowly, so that a long note doesn't stand still
         const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos((2 * Math.PI * DRIFT * time) / rate))
-        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved])
+        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang])
       } else {
         const light = 1 - (1 - brightness) ** 4
         const long = 0.4 + 0.55 * damping
@@ -437,6 +465,6 @@ export const resonator = defineWorklet(
     param('position', 0.3),
     param('level', 1),
   ],
-  { createFilter, createModes, createString, tuneStrings, slacken, createResonator },
-  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, slacken })`,
+  { createFilter, createModes, createString, tuneStrings, tightenString, createResonator },
+  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString })`,
 )
