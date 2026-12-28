@@ -239,33 +239,33 @@ export function createString(rate: number, filter: Filter) {
   }
 }
 
-// What `string` is made of. The structure goes from one to the next: a sitar, a steel string that is
-// picked, a nylon one that is plucked with a finger, two strings that are hit by a soft hammer, and a 12-string. The
-// levels of the steel ones are from comparing them with recordings of guitars.
+// What `string` is made of. The structure goes evenly from one to the next: a sitar, a steel string that is picked, a nylon
+// one that is plucked with a finger, a felt piano, a grand piano, and a 12-string. The levels of the steel ones and of the
+// pianos are from comparing them with recordings.
 export function mixStrings(structure: number) {
-  const PLACES = [0, 0.15, 0.5, 0.75, 1] // so that the sound changes about as much everywhere
   const KINDS = {
-    buzz: [1, 0, 0, 0, 0], // of the bridge
-    hammer: [0, 0, 0, 1, 0], // instead of a pluck
-    pick: [0, 0.95, 0, 0, 0.95], // instead of a finger. What is left of that is the scrape of the pick.
-    hard: [1, 1.5, -1.3, 0, 1.5], // how bright the pluck is, in octaves
-    place: [1.8, 1.2, 0.6, 1.4, 1.2], // from closer to the middle, below 1, to closer to the end
-    tone: [1, 1.35, 0.7, 1.05, 1.2], // how long its highs ring
-    ring: [1.1, 1, 0.92, 1.08, 1], // and all of it
-    pair: [0.35, 0, 0.2, 0.9, 0.8], // levels: a second string, one an octave higher, and the body
-    octave: [0.25, 0, 0, 0, 0.5],
-    body: [0.5, 0.8, 1.3, 0.9, 0.9],
-    apart: [1.5, 1.5, 1.5, 2.8, 4], // cents between them
-    later: [0, 0, 0, 0, 8], // ms, until the pick gets to the others
-    loud: [0, 1, 3, -9, -3.5], // dB, so that all are about as loud
+    buzz: [1, 0, 0, 0, 0, 0], // of the bridge
+    hammer: [0, 0, 0, 1, 1, 0], // instead of a pluck
+    pick: [0, 0.95, 0, 0, 0, 0.95], // instead of a finger. What is left of that is the scrape of the pick.
+    hard: [1, 1.5, -1.3, 0, 1.3, 1.5], // how bright the pluck or the hammer is, in octaves
+    place: [1.8, 1.2, 0.6, 1.4, 1.4, 1.2], // from closer to the middle, below 1, to closer to the end
+    tone: [1, 1.35, 0.7, 1.05, 1.5, 1.2], // how long its highs ring
+    ring: [1.1, 1, 0.92, 1.08, 1.08, 1], // and all of it
+    pair: [0.35, 0, 0.2, 0.9, 0.9, 0.8], // levels: a second string, one an octave higher, and the body
+    octave: [0.25, 0, 0, 0, 0, 0.5],
+    body: [0.5, 0.8, 1.3, 1.2, 1.2, 0.9],
+    apart: [1.5, 1.5, 1.5, 2.8, 1.8, 4], // cents between them
+    later: [0, 0, 0, 0, 0, 8], // ms, until the pick gets to the others
+    swell: [0, 0, 0, 4, 4, 0], // ms, until the wood of a piano moves as much as the strings
+    loud: [0, 1, 3, 2, 2, -3], // dB, so that all are about as loud
   }
-  const i = PLACES.slice(1, -1).filter((x) => structure >= x).length
-  const way = Math.min(1, Math.max(0, (structure - PLACES[i]) / (PLACES[i + 1] - PLACES[i])))
-  const x = way ** 2 * (3 - 2 * way)
+  const last = KINDS.buzz.length - 1
+  const place = last * Math.min(1, Math.max(0, structure))
+  const i = Math.min(last - 1, Math.floor(place))
   const mix = {} as Record<keyof typeof KINDS, number>
   for (const name in KINDS) {
     const [from, to] = KINDS[name as keyof typeof KINDS].slice(i)
-    mix[name as keyof typeof KINDS] = from + (to - from) * x
+    mix[name as keyof typeof KINDS] = from + (to - from) * (place - i)
   }
   const { place: closer, ...others } = mix
   return {
@@ -335,8 +335,8 @@ export function createResonator(
 ) {
   const BLOCK = 32
   const LOUDNESS = 0.6 // about that of the synths of Strudel
-  const HAMMER = 0.8 // as loud as a pluck
-  const KNOCK = 5 // of the hammer on the wood
+  const HAMMER = 0.25 // as loud as a pluck
+  const KNOCK = 1.6 // of the hammer on the wood
   const CLACK = 1.3 // of those
   const PICK = 0.8 // as loud as a finger
   const DEEP = 1 - Math.exp((-2 * Math.PI * 250) / rate)
@@ -366,6 +366,7 @@ export function createResonator(
   let [hammer, hit] = [0, 1] // how much of a soft hammer there is instead, and how many samples it touches the string
   let [pick, release] = [0, 1] // the same for a pick
   let later = 0 // samples, until the other strings are plucked
+  let swell = 0 // samples
   const plucks = new Float64Array(2 ** Math.ceil(Math.log2(0.01 * rate + BLOCK)))
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
@@ -394,7 +395,8 @@ export function createResonator(
     pick = kind.pick
     release = (0.08 / f) * 2 ** (3 * (0.5 - brightness))
     later = Math.round((kind.later / 1000) * rate)
-    hit = 0.0003 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness)) // shorter for high notes
+    swell = (kind.swell / 1000) * rate
+    hit = 0.0003 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness) - kind.hard) // shorter for high notes
     noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25) // the ear hears low notes less
   }
   const excite = (length: number) => {
@@ -410,11 +412,11 @@ export function createResonator(
       }
       x = burst.lowpass(x) * Math.sqrt(1 - hammer - pick)
       // the string slips off a pick at once, which has all of its partials, each softer than the one below
-      if (pick) x += Math.sqrt(pick) * PICK * Math.exp(-(time + i) / release)
+      if (pick) x += pick * PICK * Math.exp(-(time + i) / release)
       if (hammer) {
         // felt gives in, so it pushes the string softly, and leaves it slowly
         const t = (time + i) / hit
-        x += Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t)
+        x += hammer * HAMMER * t * Math.exp(1 - t)
         rumble += (2 * Math.random() - 1 - rumble) * DEEP
         thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate))
       }
@@ -486,6 +488,7 @@ export function createResonator(
           for (let n = 0; n < to.length; n++) levels[n] += (to[n] - levels[n]) * SMOOTH
           const x = heard[0][j] + levels[0] * heard[1][j] + levels[1] * heard[2][j]
           output[j] = levels[3] * (x + levels[2] * (2 * body(x + thump[j]) - 0.4 * x))
+          if (time < 8 * swell) output[j] *= 1 - Math.exp(-(time + j + 1) / swell)
         }
       } else {
         const light = 1 - (1 - brightness) ** 4

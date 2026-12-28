@@ -6051,40 +6051,41 @@ try {
     };
   }
   function mixStrings(structure) {
-    const PLACES = [0, 0.15, 0.5, 0.75, 1];
     const KINDS = {
-      buzz: [1, 0, 0, 0, 0],
+      buzz: [1, 0, 0, 0, 0, 0],
       // of the bridge
-      hammer: [0, 0, 0, 1, 0],
+      hammer: [0, 0, 0, 1, 1, 0],
       // instead of a pluck
-      pick: [0, 0.95, 0, 0, 0.95],
+      pick: [0, 0.95, 0, 0, 0, 0.95],
       // instead of a finger. What is left of that is the scrape of the pick.
-      hard: [1, 1.5, -1.3, 0, 1.5],
-      // how bright the pluck is, in octaves
-      place: [1.8, 1.2, 0.6, 1.4, 1.2],
+      hard: [1, 1.5, -1.3, 0, 1.3, 1.5],
+      // how bright the pluck or the hammer is, in octaves
+      place: [1.8, 1.2, 0.6, 1.4, 1.4, 1.2],
       // from closer to the middle, below 1, to closer to the end
-      tone: [1, 1.35, 0.7, 1.05, 1.2],
+      tone: [1, 1.35, 0.7, 1.05, 1.5, 1.2],
       // how long its highs ring
-      ring: [1.1, 1, 0.92, 1.08, 1],
+      ring: [1.1, 1, 0.92, 1.08, 1.08, 1],
       // and all of it
-      pair: [0.35, 0, 0.2, 0.9, 0.8],
+      pair: [0.35, 0, 0.2, 0.9, 0.9, 0.8],
       // levels: a second string, one an octave higher, and the body
-      octave: [0.25, 0, 0, 0, 0.5],
-      body: [0.5, 0.8, 1.3, 0.9, 0.9],
-      apart: [1.5, 1.5, 1.5, 2.8, 4],
+      octave: [0.25, 0, 0, 0, 0, 0.5],
+      body: [0.5, 0.8, 1.3, 1.2, 1.2, 0.9],
+      apart: [1.5, 1.5, 1.5, 2.8, 1.8, 4],
       // cents between them
-      later: [0, 0, 0, 0, 8],
+      later: [0, 0, 0, 0, 0, 8],
       // ms, until the pick gets to the others
-      loud: [0, 1, 3, -9, -3.5]
+      swell: [0, 0, 0, 4, 4, 0],
+      // ms, until the wood of a piano moves as much as the strings
+      loud: [0, 1, 3, 2, 2, -3]
       // dB, so that all are about as loud
     };
-    const i = PLACES.slice(1, -1).filter((x2) => structure >= x2).length;
-    const way = Math.min(1, Math.max(0, (structure - PLACES[i]) / (PLACES[i + 1] - PLACES[i])));
-    const x = way ** 2 * (3 - 2 * way);
+    const last = KINDS.buzz.length - 1;
+    const place = last * Math.min(1, Math.max(0, structure));
+    const i = Math.min(last - 1, Math.floor(place));
     const mix = {};
     for (const name in KINDS) {
       const [from, to] = KINDS[name].slice(i);
-      mix[name] = from + (to - from) * x;
+      mix[name] = from + (to - from) * (place - i);
     }
     const { place: closer, ...others } = mix;
     return {
@@ -6138,8 +6139,8 @@ try {
   function createResonator(rate, start, model, parts) {
     const BLOCK = 32;
     const LOUDNESS = 0.6;
-    const HAMMER = 0.8;
-    const KNOCK = 5;
+    const HAMMER = 0.25;
+    const KNOCK = 1.6;
     const CLACK = 1.3;
     const PICK = 0.8;
     const DEEP = 1 - Math.exp(-2 * Math.PI * 250 / rate);
@@ -6168,6 +6169,7 @@ try {
     let [hammer, hit] = [0, 1];
     let [pick, release] = [0, 1];
     let later = 0;
+    let swell = 0;
     const plucks = new Float64Array(2 ** Math.ceil(Math.log2(0.01 * rate + BLOCK)));
     let [dcIn, dcOut] = [0, 0];
     const echo = new Float64Array(256);
@@ -6195,7 +6197,8 @@ try {
       pick = kind.pick;
       release = 0.08 / f * 2 ** (3 * (0.5 - brightness));
       later = Math.round(kind.later / 1e3 * rate);
-      hit = 3e-4 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness));
+      swell = kind.swell / 1e3 * rate;
+      hit = 3e-4 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness) - kind.hard);
       noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25);
     };
     const excite = (length) => {
@@ -6210,10 +6213,10 @@ try {
           echo[time + i & 255] = x;
         }
         x = burst.lowpass(x) * Math.sqrt(1 - hammer - pick);
-        if (pick) x += Math.sqrt(pick) * PICK * Math.exp(-(time + i) / release);
+        if (pick) x += pick * PICK * Math.exp(-(time + i) / release);
         if (hammer) {
           const t = (time + i) / hit;
-          x += Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t);
+          x += hammer * HAMMER * t * Math.exp(1 - t);
           rumble += (2 * Math.random() - 1 - rumble) * DEEP;
           thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate));
         }
@@ -6275,6 +6278,7 @@ try {
             for (let n = 0; n < to.length; n++) levels[n] += (to[n] - levels[n]) * SMOOTH2;
             const x = heard[0][j] + levels[0] * heard[1][j] + levels[1] * heard[2][j];
             output[j] = levels[3] * (x + levels[2] * (2 * body(x + thump[j]) - 0.4 * x));
+            if (time < 8 * swell) output[j] *= 1 - Math.exp(-(time + j + 1) / swell);
           }
         } else {
           const light = 1 - (1 - brightness) ** 4;
@@ -6332,7 +6336,7 @@ try {
 
   // src/synths/resonators.ts
   var CONTROLS3 = ["structure", "brightness", "damping", "position"];
-  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
+  var STRUCTURE = { modal: 0.78, string: 0.4, sympathetic: 0.4 };
   var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
   var RINGING = { modal: 16, string: 10, sympathetic: 4 };
   var LONGEST = 30;

@@ -76,7 +76,7 @@ bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
-guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("string").structure(.15).clip(1)
+guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("string").structure(.2).clip(1)
 ```
 
 File: `synths.js`. More in the [manual](MANUAL.md#synths).

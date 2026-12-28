@@ -8,7 +8,7 @@ import { type Model, resonator } from './resonator'
 // a sample, it rings until it is over, unless it has a `clip` or a `release`.
 
 const CONTROLS = ['structure', 'brightness', 'damping', 'position']
-const STRUCTURE: Record<Model, number> = { modal: 0.78, string: 0.5, sympathetic: 0.4 } // a bar, a guitar, and fifths
+const STRUCTURE: Record<Model, number> = { modal: 0.78, string: 0.4, sympathetic: 0.4 } // a bar, a guitar, and fifths
 const POSITION: Record<Model, number> = { modal: 0.3, string: 0.2, sympathetic: 0.3 }
 const RINGING: Record<Model, number> = { modal: 16, string: 10, sympathetic: 4 } // notes on an orbit, for the CPU
 const LONGEST = 30 // seconds
