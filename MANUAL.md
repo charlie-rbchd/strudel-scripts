@@ -7,7 +7,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Juno oscillator](#juno-oscillator) | `dco.js` | The sound `dco`: a ramp, a pulse and a sub in one, with hard sync |
+| [Synths](#synths) | `synths.js` | The oscillator of a Juno, strings and bells, notes that slide, and strummed chords |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -269,6 +269,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#juno-oscillator) |
 | | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
+| | `structure`, `brightness`, `damping`, `position` | on [`modal`, `string` and `sympathetic`](#strings-and-bells) |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
@@ -280,7 +281,7 @@ These can't be live. They change at the next note:
 | Not live | Why |
 | --- | --- |
 | `s`, `n`, `bank`, `begin`, `end`, `loop`, `cut`, `unison`, `partials`, `vowel`, `ftype`, `distorttype`, `warpmode` | They choose how the note is built, or what it plays. That is done once, when it starts. |
-| `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
+| `clip`, `nudge`, `glide`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
@@ -631,7 +632,11 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 
 **What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
 
-## Juno oscillator
+## Synths
+
+Sounds to play notes with, and `glide`, which works on all of them.
+
+### Juno oscillator
 
 `dco` is a sound with the three waves of a Juno, made by one oscillator:
 
@@ -655,7 +660,85 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).
 
-**What it changes:** the sound `dco` and the controls `dcoramp`, `dcopulse` and `dcosub`. It lives in `src/dco/`, and the oscillator itself is in `oscillator.ts`.
+### Strings and bells
+
+Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on Rings by Mutable Instruments:
+
+```js
+bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
+marimba: note("c3 eb3 g3 c4").s("modal").brightness(.3).damping(.25)
+plucked: note("c3 g3 eb3 bb3").s("string").damping(.6)
+rubber: note("c1 c1 eb1 g0").s("string").structure(.05).brightness("<.8 .4 .6>*4").damping(.45)
+wire: note("<[c3,g3,d4] [ab2,eb3,bb3]>").s("string").structure(.85).damping(.8)
+strings: note("<c3 ab2>").s("sympathetic").brightness(.6)
+```
+
+| Sound | What it is |
+| --- | --- |
+| `modal` | Something solid that is struck: bars, plates and bells |
+| `string` | One plucked string, from slack to tight |
+| `sympathetic` | A plucked string, with seven others that ring along |
+
+They have the same controls, all from 0 to 1:
+
+| Control | What it does |
+| --- | --- |
+| `structure` | What it is made of: see below |
+| `brightness` | From wood and nylon to glass and steel. `.5` unless you set it. |
+| `damping` | How long it rings, and higher is longer: from about 0.2 to 15 seconds. `.5` unless you set it. High notes of strings ring shorter, and the strings that ring along ring longer. |
+| `position` | Where it is struck. In the middle, at `.5`, the even harmonics go and it sounds hollow. Near the ends, it sounds thin. `.3` unless you set it, and `.2` for `string`. |
+
+| `structure` | Low | Middle | High | Unless you set it |
+| --- | --- | --- | --- | --- |
+| `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, they are far apart. | `.78` |
+| `string` | Slack, as a rubber band: it starts too high and sags to its pitch, and it buzzes. `0` starts 4 semitones too high. | `.5` is a plain string | Tight, as a wire: its partials get uneven, and it clangs | `.5` |
+| `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
+
+- **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
+- **How many ring at once.** For each track, 16 of `modal`, 16 of `string` and 4 of `sympathetic`, as some take more of the computer than others. After that, the oldest one makes place.
+- **Each note can have its own `structure`,** as in `.structure(sine.slow(3))`. In a string that rings, it changes the buzz and the clang at any time, but the sag is over about half a second after the pluck.
+- **A slack string needs time** to get to its pitch, so fast notes sound out of tune. That suits basslines and drums more than chords.
+- **Soft and loud notes** differ only in volume. For accents that are brighter too, as on a real instrument, use one pattern for both: `const hit = "1 .5 .7 .4"`, and then `.velocity(hit).brightness(hit.mul(.6))`.
+- **Different from Rings.** There, a tight `string` sounds flat, since most of its partials are. Here they are as uneven, but around where they belong. The sag of a slack one is new too. High notes are in tune, and notes with other settings are closer in level.
+- **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.
+- **With the mixer,** all of its controls follow [live knobs](#live-knobs). A note that rings changes with them, except for the burst that it started with.
+
+### Glide
+
+`glide` makes a note of `dco`, `modal`, `string` or `sympathetic` slide from the one before it. The number is how many seconds that takes:
+
+```js
+lead: note("c3 eb3 g3 bb3").s("dco").glide(.2)
+// only the last note of each four, as on a TB-303
+acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
+```
+
+- **The way there.** Fast at first, then slower, as in an analog synth. It never takes longer than the note, so that each gets to its pitch. When the next note comes in the middle of a slide, it goes on from there.
+- **Chords** slide note by note, in the order in which they are written. When the last chord had fewer notes, the others start from its last one.
+- **After a rest,** a note still slides from the last one that played. Give it `glide(0)` if it shouldn't.
+- **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
+- **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
+
+### Strum
+
+`strum` plays the notes of a chord one after the other, as a hand does on a guitar or a harp. The number is how many seconds there are between the first and the last:
+
+```js
+guitar: note("<[a2,e3,a3,c4,e4] [f2,c3,f3,a3,c4,f4]>")
+  .struct("x ~ x x ~ x x x")
+  .strum("[.06 -.06]*4")        // down on the beat, and up between two of them
+  .velocity("[1 .7]*4")
+  .s("string").clip(1)
+harp: chord("<Am7 F^7>").voicing().strum(.8).s("string").damping(.8)
+```
+
+- **Up and down.** It follows the order in which the notes are written, so write them from low to high. A negative number starts with the last one.
+- **The rhythm is that of the chords.** The pattern in `strum` only says how each of them is played. So the hand can keep going up and down, while `struct` picks the strokes that hit the strings.
+- **It works with any sound,** also samples and Strudel's own synths. It takes a cycle at most.
+- **With `glide`,** each note slides from the one before it in the strum, rather than from the last chord.
+- **It's for the notes before it.** Notes that you add after it, as with `superimpose`, aren't part of the chord.
+
+**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`, and the function `strum`. They live in `src/synths/`.
 
 ## Live input
 

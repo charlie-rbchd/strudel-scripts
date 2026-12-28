@@ -1287,7 +1287,8 @@
   var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
   var PULSES = ["pulse", "dco"];
   var FM_SYNTHS = [...OSCILLATORS, "supersaw", ...PULSES];
-  var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd"];
+  var RESONATORS = ["modal", "string", "sympathetic"];
+  var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd", ...RESONATORS];
   var soundOf = (v) => {
     const name = String(v.s ?? "triangle").toLowerCase();
     const full = v.bank ? String(v.bank).toLowerCase() + "_" + name : name;
@@ -1408,7 +1409,8 @@
   };
   var hasTremolo = (v) => v.tremolo !== void 0 || v.tremolosync != null;
   var hasPhaser = (v) => has("phaserrate")(v) && num2(v.phaserdepth, 0.75) > 0;
-  var hasVibrato = (v) => Number(v.vib) > 0 && (isSynth(v, FM_SYNTHS) || isWavetable(v) || isSample(v) || isSoundfont(v));
+  var canVibrate = (v) => hasFm(v) || isSynth(v, RESONATORS) || isSample(v) || isSoundfont(v);
+  var hasVibrato = (v) => Number(v.vib) > 0 && canVibrate(v);
   var hasDelay = (v) => Number(v.delay) > 0 && v.delaytime !== 0 && v.delayfeedback !== 0;
   var NOTE_TARGETS = {
     // level
@@ -1468,6 +1470,12 @@
         { scale: same, as: partName(level), ready: (v) => isSynth(v, ["dco"]) }
       ])
     ),
+    ...Object.fromEntries(
+      ["structure", "brightness", "damping", "position"].map((control) => [
+        control,
+        { scale: between(0, 1), as: partName(control), ready: (v) => isSynth(v, RESONATORS) }
+      ])
+    ),
     pw: { scale: same, ready: (v) => isSynth(v, PULSES) },
     pwrate: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
     pwsweep: { scale: same, ready: (v) => isSynth(v, PULSES) && v.pwsweep !== 0 },
@@ -1514,7 +1522,7 @@
     ...Object.fromEntries(
       Object.keys(Object.assign({}, ...MODULATORS.map(fmTargets))).filter((control) => control.startsWith("fmi")).map((control) => [control, { ready: hasFm, unless: ["penv", ...stages("p")] }])
     ),
-    vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
+    vib: { ready: canVibrate },
     pwsweep: { ready: (v) => isSynth(v, PULSES) },
     wtdepth: { ready: isWavetable },
     warpdepth: { ready: hasWarp },
@@ -1534,14 +1542,17 @@
       curve: (v, seconds) => filterCurve(v, cutoff, p, seconds)
     };
   };
-  var heldTable = (v, seconds) => isWavetable(v) ? seconds * Math.min(1, num2(v.clip, 1)) : seconds;
+  var heldFor = (v, seconds) => {
+    if (isSynth(v, RESONATORS) && !isHeld(v)) return Infinity;
+    return isWavetable(v) ? seconds * Math.min(1, num2(v.clip, 1)) : seconds;
+  };
   var tableEnvelope = (p, has2) => {
     const own = [p + "env", ...stages(p)];
     return {
       controls: [p, ...own],
       as: p,
       ready: (v) => has2(v) && any(...own)(v),
-      curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds))
+      curve: (v, seconds) => tableCurve(v, p, heldFor(v, seconds))
     };
   };
   var pitchControls = ["penv", ...stages("p")];
@@ -1549,12 +1560,13 @@
   var pitchEnvelope = {
     controls: [...pitchControls, "panchor"],
     as: "note",
-    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldTable(v, seconds))
+    curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldFor(v, seconds))
   };
   var NOISES = ["pink", "blue", "white", "brown", "crackle"];
   var levelOf = (v) => {
     if (isSynth(v, ["supersaw"])) return [0.3 / Math.sqrt(between(1, 100)(num2(v.unison, 5))), SYNTH_LEVEL];
     if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, "bytebeat"])) return [1, SYNTH_LEVEL];
+    if (isSynth(v, RESONATORS)) return [1, PLAIN_LEVEL];
     if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL];
     return isSample(v) ? [1, PLAIN_LEVEL] : void 0;
   };
@@ -1568,7 +1580,7 @@
     controls: stages(""),
     as: partName("level"),
     ready: (v) => !!levelOf(v) && any(...stages(""))(v),
-    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldTable(before, seconds)),
+    curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before), heldFor(before, seconds)),
     part: (handle, v, { inputOf }) => isSample(v) ? inputOf(handle.node) : handle.node
     // samples add a gain for cut
   };

@@ -8,12 +8,17 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For    | Size   | Builds on |
-| --- | ----------------------------------------------------------------- | ------ | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer  | Large  |           |
-| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer  | Medium |           |
-| 3   | [Strings and bells](#3-strings-and-bells)                         | Synths | Large  |           |
-| 4   | [Glide](#4-glide)                                                 | Synths | Small  |           |
+| #   | Feature                                                           | For      | Size   | Builds on |
+| --- | ----------------------------------------------------------------- | -------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer    | Large  |           |
+| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer    | Medium |           |
+| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths   | Small  |           |
+| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths   | Medium |           |
+| 5   | [Bowed strings](#5-bowed-strings)                                 | Synths   | Medium |           |
+| 6   | [Filtered echoes](#6-filtered-echoes)                             | Effects  | Medium |           |
+| 7   | [Sound on sound](#7-sound-on-sound)                               | Effects  | Medium |           |
+| 8   | [Loops that mutate](#8-loops-that-mutate)                         | Patterns | Small  |           |
+| 9   | [Chaos](#9-chaos)                                                 | Patterns | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -43,32 +48,104 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 
 **To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
 
-## 3. Strings and bells
+## 3. Low-pass gate
 
-A sound for plucked strings, bells, mallets and metal, next to `dco`: a short burst rings in a tuned resonator. Strudel has nothing like it, and its delay can't stand in, since browsers don't let one repeat fast enough for high notes. Its features follow [Rings](https://pichenettes.github.io/mutable-instruments-documentation/modules/rings/manual/) by Mutable Instruments:
+Closes the level and the brightness of a note together, for the woody, plucked sounds of Buchla's 292 and the modules after it. It works on any sound, on a track with or without a filter.
 
-- Three kinds of resonator: modal, for bars, plates and bells; sympathetic strings, which ring along with the one that is played; and a single string, that can buzz like a sitar or be as stiff as that of a piano.
-- **Structure:** what it is made of. How far apart the partials are, how the strings are tuned to each other, or how much the string buzzes and how stiff it is.
-- **Brightness:** from wood and nylon to glass and steel.
-- **Damping:** how long it rings, from less than 0.1 to about 10 seconds. Notes ring over each other.
-- **Position:** where it is struck. In the middle, the even harmonics go and it sounds hollow.
-- It makes its own burst for each note. Rings can also be struck by any sound that goes into it, which here would be an effect on a track, such as drums that ring in tune.
-- Its controls follow live knobs, like those of `dco`.
+- It opens at once and closes slowly, first quickly and then with a long tail, as the light-sensitive part in the real ones does.
+- Loud notes are brighter and ring longer than quiet ones.
+- It remembers: when notes come fast, it doesn't close fully in between, so they blend into each other. An envelope on `lpf` can't do that, because a note in Strudel doesn't know about the one before it. `glide` solves the same problem (`src/synths/glide.ts`).
+- A control sets how slowly it closes, from tight to a long ring, as the slow and fast response of Make Noise's QXG.
 
-**The code of Rings** has the MIT license, so it can be used here with its notice. Its author asks not to name what is made from it after the module, or after Mutable Instruments.
+**To decide:** its name and that of the control, and whether it is part of the synths or of the effects.
 
-**To decide:** the names of the sound and its controls, whether the effect comes along or later, how many notes can ring at once for each track, and whether to include the extra models that Rings hides (an FM voice, strings tuned to chords, and a string with a reverb).
+## 4. Complex oscillator
 
-## 4. Glide
+A sound for the other half of synth history, after Buchla's 259 and Make Noise's DPO: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#3-low-pass-gate), it makes a whole West Coast voice.
 
-Each note of `dco` slides from the one before it, for acid lines, sliding basses and leads. Strudel's own synths can't, because each note is a sound of its own that doesn't know the last one.
+- Two oscillators in one sound. The second one modulates the first, at a ratio of its pitch, and the first can modulate the second back, as on the DPO.
+- Feedback: an oscillator that modulates itself, from a sine to a ramp to noise. The FM of Strudel can't do this, because browsers silence such a loop between two audio nodes.
+- A wavefolder, with a control for how symmetric it is. It has to be smoothed, or high notes get false tones.
+- Wide: the left and the right can be folded by different amounts, as on Make Noise's XPO. The note itself stays in the middle.
+- It is a sound of its own, next to `dco`, since the two share no controls. `glide`, the envelopes, vibrato and live knobs work as they do there.
+- Struck, it makes electric pianos, glassy bells and metal basses. Rings has a hidden voice like that, where the amount of FM fades with the note, and one knob goes through the ratios that sound good.
 
-- A control sets how long the slide takes. Without it, nothing changes.
-- A pattern can turn it on for some notes only, as on a TB-303.
+**To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own. Also whether the struck one is a way to play this sound, or one of its own next to [`modal`](MANUAL.md#strings-and-bells), with the same four controls.
 
-**To decide:** its name, whether the time is in seconds or cycles, what the notes of a chord slide from, whether the envelopes start again on a note that slides, and whether it also slides after a rest.
+## 5. Bowed strings
 
-**With both features,** `dco.js` holds more than its name says. A broader one, such as `synths.js`, changes the line in people's prebake, so the sooner the better.
+A sound that lasts for as long as its note, from a cello to a string that is kept ringing by feedback. The [plucked and struck ones](MANUAL.md#strings-and-bells) can only fade.
+
+- It uses the string of `string`, with a bow that sticks to the string and slips off it, as in Elements by Mutable Instruments.
+- Its attack is part of the sound: a slow one scratches and swells, a fast one bites.
+- One control for how hard the bow presses, from airy, through a clear tone, to rough. `structure`, `brightness`, `damping` and `position` mean the same as on the others.
+- With [`glide`](MANUAL.md#glide) and `vib`, it plays lines that a plucked string can't.
+
+**In the way:** a bow can jump to another octave, or not get the string going at all, when it presses too hard or too softly for the note. It has to follow the pitch.
+
+**To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
+
+## 6. Filtered echoes
+
+One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings. The [shimmer](MANUAL.md#shimmer) can do that, but it only gets softer and higher, and has no echoes.
+
+- Several echoes at once, which feed each other through filters.
+- The main control sets how many of them there are and how much they feed each other: from a few echoes, through a blur, to a room.
+- The time is that of the echoes, or the size of the room, and can move at any moment.
+- The sound of a cheap delay chip, which stretches a small memory for longer times, so they get duller and noisier.
+- What builds up saturates, and a limiter keeps it from getting out of hand.
+- Moving the time bends the pitch of the echoes, as on a tape.
+- About six controls: how much of it you hear, how dense it is, the time, the decay, the filter, and how much the loop absorbs.
+- For tracks and for the whole mix, like the other effects. The delay line, the hiss and the saturation of the tape and the limiter of the grains can be used again.
+
+**Apart from the grains and the shimmer:** the grains cut the sound into pieces and play them elsewhere, and the shimmer is a clean reverb that changes the pitch of its tail. This does neither: it goes from echoes to a room, and wears out on the way. So it gets no freeze, pitch shifting or reverse, the grains get no more of a delay than they have, and the shimmer gets no filter or dirt. A single echo that wears out isn't enough reason for it, since `grainfeedback` with `grainwear` comes close to that.
+
+Make Noise doesn't publish how these work, so this can only go for their character, by ear.
+
+**To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
+
+## 7. Sound on sound
+
+A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
+
+- The loop lasts a number of cycles and stays on the beat.
+- A control sets how much of the old sound stays each time around: at 1 everything piles up, below that the oldest layers fade.
+- The grains play from the loop, so their size, pitch, place and wear work on it.
+- It needs more memory than the grains have now, for loops of 4 or 8 cycles.
+
+**To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
+
+## 8. Loops that mutate
+
+A random loop that slowly changes, as on a Turing Machine or Marbles: the melody stays recognizable, and now and then one of its notes is another. Strudel can repeat a piece of randomness with `ribbon`, but that is either the same forever or all new.
+
+```js
+n(irand(8).segment(8).mutate(0.1)).scale('C:minor').s('modal')
+```
+
+- The number is how likely each step is to change, each time around. At 0 the loop stays as it is, and at 1 it is new every time.
+- It works on any pattern that differs from cycle to cycle, not only on random ones: a step that changes takes what the pattern has there in the current cycle, and keeps it until it changes again.
+- It follows from the time alone, like the rest of Strudel, so the same cycle always plays the same.
+- With a knob on it, a melody can drift until you like it, and then stay.
+
+**In the way:** which steps have changed depends on the number, so turning it down to 0 would go back to the first loop instead of holding the one you hear. To hold it, it has to remember what it played, which patterns don't do.
+
+**To decide:** how to hold a loop, how to loop more than one cycle, and which file it goes in, as it would be the first function for patterns that isn't about the mixer or the grains.
+
+## 9. Chaos
+
+Movement between an LFO and randomness, from two strange attractors: paths that keep going around without ever repeating. Each has three outputs that belong together, so settings that follow them move as one, but never the same way twice. Several `perlin` have nothing to do with each other.
+
+- **Lorenz** circles on one side for a while, and flips to the other at a moment you can't predict.
+- **Rössler** goes around evenly, and its third output is quiet until it suddenly jumps, which suits accents.
+- They are signals from 0 to 1, like `sine` and `perlin`, that go around about once per cycle. So `slow`, `range`, `segment` and `perGrain` work on them, and in `master` they move the effects all the time.
+- The path is worked out ahead, for a few hundred cycles, and then starts over. So the same cycle always plays the same, as with the rest of Strudel.
+
+A prototype of Lorenz in plain Strudel code sounded clearly better than three `perlin` on the filter, its resonance and the panning.
+
+**Limits:** each note takes its value when it starts, so a long note doesn't move. For that, it would have to be a shape of `lfo({...})`, which runs in the audio thread. There is no control for how chaotic it is, as the path would jump each time that changes.
+
+**To decide:** the names of the outputs, and which file it goes in, together with [`mutate`](#8-loops-that-mutate).
 
 ## To propose to Strudel
 
@@ -85,6 +162,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
+- **Drums that ring in tune.** The resonators of [strings and bells](MANUAL.md#strings-and-bells) as an effect, struck by whatever plays on a track, as Rings does with the sound that goes into it.
+  - **To decide:** where its notes come from, since those of a drum pattern choose the drum.
 - **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#1-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Sounds that play when a scene lands.** A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play. It plays once, on the boundary where the change lands. It is a track like any other, so it can be muted, and has its own effects.

@@ -13,7 +13,7 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/di
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/master.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/effects.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/live-input.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/dco.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/synths.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/theme.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/strudel-fixes.js')
@@ -66,17 +66,20 @@ lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(
 
 File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
-### Juno oscillator
+### Synths
 
-A sound with the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator. It has hard sync too, for the metallic sounds that a Juno can't make.
+More sounds to play notes with. `dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `strum` plays the notes of any chord one after the other:
 
 <!-- prettier-ignore -->
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
-lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
+acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
+bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
+strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
+guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("string").clip(1)
 ```
 
-File: `dco.js`. More in the [manual](MANUAL.md#juno-oscillator).
+File: `synths.js`. More in the [manual](MANUAL.md#synths).
 
 ### Live input
 
@@ -130,4 +133,4 @@ Much of the code, tests and documentation here was written with Claude, Anthropi
 
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
 
-Parts of the grains and the shimmer come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The notice is in [the source](src/effects/grain-parts.ts) and in the built files.
+Parts of the grains and the shimmer come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The resonators come from [Rings](https://github.com/pichenettes/eurorack/tree/master/rings), by the same author and under the same license. The notices are in the source of the [grains](src/effects/grain-parts.ts) and the [resonators](src/synths/resonator.ts), and in the built files.

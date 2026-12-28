@@ -36,6 +36,7 @@ const CASES: [string, number, number, string][] = [
   ['decay', 0.5, 3, WT + '.k'],
   ['decay', 0.5, 3, 'note("c3").s("dco").k'],
   ['warpenv', 0.1, 0.7, 'note("c3").s("dco").warpdecay(2).k'],
+  ['sustain', 0.1, 0.9, 'note("c3").s("modal").clip(1).decay(1).k'],
   ['sustain', 0.1, 0.9, 's("tone").clip(1).decay(1).k'],
   ['sustain', 0.1, 0.9, 's("tone").end(.25).decay(1).k'], // held for as long as it lasts, 2 seconds
   ['decay', 0.5, 3, 'note("c4").s("gm_flute").sustain(.1).k'],
