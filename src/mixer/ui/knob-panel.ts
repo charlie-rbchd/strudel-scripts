@@ -152,6 +152,9 @@ export function createKnobPanel({
     if (!isNew && space === lastSpace) return
     lastSpace = space
     fit(width, height)
+    if (!el.offsetHeight) return // hidden
+    const places = knobs.groups().map(({ group, names }) => ({ names, top: knobGroups.get(group)!.el.offsetTop }))
+    knobs.show(places.sort((a, b) => a.top - b.top).flatMap(({ names }) => names))
   }
   return { el, render }
 }
