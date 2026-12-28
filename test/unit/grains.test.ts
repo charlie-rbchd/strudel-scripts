@@ -59,6 +59,32 @@ describe('the grains', () => {
     for (const time of heard) expect((time * 4) % 1).toBeLessThan(0.1)
   })
 
+  it('are about as loud as the sound itself, however many there are', () => {
+    let seed = 1
+    vi.spyOn(Math, 'random').mockImplementation(() => (seed = (seed * 16807) % 2147483647) / 2147483647)
+    const input = sound(8, (t) => 0.2 * Math.sin(2 * Math.PI * 220 * t) + 0.1 * Math.sin(2 * Math.PI * 331 * t))
+    for (const settings of [
+      { graindensity: 8, grainsize: 0.5 },
+      { graindensity: 64, grainsize: 1 }, // all of the same moment
+      { graindensity: 64, grainsize: 1, graintimerand: 0.25 },
+      { graindensity: 8, grainsize: 0.5, grainshape: 0 }, // without a fade
+    ]) {
+      const [left] = run([input, input], { grains: 1, ...settings })
+      const louder = 20 * Math.log10(rms(between(left, 2, 8)) / rms(between(input, 2, 8)))
+      expect(Math.abs(louder)).toBeLessThan(4)
+    }
+  })
+
+  it('keep their shape', () => {
+    // one at a time, of a sound that stays the same
+    const [left] = run([sound(4, () => 0.2)], { grains: 1, graindensity: 2, grainsize: 0.2, grainshape: 0.75 })
+    const grain = between(left, 2, 2.2)
+    const highest = Math.max(...grain)
+    const wide = grain.filter((v) => v > highest / 2).length / grain.length
+    expect(wide).toBeGreaterThan(0.4) // half as wide as it is long, as a bell is
+    expect(wide).toBeLessThan(0.6)
+  })
+
   it('go up and down in pitch', () => {
     for (const [semitones, hz] of [
       [12, 880],

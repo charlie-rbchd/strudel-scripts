@@ -220,6 +220,7 @@ try {
     const EDGE = 256;
     const FARTHEST = SIZE - EDGE;
     const FADE2 = 1 / (5e-3 * rate);
+    const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate));
     const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
     const JUST = 0.05 * rate;
@@ -233,6 +234,7 @@ try {
     let recording = 1;
     let grains2 = [];
     let waiting = [];
+    let alike = 0;
     let slot = NaN;
     let since = Infinity;
     let [amount, feedback, room, open] = [0, 0, 0, 1];
@@ -241,6 +243,7 @@ try {
     const lows = [0, 0];
     const dull = [0, 0];
     const both = [0, 0];
+    let loud = 0;
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
     const reverb = parts.createReverb(rate);
@@ -261,6 +264,8 @@ try {
       let delay = EDGE + (p.graintime + p.graintimerand * Math.random()) * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
       delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      const same = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
+      alike = same.length / Math.max(1, playing2.length);
       grains2.push({
         delay,
         speed,
@@ -303,7 +308,7 @@ try {
       const { delay, pan } = grain;
       if (delay < 0 || delay >= SIZE - 4) {
         grain.leaving = 0;
-        return;
+        return 0;
       }
       const envelope = grain.envelope.next();
       let level = envelope * grain.gain;
@@ -325,6 +330,7 @@ try {
       both[0] += left * pan[0] + right * pan[1];
       both[1] += left * pan[2] + right * pan[3];
       if (wearing > 0) wearOut(grain, whole, wearing * envelope);
+      return level;
     };
     const reach = (p) => {
       const cycle = p.cycle * rate;
@@ -397,11 +403,16 @@ try {
         }
         both[0] = both[1] = 0;
         let isOver = false;
+        let [sum, squares] = [0, 0];
         for (const grain of grains2) {
-          render(grain);
+          const level = render(grain);
+          sum += level;
+          squares += level * level;
           isOver ||= grain.leaving <= 0 || grain.envelope.isDone();
         }
         if (isOver) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
+        loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE;
+        if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud;
         for (let c = 0; c < 2; c++) {
           lows[c] += (both[c] - lows[c]) * LOWS;
           back[c] = both[c] - lows[c];

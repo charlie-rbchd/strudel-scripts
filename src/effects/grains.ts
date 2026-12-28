@@ -63,6 +63,7 @@ export function createGrains(rate: number, parts: Parts) {
   const EDGE = 256 // samples: grains fade when they get this close to either end of the recording
   const FARTHEST = SIZE - EDGE
   const FADE = 1 / (0.005 * rate)
+  const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate))
   const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate))
   const LOWS = 1 - Math.exp((-2 * Math.PI * 40) / rate) // feedback would pile up what is below 40 Hz
   const JUST = 0.05 * rate // samples: a sound that began with the note that freezes it
@@ -77,6 +78,7 @@ export function createGrains(rate: number, parts: Parts) {
   let recording = 1 // fades to 0 when it freezes
   let grains: Grain[] = []
   let waiting: number[] = [] // samples until the next ones start
+  let alike = 0 // how much of the grains play the same moment, from 0 to 1
   let slot = NaN // of the grid
   let since = Infinity // samples since the last one on the grid
   let [amount, feedback, room, open] = [0, 0, 0, 1]
@@ -85,6 +87,7 @@ export function createGrains(rate: number, parts: Parts) {
   const lows = [0, 0]
   const dull = [0, 0] // what goes around, without its highs
   const both = [0, 0]
+  let loud = 0 // compared to what they are made of, on average
   const limitInput = parts.createLimiter(1 / rate, 0.95)
   const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9)
   const reverb = parts.createReverb(rate)
@@ -108,6 +111,8 @@ export function createGrains(rate: number, parts: Parts) {
     let delay = EDGE + (p.graintime + p.graintimerand * Math.random()) * cycle
     delay = Math.min(delay, FARTHEST + Math.min(0, length * closer))
     delay = Math.max(delay, EDGE + Math.max(0, length * closer))
+    const same = playing.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 0.002 * rate)
+    alike = same.length / Math.max(1, playing.length)
     grains.push({
       delay,
       speed,
@@ -146,14 +151,14 @@ export function createGrains(rate: number, parts: Parts) {
     grain.worn = to
   }
 
-  // adds a grain to `both`
+  // adds a grain to `both`, and returns its level
   const render = (grain: Grain) => {
     grain.delay += (recording > 0 ? 1 : 0) - grain.speed
     grain.left--
     const { delay, pan } = grain
     if (delay < 0 || delay >= SIZE - 4) {
       grain.leaving = 0
-      return
+      return 0
     }
     const envelope = grain.envelope.next()
     let level = envelope * grain.gain
@@ -176,6 +181,7 @@ export function createGrains(rate: number, parts: Parts) {
     both[0] += left * pan[0] + right * pan[1]
     both[1] += left * pan[2] + right * pan[3]
     if (wearing > 0) wearOut(grain, whole, wearing * envelope)
+    return level
   }
 
   // how long ago the grains play from, in samples, when it is frozen
@@ -258,11 +264,18 @@ export function createGrains(rate: number, parts: Parts) {
 
       both[0] = both[1] = 0
       let isOver = false
+      let [sum, squares] = [0, 0]
       for (const grain of grains) {
-        render(grain)
+        const level = render(grain)
+        sum += level
+        squares += level * level
         isOver ||= grain.leaving <= 0 || grain.envelope.isDone()
       }
       if (isOver) grains = grains.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone())
+      // Grains of the same moment add up, and others only do so in part. Either way, they don't get louder than what they
+      // are made of. They are heard twice as loud, see `wet`. It goes by the average, which leaves each grain its shape.
+      loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE
+      if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud
       for (let c = 0; c < 2; c++) {
         lows[c] += (both[c] - lows[c]) * LOWS
         back[c] = both[c] - lows[c]
