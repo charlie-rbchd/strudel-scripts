@@ -2,6 +2,35 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 2.4.0 (2026-12-27)
+
+**Effects**
+
+- A new feature: more effects, for tracks and for the whole mix. To use it, add the line for `effects.js` to your [prebake](README.md#install). See [Effects](MANUAL.md#effects).
+- **An old tape:** `wow` and `flutter` bend the pitch, `wear` ages the sound, `dropout` loses it for a moment, and `hiss` adds noise.
+- **Other speeds:** `tapespeed` plays what you just heard slower, faster or backwards. `stutter` repeats a bit of it, and `tapestop` slows it down until it stands still. See [Tape speed](MANUAL.md#tape-speed).
+- **Grains:** `grains` plays small pieces of what came before, at another pitch, frozen, or spread into a cloud. See [Grains](MANUAL.md#grains).
+- **In a fill,** they have the sound from before it to play, also the first time: `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards.
+
+**Juno oscillator**
+
+- A new feature: the sound `dco` has a ramp, a pulse and a sub in one, with hard sync. To use it, add the line for `dco.js` to your [prebake](README.md#install). See [Juno oscillator](MANUAL.md#juno-oscillator).
+
+**Master effects**
+
+- **Fills.** `master(x => x.fill(x => x.stutter(16)))` works as on a track, and the mode line shows it.
+- `crush`, `coarse` and all of the new effects also work in `master`.
+
+**Mixer**
+
+- **Knobs stack along the side,** up to five wide, with the first ones at the bottom, so that they cover less of your code. They only go wider when they don't fit.
+- **More controls follow knobs at once:** `pwsweep`, `wtdepth`, `wtdc`, `warpdepth`, `warpdc`, `phasersweep`, and the knobs in `lfo()`.
+- The manual shows how [scenes can change what plays](MANUAL.md#scenes-that-change-what-plays).
+
+**Strudel fixes**
+
+- Fixed: hydra kept drawing at the old size after you resized the window.
+
 ## 2.3.0 (2026-12-27)
 
 **Master effects**
