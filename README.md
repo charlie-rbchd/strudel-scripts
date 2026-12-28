@@ -68,7 +68,7 @@ File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Synths
 
-More sounds to play notes with. `dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells and all kinds of strings, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `strum` plays the notes of any chord one after the other:
+More sounds to play notes with. `dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `strum` plays the notes of any chord one after the other:
 
 <!-- prettier-ignore -->
 ```js
@@ -76,7 +76,7 @@ bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
-guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("string").structure(.2).clip(1)
+guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("string").clip(1)
 ```
 
 File: `synths.js`. More in the [manual](MANUAL.md#synths).

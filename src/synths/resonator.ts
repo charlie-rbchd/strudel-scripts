@@ -136,14 +136,14 @@ export function createString(rate: number, filter: Filter) {
   const total = new Float64Array(size) // of all until then, for averages
   let added = 0
   const last = size - 1
-  const KICK = 0.04 // how much a sitar buzzes
+  const KICK = 0.04 // how much a slack string buzzes
   let now = 0
   // what moves smoothly from one block to the next: the delay, where it is plucked, how much it buzzes, the length of a
   // cycle, and the losses
   const from = [NaN, 0, 0, 0, 0, 0]
   const by = [0, 0, 0, 0, 0, 0]
   let [loud, most, touch] = [0, 0, 0] // how far it swings, and did before, and how hard it touches the bridge
-  let [level, limit] = [0, 0] // how loud a sitar is, and may be
+  let [level, limit] = [0, 0] // how loud a slack string is, and may be
   let [x1, x2] = [0, 0]
 
   // Two filters that delay each partial by another time, as the one of Rings for stiff strings. That one makes nearly all of
@@ -228,7 +228,7 @@ export function createString(rate: number, filter: Filter) {
       light += light1
       let s = read(time)
       if (buzzing > 0.001) {
-        // The string of a sitar lies on a wide, curved bridge, and touches it at the end of each swing. That gives it a
+        // It lies on its bridge, as on a sitar, and touches it at the end of each swing. That gives it a
         // small kick without the note itself in it, so the highs grow after the pluck, and last as long as the note.
         const swing = around(time, cycle / 12) - around(time, cycle / 2)
         loud = Math.max(Math.abs(swing), loud * (1 - 0.05 / cycle))

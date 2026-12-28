@@ -667,16 +667,16 @@ Three sounds that are struck or plucked. Each note is a short burst that rings i
 ```js
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 marimba: note("c3 eb3 g3 c4").s("modal").brightness(.3).damping(.25)
-guitar: note("c3 g3 eb3 bb3").s("string").damping(.6)
-sitar: note("c3 g3 eb3 bb3").s("string").structure(0).damping(.7)
-piano: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("string").structure(.8).damping(.7)
+plucked: note("c3 g3 eb3 bb3").s("string").damping(.6)
+rubber: note("c1 c1 eb1 g0").s("string").structure(.05).brightness("<.8 .4 .6>*4").damping(.45)
+wire: note("<[c3,g3,d4] [ab2,eb3,bb3]>").s("string").structure(.85).damping(.8)
 strings: note("<c3 ab2>").s("sympathetic").brightness(.6)
 ```
 
 | Sound | What it is |
 | --- | --- |
 | `modal` | Something solid that is struck: bars, plates and bells |
-| `string` | One string or a pair, plucked or hit by a hammer |
+| `string` | One plucked string, from slack to tight |
 | `sympathetic` | A plucked string, with seven others that ring along |
 
 They have the same controls, all from 0 to 1:
@@ -691,14 +691,15 @@ They have the same controls, all from 0 to 1:
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
 | `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, they are far apart. | `.78` |
-| `string` | `0` is a sitar, which buzzes on its bridge, with strings that ring along. `.2` is a steel string played with a pick, as on an acoustic guitar. | `.4` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp. `.6` is a felt piano: a pair of strings hit by a soft hammer. | `.8` is a grand piano, with a harder hammer, and `1` is a 12-string: pairs of steel strings that the pick hits one after the other, an octave apart for low notes | `.4` |
+| `string` | Slack, as a rubber band: it starts too high and sags to its pitch, and it buzzes. `0` starts 4 semitones too high. | `.5` is a plain string | Tight, as a wire: its partials get uneven, and it clangs | `.5` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
 - **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
-- **How many ring at once.** For each track, 16 of `modal`, 10 of `string` and 4 of `sympathetic`, as some take more of the computer than others. After that, the oldest one makes place.
-- **`structure` moves smoothly** from one to the next. In a note of `string` that rings, the strings and the body change with it, but not how it was struck, which is over by then. A second string or an octave that it didn't have yet comes in with the next note.
+- **How many ring at once.** For each track, 16 of `modal`, 16 of `string` and 4 of `sympathetic`, as some take more of the computer than others. After that, the oldest one makes place.
+- **Each note can have its own `structure`,** as in `.structure(sine.slow(3))`. In a string that rings, it changes the buzz and the clang at any time, but the sag is over about half a second after the pluck.
+- **A slack string needs time** to get to its pitch, so fast notes sound out of tune. That suits basslines and drums more than chords.
 - **Soft and loud notes** differ only in volume. For accents that are brighter too, as on a real instrument, use one pattern for both: `const hit = "1 .5 .7 .4"`, and then `.velocity(hit).brightness(hit.mul(.6))`.
-- **Different from Rings.** Its `string` gets stiffer with `structure`, and out of tune. This one has a second string, an octave, a body and a hammer instead. The high partials of the two pianos are slightly sharp, about half as much as on a real one. High notes are in tune too, and notes with other settings are closer in level.
+- **Different from Rings.** There, a tight `string` sounds flat, since most of its partials are. Here they are as uneven, but around where they belong. The sag of a slack one is new too. High notes are in tune, and notes with other settings are closer in level.
 - **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs). A note that rings changes with them, except for the burst that it started with.
 
@@ -727,13 +728,14 @@ guitar: note("<[a2,e3,a3,c4,e4] [f2,c3,f3,a3,c4,f4]>")
   .struct("x ~ x x ~ x x x")
   .strum("[.06 -.06]*4")        // down on the beat, and up between two of them
   .velocity("[1 .7]*4")
-  .s("string").structure(.2).clip(1)
+  .s("string").clip(1)
 harp: chord("<Am7 F^7>").voicing().strum(.8).s("string").damping(.8)
 ```
 
 - **Up and down.** It follows the order in which the notes are written, so write them from low to high. A negative number starts with the last one.
 - **The rhythm is that of the chords.** The pattern in `strum` only says how each of them is played. So the hand can keep going up and down, while `struct` picks the strokes that hit the strings.
 - **It works with any sound,** also samples and Strudel's own synths. It takes a cycle at most.
+- **With `glide`,** each note slides from the one before it in the strum, rather than from the last chord.
 - **It's for the notes before it.** Notes that you add after it, as with `superimpose`, aren't part of the chord.
 
 **What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`, and the function `strum`. They live in `src/synths/`.

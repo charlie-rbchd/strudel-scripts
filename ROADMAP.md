@@ -76,7 +76,7 @@ A sound for the other half of synth history, after Buchla's 259 and Make Noise's
 
 A sound that lasts for as long as its note, from a cello to a string that is kept ringing by feedback. The [plucked and struck ones](MANUAL.md#strings-and-bells) can only fade.
 
-- It uses the string and the body of `string`, with a bow that sticks to the string and slips off it, as in Elements by Mutable Instruments.
+- It uses the string of `string`, with a bow that sticks to the string and slips off it, as in Elements by Mutable Instruments.
 - Its attack is part of the sound: a slow one scratches and swells, a fast one bites.
 - One control for how hard the bow presses, from airy, through a clear tone, to rough. `structure`, `brightness`, `damping` and `position` mean the same as on the others.
 - With [`glide`](MANUAL.md#glide) and `vib`, it plays lines that a plucked string can't.
