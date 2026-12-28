@@ -140,6 +140,18 @@ test('dragging a knob changes the sound', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+test('the editor keeps its shortcuts after a click on a knob', async ({ strudel }) => {
+  const started = () => strudel.page.evaluate(() => (globalThis as any).strudelMirror.repl.scheduler.started as boolean)
+  await strudel.evaluate(`a: s("sine").gain(knob('a.gain', 0.5, 0, 1))`)
+  await strudel.page.locator('.cm-content').focus()
+  await strudel.overlay().locator('[data-r=dial]').click()
+  await strudel.page.keyboard.press('Control+.')
+  await expect.poll(started).toBe(false)
+  await strudel.overlay().locator('[data-r=dial]').click()
+  await strudel.page.keyboard.press('Control+Enter')
+  await expect.poll(started).toBe(true)
+})
+
 test('a knob lets go when its dial moved while you dragged it', async ({ strudel }) => {
   const code = (...names: string[]) => names.map((n) => `${n}: s("sine").gain(knob('${n}.gain', 0.5, 0, 1))`).join('\n')
   const { mouse } = strudel.page

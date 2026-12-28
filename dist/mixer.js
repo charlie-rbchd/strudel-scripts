@@ -3690,6 +3690,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
     pointer-events:auto; user-select:none;
   `);
+    el.addEventListener("mousedown", (e) => e.preventDefault());
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
