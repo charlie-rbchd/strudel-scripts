@@ -1,6 +1,5 @@
 import type { Controls } from '../shared/controls'
 import { RUNNING, STEREO, type Control } from '../effects/running'
-import { tape } from '../effects/tape'
 import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
@@ -61,17 +60,7 @@ const EFFECTS: Effect[] = [
 ]
 
 const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
-  RUNNING.grains,
-  {
-    on: ['wow', 'flutter'],
-    controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
-    make: (context) => tape.create(context, STEREO),
-    prepare: tape.prepare,
-  },
-  RUNNING.tapespeed,
-  RUNNING.wear,
-  RUNNING.stutter,
-  RUNNING.tapestop,
+  ...RUNNING,
   {
     on: 'limit',
     controls: { limit: { param: 'ceiling', def: 0 } },

@@ -6,15 +6,14 @@ import { createLine } from './line'
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 export function createTape(rate: number, line: typeof createLine) {
-  // How many times a second they turn, and how far they go at 1, in seconds. Notes end up to 10 ms after their sound
-  // does, and a longer delay would be cut off there.
+  // How many times a second they turn, and how far they go at 1, in seconds
   const [WOW, WOW_DEPTH] = [2, 0.005]
   const [FLUTTER, FLUTTER_DEPTH] = [18, 0.0005]
   const DIP = 0.25 // of the level, with flutter at 1
   const LEAST = 2 // samples, for reading between them
   const settle = 1 - Math.exp(-1 / (0.5 * rate)) // slow, as the pitch bends while an amount changes
 
-  // From 0 to 1, always the same at the same time, so that all the notes of a chord move together
+  // From 0 to 1, always the same at the same time, so that all the tracks that have it move together
   const random = (n: number) => {
     const x = Math.sin(n * 12.9898) * 43758.5453
     return x - Math.floor(x)

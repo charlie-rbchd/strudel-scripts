@@ -519,6 +519,73 @@ try {
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
   );
 
+  // src/effects/line.ts
+  function createLine(size) {
+    const data = new Float32Array(size);
+    let at = 0;
+    return {
+      write(x) {
+        data[at] = x;
+        at = (at + 1) % size;
+      },
+      // `delay` is in samples, from 1 to 3 less than the size
+      read(delay) {
+        const place = at - 1 - delay + size;
+        const whole = Math.floor(place);
+        const part = place - whole;
+        const [a, b, c, d] = [
+          data[(whole - 1 + size) % size],
+          data[whole % size],
+          data[(whole + 1) % size],
+          data[(whole + 2) % size]
+        ];
+        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+      }
+    };
+  }
+
+  // src/effects/tape.ts
+  function createTape(rate, line) {
+    const [WOW, WOW_DEPTH] = [2, 5e-3];
+    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
+    const DIP = 0.25;
+    const LEAST = 2;
+    const settle = 1 - Math.exp(-1 / (0.5 * rate));
+    const random = (n) => {
+      const x = Math.sin(n * 12.9898) * 43758.5453;
+      return x - Math.floor(x);
+    };
+    const wander = (at, shift) => {
+      const n = Math.floor(at);
+      const part = at - n;
+      const from = random(n + shift);
+      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
+    };
+    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
+    const lines = [line(size), line(size)];
+    let [wow, flutter] = [-1, -1];
+    return function play(input, output, wanted, frame) {
+      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
+      for (let i = 0; i < output[0].length; i++) {
+        wow += (wanted.wow - wow) * settle;
+        flutter += (wanted.flutter - flutter) * settle;
+        const time = (frame + i) / rate;
+        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
+        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
+        for (let c = 0; c < 2; c++) {
+          lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
+          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
+        }
+      }
+    };
+  }
+  var tape = defineWorklet(
+    "tape",
+    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    { createLine, createTape },
+    `createTape(sampleRate, createLine)`
+  );
+
   // src/effects/tape-speed.ts
   function createTapeSpeed(rate) {
     const SIZE = 2 ** Math.ceil(Math.log2(20 * rate));
@@ -759,8 +826,8 @@ try {
     channelCountMode: "explicit",
     outputChannelCount: [2]
   };
-  var RUNNING = {
-    grains: {
+  var RUNNING = [
+    {
       on: "grains",
       controls: Object.fromEntries(
         GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
@@ -770,7 +837,13 @@ try {
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare
     },
-    tapespeed: {
+    {
+      on: ["wow", "flutter"],
+      controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
+      make: (context) => tape.create(context, STEREO),
+      prepare: tape.prepare
+    },
+    {
       on: "tapespeed",
       controls: {
         tapespeed: { param: "tapespeed", def: 1, jumps: true },
@@ -782,13 +855,13 @@ try {
       make: (context) => tapeSpeed.create(context, STEREO),
       prepare: tapeSpeed.prepare
     },
-    wear: {
+    {
       on: WEAR_CONTROLS,
       controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
       make: (context) => wear.create(context, STEREO),
       prepare: wear.prepare
     },
-    stutter: {
+    {
       on: "stutter",
       // repeats a cycle
       controls: { stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true } },
@@ -796,19 +869,18 @@ try {
       make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
       prepare: stutter.prepare
     },
-    tapestop: {
+    {
       on: "tapestop",
       // cycles
       controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true } },
       make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
       prepare: tapeStop.prepare
     }
-  };
-  var RUNNING_LIST = Object.values(RUNNING);
+  ];
   var ENDLESS = Object.fromEntries(
-    RUNNING_LIST.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
+    RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
   );
-  var RUNNING_CONTROLS = RUNNING_LIST.flatMap(({ controls }) => Object.keys(controls));
+  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
@@ -816,73 +888,6 @@ try {
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
-
-  // src/effects/line.ts
-  function createLine(size) {
-    const data = new Float32Array(size);
-    let at = 0;
-    return {
-      write(x) {
-        data[at] = x;
-        at = (at + 1) % size;
-      },
-      // `delay` is in samples, from 1 to 3 less than the size
-      read(delay) {
-        const place = at - 1 - delay + size;
-        const whole = Math.floor(place);
-        const part = place - whole;
-        const [a, b, c, d] = [
-          data[(whole - 1 + size) % size],
-          data[whole % size],
-          data[(whole + 1) % size],
-          data[(whole + 2) % size]
-        ];
-        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
-      }
-    };
-  }
-
-  // src/effects/tape.ts
-  function createTape(rate, line) {
-    const [WOW, WOW_DEPTH] = [2, 5e-3];
-    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
-    const DIP = 0.25;
-    const LEAST = 2;
-    const settle = 1 - Math.exp(-1 / (0.5 * rate));
-    const random = (n) => {
-      const x = Math.sin(n * 12.9898) * 43758.5453;
-      return x - Math.floor(x);
-    };
-    const wander = (at, shift) => {
-      const n = Math.floor(at);
-      const part = at - n;
-      const from = random(n + shift);
-      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
-    };
-    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
-    const lines = [line(size), line(size)];
-    let [wow, flutter] = [-1, -1];
-    return function play(input, output, wanted, frame) {
-      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
-      for (let i = 0; i < output[0].length; i++) {
-        wow += (wanted.wow - wow) * settle;
-        flutter += (wanted.flutter - flutter) * settle;
-        const time = (frame + i) / rate;
-        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
-        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
-        for (let c = 0; c < 2; c++) {
-          lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
-          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
-        }
-      }
-    };
-  }
-  var tape = defineWorklet(
-    "tape",
-    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
-    { createLine, createTape },
-    `createTape(sampleRate, createLine)`
-  );
 
   // src/master/limiter.ts
   function createLimiter2(rate) {
@@ -970,17 +975,7 @@ try {
     worklet("djf", "djf-processor", "value", 0.5)
   ];
   var OWN = [
-    RUNNING.grains,
-    {
-      on: ["wow", "flutter"],
-      controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
-      make: (context) => tape.create(context, STEREO),
-      prepare: tape.prepare
-    },
-    RUNNING.tapespeed,
-    RUNNING.wear,
-    RUNNING.stutter,
-    RUNNING.tapestop,
+    ...RUNNING,
     {
       on: "limit",
       controls: { limit: { param: "ceiling", def: 0 } },

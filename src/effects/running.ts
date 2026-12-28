@@ -2,6 +2,7 @@ import type { Controls } from '../shared/controls'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { stutter } from './stutter'
+import { tape } from './tape'
 import { tapeSpeed } from './tape-speed'
 import { tapeStop } from './tape-stop'
 import { wear, WEAR_CONTROLS } from './wear'
@@ -36,8 +37,8 @@ export const STEREO: AudioWorkletNodeOptions = {
   channelCountMode: 'explicit',
   outputChannelCount: [2],
 }
-export const RUNNING = {
-  grains: {
+export const RUNNING: RunningEffect[] = [
+  {
     on: 'grains',
     controls: Object.fromEntries(
       GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
@@ -47,7 +48,13 @@ export const RUNNING = {
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
   },
-  tapespeed: {
+  {
+    on: ['wow', 'flutter'],
+    controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
+    make: (context) => tape.create(context, STEREO),
+    prepare: tape.prepare,
+  },
+  {
     on: 'tapespeed',
     controls: {
       tapespeed: { param: 'tapespeed', def: 1, jumps: true },
@@ -58,29 +65,28 @@ export const RUNNING = {
     make: (context) => tapeSpeed.create(context, STEREO),
     prepare: tapeSpeed.prepare,
   },
-  wear: {
+  {
     on: WEAR_CONTROLS,
     controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
     make: (context) => wear.create(context, STEREO),
     prepare: wear.prepare,
   },
-  stutter: {
+  {
     on: 'stutter', // repeats a cycle
     controls: { stutter: { param: 'seconds', def: 0, to: (n) => (n > 0 ? 1 / n / cps() : 0), jumps: true } },
     endless: ['stutter'],
     make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
     prepare: stutter.prepare,
   },
-  tapestop: {
+  {
     on: 'tapestop', // cycles
     controls: { tapestop: { param: 'seconds', def: 0, to: (cycles) => cycles / cps(), jumps: true } },
     make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
     prepare: tapeStop.prepare,
   },
-} satisfies Record<string, RunningEffect>
-export const RUNNING_LIST: RunningEffect[] = Object.values(RUNNING)
+]
 // and the values that end them
 export const ENDLESS = Object.fromEntries(
-  RUNNING_LIST.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def])),
+  RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def])),
 )
-export const RUNNING_CONTROLS = RUNNING_LIST.flatMap(({ controls }) => Object.keys(controls))
+export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls))

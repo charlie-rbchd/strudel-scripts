@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import { extend, type LiveControl } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
-import { paramValue, RUNNING_LIST, type RunningEffect } from './running'
+import { paramValue, RUNNING, type RunningEffect } from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
 // off those that it doesn't have.
@@ -26,7 +26,7 @@ interface Slot {
 }
 // what is between the notes of an orbit and its output
 interface Insert {
-  slots: (Slot | undefined)[] // in the order of RUNNING_LIST
+  slots: (Slot | undefined)[] // in the order of RUNNING
   own?: Strudel.Orbit['getDjf']
   isResting: boolean
   isMuted?: boolean
@@ -79,7 +79,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     const stereo = { channelCount: 2, channelCountMode: 'explicit' } as const
     const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo))
     const through = new GainNode(context, { ...stereo, gain: 0 })
-    const node = RUNNING_LIST[i].make(context, v, start)
+    const node = RUNNING[i].make(context, v, start)
     const awake = new ConstantSourceNode(context, { offset: 0 })
     awake.connect(node)
     awake.start()
@@ -121,11 +121,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     const orbit = nodesOf()[v.orbit ?? 1]
     if (!orbit) return
     let insert = inserts.get(orbit)
-    if (!insert && !RUNNING_LIST.some((effect) => isOn(effect, v))) return
+    if (!insert && !RUNNING.some((effect) => isOn(effect, v))) return
     if (!isReady(context)) return
     insert ??= addInsert(orbit)
     insert.isResting = false
-    RUNNING_LIST.forEach((effect, i) => {
+    RUNNING.forEach((effect, i) => {
       let slot = insert.slots[i]
       const has = isOn(effect, v)
       if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return
@@ -147,7 +147,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   rt.onCleanup(strudel.watchNotes(see))
 
   const endless = (slot: Slot | undefined, i: number) => {
-    const { endless = [], controls } = RUNNING_LIST[i]
+    const { endless = [], controls } = RUNNING[i]
     return endless.map((name) => ({ param: param(slot, controls[name].param), rest: controls[name].def }))
   }
   // Ends what would go on forever
@@ -205,7 +205,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   }, 100)
 
   const live = Object.fromEntries(
-    RUNNING_LIST.flatMap(({ controls }, i) =>
+    RUNNING.flatMap(({ controls }, i) =>
       Object.entries(controls).map(([name, control]): [string, LiveControl] => [
         name,
         {

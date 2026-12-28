@@ -1,54 +1,23 @@
 import type { FeatureContext } from '../feature'
-import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
-import { RUNNING_CONTROLS, RUNNING_LIST } from './running'
-import { tape } from './tape'
+import { RUNNING_CONTROLS, RUNNING } from './running'
 import { installTrackEffects } from './track'
 
 // Effects: more of them for any sound. master() has the same for the whole mix.
 
-interface NoteEffect {
-  controls: string[] // it is there when a note has one of these
-  prepare(context: BaseAudioContext): Promise<void>
-  make(context: BaseAudioContext, v: Controls): AudioNode | undefined
-}
-
-const EFFECTS: NoteEffect[] = [
-  {
-    controls: ['wow', 'flutter'],
-    prepare: tape.prepare,
-    make: (context, { wow = 0, flutter = 0 }) =>
-      Number(wow) > 0 || Number(flutter) > 0
-        ? tape.create(context, { parameterData: { wow: Number(wow), flutter: Number(flutter) } })
-        : undefined,
-  },
-]
-
 export function installEffects(rt: FeatureContext) {
-  const register = globalThis.registerChainEffect
-  if (!register || !globalThis.registerControl) return
-  const names = EFFECTS.flatMap(({ controls }) => controls)
-  const all = [...names, ...RUNNING_CONTROLS]
-  all.forEach((name) => globalThis.registerControl!(name))
+  if (!globalThis.registerChainEffect || !globalThis.registerControl) return
+  RUNNING_CONTROLS.forEach((name) => globalThis.registerControl!(name))
 
   const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready'>()
   const prepare = (context: BaseAudioContext) => {
     if (loaded.has(context)) return
     loaded.set(context, 'loading')
-    Promise.all([...EFFECTS, ...RUNNING_LIST].map((effect) => effect.prepare(context))).then(
+    Promise.all(RUNNING.map((effect) => effect.prepare(context))).then(
       () => loaded.set(context, 'ready'),
       (err) => console.warn('effects:', err),
     )
   }
-  for (const { controls, make } of EFFECTS)
-    for (const name of controls)
-      register(name, ({ audioContext, fx }) => {
-        const v = fx as Controls
-        if (controls.find((control) => v[control] !== undefined) !== name) return // another one of them makes it
-        prepare(audioContext)
-        // without it, a note plays as it is
-        return loaded.get(audioContext) === 'ready' ? make(audioContext, v) : undefined
-      })
   installTrackEffects(rt, (context) => {
     prepare(context)
     return loaded.get(context) === 'ready'
@@ -60,10 +29,7 @@ export function installEffects(rt: FeatureContext) {
   })
   rt.onCleanup(() => {
     clearTimeout(timer)
-    names.forEach((name) => {
-      register(name, () => undefined)
-    })
-    all.forEach((name) => {
+    RUNNING_CONTROLS.forEach((name) => {
       Reflect.deleteProperty(Pattern.prototype, name)
     })
   })
