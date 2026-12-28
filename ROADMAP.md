@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer and the live input, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer, the live input and the effects, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rules**
 
@@ -8,10 +8,11 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                                       | For   | Size   | Builds on |
-| --- | ----------------------------------------------------------------------------- | ----- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer | Large  |           |
-| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer | Medium |           |
+| #   | Feature                                                                       | For     | Size   | Builds on |
+| --- | ----------------------------------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer   | Large  |           |
+| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer   | Medium |           |
+| 3   | [Tape speed](#3-tape-speed)                                                   | Effects | Large  |           |
 
 ## 1. MIDI controllers
 
@@ -35,6 +36,18 @@ A crash or an impact that plays by itself on the drop, when a scene or a morph l
 - It is a track like any other, so it can be muted, and has its own effects.
 
 **To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
+
+## 3. Tape speed
+
+`tapespeed` plays a track, or the whole mix, at another speed or backwards while it goes on: `tapespeed("<1 1 -1 .5>")` turns the third cycle around, and plays the fourth at half speed, an octave lower. It slides from one speed to the next, as a tape does. This is the core of the Bend mode of Data Bender, a module by Qu-Bit.
+
+- It goes with the other effects on a whole track (`src/effects/running.ts`), next to `stutter` and `tapestop`, which already record what they hear.
+- At 1, the sound is live and passes as it is.
+- Knobs and fills move it, as they do for the others.
+
+**In the way:** a live sound can't be played faster than it comes in, or backwards before it was heard. So backwards means what was heard just before, faster means catching up from a while ago and then going back, and slower falls further and further behind. It needs a place to start over that is on the beat.
+
+**To decide:** how long the pieces are after which it starts over (a cycle, or a control of its own), and whether what it plays is a piece behind the other tracks or repeats what they just played.
 
 ## To propose to Strudel
 
