@@ -1,6 +1,6 @@
 import { defineWorklet } from '../shared/worklet'
 
-// The oscillator of a Juno: a ramp, a pulse made from that ramp, and a square an octave lower, locked together.
+// A ramp, a pulse made from that ramp, and a square an octave lower, locked together: the layout of Roland's Junos.
 // And the hard sync of Winterbloom's Castor & Pollux: the ramp can run faster than the note, which restarts it.
 // There, the square wave that drives the ramp also flips the sub, halfway between two restarts of the ramp. So the sub
 // follows the sync (U9 in https://github.com/wntrblm/Castor_and_Pollux/blob/main/hardware/mainboard/castor.kicad_sch).

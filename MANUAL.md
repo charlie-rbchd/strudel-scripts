@@ -7,7 +7,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Synths](#synths) | `synths.js` | The oscillator of a Juno, strings and bells, notes that slide, and strummed chords |
+| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, notes that slide, and strummed chords |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -257,7 +257,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
 | Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd`, and not with FM |
-| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#juno-oscillator) too |
+| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#dco) too |
 | FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phasersweep`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
@@ -267,7 +267,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | LFOs | `rate`, `sync`, `depth`, `depthabs`, `skew` and `dcoffset` of [`lfo({...})`](#knobs-in-an-lfo) | `depth`: see there |
 | Vibrato | `vib`, `vibmod` | on synths, wavetables, samples and the `gm_` soundfonts |
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
-| | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#juno-oscillator) |
+| | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#dco) |
 | | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
 | | `structure`, `brightness`, `damping`, `position` | on [`modal`, `string` and `sympathetic`](#strings-and-bells) |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
@@ -636,9 +636,9 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 
 Sounds to play notes with, and `glide`, which works on all of them.
 
-### Juno oscillator
+### DCO
 
-`dco` is a sound with the three waves of a Juno, made by one oscillator:
+`dco` is a sound with a ramp, a pulse and a sub, made by one oscillator, so they stay locked together. The layout comes from Roland's Juno synths, and the hard sync from Winterbloom's [Castor & Pollux](https://gemini.wntr.dev/):
 
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
@@ -654,8 +654,8 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 | `pw`, `pwrate`, `pwsweep` | Width of the pulse and an LFO that moves it, as on Strudel's `pulse`: 0 is a square, and it gets thinner towards 1. |
 | `warp` | Hard sync, as `warpmode("sync")` does for wavetables. The note stays, and the sound gets brighter: `.5` is an octave up, `.71` is two and 1 is four. `warpenv`, `warprate` and the others that go with it work too. |
 
-- **The waves are locked together,** as in the synth, so they add up the same way in every note. It is also one sound for the computer, where a `stack` would be three.
-- **The sub follows the sync,** as on Winterbloom's [Castor & Pollux](https://gemini.wntr.dev/). It flips once in every cycle of the ramp, so it leaves the low end when you turn `warp` up. To keep that, play a second `dco` without `warp` under it, which is what Castor does for Pollux.
+- **The waves are locked together,** so they add up the same way in every note. It is also one sound for the computer, where a `stack` would be three.
+- **The sub follows the sync,** as on Castor & Pollux. It flips once in every cycle of the ramp, so it leaves the low end when you turn `warp` up. To keep that, play a second `dco` without `warp` under it, which is what Castor does for Pollux.
 - **The levels are plain.** Your gain curve doesn't change them. They add up, so turn `gain` down when you use all three.
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).

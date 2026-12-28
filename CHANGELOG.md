@@ -4,9 +4,9 @@ What changed in each version, for those who use the features. To update, replace
 
 ## 2.4.1 (2026-12-28)
 
-**Juno oscillator**
+**DCO**
 
-- Fixed: the ramp and the pulse cancelled each other out, which took away most of the note itself when you used both. Now they add up, as on the real one. A `dco` with both is fuller and louder, by up to about 11 dB, so you may want to turn it down.
+- Fixed: the ramp and the pulse cancelled each other out, which took away most of the note itself when you used both. Now they add up. A `dco` with both is fuller and louder, by up to about 11 dB, so you may want to turn it down.
 
 **Effects**
 
@@ -26,9 +26,9 @@ What changed in each version, for those who use the features. To update, replace
 - **Grains:** `grains` plays small pieces of what came before, at another pitch, frozen, or spread into a cloud. See [Grains](MANUAL.md#grains).
 - **In a fill,** they have the sound from before it to play, also the first time: `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards.
 
-**Juno oscillator**
+**DCO**
 
-- A new feature: the sound `dco` has a ramp, a pulse and a sub in one, with hard sync. To use it, add the line for `dco.js` to your [prebake](README.md#install). See [Juno oscillator](MANUAL.md#juno-oscillator).
+- A new feature: the sound `dco` has a ramp, a pulse and a sub in one, with hard sync. To use it, add the line for `dco.js` to your [prebake](README.md#install). See [DCO](MANUAL.md#dco).
 
 **Master effects**
 

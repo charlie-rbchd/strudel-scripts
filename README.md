@@ -68,7 +68,7 @@ File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Synths
 
-More sounds to play notes with. `dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `strum` plays the notes of any chord one after the other:
+More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `strum` plays the notes of any chord one after the other:
 
 <!-- prettier-ignore -->
 ```js

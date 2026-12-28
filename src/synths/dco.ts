@@ -4,8 +4,8 @@ import * as strudel from '../shared/strudel'
 import type { Glide } from './glide'
 import { dco } from './oscillator'
 
-// The sound `dco`: the oscillator of a Juno, for each note. It is played the way Strudel plays its own synths, with
-// Strudel's helpers, so that envelopes, vibrato, FM and modulators work on it too.
+// The sound `dco`: one oscillator with three waves, for each note. It is played the way Strudel plays its own synths,
+// with Strudel's helpers, so that envelopes, vibrato, FM and modulators work on it too.
 
 const LEVELS = { dcoramp: 'ramp', dcopulse: 'pulse', dcosub: 'sub' }
 const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise : Number(v))
