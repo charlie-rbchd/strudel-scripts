@@ -12,7 +12,8 @@ What may come next for the mixer, the live input and the effects, grouped by sub
 | --- | ----------------------------------------------------------------------------- | ------- | ------ | --------- |
 | 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer   | Large  |           |
 | 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer   | Medium |           |
-| 3   | [Tape speed](#3-tape-speed)                                                   | Effects | Large  |           |
+| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer   | Medium |           |
+| 4   | [Tape speed](#4-tape-speed)                                                   | Effects | Large  |           |
 
 ## 1. MIDI controllers
 
@@ -37,7 +38,21 @@ A crash or an impact that plays by itself on the drop, when a scene or a morph l
 
 **To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
 
-## 3. Tape speed
+## 3. Picking up where you left off
+
+After a page reload, a pattern comes back as you left it: its knobs, mutes, solos and active scene. Today, what you didn't store in a scene is lost, and a stored scene has to be recalled by hand. It should work as on an Elektron machine, where what you are editing survives turning it off, and saving gives you a point to go back to.
+
+- What you hear is kept for each pattern, shortly after each change, so that a crash loses next to nothing.
+- It comes back by itself, the first time you evaluate the pattern after a reload. No keys, and nothing new on the overlay: knobs that differ from the scene show what they were, as they do now.
+- Scenes only change when you save. Alt+R still goes back to the active scene, or to the code when there is none.
+- Only knobs that you moved are kept. The others follow the code, also when their default changes there.
+- A scene you hold in momentary mode isn't kept, only what is underneath.
+
+**In the way:** the scenes of a pattern are found by the id that Strudel gives it, and patterns without one share a bank. Their knobs and mutes must not end up in another pattern. The id is also only known once the evaluation has run, so the first notes could still play with the values of the code.
+
+**To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
+
+## 4. Tape speed
 
 `tapespeed` plays a track, or the whole mix, at another speed or backwards while it goes on: `tapespeed("<1 1 -1 .5>")` turns the third cycle around, and plays the fourth at half speed, an octave lower. It slides from one speed to the next, as a tape does. This is the core of the Bend mode of Data Bender, a module by Qu-Bit.
 
