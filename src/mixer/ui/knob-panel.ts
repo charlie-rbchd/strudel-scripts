@@ -4,8 +4,11 @@ import type { Mixer } from '../types'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { TrackLabel } from './track-grid'
-import { createDials, type Dials } from './dials'
+import { createDials, DIAL_WIDTH, type Dials } from './dials'
 import { createKnobGroup, type KnobGroup } from './knob-group'
+
+const LEAST = 5 // dials next to each other, before they go below each other
+const MARGIN = 24 // pixels, of the overlay on both sides
 
 type ByKey<C> = Map<string, C>
 
@@ -104,6 +107,21 @@ export function createKnobPanel({
     return layout
   }
 
+  // The code is on the left, so the knobs go up along the right side. They only get wider when they don't fit.
+  const fit = (width: number, height: number) => {
+    const frames = [...knobGroups.values()]
+    const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)))
+    for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
+      frames.forEach((frame) => frame.setColumns(columns))
+      el.style.maxWidth = '100%'
+      const widest = Math.max(...frames.map((frame) => frame.el.offsetWidth)) // names can make a group wider
+      const wanted = Math.max(widest, columns * (DIAL_WIDTH + 2) + 8)
+      el.style.maxWidth = `${Math.min(wanted, width)}px`
+      if (el.offsetHeight <= height) return
+    }
+  }
+
+  let lastSpace = ''
   let lastSig = ''
   const render = () => {
     const layout = layoutNow()
@@ -119,12 +137,24 @@ export function createKnobPanel({
 
     // only move elements when the structure changed, so an active drag isn't disturbed
     const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]))
-    if (sig === lastSig) return
+    const isNew = sig !== lastSig
     lastSig = sig
-    drawn.forEach(({ frame, els }) => {
-      frame.place(els)
-      el.appendChild(frame.el)
-    })
+    if (isNew)
+      drawn.forEach(({ frame, els }) => {
+        frame.place(els)
+        el.appendChild(frame.el)
+      })
+
+    // what the rest of the overlay leaves
+    const overlay = el.parentElement
+    const pane = overlay?.parentElement
+    if (!overlay || !pane || !drawn.length) return
+    const width = pane.clientWidth - MARGIN
+    const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight)
+    const space = `${width} ${height}`
+    if (!isNew && space === lastSpace) return
+    lastSpace = space
+    fit(width, height)
   }
   return { el, render }
 }

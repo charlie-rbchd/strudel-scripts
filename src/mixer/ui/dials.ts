@@ -4,6 +4,8 @@ import type { Mixer } from '../types'
 import type { Knobs } from '../knobs'
 import { morphOf } from '../morph'
 
+export const DIAL_WIDTH = 58 // pixels, and more for a long name
+
 interface KnobProps {
   index: number // the knob's place in display order
   selected: boolean
@@ -18,9 +20,10 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
   const { short, def, live, saved, toPos, fromPos, valIn, clamp01 } = knobs
   const { box, refs, setText, esc, mix, CHANGED } = ui
   const CELL = `
-    display:flex; flex-direction:column; align-items:center; gap:2px;
-    padding:4px 2px; min-width:58px;` // wider for a long name
-  const LABEL = 'font-size:10px; max-width:110px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'
+    display:flex; flex-direction:column; align-items:center; gap:1px;
+    padding:3px 2px 1px; min-width:${DIAL_WIDTH}px; box-sizing:border-box;`
+  const LABEL =
+    'font-size:10px; max-width:min(110px, 100%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'
   const DIAL = 'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;'
   const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;

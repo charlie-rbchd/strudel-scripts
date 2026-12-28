@@ -3441,13 +3441,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/dials.ts
+  var DIAL_WIDTH = 58;
   function createDials({ ui, M, mixer, knobs }) {
     const { short, def, live, saved, toPos, fromPos, valIn: valIn2, clamp01: clamp012 } = knobs;
     const { box, refs, setText, esc, mix, CHANGED } = ui;
     const CELL = `
-    display:flex; flex-direction:column; align-items:center; gap:2px;
-    padding:4px 2px; min-width:58px;`;
-    const LABEL = "font-size:10px; max-width:110px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+    display:flex; flex-direction:column; align-items:center; gap:1px;
+    padding:3px 2px 1px; min-width:${DIAL_WIDTH}px; box-sizing:border-box;`;
+    const LABEL = "font-size:10px; max-width:min(110px, 100%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
     const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;";
     const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
@@ -3549,13 +3550,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const { box, mix, setText, STATUS } = ui;
     const el = box(`
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
-    border-radius:8px; padding:4px 4px 6px;
+    border-radius:8px; padding:4px; box-sizing:border-box; flex:none; max-width:100%;
   `);
     const head = box(`
     font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
-    margin-bottom:4px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
   `);
-    const inner = box("display:flex; gap:2px;");
+    const inner = box("display:grid; gap:2px;");
     el.append(head, inner);
     const render = () => {
       const track = knobs.trackOf(group);
@@ -3565,10 +3566,20 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
       el.style.opacity = st === "mute" || st === "off" ? "0.4" : "1";
     };
-    return { el, render, place: (els) => els.forEach((n) => inner.appendChild(n)) };
+    return {
+      el,
+      render,
+      place: (els) => els.forEach((n) => inner.appendChild(n)),
+      setColumns(most) {
+        const columns = Math.max(1, Math.min(most, inner.children.length));
+        inner.style.gridTemplateColumns = `repeat(${columns}, minmax(${DIAL_WIDTH}px, auto))`;
+      }
+    };
   }
 
   // src/mixer/ui/knob-panel.ts
+  var LEAST = 5;
+  var MARGIN = 24;
   function createKnobPanel({
     ui,
     M,
@@ -3634,6 +3645,19 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       return layout;
     };
+    const fit = (width, height) => {
+      const frames = [...knobGroups.values()];
+      const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)));
+      for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
+        frames.forEach((frame) => frame.setColumns(columns));
+        el.style.maxWidth = "100%";
+        const widest = Math.max(...frames.map((frame) => frame.el.offsetWidth));
+        const wanted = Math.max(widest, columns * (DIAL_WIDTH + 2) + 8);
+        el.style.maxWidth = `${Math.min(wanted, width)}px`;
+        if (el.offsetHeight <= height) return;
+      }
+    };
+    let lastSpace = "";
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
@@ -3647,12 +3671,22 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         return { frame, els: items.map((it) => it.draw()) };
       });
       const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]));
-      if (sig === lastSig) return;
+      const isNew = sig !== lastSig;
       lastSig = sig;
-      drawn.forEach(({ frame, els }) => {
-        frame.place(els);
-        el.appendChild(frame.el);
-      });
+      if (isNew)
+        drawn.forEach(({ frame, els }) => {
+          frame.place(els);
+          el.appendChild(frame.el);
+        });
+      const overlay = el.parentElement;
+      const pane = overlay?.parentElement;
+      if (!overlay || !pane || !drawn.length) return;
+      const width = pane.clientWidth - MARGIN;
+      const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight);
+      const space = `${width} ${height}`;
+      if (!isNew && space === lastSpace) return;
+      lastSpace = space;
+      fit(width, height);
     };
     return { el, render };
   }
