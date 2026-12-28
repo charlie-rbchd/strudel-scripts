@@ -130,17 +130,16 @@ export function createModes(rate: number) {
   }
 }
 
-export function createString(rate: number, isStiff: boolean, filter: Filter) {
+export function createString(rate: number, filter: Filter) {
   const size = 2 ** Math.ceil(Math.log2(rate / 11))
   const line = new Float32Array(size)
   const last = size - 1
   let now = 0
   // what moves smoothly from one block to the next: the delay, where it is plucked, how much it buzzes, the length of a
-  // cycle, the losses, and how stiff it is
-  const from = [NaN, 0, 0, 0, 0, 0, 0]
-  const by = [0, 0, 0, 0, 0, 0, 0]
-  const STAGES = isStiff ? 4 : 0
-  const [ins, outs] = [new Float64Array(STAGES), new Float64Array(STAGES)]
+  // cycle, and the losses
+  const from = [NaN, 0, 0, 0, 0, 0]
+  const by = [0, 0, 0, 0, 0, 0]
+  let [loud, most] = [0, 0] // how loud it is, and may be
   let [x1, x2] = [0, 0]
   let bridge = 0
   let [dcIn, dcOut] = [0, 0]
@@ -162,7 +161,7 @@ export function createString(rate: number, isStiff: boolean, filter: Filter) {
     input: Float64Array,
     output: Float64Array,
     length: number,
-    [f, bend, brightness, damping, position]: number[], // bend is below 0 for a buzz, and above for a stiff string
+    [f, buzz, brightness, damping, position]: number[],
     sum?: Float64Array, // gets what it adds to the output
   ) {
     const delay = Math.min(size - 4, Math.max(4, 1 / f))
@@ -170,17 +169,11 @@ export function createString(rate: number, isStiff: boolean, filter: Filter) {
     const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 84)
     const edge = Math.min(0.497, f * 2 ** (cutoff / 12))
     filter.tune(edge, 0.5)
-    const buzz = Math.max(0, -bend)
     // What the filters delay the note by, in cycles. Rings only estimates this, and gets out of tune: high notes by a
-    // quarter of a semitone, and stiff strings by more than a whole one.
+    // quarter of a semitone.
     let late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI
     const u = 20 / (rate * 2 * Math.PI * f)
     late -= Math.atan2(buzz * u, 1 + (1 - buzz) * u * u) / (2 * Math.PI)
-    // A stiff string delays its highs less, so that each partial is a bit further from the last, as in a piano. The one
-    // of Rings shifts some up and others down, which sounds out of tune. Here, allpass filters do it, which delay what
-    // is below their corner. The closer that is to the note, the stiffer.
-    const corner = Math.tan(Math.PI * Math.min(0.25, f * 18 * (5.5 / 18) ** Math.max(0, bend)))
-    late += (STAGES * Math.atan(Math.tan(Math.PI * f) / corner)) / Math.PI
     const to = [
       Math.max(3, delay * (1 - late)),
       0.5 - 0.9 * Math.abs(position - 0.5), // not all the way to the end, where it would hardly sound
@@ -188,7 +181,6 @@ export function createString(rate: number, isStiff: boolean, filter: Filter) {
       delay,
       10 ** ((-3 * delay) / (seconds * rate)),
       brightness * brightness,
-      (corner - 1) / (corner + 1),
     ]
     const isNew = isNaN(from[0])
     for (let i = 0; i < to.length; i++) {
@@ -198,23 +190,23 @@ export function createString(rate: number, isStiff: boolean, filter: Filter) {
 
     for (let j = 0; j < length; j++) {
       for (let i = 0; i < from.length; i++) from[i] += by[i]
-      const [time, pluck, buzzing, cycle, loss, light, stiff] = from
+      const [time, pluck, buzzing, cycle, loss, light] = from
       let s: number
-      if (isStiff) {
+      if (buzzing > 0) {
         s = read(Math.max(2, time * (1 - bridge * buzzing * buzzing * 0.01)))
-        for (let i = 0; i < STAGES; i++) {
-          const y = stiff * (s - outs[i]) + ins[i]
-          ins[i] = s
-          s = outs[i] = y
-        }
         dcOut = dcOut * pole + s - dcIn
         dcIn = s
         s += buzzing * (dcOut - s)
         const over = Math.abs(s) - 0.025
         bridge = over > 0 ? 2 * over * (s > 0 ? 1 : -1.5) : 0
+        // the bridge can add more than the string loses, and then it would never end
+        loud = Math.max(Math.abs(s), loud * (1 - 0.5 / cycle))
+        most *= loss ** (1 / cycle)
+        if (loud > most) s *= most / loud
       } else s = read(time)
 
       s += input[j]
+      if (Math.abs(input[j]) > 1e-4) most = Math.max(most, Math.abs(s))
       const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2))
       x2 = x1
       x1 = s
@@ -231,23 +223,36 @@ export function createString(rate: number, isStiff: boolean, filter: Filter) {
   }
 }
 
-// What `string` is made of. With the structure, it goes from a sitar, through one bare string, a pair of them on a wooden
-// body, and a pair that is hit by a soft hammer, to a pair an octave apart.
+// What `string` is made of. The structure goes from one to the next: a sitar, one bare string of steel, nylon strings on
+// a wooden body, two strings that are hit by a soft hammer, and a 12-string.
 export function mixStrings(structure: number) {
-  // from 0 to 1 between two places
-  const rise = (from: number, to: number) => {
-    const x = Math.min(1, Math.max(0, (structure - from) / (to - from)))
-    return x * x * (3 - 2 * x)
+  const KINDS = {
+    buzz: [1, 0, 0, 0, 0], // of the bridge
+    hammer: [0, 0, 0, 1, 0], // instead of a pluck
+    hard: [0, 1, -2, 0, 2], // how bright the pluck is, in octaves
+    place: [1.2, 1.7, 0.6, 1.4, 2], // from closer to the middle, below 1, to closer to the end
+    tone: [1, 1, 0.75, 0.85, 1], // how long its highs ring
+    ring: [1, 1, 0.95, 1, 1], // and all of it
+    pair: [0, 0, 0.25, 0.8, 0.6], // levels: a second string, one an octave higher, and the body
+    octave: [0, 0, 0, 0, 1],
+    body: [0, 0, 1.3, 0.7, 0.2],
   }
-  const [pair, octave] = [rise(0.25, 0.5), rise(0.75, 1)]
-  const hammer = rise(0.5, 0.75) - octave
+  const place = Math.min(3.9999, Math.max(0, structure * 4))
+  const i = Math.floor(place)
+  const x = (place - i) ** 2 * (3 - 2 * (place - i))
+  const mix = {} as Record<keyof typeof KINDS, number>
+  for (const name in KINDS) {
+    const [from, to] = KINDS[name as keyof typeof KINDS].slice(i)
+    mix[name as keyof typeof KINDS] = from + (to - from) * x
+  }
+  const { place: closer, ...others } = mix
   return {
-    bend: structure < 0.24 ? (structure - 0.24) / 0.24 : 0.25 * hammer, // below 0 for a buzz, and above for stiff
-    hammer,
-    pair: 0.7 * pair * (1 - 0.6 * octave), // levels
-    octave: 0.6 * octave,
-    body: pair * (1 - 0.3 * hammer - 0.6 * octave),
-    apart: 1 + 5 * Math.max(0, structure - 0.25), // cents
+    ...others,
+    // where a position is on this kind of string. The middle stays the middle.
+    placed: (position: number) => {
+      const end = 0.5 * (2 * Math.min(position, 1 - position)) ** closer
+      return position < 0.5 ? end : 1 - end
+    },
   }
 }
 
@@ -313,7 +318,7 @@ export function createResonator(
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
   const strings = Array.from({ length: isModal ? 0 : model === 'string' ? 3 : 8 }, () =>
-    parts.createString(rate, model === 'string', parts.createFilter()),
+    parts.createString(rate, parts.createFilter()),
   )
   const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171] // Hz, at which the strings that ring along move
   const burst = parts.createFilter()
@@ -336,7 +341,9 @@ export function createResonator(
   const echo = new Float64Array(256)
   let wait = 1
   const strike = (f: number, structure: number, brightness: number, position: number) => {
-    const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)))
+    const kind = model === 'string' ? parts.mixStrings(structure) : null
+    if (kind) position = kind.placed(position)
+    const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5) + (kind?.hard ?? 0)))
     burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1)
     const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3) // or dark notes are hard to hear
     if (isModal) return void (click = (force * 2 ** (2 * cutoff * cutoff)) / cutoff)
@@ -347,8 +354,8 @@ export function createResonator(
     noise = noise.map((x) => (0.577 * force * x) / (strength || 1))
     while (wait >= 255) wait /= 2
     repeat = (1 - position) * 0.8
-    if (model !== 'string') return
-    hammer = parts.mixStrings(structure).hammer
+    if (!kind) return
+    hammer = kind.hammer
     hit = 0.0016 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness)) // shorter for high notes
   }
   const excite = (length: number) => {
@@ -410,14 +417,15 @@ export function createResonator(
         modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
         modes.add(input, output, length, time < rate / 10)
       } else if (model === 'string') {
-        const { bend, pair, octave, body: wood, apart } = parts.mixStrings(structure)
+        const { buzz, placed, tone, ring, pair, octave, body: wood } = parts.mixStrings(structure)
         heard.forEach((x) => x.fill(0))
-        const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
+        const light = tone * (1 - (1 - brightness) ** 2.5) // that of a single string in Rings is dull for most of the way
         // the first ends sooner than the second, so that a note first fades fast, and then slowly
-        strings[0](input, heard[0], length, [f, bend, light, (0.95 - 0.12 * pair) * damping, position])
-        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f)]
+        const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => most * ring * damping)
+        strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)])
+        const others = [f * 2 ** (1.5 / 1200), Math.min(0.45, 2 * f)]
         others.forEach((own, n) =>
-          strings[n + 1](input, heard[n + 1], length, [own, Math.max(0, bend), light, 0.95 * damping, position]),
+          strings[n + 1](input, heard[n + 1], length, [own, 0, light, second, placed(position)]),
         )
         const to = [pair, octave, wood]
         if (isNaN(levels[0])) to.forEach((x, n) => (levels[n] = x))

@@ -613,15 +613,14 @@ try {
       }
     };
   }
-  function createString(rate, isStiff, filter) {
+  function createString(rate, filter) {
     const size = 2 ** Math.ceil(Math.log2(rate / 11));
     const line = new Float32Array(size);
     const last = size - 1;
     let now = 0;
-    const from = [NaN, 0, 0, 0, 0, 0, 0];
-    const by = [0, 0, 0, 0, 0, 0, 0];
-    const STAGES = isStiff ? 4 : 0;
-    const [ins, outs] = [new Float64Array(STAGES), new Float64Array(STAGES)];
+    const from = [NaN, 0, 0, 0, 0, 0];
+    const by = [0, 0, 0, 0, 0, 0];
+    let [loud, most] = [0, 0];
     let [x1, x2] = [0, 0];
     let bridge = 0;
     let [dcIn, dcOut] = [0, 0];
@@ -637,18 +636,15 @@ try {
       const d = w + v + (y3 - y1) * 0.5;
       return ((d * f - w - d) * f + c) * f + y1;
     };
-    return function add(input, output, length, [f, bend, brightness, damping, position], sum) {
+    return function add(input, output, length, [f, buzz, brightness, damping, position], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
       const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 84);
       const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
       filter.tune(edge, 0.5);
-      const buzz = Math.max(0, -bend);
       let late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
       const u = 20 / (rate * 2 * Math.PI * f);
       late -= Math.atan2(buzz * u, 1 + (1 - buzz) * u * u) / (2 * Math.PI);
-      const corner = Math.tan(Math.PI * Math.min(0.25, f * 18 * (5.5 / 18) ** Math.max(0, bend)));
-      late += STAGES * Math.atan(Math.tan(Math.PI * f) / corner) / Math.PI;
       const to = [
         Math.max(3, delay * (1 - late)),
         0.5 - 0.9 * Math.abs(position - 0.5),
@@ -656,8 +652,7 @@ try {
         buzz,
         delay,
         10 ** (-3 * delay / (seconds * rate)),
-        brightness * brightness,
-        (corner - 1) / (corner + 1)
+        brightness * brightness
       ];
       const isNew = isNaN(from[0]);
       for (let i = 0; i < to.length; i++) {
@@ -666,22 +661,21 @@ try {
       }
       for (let j = 0; j < length; j++) {
         for (let i2 = 0; i2 < from.length; i2++) from[i2] += by[i2];
-        const [time, pluck, buzzing, cycle, loss, light, stiff] = from;
+        const [time, pluck, buzzing, cycle, loss, light] = from;
         let s;
-        if (isStiff) {
+        if (buzzing > 0) {
           s = read(Math.max(2, time * (1 - bridge * buzzing * buzzing * 0.01)));
-          for (let i2 = 0; i2 < STAGES; i2++) {
-            const y2 = stiff * (s - outs[i2]) + ins[i2];
-            ins[i2] = s;
-            s = outs[i2] = y2;
-          }
           dcOut = dcOut * pole + s - dcIn;
           dcIn = s;
           s += buzzing * (dcOut - s);
           const over = Math.abs(s) - 0.025;
           bridge = over > 0 ? 2 * over * (s > 0 ? 1 : -1.5) : 0;
+          loud = Math.max(Math.abs(s), loud * (1 - 0.5 / cycle));
+          most *= loss ** (1 / cycle);
+          if (loud > most) s *= most / loud;
         } else s = read(time);
         s += input[j];
+        if (Math.abs(input[j]) > 1e-4) most = Math.max(most, Math.abs(s));
         const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2));
         x2 = x1;
         x1 = s;
@@ -698,22 +692,40 @@ try {
     };
   }
   function mixStrings(structure) {
-    const rise = (from, to) => {
-      const x = Math.min(1, Math.max(0, (structure - from) / (to - from)));
-      return x * x * (3 - 2 * x);
+    const KINDS = {
+      buzz: [1, 0, 0, 0, 0],
+      // of the bridge
+      hammer: [0, 0, 0, 1, 0],
+      // instead of a pluck
+      hard: [0, 1, -2, 0, 2],
+      // how bright the pluck is, in octaves
+      place: [1.2, 1.7, 0.6, 1.4, 2],
+      // from closer to the middle, below 1, to closer to the end
+      tone: [1, 1, 0.75, 0.85, 1],
+      // how long its highs ring
+      ring: [1, 1, 0.95, 1, 1],
+      // and all of it
+      pair: [0, 0, 0.25, 0.8, 0.6],
+      // levels: a second string, one an octave higher, and the body
+      octave: [0, 0, 0, 0, 1],
+      body: [0, 0, 1.3, 0.7, 0.2]
     };
-    const [pair, octave] = [rise(0.25, 0.5), rise(0.75, 1)];
-    const hammer = rise(0.5, 0.75) - octave;
+    const place = Math.min(3.9999, Math.max(0, structure * 4));
+    const i = Math.floor(place);
+    const x = (place - i) ** 2 * (3 - 2 * (place - i));
+    const mix = {};
+    for (const name in KINDS) {
+      const [from, to] = KINDS[name].slice(i);
+      mix[name] = from + (to - from) * x;
+    }
+    const { place: closer, ...others } = mix;
     return {
-      bend: structure < 0.24 ? (structure - 0.24) / 0.24 : 0.25 * hammer,
-      // below 0 for a buzz, and above for stiff
-      hammer,
-      pair: 0.7 * pair * (1 - 0.6 * octave),
-      // levels
-      octave: 0.6 * octave,
-      body: pair * (1 - 0.3 * hammer - 0.6 * octave),
-      apart: 1 + 5 * Math.max(0, structure - 0.25)
-      // cents
+      ...others,
+      // where a position is on this kind of string. The middle stays the middle.
+      placed: (position) => {
+        const end = 0.5 * (2 * Math.min(position, 1 - position)) ** closer;
+        return position < 0.5 ? end : 1 - end;
+      }
     };
   }
   function createBody(rate) {
@@ -764,7 +776,7 @@ try {
     const modes = parts.createModes(isModal ? rate : 1);
     const strings = Array.from(
       { length: isModal ? 0 : model === "string" ? 3 : 8 },
-      () => parts.createString(rate, model === "string", parts.createFilter())
+      () => parts.createString(rate, parts.createFilter())
     );
     const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171];
     const burst = parts.createFilter();
@@ -785,7 +797,9 @@ try {
     const echo = new Float64Array(256);
     let wait = 1;
     const strike = (f, structure, brightness, position) => {
-      const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)));
+      const kind = model === "string" ? parts.mixStrings(structure) : null;
+      if (kind) position = kind.placed(position);
+      const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5) + (kind?.hard ?? 0)));
       burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1);
       const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3);
       if (isModal) return void (click = force * 2 ** (2 * cutoff * cutoff) / cutoff);
@@ -795,8 +809,8 @@ try {
       noise = noise.map((x) => 0.577 * force * x / (strength || 1));
       while (wait >= 255) wait /= 2;
       repeat = (1 - position) * 0.8;
-      if (model !== "string") return;
-      hammer = parts.mixStrings(structure).hammer;
+      if (!kind) return;
+      hammer = kind.hammer;
       hit = 16e-4 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness));
     };
     const excite = (length) => {
@@ -851,13 +865,14 @@ try {
           modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position);
           modes.add(input, output, length, time < rate / 10);
         } else if (model === "string") {
-          const { bend, pair, octave, body: wood, apart } = parts.mixStrings(structure);
+          const { buzz, placed, tone, ring, pair, octave, body: wood } = parts.mixStrings(structure);
           heard.forEach((x) => x.fill(0));
-          const light = 1 - (1 - brightness) ** 2.5;
-          strings[0](input, heard[0], length, [f, bend, light, (0.95 - 0.12 * pair) * damping, position]);
-          const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f)];
+          const light = tone * (1 - (1 - brightness) ** 2.5);
+          const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => most * ring * damping);
+          strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)]);
+          const others = [f * 2 ** (1.5 / 1200), Math.min(0.45, 2 * f)];
           others.forEach(
-            (own, n) => strings[n + 1](input, heard[n + 1], length, [own, Math.max(0, bend), light, 0.95 * damping, position])
+            (own, n) => strings[n + 1](input, heard[n + 1], length, [own, 0, light, second, placed(position)])
           );
           const to = [pair, octave, wood];
           if (isNaN(levels[0])) to.forEach((x, n) => levels[n] = x);

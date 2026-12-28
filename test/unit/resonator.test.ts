@@ -69,28 +69,36 @@ describe('the resonators', () => {
 
   it('keep the partials of a string in harmony, whatever it is', () => {
     for (const structure of [0.25, 0.5, 0.75, 0.9, 1])
-      for (const partial of [2, 4]) {
-        const { output } = play('string', { structure, brightness: 0.8, position: 0.13 }, 1.01)
+      for (const partial of [2, 4, 10]) {
+        const { output } = play('string', { structure, brightness: 1, position: 0.3 }, 1.01)
         const cents = Array.from({ length: 61 }, (_, i) => 2 * i - 60)
         const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
         const off = cents[levels.indexOf(Math.max(...levels))]
-        expect(Math.abs(off), [structure, partial].join()).toBeLessThan(12)
+        expect(Math.abs(off), [structure, partial].join()).toBeLessThan(6)
       }
   })
 
-  it('go from one string to a pair on a body, a hammer, and an octave', () => {
-    const [sitar, one, pair, piano, twelve] = [0, 0.25, 0.5, 0.75, 1].map(mixStrings)
-    expect(sitar.bend).toBe(-1)
-    expect(one).toMatchObject({ bend: 0, hammer: 0, pair: 0, octave: 0, body: 0 })
-    expect(pair).toMatchObject({ hammer: 0, octave: 0, body: 1 })
+  it('go from one kind of string to the next, without jumps', () => {
+    const [sitar, steel, nylon, piano, twelve] = [0, 0.25, 0.5, 0.75, 1].map(mixStrings)
+    expect(sitar.buzz).toBe(1)
+    expect(steel).toMatchObject({ buzz: 0, hammer: 0, pair: 0, octave: 0, body: 0 })
+    expect(nylon.body).toBeGreaterThan(1)
     expect(piano).toMatchObject({ hammer: 1, octave: 0 })
-    expect(twelve.hammer).toBe(0)
-    expect(twelve.octave).toBeGreaterThan(twelve.pair)
-    // without jumps
-    for (let x = 0; x < 1; x += 0.01) {
-      const [before, after] = [mixStrings(x), mixStrings(x + 0.01)]
-      for (const name of ['bend', 'hammer', 'pair', 'octave', 'body'] as const)
-        expect(Math.abs(after[name] - before[name])).toBeLessThan(0.1)
+    expect(twelve.octave).toBeCloseTo(1)
+    const names = ['buzz', 'hammer', 'hard', 'tone', 'ring', 'pair', 'octave', 'body'] as const
+    for (let x = 0; x < 1; x += 0.01)
+      for (const name of names) expect(Math.abs(mixStrings(x + 0.01)[name] - mixStrings(x)[name])).toBeLessThan(0.25)
+  })
+
+  it('always end, also when they buzz', () => {
+    for (const [hz, structure] of [
+      [220, 0],
+      [440, 0],
+      [440, 0.1],
+    ]) {
+      const { output } = play('string', { hz, structure, brightness: 1, damping: 1 }, 12)
+      const [early, late] = [1, 11].map((from) => peak(output.subarray(from * 48000, (from + 1) * 48000)))
+      expect(late, [hz, structure].join()).toBeLessThan(0.3 * early)
     }
   })
 

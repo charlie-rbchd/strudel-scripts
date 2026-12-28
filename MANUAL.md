@@ -691,12 +691,12 @@ They have the same controls, all from 0 to 1:
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
 | `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, far apart, almost only the note itself. | `.78` |
-| `string` | Buzzes, as on a sitar. `.25` is one bare string. | `.5` is a pair of strings on a wooden body, as in a guitar or a harp | `.75` is a pair hit by a soft hammer, as in a felt piano, and `1` has one an octave higher, as on a 12-string | `.5` |
+| `string` | A sitar, which buzzes. `.25` is one bare string of steel, plucked near its end. | `.5` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp | `.75` is a pair of strings hit by a soft hammer, as in a felt piano, and `1` is bright, with a pair and an octave, as on a 12-string | `.5` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
 - **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
 - **How many ring at once.** For each track, 16 of `modal`, 10 of `string` and 4 of `sympathetic`, as some take more of the computer than others. After that, the oldest one makes place.
-- **`structure` moves smoothly** from one to the next. In a note of `string` that rings, the strings and the body change with it, but not the hammer, which is over by then.
+- **`structure` moves smoothly** from one to the next. In a note of `string` that rings, the strings and the body change with it, but not how it was struck, which is over by then.
 - **Different from Rings.** Its `string` gets stiffer with `structure`, and out of tune. This one has a second string, an octave, a body and a hammer instead. High notes are in tune too, and notes with other settings are closer in level.
 - **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs). A note that rings changes with them, except for the burst that it started with.
