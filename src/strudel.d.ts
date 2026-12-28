@@ -141,6 +141,7 @@ declare class Pattern {
   fillSet(locks: unknown): Pattern
   perFill(): Pattern
   perGrain(): Pattern
+  strum(seconds: unknown): Pattern
 }
 declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern
 declare function stack(...patterns: Pattern[]): Pattern

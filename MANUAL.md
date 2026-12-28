@@ -7,7 +7,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Synths](#synths) | `synths.js` | The oscillator of a Juno, strings and bells, and notes that slide |
+| [Synths](#synths) | `synths.js` | The oscillator of a Juno, strings and bells, notes that slide, and strummed chords |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -719,7 +719,25 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
 
-**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
+### Strum
+
+`strum` plays the notes of a chord one after the other, as a hand does on a guitar or a harp. The number is how many seconds there are between the first and the last:
+
+```js
+guitar: note("<[a2,e3,a3,c4,e4] [f2,c3,f3,a3,c4,f4]>")
+  .struct("x ~ x x ~ x x x")
+  .strum("[.06 -.06]*4")        // down on the beat, and up between two of them
+  .velocity("[1 .7]*4")
+  .s("string").structure(.15).clip(1)
+harp: chord("<Am7 F^7>").voicing().strum(.8).s("string").damping(.8)
+```
+
+- **Up and down.** It follows the order in which the notes are written, so write them from low to high. A negative number starts with the last one.
+- **The rhythm is that of the chords.** The pattern in `strum` only says how each of them is played. So the hand can keep going up and down, while `struct` picks the strokes that hit the strings.
+- **It works with any sound,** also samples and Strudel's own synths. It takes a cycle at most.
+- **It's for the notes before it.** Notes that you add after it, as with `superimpose`, aren't part of the chord.
+
+**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`, and the function `strum`. They live in `src/synths/`.
 
 ## Live input
 
