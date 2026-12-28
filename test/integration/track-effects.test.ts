@@ -45,6 +45,27 @@ test('follows a knob while a note rings', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+test('wears out one track as a tape, and leaves the others alone', async ({ strudel }) => {
+  const high = (track: string) => `${track}: note("c8").s("sine").slow(64)`
+  await strudel.hold(`setcps(1)\n${high('a')}.wear(knob('a.wear', 0, 0, 1))\n${high('b')}`, { tracks: ['a', 'b'] })
+  const levels = () => Promise.all(['a', 'b'].map(async (track) => strudel.peak(await strudel.orbitOf(track))))
+  const [a, b] = await levels()
+  expect(a).toBeCloseTo(b, 2)
+  await strudel.mixer((m) => m.set('a.wear', 1))
+  await listen(async () => (await levels())[0], TIME).toBeLessThan(a * 0.5)
+  expect((await levels())[1]).toBeCloseTo(b, 2)
+})
+
+test('hisses while there is a sound, and a while after it', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)\na: note("a4*4").s("sine").hiss(1)`)
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(500)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await strudel.page.waitForTimeout(500)
+  expect(await everything(strudel)).toBeGreaterThan(0.005)
+  await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
+})
+
 for (const [name, controls] of [
   ['a stutter', 'stutter(8)'],
   ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],

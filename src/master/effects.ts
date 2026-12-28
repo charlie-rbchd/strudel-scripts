@@ -68,6 +68,7 @@ const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = 
     make: (context) => tape.create(context, STEREO),
     prepare: tape.prepare,
   },
+  RUNNING.wear,
   RUNNING.stutter,
   RUNNING.tapestop,
   {

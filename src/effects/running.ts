@@ -3,6 +3,7 @@ import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { stutter } from './stutter'
 import { tapeStop } from './tape-stop'
+import { wear, WEAR_CONTROLS } from './wear'
 
 // The effects that need to run all the time, as they play what was heard before. So they can't be made for each note, as
 // Strudel does: they go on a track as a whole (see track.ts) and on the whole mix (see master()), in this order.
@@ -44,6 +45,12 @@ export const RUNNING = {
     endless: ['grainfreeze', 'grainfeedback'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
+  },
+  wear: {
+    on: WEAR_CONTROLS,
+    controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
+    make: (context) => wear.create(context, STEREO),
+    prepare: wear.prepare,
   },
   stutter: {
     on: 'stutter', // repeats a cycle
