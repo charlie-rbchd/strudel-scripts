@@ -238,13 +238,15 @@ export function mixStrings(structure: number) {
   const KINDS = {
     buzz: [1, 0, 0, 0, 0], // of the bridge
     hammer: [0, 0, 0, 1, 0], // instead of a pluck
-    hard: [1, 1, -2, 0, 2], // how bright the pluck is, in octaves
+    hard: [1, 1, -1.3, 0, 2], // how bright the pluck is, in octaves
     place: [1.8, 1.7, 0.6, 1.4, 2], // from closer to the middle, below 1, to closer to the end
-    tone: [1, 1, 0.75, 0.85, 1], // how long its highs ring
-    ring: [1.1, 1, 0.95, 1, 1], // and all of it
-    pair: [0.35, 0, 0.25, 0.8, 0.6], // levels: a second string, one an octave higher, and the body
+    tone: [1, 1, 0.7, 1.05, 1], // how long its highs ring
+    ring: [1.1, 1, 0.92, 1.08, 1], // and all of it
+    pair: [0.35, 0, 0.2, 0.9, 0.6], // levels: a second string, one an octave higher, and the body
     octave: [0.25, 0, 0, 0, 1],
-    body: [0.5, 0, 1.3, 0.7, 0.2],
+    body: [0.5, 0, 1.3, 0.9, 0.2],
+    apart: [1.5, 1.5, 1.5, 2.8, 1.5], // cents between the two
+    loud: [0, 6.5, 3, -9, -2], // dB, so that all are about as loud
   }
   const place = Math.min(3.9999, Math.max(0, structure * 4))
   const i = Math.floor(place)
@@ -323,7 +325,8 @@ export function createResonator(
   const BLOCK = 32
   const LOUDNESS = 0.6 // about that of the synths of Strudel
   const HAMMER = 0.8 // as loud as a pluck
-  const KNOCK = 2 // how much of the hammer goes right into the wood
+  const KNOCK = 5 // of the hammer on the wood
+  const DEEP = 1 - Math.exp((-2 * Math.PI * 250) / rate)
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
   const strings = Array.from({ length: isModal ? 0 : model === 'string' ? 3 : 8 }, () =>
@@ -331,11 +334,11 @@ export function createResonator(
   )
   const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171] // Hz, at which the strings that ring along move
   const burst = parts.createFilter()
-  const [input, along, output] = Array.from({ length: 3 }, () => new Float64Array(BLOCK))
+  const [input, along, thump, output] = Array.from({ length: 4 }, () => new Float64Array(BLOCK))
   const body = parts.createBody(rate)
   const heard = strings.map(() => new Float64Array(BLOCK))
   const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate))
-  const levels = [NaN, 0, 0] // of the second string, the octave and the body
+  const levels = [NaN, 0, 0, 0] // of the second string, the octave, the body, and all of it
   let level = 1
   let loudest = 0.5 // lately, for the limiter
   let time = -1 // samples since it was struck, or -1
@@ -345,6 +348,7 @@ export function createResonator(
   // the burst: a click, or noise that lasts for a part of a cycle and is repeated, for where it is plucked
   let [click, repeat] = [0, 0]
   let noise = new Float64Array(0)
+  let rumble = 0
   let [hammer, hit] = [0, 1] // how much of a soft hammer there is instead, and how many samples it touches the string
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
@@ -365,7 +369,8 @@ export function createResonator(
     repeat = (1 - position) * 0.8
     if (!kind) return
     hammer = kind.hammer
-    hit = 0.0016 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness)) // shorter for high notes
+    hit = 0.0003 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness)) // shorter for high notes
+    noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25) // the ear hears low notes less
   }
   const excite = (length: number) => {
     for (let i = 0; i < length; i++) {
@@ -380,8 +385,11 @@ export function createResonator(
       }
       x = burst.lowpass(x)
       if (hammer) {
-        const felt = time + i < hit ? 0.5 - 0.5 * Math.cos((2 * Math.PI * (time + i)) / hit) : 0
-        x += hammer * (HAMMER * felt - 0.8 * x)
+        // felt gives in, so it pushes the string softly, and leaves it slowly
+        const t = (time + i) / hit
+        x = Math.sqrt(1 - hammer) * x + Math.sqrt(hammer) * HAMMER * t * Math.exp(1 - t)
+        rumble += (2 * Math.random() - 1 - rumble) * DEEP
+        thump[i] = hammer * KNOCK * rumble * Math.exp(-(time + i) / (0.02 * rate))
       }
       if (!isModal) {
         dcOut = dcOut * (1 - 10 / rate) + x - dcIn
@@ -426,22 +434,22 @@ export function createResonator(
         modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
         modes.add(input, output, length, time < rate / 10)
       } else if (model === 'string') {
-        const { buzz, placed, tone, ring, pair, octave, body: wood } = parts.mixStrings(structure)
+        const { buzz, placed, tone, ring, pair, octave, body: wood, apart, loud } = parts.mixStrings(structure)
         heard.forEach((x) => x.fill(0))
-        const light = tone * (1 - (1 - brightness) ** 2.5) // that of a single string in Rings is dull for most of the way
+        const light = Math.min(1, tone * (1 - (1 - brightness) ** 2.5)) // that of a single string in Rings is dull for most of the way
         // the first ends sooner than the second, so that a note first fades fast, and then slowly
         const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping))
         strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)])
-        const others = [f * 2 ** (1.5 / 1200), Math.min(0.45, 2 * f)]
+        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f)]
         others.forEach((own, n) =>
           strings[n + 1](input, heard[n + 1], length, [own, buzz, light, second, placed(position)]),
         )
-        const to = [pair, octave, wood]
+        const to = [pair, octave, wood, 10 ** (loud / 20)]
         if (isNaN(levels[0])) to.forEach((x, n) => (levels[n] = x))
         for (let j = 0; j < length; j++) {
           to.forEach((x, n) => (levels[n] += (x - levels[n]) * SMOOTH))
           const x = heard[0][j] + levels[0] * heard[1][j] + levels[1] * heard[2][j]
-          output[j] = x + levels[2] * (2 * body(x + KNOCK * hammer * input[j]) - 0.4 * x)
+          output[j] = levels[3] * (x + levels[2] * (2 * body(x + thump[j]) - 0.4 * x))
         }
       } else {
         const light = 1 - (1 - brightness) ** 4
