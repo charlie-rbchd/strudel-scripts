@@ -311,14 +311,21 @@ test('exports scenes to a file, and imports them again', async ({ strudel }) => 
 test('knobs go up along the side, and only get wider when they do not fit', async ({ strudel }) => {
   const { page } = strudel
   const knobs = (track: string, count: number) =>
-    Array.from({ length: count }, (_, i) => `.gain(knob('${track}.k${i}', 1))`).join('')
+    Array.from(
+      { length: count },
+      (_, i) => `.gain(knob('${track}.k${i}${i === 1 ? ' with a long name' : ''}', 1))`,
+    ).join('')
   await strudel.evaluate(`a: s("sine")${knobs('a', 11)}\nb: s("sine")${knobs('b', 4)}\nc: s("sine")${knobs('c', 4)}`)
   const panel = strudel.overlay().locator('> div:nth-child(2)')
   const pane = page.locator('.code-container')
   const boxes = async () => [(await panel.boundingBox())!, (await pane.boundingBox())!]
-  // five next to each other, in each group
+  // five next to each other in each group, whatever their names, and the first group at the bottom
   await page.setViewportSize({ width: 1800, height: 1000 })
-  await expect.poll(async () => (await boxes())[0].width).toBeLessThan(330)
+  await expect.poll(async () => (await boxes())[0].width).toBe(308)
+  const groups = await Promise.all((await panel.locator('> div').all()).map(async (el) => (await el.boundingBox())!))
+  expect(groups.map(({ width }) => width)).toEqual([308, 248, 248])
+  expect(groups[0].y).toBeGreaterThan(groups[1].y)
+  expect(groups[1].y).toBeGreaterThan(groups[2].y)
   const tall = (await boxes())[0]
   await page.setViewportSize({ width: 1800, height: 500 })
   await expect.poll(async () => (await boxes())[0].width).toBeGreaterThan(tall.width + 50)

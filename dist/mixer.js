@@ -3447,8 +3447,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const { box, refs, setText, esc, mix, CHANGED } = ui;
     const CELL = `
     display:flex; flex-direction:column; align-items:center; gap:1px;
-    padding:3px 2px 1px; min-width:${DIAL_WIDTH}px; box-sizing:border-box;`;
-    const LABEL = "font-size:10px; max-width:min(110px, 100%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
+    padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`;
+    const LABEL = "font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
     const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;";
     const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
@@ -3481,7 +3481,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const knob = (name) => {
       const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`);
       el.innerHTML = `
-      <div data-r="label" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
+      <div data-r="label" title="${esc(name)}" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
       <div data-r="dial" style="
         ${DIAL} background:${mix("var(--mx-fg)", 8)}; border:2px solid var(--mx-dim);
         cursor:ns-resize; touch-action:none;
@@ -3492,7 +3492,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <div data-r="val" style="font-weight:bold"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
-        width:0; min-width:100%; text-align:center; /* its text never makes the dial wider */
+        width:100%; text-align:center;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
@@ -3550,11 +3550,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const { box, mix, setText, STATUS } = ui;
     const el = box(`
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
-    border-radius:8px; padding:4px; box-sizing:border-box; flex:none; max-width:100%;
+    border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
   `);
     const head = box(`
     font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
     margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `);
     const inner = box("display:grid; gap:2px;");
     el.append(head, inner);
@@ -3572,7 +3573,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       place: (els) => els.forEach((n) => inner.appendChild(n)),
       setColumns(most) {
         const columns = Math.max(1, Math.min(most, inner.children.length));
-        inner.style.gridTemplateColumns = `repeat(${columns}, minmax(${DIAL_WIDTH}px, auto))`;
+        inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`;
       }
     };
   }
@@ -3590,7 +3591,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
     const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;
+    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
     pointer-events:auto; user-select:none;
   `);
     const knobDials = /* @__PURE__ */ new Map();
@@ -3650,10 +3651,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)));
       for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
         frames.forEach((frame) => frame.setColumns(columns));
-        el.style.maxWidth = "100%";
-        const widest = Math.max(...frames.map((frame) => frame.el.offsetWidth));
-        const wanted = Math.max(widest, columns * (DIAL_WIDTH + 2) + 8);
-        el.style.maxWidth = `${Math.min(wanted, width)}px`;
+        el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`;
         if (el.offsetHeight <= height) return;
       }
     };

@@ -41,7 +41,7 @@ export function createKnobPanel({
   const dials = createDials({ ui, M, mixer, knobs })
   // the overlay ignores the mouse, only the knobs take clicks
   const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap; justify-content:flex-end;
+    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
     pointer-events:auto; user-select:none;
   `)
   const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
@@ -113,10 +113,7 @@ export function createKnobPanel({
     const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)))
     for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
       frames.forEach((frame) => frame.setColumns(columns))
-      el.style.maxWidth = '100%'
-      const widest = Math.max(...frames.map((frame) => frame.el.offsetWidth)) // names can make a group wider
-      const wanted = Math.max(widest, columns * (DIAL_WIDTH + 2) + 8)
-      el.style.maxWidth = `${Math.min(wanted, width)}px`
+      el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`
       if (el.offsetHeight <= height) return
     }
   }

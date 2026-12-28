@@ -4,7 +4,7 @@ import type { Mixer } from '../types'
 import type { Knobs } from '../knobs'
 import { morphOf } from '../morph'
 
-export const DIAL_WIDTH = 58 // pixels, and more for a long name
+export const DIAL_WIDTH = 58 // pixels, whatever its name, so that groups with as many knobs are as wide
 
 interface KnobProps {
   index: number // the knob's place in display order
@@ -21,9 +21,8 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
   const { box, refs, setText, esc, mix, CHANGED } = ui
   const CELL = `
     display:flex; flex-direction:column; align-items:center; gap:1px;
-    padding:3px 2px 1px; min-width:${DIAL_WIDTH}px; box-sizing:border-box;`
-  const LABEL =
-    'font-size:10px; max-width:min(110px, 100%); white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'
+    padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`
+  const LABEL = 'font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'
   const DIAL = 'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;'
   const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
@@ -59,7 +58,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
   const knob = (name: string): Component<KnobProps> => {
     const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`)
     el.innerHTML = `
-      <div data-r="label" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
+      <div data-r="label" title="${esc(name)}" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
       <div data-r="dial" style="
         ${DIAL} background:${mix('var(--mx-fg)', 8)}; border:2px solid var(--mx-dim);
         cursor:ns-resize; touch-action:none;
@@ -70,7 +69,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       <div data-r="val" style="font-weight:bold"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
-        width:0; min-width:100%; text-align:center; /* its text never makes the dial wider */
+        width:100%; text-align:center;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`
     const r = refs(el, 'label', 'dial', 'ghost', 'needle', 'val', 'was')

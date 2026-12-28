@@ -29,11 +29,12 @@ export function createKnobGroup({
   const { box, mix, setText, STATUS } = ui
   const el = box(`
     background:${mix('var(--mx-fg)', 12)}; border:1px solid ${mix('var(--mx-fg)', 22)};
-    border-radius:8px; padding:4px; box-sizing:border-box; flex:none; max-width:100%;
+    border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
   `)
   const head = box(`
     font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
     margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `)
   const inner = box('display:grid; gap:2px;')
   el.append(head, inner)
@@ -52,7 +53,7 @@ export function createKnobGroup({
     place: (els) => els.forEach((n) => inner.appendChild(n)),
     setColumns(most) {
       const columns = Math.max(1, Math.min(most, inner.children.length))
-      inner.style.gridTemplateColumns = `repeat(${columns}, minmax(${DIAL_WIDTH}px, auto))`
+      inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`
     },
   }
 }
