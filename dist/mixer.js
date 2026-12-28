@@ -1753,7 +1753,10 @@
         onConnect?.();
         dest.disconnect = (...args) => {
           delete dest.disconnect;
-          disconnect.call(node, dest);
+          try {
+            disconnect.call(node, dest);
+          } catch (e) {
+          }
           disconnect.apply(dest, args);
           onRelease?.();
         };
