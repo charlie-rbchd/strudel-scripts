@@ -59,6 +59,13 @@ describe('strum', () => {
     expect(played(pat, 2, 7).length).toBe(2 * 16)
   })
 
+  it('takes little time, or Strudel would skip what comes next', () => {
+    const pat = note(slowcat(stack('e', 'b', 'e', 'g', 'b', 'e'), stack('d', 'a', 'd', 'f'))).strum(0.6)
+    const start = performance.now()
+    for (let i = 0; i < 100; i++) pat.queryArc(i * 0.02, (i + 1) * 0.02, { _cps: 0.4 })
+    expect(performance.now() - start).toBeLessThan(100) // it was hundreds with fractions made from any number
+  })
+
   it('leaves the rest alone', () => {
     expect(played(chord('c').strum(0.2))).toEqual([['c', 0]])
     expect(played(chord('c', 'e').strum(0))).toEqual(played(chord('c', 'e')))

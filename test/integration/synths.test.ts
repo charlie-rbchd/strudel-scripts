@@ -74,7 +74,9 @@ test('strum starts the notes of a chord one after the other, in seconds', async 
   })
   await strudel.evaluate('a: note("[c3,e3,g3]*2").strum("<.2 -.2>*2").s("string").cps(.5)')
   await strudel.page.waitForFunction(() => (globalThis as any).starts.length > 8)
-  const starts: number[] = await strudel.page.evaluate(() => (globalThis as any).starts.sort())
+  const starts: number[] = await strudel.page.evaluate(() =>
+    (globalThis as any).starts.sort((a: number, b: number) => a - b),
+  )
   const apart = starts.slice(1, 9).map((time, i) => time - starts[i])
   for (const gap of apart) expect(Math.min(Math.abs(gap - 0.1), Math.abs(gap - 0.8))).toBeLessThan(0.01)
   await strudel.expectAudible('a')
