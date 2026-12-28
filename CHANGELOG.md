@@ -2,6 +2,20 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 2.4.1 (2026-12-28)
+
+**Juno oscillator**
+
+- Fixed: the ramp and the pulse cancelled each other out, which took away most of the note itself when you used both. Now they add up, as on the real one. A `dco` with both is fuller and louder, by up to about 11 dB, so you may want to turn it down.
+
+**Effects**
+
+- Fixed: many grains at once, long ones and those with feedback were up to 16 dB louder than the sound they are made of. Now they stay close to it.
+
+**Mixer**
+
+- The text on the overlay can be read in all of Strudel's themes, and your code no longer shows through the scenes and the mode line.
+
 ## 2.4.0 (2026-12-27)
 
 **Effects**
