@@ -8,14 +8,15 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For     | Size   | Builds on |
-| --- | ----------------------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer   | Large  |           |
-| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer   | Medium |           |
-| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths  | Small  |           |
-| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths  | Medium |           |
-| 5   | [Filtered echoes](#5-filtered-echoes)                             | Effects | Medium |           |
-| 6   | [Sound on sound](#6-sound-on-sound)                               | Effects | Medium |           |
+| #   | Feature                                                           | For      | Size   | Builds on |
+| --- | ----------------------------------------------------------------- | -------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer    | Large  |           |
+| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer    | Medium |           |
+| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths   | Small  |           |
+| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths   | Medium |           |
+| 5   | [Filtered echoes](#5-filtered-echoes)                             | Effects  | Medium |           |
+| 6   | [Sound on sound](#6-sound-on-sound)                               | Effects  | Medium |           |
+| 7   | [Loops that mutate](#7-loops-that-mutate)                         | Patterns | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -97,6 +98,23 @@ A loop that new sound is added to, for building up a track out of its own past, 
 - It needs more memory than the grains have now, for loops of 4 or 8 cycles.
 
 **To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
+
+## 7. Loops that mutate
+
+A random loop that slowly changes, as on a Turing Machine or Marbles: the melody stays recognizable, and now and then one of its notes is another. Strudel can repeat a piece of randomness with `ribbon`, but that is either the same forever or all new.
+
+```js
+n(irand(8).segment(8).mutate(0.1)).scale('C:minor').s('modal')
+```
+
+- The number is how likely each step is to change, each time around. At 0 the loop stays as it is, and at 1 it is new every time.
+- It works on any pattern that differs from cycle to cycle, not only on random ones: a step that changes takes what the pattern has there in the current cycle, and keeps it until it changes again.
+- It follows from the time alone, like the rest of Strudel, so the same cycle always plays the same.
+- With a knob on it, a melody can drift until you like it, and then stay.
+
+**In the way:** which steps have changed depends on the number, so turning it down to 0 would go back to the first loop instead of holding the one you hear. To hold it, it has to remember what it played, which patterns don't do.
+
+**To decide:** how to hold a loop, how to loop more than one cycle, and which file it goes in, as it would be the first function for patterns that isn't about the mixer or the grains.
 
 ## To propose to Strudel
 
