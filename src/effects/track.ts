@@ -88,7 +88,8 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     return (insert.slots[i] = slot)
   }
   const removeSlot = (orbit: Strudel.Orbit, insert: Insert, i: number) => {
-    const { bypass, awake } = insert.slots[i]!
+    const { bypass, awake, node } = insert.slots[i]!
+    RUNNING[i].end?.(node)
     const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)]
     delete insert.slots[i]
     try {
@@ -125,6 +126,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       if (has) {
         slot.latest = start
         Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value))
+        effect.follow?.(slot.node, v, start)
       }
       for (const [name, control] of Object.entries(effect.controls)) {
         // without it, what makes it sound goes to its default. The rest stays as it is, for what rings out.

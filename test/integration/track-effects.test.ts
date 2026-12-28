@@ -154,3 +154,40 @@ for (const [name, controls] of [
       await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
     }
   })
+
+test('shimmers on one track, rings out after a fill, and leaves the other tracks alone', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  await strudel.evaluate(`setcps(1)\na: ${BEAT}.fill(x => x.shimmer(.7))\nb: ${BEAT}`)
+  await strudel.expectAudible('a')
+  expect(await quietest(strudel, 'a')).toBeLessThan(0.0001)
+  await keyboard.down('Alt')
+  await keyboard.down('KeyF')
+  await listen(() => quietest(strudel, 'a'), TIME).toBeGreaterThan(0.002)
+  expect(await quietest(strudel, 'b')).toBeLessThan(0.0001)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await keyboard.up('KeyF')
+  await keyboard.up('Alt')
+  await strudel.page.waitForTimeout(600)
+  expect(await everything(strudel)).toBeGreaterThan(0.001)
+  await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
+})
+
+test('a knob brings in the shimmer while a note rings', async ({ strudel }) => {
+  await strudel.hold(`setcps(1)\na: note("a3").s("sine").slow(64).shimmer(knob('a.shimmer', 0, 0, 1))`)
+  const octave = async () => {
+    const orbit = await strudel.orbitOf('a')
+    return strudel.page.evaluate(async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 8192 })
+      nodes[orbit].output.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 400))
+      const levels = new Float32Array(analyser.frequencyBinCount)
+      analyser.getFloatFrequencyData(levels)
+      nodes[orbit].output.disconnect(analyser)
+      return levels[Math.round((440 * 8192) / audioContext.sampleRate)]
+    }, orbit)
+  }
+  const before = await octave()
+  await strudel.mixer((m) => m.set('a.shimmer', 1))
+  await listen(octave, TIME).toBeGreaterThan(Math.max(-60, before + 20))
+})

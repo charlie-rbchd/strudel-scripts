@@ -1,6 +1,8 @@
 import type { Controls } from '../shared/controls'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
+import { feedGrains, stopFeeding } from './per-grain'
+import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
 import { tape } from './tape'
 import { tapeSpeed } from './tape-speed'
@@ -24,6 +26,9 @@ export interface RunningEffect {
   endless?: string[] // the controls that keep it going when nothing plays, until they are at their default
   make(context: BaseAudioContext, v: Controls, start: number): AudioWorkletNode // `start` is when it is first heard
   prepare(context: BaseAudioContext): Promise<void>
+  // for values that aren't numbers: gets them each time, and when the node goes
+  follow?(node: AudioWorkletNode, v: Controls, at: number): void
+  end?(node: AudioWorkletNode): void
 }
 
 // what a parameter gets for the value of a control
@@ -47,6 +52,16 @@ export const RUNNING: RunningEffect[] = [
     endless: ['grainfreeze', 'grainfeedback'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
+    follow: feedGrains,
+    end: stopFeeding,
+  },
+  {
+    on: 'shimmer',
+    controls: Object.fromEntries(
+      SHIMMER_CONTROLS.map((name) => [name, { param: name, def: shimmerDefault(name), jumps: true }]),
+    ),
+    make: (context) => shimmer.create(context, STEREO),
+    prepare: shimmer.prepare,
   },
   {
     on: ['wow', 'flutter'],

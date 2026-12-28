@@ -2,6 +2,7 @@
 // anything from outside of themselves, and get each other as arguments.
 
 // What an effect does with a block. `frame` is the time of its first sample, in samples.
+// One can have `receive`, for the messages to its node, which it can answer with `this.port`.
 export type Run<Params> = (input: Float32Array[], output: Float32Array[], params: Params, frame: number) => void
 
 export interface Param {
@@ -33,7 +34,10 @@ class Effect extends AudioWorkletProcessor {
     this.values = {}
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
-    this.port.onmessage = () => (this.waiting = false)
+    this.port.onmessage = ({ data }) => {
+      if (data && this.run.receive) this.run.receive(data)
+      else this.waiting = false
+    }
   }
   process([input = []], [output], parameters) {
     if (input.length) {
