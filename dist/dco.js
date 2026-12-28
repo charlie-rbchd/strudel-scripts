@@ -35,10 +35,16 @@
     startOf: () => startOf,
     userPatternIds: () => userPatternIds,
     watchLfo: () => watchLfo,
+    watchNotes: () => watchNotes,
     watchSound: () => watchSound
   });
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
+  function watchNotes(see) {
+    const register = globalThis.registerChainEffect;
+    register?.("duration", ({ value, audioContext, start }) => void see(value, audioContext, start));
+    return () => register?.("duration", () => void 0);
+  }
   var helpers = () => globalThis;
   var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q", dc: "dcoffset" };
   function nameWorkletParams() {

@@ -457,15 +457,17 @@ export const ENVELOPE_TARGETS: Record<string, EnvelopeTarget> = {
   penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) },
 }
 
+const resets = (v: Controls) => Number(v.delay) > 0
 const ORBIT_TARGETS: Record<string, LiveControl> = {
   djf: { scale: same, params: (o) => [o.djfNode?.parameters.get('value')] },
-  delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
+  delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay, resets },
   delaysync: {
     scale: (v) => v / strudel.cps(),
     params: (o) => [o.delayNode?.delayTime],
     ready: (v) => hasDelay(v) && v.delaytime === undefined,
+    resets,
   },
-  delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay },
+  delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay, resets },
 }
 export const orbitTargets = (): Record<string, LiveControl> =>
   Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live))

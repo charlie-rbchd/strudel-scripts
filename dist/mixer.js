@@ -1596,15 +1596,17 @@
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
+  var resets = (v) => Number(v.delay) > 0;
   var ORBIT_TARGETS = {
     djf: { scale: same, params: (o) => [o.djfNode?.parameters.get("value")] },
-    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
+    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay, resets },
     delaysync: {
       scale: (v) => v / cps(),
       params: (o) => [o.delayNode?.delayTime],
-      ready: (v) => hasDelay(v) && v.delaytime === void 0
+      ready: (v) => hasDelay(v) && v.delaytime === void 0,
+      resets
     },
-    delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay }
+    delayfeedback: { scale: between(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay, resets }
   };
   var orbitTargets = () => Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live));
 
@@ -1879,7 +1881,7 @@
     };
     const follow = (v, find, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready: ready2, each }] of Object.entries(orbitTargets())) {
+      for (const [control, { ready: ready2, each, resets: resets2 }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
           following.delete(id);
@@ -1889,7 +1891,7 @@
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
-        } else if (v[control] !== void 0 || control !== "djf" && Number(v.delay) > 0) {
+        } else if (v[control] !== void 0 || resets2?.(v)) {
           following.delete(id);
         }
       }
@@ -2352,6 +2354,7 @@
     const syncOrbits = (at) => {
       refreshGates();
       const s = M.live;
+      const hears = extensions().filter((x) => x.muted);
       const tc = s.soloed.size > 0 && at === void 0 ? SOLO_RAMP : RAMP;
       gates.forEach((e, node) => {
         const live = ctrl?.nodes?.[e.orbit];
@@ -2362,6 +2365,7 @@
         const keys = users.get(e.orbit);
         if (!keys?.size) return;
         const g = isSilent(e.orbit) ? 0 : 1;
+        if (e.dry) hears.forEach((x) => x.muted(e.orbit, !g, at));
         if (e.g !== g) {
           const now = ctrl.audioContext.currentTime;
           e.gate.gain.cancelScheduledValues(now);

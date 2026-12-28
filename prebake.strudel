@@ -182,10 +182,16 @@
     startOf: () => startOf,
     userPatternIds: () => userPatternIds,
     watchLfo: () => watchLfo,
+    watchNotes: () => watchNotes,
     watchSound: () => watchSound
   });
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
+  function watchNotes(see) {
+    const register = globalThis.registerChainEffect;
+    register?.("duration", ({ value, audioContext, start }) => void see(value, audioContext, start));
+    return () => register?.("duration", () => void 0);
+  }
   var helpers = () => globalThis;
   var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q", dc: "dcoffset" };
   function nameWorkletParams() {
@@ -208,7 +214,7 @@
     if (!(node instanceof AudioWorkletNode)) return;
     const [depth, offset, min, max] = ["depth", "dcoffset", "min", "max"].map((name) => node.parameters.get(name));
     if (!depth || !offset || !min || !max) return;
-    const isAt = (param2, value) => Math.abs(param2.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
+    const isAt = (param3, value) => Math.abs(param3.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
     if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return;
     const free = () => {
       min.value = -1e9;
@@ -217,8 +223,8 @@
     lfos.set(depth, free);
     lfos.set(offset, free);
   }
-  var freeLfo = (param2) => lfos.get(param2)?.();
-  var partOf = (name, param2) => ({ parameters: /* @__PURE__ */ new Map([[name, param2]]) });
+  var freeLfo = (param3) => lfos.get(param3)?.();
+  var partOf = (name, param3) => ({ parameters: /* @__PURE__ */ new Map([[name, param3]]) });
   var watched = /* @__PURE__ */ new WeakSet();
   function watchSound(name, see) {
     const sound = globalThis.getSound?.(name);
@@ -875,7 +881,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     let softness = 1;
     let low = 0;
     let next = 0;
-    const grains = Array.from({ length: 16 }, () => ({
+    const grains2 = Array.from({ length: 16 }, () => ({
       from: 0,
       at: 0,
       half: 1,
@@ -902,7 +908,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (!longer) return;
       waits += longer;
       next -= longer * HOP;
-      for (const grain of grains) grain.at -= longer * HOP;
+      for (const grain of grains2) grain.at -= longer * HOP;
     }
     function noteFor(pitch, { scale, target }) {
       if (target >= 0) return target + 12 * Math.round((pitch - target) / 12);
@@ -965,7 +971,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         const apart = period / 2 ** ((shift + bent + interval + transposed + drift) / 12);
         const latest = at - 3 - 2 * Math.max(0, period - half) + period;
         const mark = pulse + Math.floor((latest - pulse) / period) * period;
-        const grain = grains.find((g) => !g.on);
+        const grain = grains2.find((g) => !g.on);
         if (grain) {
           grain.on = true;
           grain.from = mark - period;
@@ -979,7 +985,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         next += apart;
       }
       let sum = 0;
-      for (const grain of grains) {
+      for (const grain of grains2) {
         if (!grain.on) continue;
         const t = now - grain.at;
         if (t >= 2 * grain.half) {
@@ -1669,7 +1675,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/live-input/index.ts
   function installLiveInput(rt) {
-    const FADE3 = 5e-3;
+    const FADE4 = 5e-3;
     const L = globalThis.__liveInput ??= { stream: null, source: null, gain: null, ...loadPrefs() };
     const tuner = createTuner({ rt, L });
     const addTuner = () => tuner.attach().catch((err) => console.warn("live input: no pitch correction:", err));
@@ -1683,7 +1689,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const end = Math.max(ctx.currentTime, Math.min(voice.end, when));
       voice.end = end;
       voice.tap.gain.cancelScheduledValues(end);
-      voice.tap.gain.setTargetAtTime(0, end, FADE3);
+      voice.tap.gain.setTargetAtTime(0, end, FADE4);
       clearTimeout(voice.timer);
       voice.timer = setTimeout(
         () => {
@@ -1712,7 +1718,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const tap = ctx.createGain();
       tap.gain.value = 0;
       tap.gain.setValueAtTime(0, time);
-      tap.gain.linearRampToValueAtTime(1, time + FADE3);
+      tap.gain.linearRampToValueAtTime(1, time + FADE4);
       from.connect(tap);
       const voice = { tap, from, end: Infinity, done: false, timer: void 0, onended };
       if (before !== chord) before?.voices.forEach((other) => fade(other, time));
@@ -2887,7 +2893,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return v0 + (v1 - v0) * (time - t0) / (t1 - t0);
   };
   var GLIDE = 0.02;
-  function createDrawing(param2, begin) {
+  function createDrawing(param3, begin) {
     let points = [];
     return (curve, now, at = now) => {
       const change = Math.max(now, at);
@@ -2897,9 +2903,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       points = [[now, valueAt(heard, now)], ...before];
       if (change > now && change > begin) points.push([change, valueAt(heard, change)]);
       points.push(...trace(curve, start - begin).map(([t, v]) => [begin + t, v]));
-      param2.cancelScheduledValues(now);
-      param2.setValueAtTime(points[0][1], now);
-      points.slice(1).forEach(([t, v]) => param2.linearRampToValueAtTime(v, t));
+      param3.cancelScheduledValues(now);
+      param3.setValueAtTime(points[0][1], now);
+      points.slice(1).forEach(([t, v]) => param3.linearRampToValueAtTime(v, t));
     };
   }
 
@@ -2987,9 +2993,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return source instanceof OscillatorNode ? source.frequency : void 0;
   };
   var fmNodes = (handle, v, { from, to }, { inputOf, inputsOf }) => {
-    const param2 = pitchOf(handle, to);
+    const param3 = pitchOf(handle, to);
     const others = fmEdges(v).filter((e) => e.to === to);
-    const frequency = param2 && inputsOf(param2, others.length)[others.findIndex((e) => e.from === from)];
+    const frequency = param3 && inputsOf(param3, others.length)[others.findIndex((e) => e.from === from)];
     return { frequency, amount: inputOf(frequency) };
   };
   var modulatorPitch = (v, i, times) => {
@@ -3229,15 +3235,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     },
     penvCents: { ...pitchEnvelope, ready: (v) => hasCents(v) && any(...pitchControls)(v) }
   };
+  var resets = (v) => Number(v.delay) > 0;
   var ORBIT_TARGETS = {
     djf: { scale: same, params: (o) => [o.djfNode?.parameters.get("value")] },
-    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay },
+    delaytime: { scale: same, params: (o) => [o.delayNode?.delayTime], ready: hasDelay, resets },
     delaysync: {
       scale: (v) => v / cps(),
       params: (o) => [o.delayNode?.delayTime],
-      ready: (v) => hasDelay(v) && v.delaytime === void 0
+      ready: (v) => hasDelay(v) && v.delaytime === void 0,
+      resets
     },
-    delayfeedback: { scale: between2(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay }
+    delayfeedback: { scale: between2(0, 0.98), params: (o) => [o.delayNode?.feedback], ready: hasDelay, resets }
   };
   var orbitTargets = () => Object.assign({}, ORBIT_TARGETS, ...extensions().map((x) => x.live));
 
@@ -3512,7 +3520,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const follow = (v, find, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready: ready2, each }] of Object.entries(orbitTargets())) {
+      for (const [control, { ready: ready2, each, resets: resets2 }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
           following.delete(id);
@@ -3522,7 +3530,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
-        } else if (v[control] !== void 0 || control !== "djf" && Number(v.delay) > 0) {
+        } else if (v[control] !== void 0 || resets2?.(v)) {
           following.delete(id);
         }
       }
@@ -3562,9 +3570,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         });
       });
     };
-    const glide = (param2, target, now, at) => {
-      param2.cancelScheduledValues(now);
-      param2.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
+    const glide = (param3, target, now, at) => {
+      param3.cancelScheduledValues(now);
+      param3.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
     };
     const sync = (at) => {
       const ctrl = audioController();
@@ -3584,7 +3592,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const target = orbitTargets()[f.control];
         const orbit = ctrl?.nodes[f.orbit];
         if (!orbit || !target) return;
-        target.params(orbit, f.orbit).forEach((param2) => param2 && glide(param2, target.scale(value), ctrl.audioContext.currentTime, at));
+        target.params(orbit, f.orbit).forEach((param3) => param3 && glide(param3, target.scale(value), ctrl.audioContext.currentTime, at));
       });
     };
     const timer = setInterval(() => sync(), 15);
@@ -3966,7 +3974,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const inputs = /* @__PURE__ */ new WeakMap();
     const inputOf = (node) => node && inputs.get(node);
     const paramInputs = /* @__PURE__ */ new WeakMap();
-    const inputsOf = (param2, count) => count ? (paramInputs.get(param2) ?? []).slice(-count) : [];
+    const inputsOf = (param3, count) => count ? (paramInputs.get(param3) ?? []).slice(-count) : [];
     const connectFns = [];
     const connect = function(dest, ...rest) {
       connectFns.forEach((fn) => fn(this, dest));
@@ -3985,6 +3993,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const syncOrbits = (at) => {
       refreshGates();
       const s = M.live;
+      const hears = extensions().filter((x) => x.muted);
       const tc = s.soloed.size > 0 && at === void 0 ? SOLO_RAMP : RAMP;
       gates.forEach((e, node) => {
         const live = ctrl?.nodes?.[e.orbit];
@@ -3995,6 +4004,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const keys = users.get(e.orbit);
         if (!keys?.size) return;
         const g = isSilent(e.orbit) ? 0 : 1;
+        if (e.dry) hears.forEach((x) => x.muted(e.orbit, !g, at));
         if (e.g !== g) {
           const now = ctrl.audioContext.currentTime;
           e.gate.gain.cancelScheduledValues(now);
@@ -5393,7 +5403,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param3 }) => ({ ...param3, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -5600,17 +5610,17 @@ try {
           sub: number(v.dcosub, 0)
         }
       });
-      const param2 = (name) => source.parameters.get(name);
+      const param3 = (name) => source.parameters.get(name);
       const level = new GainNode(context, { gain: 0 });
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
-      getPitchEnvelope(param2("detune"), v, time, held);
-      const vibrato = getVibratoOscillator(param2("detune"), v, time);
-      const fm = applyFM(param2("frequency"), v, time);
+      getPitchEnvelope(param3("detune"), v, time, held);
+      const vibrato = getVibratoOscillator(param3("detune"), v, time);
+      const fm = applyFM(param3("frequency"), v, time);
       const lfos2 = {
         pw_lfo: applyParameterModulators(
           context,
-          param2("pulsewidth"),
+          param3("pulsewidth"),
           time,
           end,
           { offset: number(v.pw, 0.5), values: [], holdEnd: held, defaultValues: [] },
@@ -5618,7 +5628,7 @@ try {
         ),
         warp_lfo: applyParameterModulators(
           context,
-          param2("warp"),
+          param3("warp"),
           time,
           end,
           {
@@ -5654,7 +5664,7 @@ try {
       );
       const levels = Object.entries(LEVELS).map(([control, name]) => [
         partName(control),
-        [partOf("gain", param2(name))]
+        [partOf("gain", param3(name))]
       ]);
       return {
         node: level,
@@ -5684,6 +5694,306 @@ try {
 
   // src/entries/dco.ts
   installFeature("dco", installDco);
+
+  // src/effects/grain-parts.ts
+  function createEnvelope(rate, length, shape) {
+    const sustain = Math.max(1 - 3 * shape, 0);
+    let attack = Math.max((shape - 1 / 3) * 1.5, 0);
+    if (attack < 0.5) attack = attack ** 3 * 4;
+    const release = (1 - attack) * (1 - sustain);
+    const smoothness = attack < 0.5 ? 2 * attack : 2 - 2 * attack;
+    const steps = [
+      1 / Math.max(length * attack, 5e-4 * rate * (1 + 3 * sustain)),
+      1 / Math.max(length * sustain, 2),
+      1 / Math.max(length * release, 0.01 * rate)
+    ];
+    let stage = 0;
+    let phase = 0;
+    return {
+      isDone: () => stage > 2,
+      next() {
+        if (stage > 2) return 0;
+        let level = 1;
+        if (stage !== 1) {
+          const t = stage ? 1 - phase : phase;
+          const sharp = stage ? t * t * (t * t) : t;
+          level = sharp + (t * t * (3 - 2 * t) - sharp) * smoothness;
+        }
+        phase += steps[stage];
+        if (phase >= 1) {
+          const over = (phase - 1) / steps[stage];
+          stage++;
+          phase = stage > 2 ? 0 : over * steps[stage];
+        }
+        return level;
+      }
+    };
+  }
+  function randomAround() {
+    const u = Math.random();
+    return u * (u * (4 * u - 6) + 4) - 1;
+  }
+  function randomPan(spread) {
+    const pan = 0.5 + (Math.random() - 0.5) * Math.min(spread * Math.random(), 1);
+    const side = 2 * Math.min(pan, 1 - pan);
+    const [near, far] = [side * (2 - side), (1 - side) * (1 + side)];
+    return pan < 0.5 ? [1, far, 0, near] : [near, 0, far, 1];
+  }
+  function createLimiter(decay, most) {
+    let peak = 0.5;
+    let slow = 0.5;
+    return (left, right) => {
+      const now = Math.min(40, Math.max(Math.abs(left), Math.abs(right)));
+      peak += (now - peak) * (now > peak ? 0.1 : decay);
+      slow += (peak - slow) * (peak > slow ? 0.5 : decay);
+      return slow <= most ? 1 : most / slow;
+    };
+  }
+  function createReverb(rate) {
+    const MASK = 32767;
+    const data = new Float32Array(MASK + 1);
+    const LENGTHS = [150, 214, 319, 527, 2182, 2690, 4501, 2525, 2197, 6312];
+    const BASES = LENGTHS.map((_, i) => LENGTHS.slice(0, i).reduce((sum2, length) => sum2 + length + 1, 0));
+    const DIFFUSION = 0.625;
+    const DAMPING = 0.6;
+    let at = 0;
+    let sum = 0;
+    let before = 0;
+    let [lp1, lp2] = [0, 0];
+    let time = 0;
+    let [slow, slower] = [0, 0];
+    const pass = (line, amount) => {
+      before = data[at + BASES[line] + LENGTHS[line] - 1 & MASK];
+      sum += before * amount;
+      data[at + BASES[line] & MASK] = sum;
+      sum = sum * -amount + before;
+    };
+    const readAt = (line, delay, amount) => {
+      const whole = Math.floor(delay);
+      const a = data[at + BASES[line] + whole & MASK];
+      const b = data[at + BASES[line] + whole + 1 & MASK];
+      sum += (a + (b - a) * (delay - whole)) * amount;
+    };
+    return (out, mix, tail) => {
+      at = at - 1 & MASK;
+      if ((at & 31) === 0) {
+        time += 32 / rate;
+        slow = 0.5 + 0.5 * Math.cos(2 * Math.PI * 0.5 * time);
+        slower = 0.5 + 0.5 * Math.cos(2 * Math.PI * 0.3 * time);
+      }
+      const input = 0.2 * (1 - 0.333 * tail);
+      const send = mix * (2 - mix);
+      const dry = (1 - mix) * (1 + mix);
+      sum = 0;
+      readAt(0, 10 + 80 * slow, 1);
+      data[at + BASES[0] + 100 & MASK] = sum;
+      sum = (out[0] + out[1]) * send * (2 - send) * input;
+      for (let line = 0; line < 4; line++) pass(line, DIFFUSION);
+      const diffused = sum;
+      readAt(9, 6261 + 50 * slower, tail);
+      sum = lp1 += DAMPING * (sum - lp1);
+      pass(4, -DIFFUSION);
+      pass(5, DIFFUSION);
+      data[at + BASES[6] & MASK] = sum;
+      out[0] = out[0] * dry + sum * 0.4 / input;
+      sum = diffused;
+      readAt(6, 4460 + 40 * slow, tail);
+      sum = lp2 += DAMPING * (sum - lp2);
+      pass(7, DIFFUSION);
+      pass(8, -DIFFUSION);
+      data[at + BASES[9] & MASK] = sum;
+      out[1] = out[1] * dry + sum * 0.4 / input;
+    };
+  }
+
+  // src/effects/grains.ts
+  var SETTINGS = {
+    grains: [0, 0, 1],
+    // default, from, to
+    graindensity: [16, 0, 256],
+    // in a cycle
+    grainjitter: [0, 0, 1],
+    graintime: [0, 0, 1e3],
+    // cycles
+    grainsize: [0.25, -1e3, 1e3],
+    // cycles
+    grainpitch: [0, -48, 48],
+    // semitones
+    grainshape: [0.5, 0, 1],
+    graintimerand: [0, 0, 1e3],
+    // cycles
+    grainpitchrand: [0, 0, 48],
+    // semitones
+    grainfeedback: [0, 0, 1],
+    grainroom: [0, 0, 1],
+    grainfreeze: [0, 0, 1]
+  };
+  var GRAIN_CONTROLS = Object.keys(SETTINGS);
+  var grainDefault = (control) => SETTINGS[control][0];
+  var clampGrain = (control, value) => {
+    const [otherwise, from, to] = SETTINGS[control];
+    const number2 = Number(value ?? otherwise);
+    return Number.isFinite(number2) ? Math.min(to, Math.max(from, number2)) : otherwise;
+  };
+  var grainClock = () => {
+    const cycle = 1 / cps();
+    const many = 64 * cycle;
+    return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many };
+  };
+  function createGrains(rate, parts) {
+    const MOST = 30;
+    const LONGEST = 4 * rate;
+    const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
+    const EDGE = 256;
+    const FARTHEST = SIZE - EDGE;
+    const FADE4 = 1 / (5e-3 * rate);
+    const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
+    const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
+    const TAIL2 = 15 * rate;
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let head = 0;
+    let recording = 1;
+    let grains2 = [];
+    let waiting2 = [];
+    let slot = NaN;
+    let since = Infinity;
+    let [amount, feedback, room, open2] = [0, 0, 0, 1];
+    let isNew = true;
+    const back = [0, 0];
+    const lows = [0, 0];
+    const both = [0, 0];
+    const limitInput = parts.createLimiter(1 / rate, 0.95);
+    const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
+    const reverb = parts.createReverb(rate);
+    let quiet = TAIL2;
+    const start = (p) => {
+      const cycle = p.cycle * rate;
+      const playing2 = grains2.filter(({ leaving }) => leaving === 1);
+      if (playing2.length >= MOST) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
+      const count = Math.min(MOST, playing2.length + 1);
+      const spread = p.grainjitter + p.graintimerand + p.grainpitchrand / 24;
+      const speed = 2 ** ((p.grainpitch + p.grainpitchrand * parts.randomAround()) / 12) * (p.grainsize < 0 ? -1 : 1);
+      const closer = speed - (recording > 0 ? 1 : 0);
+      let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
+      if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
+      let delay = EDGE + (p.graintime + p.graintimerand * Math.random()) * cycle;
+      delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
+      delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      grains2.push({
+        delay,
+        speed,
+        left: length,
+        envelope: parts.createEnvelope(rate, length, p.grainshape),
+        pan: parts.randomPan(0.5 * count * Math.min(1, spread)),
+        gain: 1 / Math.sqrt(count),
+        leaving: 1
+      });
+    };
+    const render = (grain) => {
+      grain.delay += (recording > 0 ? 1 : 0) - grain.speed;
+      grain.left--;
+      const { delay, pan } = grain;
+      if (delay < 0 || delay >= SIZE - 4) {
+        grain.leaving = 0;
+        return;
+      }
+      let level = grain.envelope.next() * grain.gain;
+      const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
+      if (near < 1) level *= near * near * (3 - 2 * near);
+      if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE4);
+      const place = head - 1 - delay + SIZE;
+      const whole = Math.floor(place);
+      const part = place - whole;
+      const read2 = (data) => {
+        const a = data[whole - 1 & SIZE - 1];
+        const b = data[whole & SIZE - 1];
+        const c = data[whole + 1 & SIZE - 1];
+        const d = data[whole + 2 & SIZE - 1];
+        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+      };
+      const left = read2(tape2[0]) * level;
+      const right = read2(tape2[1]) * level;
+      both[0] += left * pan[0] + right * pan[1];
+      both[1] += left * pan[2] + right * pan[3];
+    };
+    return function play(input, output, p, frame) {
+      const cycle = p.cycle * rate;
+      const isFrozen = p.grainfreeze > 0.5;
+      const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0;
+      if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom];
+      isNew = false;
+      const isOn2 = p.grains > 0 && p.graindensity > 0;
+      const interval = cycle / p.graindensity;
+      quiet = p.grainroom > 0 ? 0 : quiet + output[0].length;
+      for (let i = 0; i < output[0].length; i++) {
+        amount += (p.grains - amount) * SMOOTH2;
+        if (p.grains === 0 && amount < 1e-5) amount = 0;
+        feedback += (p.grainfeedback - feedback) * SMOOTH2;
+        room += (p.grainroom - room) * SMOOTH2;
+        if (p.grainroom === 0 && room < 1e-5) room = 0;
+        open2 += Math.min(FADE4, Math.max(-FADE4, isOpen - open2));
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE4 : FADE4)));
+        if (recording > 0) {
+          const around = feedback * feedback * 3;
+          const [l, r] = [left + back[0] * around, right + back[1] * around];
+          const level = limitInput(l, r) * recording;
+          tape2[0][head] = l * level;
+          tape2[1][head] = r * level;
+          head = head + 1 & SIZE - 1;
+        }
+        since++;
+        if (isOn2) {
+          const now = Math.floor((frame + i - p.origin * rate) / interval + 1e-6);
+          if (now !== slot && since > 0.6 * interval) {
+            if (!Number.isNaN(slot)) waiting2.push(p.grainjitter * Math.random() * interval);
+            since = 0;
+          }
+          slot = now;
+        }
+        if (waiting2.length) {
+          for (const wait of waiting2) if (wait < 1) start(p);
+          waiting2 = waiting2.filter((wait) => wait >= 1).map((wait) => wait - 1);
+        }
+        both[0] = both[1] = 0;
+        let isOver = false;
+        for (const grain of grains2) {
+          render(grain);
+          isOver ||= grain.leaving <= 0 || grain.envelope.isDone();
+        }
+        if (isOver) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
+        for (let c = 0; c < 2; c++) {
+          lows[c] += (both[c] - lows[c]) * LOWS;
+          back[c] = both[c] - lows[c];
+        }
+        const wet = 2 * amount * (2 - amount) * open2 * limitGrains(both[0], both[1]);
+        const dry = (1 - amount) * (1 + amount);
+        both[0] = left * dry + both[0] * wet;
+        both[1] = right * dry + both[1] * wet;
+        if (quiet < TAIL2) reverb(both, room * room * 0.9, 0.3 + 0.6 * room ** 3);
+        output[0][i] = both[0];
+        if (output[1]) output[1][i] = both[1];
+      }
+    };
+  }
+  var param2 = (name, [defaultValue, minValue, maxValue]) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue
+  });
+  var grains = defineWorklet(
+    "grains",
+    [
+      ...GRAIN_CONTROLS.map((name) => param2(name, SETTINGS[name])),
+      param2("cycle", [2, 0.01, 1e3]),
+      param2("origin", [0, 0, 1e5]),
+      param2("open", [1, 0, 1])
+    ],
+    { createEnvelope, createLimiter, createReverb, randomAround, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomAround, randomPan })`
+  );
 
   // src/effects/line.ts
   function createLine(size) {
@@ -5721,7 +6031,7 @@ try {
     ];
     const CENTER = 33e-4;
     const [DRY, WET] = [0.863, 1.257].map((gain2) => gain2 / Math.hypot(0.863, 1.257));
-    const FADE3 = 1 / (0.01 * rate);
+    const FADE4 = 1 / (0.01 * rate);
     const w = 2 * Math.PI * 12e3 / rate;
     const alpha = Math.sin(w) / Math.SQRT2;
     const [b0, a1, a2] = [(1 - Math.cos(w)) / 2, -2 * Math.cos(w), 1 - alpha].map((x) => x / (1 + alpha));
@@ -5746,8 +6056,8 @@ try {
         wet = 1;
       }
       for (let i = 0; i < output[0].length; i++) {
-        if (mode === next) wet = Math.min(1, wet + FADE3);
-        else if ((wet = Math.max(0, wet - FADE3)) === 0) mode = next;
+        if (mode === next) wet = Math.min(1, wet + FADE4);
+        else if ((wet = Math.max(0, wet - FADE4)) === 0) mode = next;
         const { hz, depth } = MODES2[mode];
         const amount = mode ? wet : 0;
         const phase = (frame + i) / rate * hz % 1;
@@ -5810,6 +6120,125 @@ try {
     `createTape(sampleRate, createLine)`
   );
 
+  // src/effects/track-grains.ts
+  var FADE2 = 0.01;
+  var IDLE2 = 30;
+  function installTrackGrains(rt, isReady) {
+    const inserts = globalThis.__grains ??= /* @__PURE__ */ new Map();
+    const param3 = (insert, name) => insert?.node.parameters.get(name);
+    const connect = (from, insert) => insert.input.forEach((node) => from.connect(node));
+    const add = (orbit, context) => {
+      const stereo = { channelCount: 2, channelCountMode: "explicit" };
+      const node = grains.create(context, { ...stereo, outputChannelCount: [2] });
+      const around = new GainNode(context, stereo);
+      const out = new GainNode(context, { ...stereo, gain: 0 });
+      const awake = new ConstantSourceNode(context, { offset: 0 });
+      awake.connect(node);
+      awake.start();
+      const insert = { context, input: [node, around], node, around, out, awake, since: null, isStopped: false };
+      const last = orbit.djfNode ?? orbit.summingNode;
+      last.disconnect(orbit.output);
+      connect(last, insert);
+      node.connect(out).connect(orbit.output);
+      around.connect(orbit.output);
+      fade(insert, 1, context.currentTime + 0.02);
+      if (orbit.getDjf) {
+        insert.own = orbit.getDjf;
+        orbit.getDjf = function(...args) {
+          const isNew = !orbit.djfNode;
+          const djf = insert.own.apply(orbit, args);
+          if (isNew) {
+            djf.disconnect(orbit.output);
+            connect(djf, insert);
+          }
+          return djf;
+        };
+      }
+      inserts.set(orbit, insert);
+      return insert;
+    };
+    const fade = ({ around, out }, to, at) => {
+      for (const [gain2, value] of [
+        [out.gain, to],
+        [around.gain, 1 - to]
+      ]) {
+        gain2.setValueAtTime(1 - value, at);
+        gain2.linearRampToValueAtTime(value, at + FADE2);
+      }
+    };
+    const remove = (orbit, insert) => {
+      inserts.delete(orbit);
+      const { input, node, around, out, awake, own } = insert;
+      const last = orbit.djfNode ?? orbit.summingNode;
+      if (own) orbit.getDjf = own;
+      try {
+        last.connect(orbit.output);
+        input.forEach((node2) => last.disconnect(node2));
+      } catch (_) {
+      }
+      awake.stop();
+      [awake, node, around, out].forEach((node2) => node2.disconnect());
+    };
+    const see = (v, context, start) => {
+      if (context instanceof OfflineAudioContext) return;
+      const orbit = audioController()?.nodes[v.orbit ?? 1];
+      if (!orbit) return;
+      let insert = inserts.get(orbit);
+      const isOn2 = v.grains !== void 0;
+      if (!insert && (!isOn2 || !isReady(context))) return;
+      insert ??= add(orbit, context);
+      const set = (name, value) => param3(insert, name)?.setValueAtTime(value, start);
+      insert.isStopped = false;
+      if (!isOn2) {
+        insert.since ??= start;
+        set("grains", 0);
+        set("grainroom", 0);
+        set("grainfreeze", 0);
+        return;
+      }
+      insert.since = null;
+      GRAIN_CONTROLS.forEach((name) => set(name, clampGrain(name, v[name])));
+      Object.entries(grainClock()).forEach(([name, value]) => set(name, value));
+    };
+    rt.onCleanup(watchNotes(see));
+    const timer = setInterval(() => {
+      if (!inserts.size) return;
+      const orbits = new Set(Object.values(audioController()?.nodes ?? {}));
+      const isPlaying = !!scheduler();
+      inserts.forEach((insert, orbit) => {
+        const now = insert.context.currentTime;
+        if (!orbits.has(orbit) || insert.since !== null && now > insert.since + IDLE2) remove(orbit, insert);
+        else if (!isPlaying && !insert.isStopped) {
+          insert.isStopped = true;
+          for (const name of ["grainfreeze", "grainfeedback"])
+            param3(insert, name)?.cancelScheduledValues(now).setValueAtTime(0, now);
+        }
+      });
+    }, 100);
+    const live = (name) => ({
+      scale: (value) => clampGrain(name, value),
+      params: (orbit) => [param3(inserts.get(orbit), name)],
+      resets: () => true
+    });
+    rt.onCleanup(
+      extend("grains", {
+        live: Object.fromEntries(GRAIN_CONTROLS.map((name) => [name, live(name)])),
+        muted(orbit, isMuted, at) {
+          const insert = inserts.get(audioController()?.nodes[orbit]);
+          if (!insert || insert.isMuted === isMuted) return;
+          insert.isMuted = isMuted;
+          param3(insert, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, insert.context.currentTime));
+        }
+      })
+    );
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      inserts.forEach((insert, orbit) => remove(orbit, insert));
+      Reflect.deleteProperty(globalThis, "__grains");
+    });
+  }
+
   // src/effects/index.ts
   var EFFECTS = [
     {
@@ -5832,12 +6261,13 @@ try {
     const register = globalThis.registerChainEffect;
     if (!register || !globalThis.registerControl) return;
     const names = EFFECTS.flatMap(({ controls }) => controls);
-    names.forEach((name) => globalThis.registerControl(name));
+    const all3 = [...names, ...GRAIN_CONTROLS];
+    all3.forEach((name) => globalThis.registerControl(name));
     const loaded = /* @__PURE__ */ new WeakMap();
     const prepare = (context) => {
       if (loaded.has(context)) return;
       loaded.set(context, "loading");
-      Promise.all(EFFECTS.map((effect) => effect.prepare(context))).then(
+      Promise.all([...EFFECTS, grains].map((effect) => effect.prepare(context))).then(
         () => loaded.set(context, "ready"),
         (err) => console.warn("effects:", err)
       );
@@ -5850,6 +6280,10 @@ try {
           prepare(audioContext);
           return loaded.get(audioContext) === "ready" ? make(audioContext, v) : void 0;
         });
+    installTrackGrains(rt, (context) => {
+      prepare(context);
+      return loaded.get(context) === "ready";
+    });
     const timer = setTimeout(() => {
       const context = audioController()?.audioContext;
       if (context?.audioWorklet) prepare(context);
@@ -5858,6 +6292,8 @@ try {
       clearTimeout(timer);
       names.forEach((name) => {
         register(name, () => void 0);
+      });
+      all3.forEach((name) => {
         Reflect.deleteProperty(Pattern.prototype, name);
       });
     });
@@ -5867,7 +6303,7 @@ try {
   installFeature("effects", installEffects);
 
   // src/master/limiter.ts
-  function createLimiter(rate) {
+  function createLimiter2(rate) {
     const SIZE = Math.round(2e-3 * rate);
     const rising = 1 - Math.exp(-1 / rate / 0.1);
     const sound = [new Float32Array(SIZE), new Float32Array(SIZE)];
@@ -5904,7 +6340,7 @@ try {
   var limiter = defineWorklet(
     "limiter",
     [{ name: "ceiling", defaultValue: 0, minValue: -40, maxValue: 0 }],
-    { createLimiter },
+    { createLimiter: createLimiter2 },
     `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`
   );
 
@@ -5912,8 +6348,8 @@ try {
   function createStutter(rate, start) {
     const LONGEST = Math.ceil(4 * rate);
     const EARLY = Math.round(5e-3 * rate);
-    const FADE3 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST + 2 * (EARLY + FADE3);
+    const FADE4 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE4);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -5921,7 +6357,7 @@ try {
     let before = 0;
     let fading = 0;
     return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST, Math.max(FADE3, seconds * rate));
+      const length = Math.min(LONGEST, Math.max(FADE4, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -5931,7 +6367,7 @@ try {
         const to = on && since >= length ? begin + Math.floor(since % length) : now;
         if (to !== at + 1) {
           before = at + 1;
-          fading = at < 0 ? 0 : FADE3;
+          fading = at < 0 ? 0 : FADE4;
         }
         at = to;
         for (let c = 0; c < output.length; c++) {
@@ -5939,7 +6375,7 @@ try {
           if (isWriting) tape2[c][now % SIZE] = x;
           const y = at === now ? x : tape2[c][at % SIZE];
           const old = before === now ? x : tape2[c][before % SIZE];
-          output[c][i] = y + (old - y) * fading / FADE3;
+          output[c][i] = y + (old - y) * fading / FADE4;
         }
         if (fading > 0) {
           fading--;
@@ -5960,7 +6396,7 @@ try {
   function createTapeStop(rate, start) {
     const LONGEST = Math.ceil(16 * rate);
     const SIZE = LONGEST / 2 + 4;
-    const FADE3 = Math.round(5e-3 * rate);
+    const FADE4 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
@@ -5972,7 +6408,7 @@ try {
         if (on && since < 0) {
           since = at = 0;
           mix = 1;
-        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE3));
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE4));
         if (mix === 0) since = -1;
         const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
         const level = Math.min(1, speed * 4) * mix;
@@ -6010,9 +6446,9 @@ try {
     controls: { [on]: { param: "gain", def: 1, curved: true } },
     make: (context) => new GainNode(context)
   });
-  var worklet = (on, name, param2, def) => ({
+  var worklet = (on, name, param3, def) => ({
     on,
-    controls: { [on]: { param: param2, def } },
+    controls: { [on]: { param: param3, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
   var EFFECTS2 = [
@@ -6044,6 +6480,15 @@ try {
   ];
   var STEREO = { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] };
   var OWN2 = [
+    {
+      on: "grains",
+      controls: Object.fromEntries(
+        GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
+      ),
+      also: grainClock,
+      make: (context) => grains.create(context, STEREO),
+      prepare: grains.prepare
+    },
     {
       on: ["wow", "flutter"],
       controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
@@ -6078,7 +6523,8 @@ try {
     }
   ];
   EFFECTS2.push(...OWN2);
-  var OWN_CONTROLS = OWN2.flatMap(({ on }) => on);
+  var OWN_NAMES = OWN2.flatMap(({ on }) => on);
+  var OWN_CONTROLS = [...new Set(OWN2.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat()))];
   var prepareOwn = (context) => Promise.all(OWN2.map(({ prepare }) => prepare(context)));
   var KNOWN = new Set(EFFECTS2.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
@@ -6097,19 +6543,25 @@ try {
     nodes.slice(1).forEach((node, i) => nodes[i].connect(node));
     const last = /* @__PURE__ */ new Map();
     const set = (v2, at) => {
-      for (const { controls, node } of effects) {
+      for (const { controls, node, also } of effects) {
         const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
         for (const [control, { param: name, def, curved: curved2, to = (x) => x, jumps }] of Object.entries(controls)) {
-          const param2 = params[name];
+          const param3 = params[name];
           const given = Number(v2[control] ?? def);
-          if (!param2 || !Number.isFinite(given)) continue;
+          if (!param3 || !Number.isFinite(given)) continue;
           const curve = curved2 ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-          const value = Math.min(param2.maxValue, Math.max(param2.minValue, curve(to(given))));
-          if (value === last.get(param2)) continue;
-          if (last.has(param2) && jumps) param2.setValueAtTime(value, at);
-          else if (last.has(param2)) param2.setTargetAtTime(value, at, SMOOTH);
-          else param2.value = value;
-          last.set(param2, value);
+          const value = Math.min(param3.maxValue, Math.max(param3.minValue, curve(to(given))));
+          if (value === last.get(param3)) continue;
+          if (last.has(param3) && jumps) param3.setValueAtTime(value, at);
+          else if (last.has(param3)) param3.setTargetAtTime(value, at, SMOOTH);
+          else param3.value = value;
+          last.set(param3, value);
+        }
+        for (const [name, value] of Object.entries(also?.() ?? {})) {
+          const param3 = params[name];
+          if (!param3 || value === last.get(param3)) continue;
+          param3.setValueAtTime(value, at);
+          last.set(param3, value);
         }
       }
     };
@@ -6121,7 +6573,7 @@ try {
   }
 
   // src/master/route.ts
-  var FADE2 = 0.02;
+  var FADE3 = 0.02;
   var cut = (from, to) => {
     try {
       from.disconnect(to);
@@ -6164,7 +6616,7 @@ try {
     };
     const fade = ({ output: { gain: gain2 } }, to2, at) => {
       gain2.setValueAtTime(1 - to2, at);
-      gain2.linearRampToValueAtTime(to2, at + FADE2);
+      gain2.linearRampToValueAtTime(to2, at + FADE3);
     };
     return {
       mix,
@@ -6177,7 +6629,7 @@ try {
           const start = soon();
           fade(next, 1, start);
           fade(old, 0, start);
-          const seconds = start + FADE2 - context.currentTime + 0.1;
+          const seconds = start + FADE3 - context.currentTime + 0.1;
           leaving.set(
             old,
             setTimeout(() => drop(old), seconds * 1e3)
@@ -6257,7 +6709,7 @@ try {
           () => loaded.set(context, "ready"),
           (err) => {
             loaded.set(context, "missing");
-            warn(`${OWN_CONTROLS.join(", ")} can't be used: ${err}`);
+            warn(`${OWN_NAMES.join(", ")} can't be used: ${err}`);
           }
         );
       }
@@ -6277,6 +6729,7 @@ try {
         warn(`the effects aren't there yet: ${err}`);
       }
     };
+    const atRest = (v) => v.grains === void 0 ? v : { ...v, grainfreeze: 0, grainfeedback: 0 };
     let until = 0;
     const follow = () => {
       settle();
@@ -6297,7 +6750,7 @@ try {
       until = end;
       for (let i = 0; i < steps; i++) {
         for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-          set(route, value, Math.max(now, s ? heardAt(s, at) : now));
+          set(route, s ? value : atRest(value), Math.max(now, s ? heardAt(s, at) : now));
       }
     };
     const timer = setInterval(() => {
@@ -6327,4 +6780,23 @@ try {
     }
   };
 })();
+/*!
+ * The envelope, panning, randomness, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * https://github.com/pichenettes/eurorack/tree/master/beads
+ *
+ * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+ * documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+ * persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+ * Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
 // mini-on

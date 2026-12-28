@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import { isControls, type Controls } from '../shared/controls'
 import { extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
-import { OWN_CONTROLS, prepareOwn, unknownIn } from './effects'
+import { OWN_CONTROLS, OWN_NAMES, prepareOwn, unknownIn } from './effects'
 import { createRoute, type Route } from './route'
 
 // Master: effects on the whole mix, as master(x => x.compressor("-20:4"))
@@ -90,7 +90,7 @@ export function installMaster(rt: FeatureContext) {
         () => loaded.set(context, 'ready'),
         (err) => {
           loaded.set(context, 'missing')
-          warn(`${OWN_CONTROLS.join(', ')} can't be used: ${err}`)
+          warn(`${OWN_NAMES.join(', ')} can't be used: ${err}`)
         },
       )
     }
@@ -111,6 +111,8 @@ export function installMaster(rt: FeatureContext) {
     }
   }
 
+  // frozen grains, and those that go around, would never end
+  const atRest = (v: Controls): Controls => (v.grains === undefined ? v : { ...v, grainfreeze: 0, grainfeedback: 0 })
   let until = 0 // the cycle up to which it knows the values
   const follow = () => {
     settle()
@@ -133,7 +135,7 @@ export function installMaster(rt: FeatureContext) {
     until = end
     for (let i = 0; i < steps; i++) {
       for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-        set(route, value, Math.max(now, s ? strudel.heardAt(s, at) : now))
+        set(route, s ? value : atRest(value), Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
   const timer = setInterval(() => {

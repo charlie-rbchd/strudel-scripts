@@ -4,6 +4,7 @@ import type { Mutes } from './mutes'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import * as strudel from '../shared/strudel'
+import { extensions } from '../shared/extensions'
 import { isControls, type Controls } from '../shared/controls'
 
 // a gain node of ours, in front of an input of an orbit
@@ -161,6 +162,7 @@ export function createAudio({
   const syncOrbits = (at?: number) => {
     refreshGates()
     const s = M.live
+    const hears = extensions().filter((x) => x.muted)
     const tc = s.soloed.size > 0 && at === undefined ? SOLO_RAMP : RAMP
     gates.forEach((e, node) => {
       const live = ctrl?.nodes?.[e.orbit]
@@ -173,6 +175,7 @@ export function createAudio({
       // so the gate stays as it is until a track uses the orbit again
       if (!keys?.size) return
       const g = isSilent(e.orbit) ? 0 : 1
+      if (e.dry) hears.forEach((x) => x.muted!(e.orbit, !g, at))
       if (e.g !== g) {
         const now = ctrl!.audioContext.currentTime
         e.gate.gain.cancelScheduledValues(now) // a quantized change that isn't heard yet

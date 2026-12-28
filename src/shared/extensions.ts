@@ -15,6 +15,9 @@ export interface Extension {
   follow?(pat: Pattern, key: string, read: () => number): Pattern
   // Also from the mixer: makes the fills work in a pattern that isn't a track. `make` is what calls fill() and the like.
   fills?(make: () => Pattern): Pattern
+  // The mixer calls this all the time, with what it does to an orbit: for sounds that would go on while it is muted.
+  // `at` is the audio time of a change that is still to come.
+  muted?(orbit: number, isMuted: boolean, at?: number): void
 }
 
 // `faint` comes after the text, for what was true a moment ago
@@ -53,6 +56,7 @@ export interface LiveControl {
   each?: (v: Controls) => boolean // whether the notes of a chord each have their own
   params: (orbit: Strudel.Orbit, id: number) => (AudioParam | undefined)[]
   ready?: (v: Controls) => boolean // whether the note has the parameter
+  resets?: (v: Controls) => boolean // whether a note without the control sets it to its default
 }
 
 const all = () => (globalThis.__extensions ??= new Map<string, Extension>())

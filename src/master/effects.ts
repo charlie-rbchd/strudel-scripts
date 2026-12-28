@@ -1,4 +1,5 @@
 import type { Controls } from '../shared/controls'
+import { grainClock, grainDefault, GRAIN_CONTROLS, grains } from '../effects/grains'
 import { juno } from '../effects/juno'
 import { tape } from '../effects/tape'
 import { cps } from '../shared/strudel'
@@ -14,6 +15,7 @@ interface Effect {
   on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
   controls: Record<string, Control>
+  also?(): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
 }
 interface Control {
@@ -72,6 +74,15 @@ const EFFECTS: Effect[] = [
 const STEREO: AudioWorkletNodeOptions = { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] }
 const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
   {
+    on: 'grains',
+    controls: Object.fromEntries(
+      GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
+    ),
+    also: grainClock,
+    make: (context) => grains.create(context, STEREO),
+    prepare: grains.prepare,
+  },
+  {
     on: ['wow', 'flutter'],
     controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
     make: (context) => tape.create(context, STEREO),
@@ -103,7 +114,8 @@ const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = 
   },
 ]
 EFFECTS.push(...OWN)
-export const OWN_CONTROLS = OWN.flatMap(({ on }) => on)
+export const OWN_NAMES = OWN.flatMap(({ on }) => on)
+export const OWN_CONTROLS = [...new Set(OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat()))]
 export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
 const KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]))
 
@@ -140,7 +152,7 @@ export function createChain(context: BaseAudioContext, v: Controls, start = 0): 
 
   const last = new Map<AudioParam, number>()
   const set = (v: Controls, at: number) => {
-    for (const { controls, node } of effects) {
+    for (const { controls, node, also } of effects) {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : (node as object as Params)
       for (const [control, { param: name, def, curved, to = (x: number) => x, jumps }] of Object.entries(controls)) {
         const param = params[name]
@@ -152,6 +164,12 @@ export function createChain(context: BaseAudioContext, v: Controls, start = 0): 
         if (last.has(param) && jumps) param.setValueAtTime(value, at)
         else if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH)
         else param.value = value
+        last.set(param, value)
+      }
+      for (const [name, value] of Object.entries(also?.() ?? {})) {
+        const param = params[name]
+        if (!param || value === last.get(param)) continue
+        param.setValueAtTime(value, at)
         last.set(param, value)
       }
     }

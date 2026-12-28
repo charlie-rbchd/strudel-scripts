@@ -300,7 +300,7 @@ export function createLiveKnobs({
   }
   const follow = (v: Controls, find: Find, begin: number, starts: boolean) => {
     if (v.orbit === undefined) return
-    for (const [control, { ready, each }] of Object.entries(orbitTargets())) {
+    for (const [control, { ready, each, resets }] of Object.entries(orbitTargets())) {
       const id = v.orbit + ':' + control
       if (each?.(v) && differs(id, begin, v[control], starts)) {
         following.delete(id)
@@ -310,7 +310,7 @@ export function createLiveKnobs({
       if (from) {
         const last = (from.note ? undefined : following.get(id)?.last) ?? from.read(M.live)
         following.set(id, { orbit: v.orbit, control, read: from.read, last })
-      } else if (v[control] !== undefined || (control !== 'djf' && Number(v.delay) > 0)) {
+      } else if (v[control] !== undefined || resets?.(v)) {
         following.delete(id) // another note set it, if only to the default
       }
     }

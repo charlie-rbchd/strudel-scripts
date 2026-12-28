@@ -54,8 +54,17 @@ declare namespace Strudel {
   type Register = (this: Pattern, id?: unknown) => Pattern
 
   // superdough's audio graph
+  // what an effect gets to know about a note
+  interface ChainNote {
+    audioContext: BaseAudioContext
+    fx: object
+    value: object
+    start: number // the audio time
+  }
   interface Orbit {
     summingNode: AudioNode
+    output: AudioNode
+    getDjf?(value: number, at?: number): AudioWorkletNode // makes it the first time, between the two above
     reverbNode?: AudioNode
     delayNode?: AudioNode & { delayGain?: AudioNode; delayTime?: AudioParam; feedback?: AudioParam }
     djfNode?: AudioWorkletNode
@@ -148,8 +157,7 @@ declare var onTriggerSample:
 declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerChainEffect:
-  | ((name: string, effect: (note: { audioContext: BaseAudioContext; fx: object }) => AudioNode | undefined) => void)
-  | undefined
+  ((name: string, effect: (note: Strudel.ChainNote) => AudioNode | undefined) => void) | undefined
 declare var soundMap: { setKey(name: string, sound: undefined): void } | undefined
 declare var registerControl: ((name: string) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined

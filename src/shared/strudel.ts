@@ -1,11 +1,21 @@
 // Everything the mixer uses of Strudel that Strudel doesn't promise to keep.
 // When an update of Strudel breaks the mixer, this is the file to fix.
 
+import type { Controls } from './controls'
+
 // superdough's audio graph
 export const audioController = () => globalThis.getSuperdoughAudioController?.()
 
 export const registerSound = (name: string, trigger: Strudel.SoundTrigger, data?: object) =>
   globalThis.registerSound?.(name, trigger, data)
+
+// Lets `see` look at each note that is about to start, when its orbit is there already. Superdough calls an effect for
+// notes that have its control, and it gives all of them a duration. Returns a function that undoes this.
+export function watchNotes(see: (value: Controls, context: BaseAudioContext, start: number) => void) {
+  const register = globalThis.registerChainEffect
+  register?.('duration', ({ value, audioContext, start }) => void see(value as Controls, audioContext, start))
+  return () => register?.('duration', () => undefined)
+}
 
 // what superdough makes its own synths with
 export const helpers = () => globalThis as unknown as Strudel.Helpers

@@ -1,8 +1,10 @@
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
+import { grains, GRAIN_CONTROLS } from './grains'
 import { juno } from './juno'
 import { tape } from './tape'
+import { installTrackGrains } from './track-grains'
 
 // Effects: more of them for any sound. master() has the same for the whole mix.
 
@@ -40,13 +42,14 @@ export function installEffects(rt: FeatureContext) {
   const register = globalThis.registerChainEffect
   if (!register || !globalThis.registerControl) return
   const names = EFFECTS.flatMap(({ controls }) => controls)
-  names.forEach((name) => globalThis.registerControl!(name))
+  const all = [...names, ...GRAIN_CONTROLS]
+  all.forEach((name) => globalThis.registerControl!(name))
 
   const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready'>()
   const prepare = (context: BaseAudioContext) => {
     if (loaded.has(context)) return
     loaded.set(context, 'loading')
-    Promise.all(EFFECTS.map((effect) => effect.prepare(context))).then(
+    Promise.all([...EFFECTS, grains].map((effect) => effect.prepare(context))).then(
       () => loaded.set(context, 'ready'),
       (err) => console.warn('effects:', err),
     )
@@ -60,6 +63,10 @@ export function installEffects(rt: FeatureContext) {
         // without it, a note plays as it is
         return loaded.get(audioContext) === 'ready' ? make(audioContext, v) : undefined
       })
+  installTrackGrains(rt, (context) => {
+    prepare(context)
+    return loaded.get(context) === 'ready'
+  })
   // ahead of the first note, which may be a long one. Once the prebake has run, since it can have settings for the audio.
   const timer = setTimeout(() => {
     const context = strudel.audioController()?.audioContext
@@ -69,6 +76,8 @@ export function installEffects(rt: FeatureContext) {
     clearTimeout(timer)
     names.forEach((name) => {
       register(name, () => undefined)
+    })
+    all.forEach((name) => {
       Reflect.deleteProperty(Pattern.prototype, name)
     })
   })

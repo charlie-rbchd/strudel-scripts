@@ -6,7 +6,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
-| [Effects](#effects) | `effects.js` | A chorus as in the Juno-106, and a worn tape, for tracks and for the whole mix |
+| [Effects](#effects) | `effects.js` | A chorus as in the Juno-106, a worn tape, and grains, for tracks and for the whole mix |
 | [Juno oscillator](#juno-oscillator) | `dco.js` | The sound `dco`: a ramp, a pulse and a sub in one, with hard sync |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
@@ -272,6 +272,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
+| | [`grains`](#grains) and its settings | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
@@ -461,13 +462,14 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
+| Grains | [`grains`](#grains) and its settings |
 | Worn tape | [`wow`, `flutter`](#effects) |
 | Chorus | [`juno`](#effects) |
 | Repeat | `stutter` |
 | Tape stop | `tapestop` |
 | Limiter | `limit` |
 
-The last three only exist in `master`, and do nothing on a track. The worn tape and the chorus also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+The last three only exist in `master`, and do nothing on a track. The grains, the worn tape and the chorus also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
@@ -481,7 +483,7 @@ The last three only exist in `master`, and do nothing on a track. The worn tape 
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the controls `wow`, `flutter`, `juno`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `stutter.ts`, `tape-stop.ts` and `limiter.ts` are the ones that aren't Strudel's. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `grains` and its settings, `wow`, `flutter`, `juno`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `stutter.ts`, `tape-stop.ts` and `limiter.ts` are the ones that aren't Strudel's. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
@@ -506,7 +508,40 @@ master(x => x.wow(.3).juno(2))
 - **Order.** The tape comes before the chorus. On a track, both come before the gain, filters and distortion of Strudel, whatever the order in the code. In `master` they come after them.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
 
-**What it changes:** the controls `wow`, `flutter` and `juno`, through `registerControl` and `registerChainEffect`, and nothing else until you use it. It lives in `src/effects/`.
+### Grains
+
+`grains` records a sound all the time, and plays many short pieces of it at once: a cloud, a shimmer, or a rhythm. It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning, feedback and reverb come from there.
+
+```js
+shimmer: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).grainroom(.6)
+rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graintime("<.25 .5>")
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `grains` | | How much of it you hear, from 0 (only the sound) to 1 (only the grains). It turns the others on. |
+| `graindensity` | 16 | How many there are in a cycle, up to 256. Below 1, a cycle can go by without one. |
+| `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
+| `graintime` | 0 | How long ago they play from, in cycles |
+| `grainsize` | 0.25 | How long they are, in cycles. Below 0, they play backwards. |
+| `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
+| `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
+| `graintimerand` | 0 | How much longer ago some of them play from, up to this many cycles |
+| `grainpitchrand` | 0 | How far off some of them are, up to this many semitones. Most stay close. |
+| `grainfeedback` | 0 | How much of them is recorded again, from 0 to 1. With `grainpitch`, they climb each time around. |
+| `grainroom` | 0 | The reverb, from 0 to 1, on the sound and the grains |
+| `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
+
+- **It is one effect for the whole track,** on its orbit, like `delay` and `room`. It comes after everything else on the track, with those two included. Without the mixer, tracks share an orbit unless they have an `.orbit(n)`, and then they share their grains too.
+- **The latest note sets it,** and one without `grains` turns it off. The sound is still recorded for half a minute, so that grains in a fill have something to play: `x.fillSet(grains(.6))`.
+- **Knobs** move it at once, also while a note rings. A grain that is playing stays as it is.
+- **It remembers the last 10 seconds.** A grain lasts 4 seconds at most, and up to 30 play at once. The higher they play, the longer ago they have to start from, or they would catch up with what is being recorded.
+- **Left and right.** Grains spread out once something about them is random.
+- **Muting a track** lets its grains ring out, like a reverb, but silences frozen ones. When you stop playing, freeze and feedback end.
+- **In `master`,** an effect that a fill turns on starts all of them over, and the grains with it. Have it in the code at a value that does nothing, such as `x.stutter(0).fill(x => x.stutter(16))`, or put the grains on a track.
+- **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
+
+**What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and nothing else until you use it. With `grains`, its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`.
 
 ## Juno oscillator
 

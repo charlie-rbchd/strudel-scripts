@@ -1,0 +1,104 @@
+import { readWav } from './files'
+import { expect, listen, type Strudel, test } from './strudel'
+
+// the loudest the whole mix gets
+const loudest = (strudel: Strudel, ms = 300) =>
+  strudel.page.evaluate(async (ms) => {
+    const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+    const analyser: AnalyserNode = audioContext.createAnalyser()
+    output.destinationGain.connect(analyser)
+    const samples = new Float32Array(analyser.fftSize)
+    let peak = 0
+    for (const end = performance.now() + ms; performance.now() < end;) {
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      analyser.getFloatTimeDomainData(samples)
+      for (const x of samples) peak = Math.max(peak, Math.abs(x))
+    }
+    output.destinationGain.disconnect(analyser)
+    return peak
+  }, ms)
+const record = async (strudel: Strudel, ms: number) => {
+  await strudel.alt('KeyC')
+  await strudel.page.waitForTimeout(ms)
+  const downloading = strudel.page.waitForEvent('download')
+  await strudel.alt('KeyC')
+  const { samples } = await readWav(await downloading)
+  return samples.filter((_, i) => i % 2 === 0)
+}
+// how much there is of a frequency, in pieces, as grains can cancel each other out
+const level = (samples: number[] | Float32Array, hz: number) => {
+  const size = 4800
+  let sum = 0
+  for (let from = 0; from + size <= samples.length; from += size) {
+    let [re, im] = [0, 0]
+    for (let i = 0; i < size; i++) {
+      re += samples[from + i] * Math.cos((2 * Math.PI * hz * i) / 48000)
+      im += samples[from + i] * Math.sin((2 * Math.PI * hz * i) / 48000)
+    }
+    sum += (2 * Math.hypot(re, im)) / size
+  }
+  return sum / Math.floor(samples.length / size)
+}
+const RINGS = 'a: note("a4").s("sine").slow(64)'
+const HIGHER = '.grains(1).graindensity(16).grainsize(.2).grainpitch(12)'
+
+test('puts grains on a track, and leaves the others alone', async ({ strudel }) => {
+  await strudel.hold(`setcps(1)\na: note("a3*2").s("sine")${HIGHER}\nb: note("a5").s("sine").slow(64)`, {
+    tracks: ['a', 'b'],
+  })
+  await strudel.page.waitForTimeout(1500)
+  const samples = await record(strudel, 2000)
+  expect(level(samples, 440)).toBeGreaterThan(4 * level(samples, 220))
+  expect(level(samples, 1760)).toBeLessThan(0.2 * level(samples, 880))
+})
+
+test('puts grains on the whole mix, and a knob brings them in', async ({ strudel }) => {
+  await strudel.hold(`${RINGS}\nmaster(x => x${HIGHER.replace('(1)', "(knob('master.grains', 0, 0, 1))")})`)
+  const before = await record(strudel, 1000)
+  expect(level(before, 880)).toBeLessThan(0.01 * level(before, 440))
+  await strudel.mixer((m) => m.set('master.grains', 1))
+  await strudel.page.waitForTimeout(500)
+  const after = await record(strudel, 1500)
+  expect(level(after, 880)).toBeGreaterThan(4 * level(after, 440))
+})
+
+test('grains of a note that rings follow a knob, and the next notes turn them off', async ({ strudel }) => {
+  await strudel.hold(`${RINGS}${HIGHER.replace('(1)', "(knob('a.grains', 0, 0, 1))")}`)
+  const before = await record(strudel, 1000)
+  expect(level(before, 880)).toBeLessThan(0.01 * level(before, 440))
+  await strudel.mixer((m) => m.set('a.grains', 1))
+  await strudel.page.waitForTimeout(500)
+  const after = await record(strudel, 1500)
+  expect(level(after, 880)).toBeGreaterThan(4 * level(after, 440))
+  await strudel.evaluate('setcps(1)\na: note("a4*4").s("sine")')
+  await strudel.page.waitForTimeout(2500)
+  const off = await record(strudel, 1000)
+  expect(level(off, 880)).toBeLessThan(0.05 * level(off, 440))
+})
+
+test('frozen grains go on after the notes, but not on a muted track, or once it stops', async ({ strudel }) => {
+  const frozen = (gain: number, freeze: number) =>
+    `setcps(1)\na: note("a4*4").s("sine").gain(${gain}).grains(1).graintime(.25).grainfreeze(${freeze})`
+  await strudel.evaluate(frozen(0.8, 0))
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(1500)
+  await strudel.evaluate(frozen(0.8, 1))
+  await strudel.page.waitForTimeout(1000)
+  await strudel.evaluate(frozen(0, 1))
+  await strudel.page.waitForTimeout(2500)
+  expect(await loudest(strudel)).toBeGreaterThan(0.02)
+  await strudel.alt('Digit1')
+  await listen(() => loudest(strudel)).toBeLessThan(0.0001)
+  await strudel.alt('Digit1')
+  await listen(() => loudest(strudel)).toBeGreaterThan(0.02)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await listen(() => loudest(strudel)).toBeLessThan(0.0001)
+})
+
+test('stays in place when the djf comes in after it', async ({ strudel }) => {
+  await strudel.hold(`setcps(1)\na: note("a4*4").s("sine")${HIGHER}`)
+  await strudel.evaluate(`setcps(1)\na: note("a4*4").s("sine").djf(.5)${HIGHER}`)
+  await strudel.page.waitForTimeout(2500)
+  const samples = await record(strudel, 1500)
+  expect(level(samples, 880)).toBeGreaterThan(4 * level(samples, 440))
+})
