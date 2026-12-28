@@ -59,7 +59,7 @@ const has =
 // --- what a note is played with, since each kind of sound has other parameters
 
 const OSCILLATORS = ['triangle', 'square', 'sawtooth', 'sine', 'user', 'tri', 'sqr', 'saw', 'sin']
-const PULSES = ['pulse', 'dco'] // with a pulse width. The dco is ours, see src/dco.
+const PULSES = ['pulse', 'dco'] // with a pulse width. The dco is ours, see src/synths.
 const FM_SYNTHS = [...OSCILLATORS, 'supersaw', ...PULSES]
 const PITCHED_SYNTHS = [...FM_SYNTHS, 'sbd', 'goabd']
 

@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
+import type { Glide } from './glide'
 import { dco } from './oscillator'
 
 // The sound `dco`: the oscillator of a Juno, for each note. It is played the way Strudel plays its own synths, with
@@ -9,9 +10,8 @@ import { dco } from './oscillator'
 const LEVELS = { dcoramp: 'ramp', dcopulse: 'pulse', dcosub: 'sub' }
 const number = (v: unknown, otherwise: number) => (v === undefined ? otherwise : Number(v))
 
-export function installDco(rt: FeatureContext) {
+export function installDco(rt: FeatureContext, glide: Glide) {
   const { helpers } = strudel
-  if (!globalThis.registerSound || !globalThis.registerControl) return
   Object.keys(LEVELS).forEach((name) => globalThis.registerControl!(name))
 
   const trigger: Strudel.SoundTrigger = async (time, value, onended) => {
@@ -38,12 +38,13 @@ export function installDco(rt: FeatureContext) {
     const held = time + v.duration
     const end = held + release + 0.01
 
+    const hz = getFrequencyFromValue(v)
     const source = dco.create(context, {
       numberOfInputs: 0,
       outputChannelCount: [1],
       processorOptions: { start: time },
       parameterData: {
-        frequency: getFrequencyFromValue(v),
+        frequency: hz,
         pulsewidth: number(v.pw, 0.5),
         warp: number(v.warp, 0),
         ramp: number(v.dcoramp, 1),
@@ -57,6 +58,7 @@ export function installDco(rt: FeatureContext) {
     getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, 'linear')
 
     getPitchEnvelope(param('detune'), v, time, held)
+    glide(param('glide'), v, hz, time)
     const vibrato = getVibratoOscillator(param('detune'), v, time)
     const fm = applyFM(param('frequency'), v, time)
     // as Strudel does it for its pulse, and for the warp of a wavetable
@@ -127,13 +129,7 @@ export function installDco(rt: FeatureContext) {
   }
   strudel.registerSound('dco', trigger, { type: 'synth', prebake: true })
 
-  // ahead of the first note, once the prebake has run, since it can have settings for the audio
-  const timeout = setTimeout(() => {
-    const context = strudel.audioController()?.audioContext
-    if (context?.audioWorklet) dco.prepare(context).catch((err) => console.warn('dco:', err))
-  })
   rt.onCleanup(() => {
-    clearTimeout(timeout)
     Object.keys(LEVELS).forEach((name) => Reflect.deleteProperty(Pattern.prototype, name))
     globalThis.soundMap?.setKey('dco', undefined)
   })

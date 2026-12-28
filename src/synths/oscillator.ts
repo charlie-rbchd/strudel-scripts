@@ -12,6 +12,7 @@ type Values = ArrayLike<number> // one for each sample, or a single one for all 
 export interface DcoParams {
   frequency: Values
   detune: Values // cents
+  glide: Values // cents too, from the note before
   pulsewidth: Values // as in Strudel's pulse: 0 is a square, and the pulse gets narrower towards 1
   warp: Values // hard sync, as in Strudel's wavetables: up to 4 octaves at 1
   ramp: Values // levels
@@ -78,9 +79,9 @@ export function createDco(rate: number, start: number) {
   }
 
   return function play(_: Float32Array[], [output]: Float32Array[], params: DcoParams, frame: number) {
-    const { frequency, detune, pulsewidth, warp } = params
+    const { frequency, detune, glide, pulsewidth, warp } = params
     const each = (values: Values) => (values.length > 1 ? 1 : 0) // what to multiply the sample with, to find its value
-    const [f, d, w, s] = [frequency, detune, pulsewidth, warp].map(each)
+    const [f, d, g, w, s] = [frequency, detune, glide, pulsewidth, warp].map(each)
     const [r, p, b] = [params.ramp, params.pulse, params.sub].map(each)
     let [cents, bend] = [NaN, 1]
     let [sync, faster] = [NaN, 1]
@@ -89,7 +90,8 @@ export function createDco(rate: number, start: number) {
         output[i] = 0
         continue
       }
-      if (detune[i * d] !== cents) bend = 2 ** ((cents = detune[i * d]) / 1200)
+      const off = detune[i * d] + glide[i * g]
+      if (off !== cents) bend = 2 ** ((cents = off) / 1200)
       if (warp[i * s] !== sync) faster = 16 ** Math.min(1, (sync = warp[i * s]) ** 2 || 0)
       const step = Math.min(0.45, Math.max(0, (frequency[i * f] * bend) / rate || 0)) // of the note
       speed = step * faster
@@ -139,6 +141,7 @@ export const dco = defineWorklet(
   [
     param('frequency', 440, -100000, 100000), // FM can take it anywhere
     param('detune', 0, -100000, 100000),
+    param('glide', 0, -100000, 100000),
     param('pulsewidth', 0.5, -10, 10),
     param('warp', 0, -10, 10),
     param('ramp', 1, 0, 4),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDco } from '../../src/dco/oscillator'
+import { createDco } from '../../src/synths/oscillator'
 import { RATE } from './voice'
 
 const BLOCK = 128
@@ -11,7 +11,7 @@ const play = (settings: Settings | ((time: number) => Settings), start = 0) => {
   const output = new Float32Array(BLOCK * 375)
   for (let i = 0; i < output.length; i += BLOCK) {
     const now = typeof settings === 'function' ? settings(i / RATE) : settings
-    const all = { frequency: HZ, detune: 0, pulsewidth: 0, warp: 0, ramp: 0, pulse: 0, sub: 0, ...now }
+    const all = { frequency: HZ, detune: 0, glide: 0, pulsewidth: 0, warp: 0, ramp: 0, pulse: 0, sub: 0, ...now }
     const params = Object.fromEntries(Object.entries(all).map(([name, value]) => [name, [value]]))
     run([], [output.subarray(i, i + BLOCK)], params as unknown as Parameters<typeof run>[2], i)
   }

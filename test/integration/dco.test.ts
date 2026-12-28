@@ -54,7 +54,7 @@ test('mixes its waves while a note rings, with the sub an octave lower', async (
 test.describe('without the mixer', () => {
   const LINES = readFileSync(new URL('../../README.md', import.meta.url), 'utf8').split('\n')
   // this one has nothing to wait for by name, so take a feature that has
-  test.use({ prebake: LINES.filter((line) => /^await import.*(dco|live-input)\.js/.test(line)).join('\n') })
+  test.use({ prebake: LINES.filter((line) => /^await import.*(synths|live-input)\.js/.test(line)).join('\n') })
 
   test('plays by itself, with everything that moves it, and ends with its notes', async ({ strudel }) => {
     const errors: string[] = []

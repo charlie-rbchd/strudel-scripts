@@ -7,7 +7,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Juno oscillator](#juno-oscillator) | `dco.js` | The sound `dco`: a ramp, a pulse and a sub in one, with hard sync |
+| [Synths](#synths) | `synths.js` | The oscillator of a Juno, and notes that slide |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -280,7 +280,7 @@ These can't be live. They change at the next note:
 | Not live | Why |
 | --- | --- |
 | `s`, `n`, `bank`, `begin`, `end`, `loop`, `cut`, `unison`, `partials`, `vowel`, `ftype`, `distorttype`, `warpmode` | They choose how the note is built, or what it plays. That is done once, when it starts. |
-| `clip`, `nudge`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
+| `clip`, `nudge`, `glide`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
@@ -575,7 +575,9 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 
 **What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track.
 
-## Juno oscillator
+## Synths
+
+### Juno oscillator
 
 `dco` is a sound with the three waves of a Juno, made by one oscillator:
 
@@ -599,7 +601,23 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).
 
-**What it changes:** the sound `dco` and the controls `dcoramp`, `dcopulse` and `dcosub`. It lives in `src/dco/`, and the oscillator itself is in `oscillator.ts`.
+### Glide
+
+`glide` makes a note of `dco` slide from the one before it. The number is how many seconds that takes:
+
+```js
+lead: note("c3 eb3 g3 bb3").s("dco").glide(.2)
+// only the last note of each four, as on a TB-303
+acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
+```
+
+- **The way there.** Fast at first, then slower, as in an analog synth. When the next note comes in the middle of a slide, it goes on from there.
+- **Chords** slide note by note, in the order in which they are written. When the last chord had fewer notes, the others start from its last one.
+- **After a rest,** a note still slides from the last one that played. Give it `glide(0)` if it shouldn't.
+- **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
+- **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
+
+**What the synths change:** the sound `dco`, and the controls `dcoramp`, `dcopulse`, `dcosub` and `glide`. They live in `src/synths/`.
 
 ## Live input
 

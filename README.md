@@ -13,7 +13,7 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/di
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/master.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/effects.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/live-input.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/dco.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/synths.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/theme.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@2.4.1/dist/strudel-fixes.js')
@@ -66,17 +66,17 @@ lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(
 
 File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
-### Juno oscillator
+### Synths
 
-A sound with the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator. It has hard sync too, for the metallic sounds that a Juno can't make.
+`dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. With `glide`, their notes slide from one to the next:
 
 <!-- prettier-ignore -->
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
-lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
+acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 ```
 
-File: `dco.js`. More in the [manual](MANUAL.md#juno-oscillator).
+File: `synths.js`. More in the [manual](MANUAL.md#synths).
 
 ### Live input
 

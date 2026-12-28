@@ -16,12 +16,12 @@ test.describe('the lines of the README', () => {
     await strudel.expectSilent('a')
     const installed = await strudel.page.evaluate(() => Object.keys(globalThis).filter((k) => /^__.*Cleanup$/.test(k)))
     expect(installed.sort()).toEqual([
-      '__dcoCleanup',
       '__effectsCleanup',
       '__liveInputCleanup',
       '__masterCleanup',
       '__mixerCleanup',
       '__strudelFixesCleanup',
+      '__synthsCleanup',
       '__themeOverridesCleanup',
       '__vimSystemClipboardCleanup',
     ])

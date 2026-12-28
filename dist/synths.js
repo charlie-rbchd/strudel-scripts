@@ -9,6 +9,34 @@
       __defProp(target, name, { get: all[name], enumerable: true });
   };
 
+  // src/feature.ts
+  function installFeature(name, setup) {
+    const key = "__" + name + "Cleanup";
+    const cleanups = [];
+    const ctx = {
+      reinstalling: false,
+      onCleanup: (fn) => cleanups.push(fn),
+      listen: (type, fn, capture) => {
+        window.addEventListener(type, fn, capture);
+        cleanups.push(() => window.removeEventListener(type, fn, capture));
+      }
+    };
+    const registry = globalThis;
+    registry[key]?.(true);
+    registry[key] = (reinstall) => {
+      ctx.reinstalling = !!reinstall;
+      cleanups.splice(0).reverse().forEach((fn) => {
+        try {
+          fn();
+        } catch (err) {
+          console.warn(name + " cleanup:", err);
+        }
+      });
+    };
+    const own = setup(ctx);
+    if (typeof own === "function") cleanups.push(own);
+  }
+
   // src/shared/strudel.ts
   var strudel_exports = {};
   __export(strudel_exports, {
@@ -226,7 +254,7 @@ try {
     return { create, prepare };
   }
 
-  // src/dco/oscillator.ts
+  // src/synths/oscillator.ts
   function createDco(rate, start) {
     const LEVEL = 0.255;
     let note = 0;
@@ -279,9 +307,9 @@ try {
       }
     };
     return function play(_, [output], params, frame) {
-      const { frequency, detune, pulsewidth, warp } = params;
+      const { frequency, detune, glide, pulsewidth, warp } = params;
       const each = (values) => values.length > 1 ? 1 : 0;
-      const [f, d, w, s] = [frequency, detune, pulsewidth, warp].map(each);
+      const [f, d, g, w, s] = [frequency, detune, glide, pulsewidth, warp].map(each);
       const [r, p, b] = [params.ramp, params.pulse, params.sub].map(each);
       let [cents, bend] = [NaN, 1];
       let [sync, faster] = [NaN, 1];
@@ -290,7 +318,8 @@ try {
           output[i] = 0;
           continue;
         }
-        if (detune[i * d] !== cents) bend = 2 ** ((cents = detune[i * d]) / 1200);
+        const off = detune[i * d] + glide[i * g];
+        if (off !== cents) bend = 2 ** ((cents = off) / 1200);
         if (warp[i * s] !== sync) faster = 16 ** Math.min(1, (sync = warp[i * s]) ** 2 || 0);
         const step = Math.min(0.45, Math.max(0, frequency[i * f] * bend / rate || 0));
         speed = step * faster;
@@ -337,6 +366,7 @@ try {
       param("frequency", 440, -1e5, 1e5),
       // FM can take it anywhere
       param("detune", 0, -1e5, 1e5),
+      param("glide", 0, -1e5, 1e5),
       param("pulsewidth", 0.5, -10, 10),
       param("warp", 0, -10, 10),
       param("ramp", 1, 0, 4),
@@ -347,12 +377,11 @@ try {
     `createDco(sampleRate, options.start * sampleRate)`
   );
 
-  // src/dco/index.ts
+  // src/synths/dco.ts
   var LEVELS = { dcoramp: "ramp", dcopulse: "pulse", dcosub: "sub" };
   var number = (v, otherwise) => v === void 0 ? otherwise : Number(v);
-  function installDco(rt) {
+  function installDco(rt, glide) {
     const { helpers: helpers2 } = strudel_exports;
-    if (!globalThis.registerSound || !globalThis.registerControl) return;
     Object.keys(LEVELS).forEach((name) => globalThis.registerControl(name));
     const trigger = async (time, value, onended) => {
       const context = audioController()?.audioContext;
@@ -377,12 +406,13 @@ try {
       );
       const held = time + v.duration;
       const end = held + release + 0.01;
+      const hz = getFrequencyFromValue(v);
       const source = dco.create(context, {
         numberOfInputs: 0,
         outputChannelCount: [1],
         processorOptions: { start: time },
         parameterData: {
-          frequency: getFrequencyFromValue(v),
+          frequency: hz,
           pulsewidth: number(v.pw, 0.5),
           warp: number(v.warp, 0),
           ramp: number(v.dcoramp, 1),
@@ -395,6 +425,7 @@ try {
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
       getPitchEnvelope(param2("detune"), v, time, held);
+      glide(param2("glide"), v, hz, time);
       const vibrato = getVibratoOscillator(param2("detune"), v, time);
       const fm = applyFM(param2("frequency"), v, time);
       const lfos2 = {
@@ -461,46 +492,58 @@ try {
       };
     };
     registerSound("dco", trigger, { type: "synth", prebake: true });
-    const timeout = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (context?.audioWorklet) dco.prepare(context).catch((err) => console.warn("dco:", err));
-    });
     rt.onCleanup(() => {
-      clearTimeout(timeout);
       Object.keys(LEVELS).forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
       globalThis.soundMap?.setKey("dco", void 0);
     });
   }
 
-  // src/feature.ts
-  function installFeature(name, setup) {
-    const key = "__" + name + "Cleanup";
-    const cleanups = [];
-    const ctx = {
-      reinstalling: false,
-      onCleanup: (fn) => cleanups.push(fn),
-      listen: (type, fn, capture) => {
-        window.addEventListener(type, fn, capture);
-        cleanups.push(() => window.removeEventListener(type, fn, capture));
+  // src/synths/glide.ts
+  function createGlide() {
+    const REMEMBERED = 8;
+    const orbits = /* @__PURE__ */ new Map();
+    return (param2, v, hz, time) => {
+      let chords = orbits.get(v.orbit) ?? [];
+      if ((chords.at(-1)?.time ?? 0) > time + 10) chords = [];
+      orbits.set(v.orbit, chords);
+      let chord = chords.find((c) => Math.abs(c.time - time) < 1e-3);
+      if (!chord) {
+        chords.push(chord = { time, notes: [] });
+        chords.sort((a, b) => a.time - b.time);
+        if (chords.length > REMEMBERED) chords.shift();
       }
+      const last = chords[chords.indexOf(chord) - 1];
+      const from = last?.notes[Math.min(chord.notes.length, last.notes.length - 1)];
+      const seconds = Number(v.glide) || 0;
+      const note = { hz, cents: 0, speed: seconds / 5 };
+      if (from && seconds > 0 && hz > 0) {
+        const left = from.cents ? from.cents * Math.exp(-(time - last.time) / from.speed) : 0;
+        note.cents = 1200 * Math.log2(from.hz / hz) + left;
+        param2.setValueAtTime(note.cents, time);
+        param2.setTargetAtTime(0, time, note.speed);
+      }
+      chord.notes.push(note);
     };
-    const registry = globalThis;
-    registry[key]?.(true);
-    registry[key] = (reinstall) => {
-      ctx.reinstalling = !!reinstall;
-      cleanups.splice(0).reverse().forEach((fn) => {
-        try {
-          fn();
-        } catch (err) {
-          console.warn(name + " cleanup:", err);
-        }
-      });
-    };
-    const own = setup(ctx);
-    if (typeof own === "function") cleanups.push(own);
   }
 
-  // src/entries/dco.ts
-  installFeature("dco", installDco);
+  // src/synths/index.ts
+  function installSynths(rt) {
+    if (!globalThis.registerSound || !globalThis.registerControl) return;
+    const glide = createGlide();
+    globalThis.registerControl("glide");
+    installDco(rt, glide);
+    const timeout = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (!context?.audioWorklet) return;
+      dco.prepare(context).catch((err) => console.warn("synths:", err));
+    });
+    rt.onCleanup(() => {
+      clearTimeout(timeout);
+      Reflect.deleteProperty(Pattern.prototype, "glide");
+    });
+  }
+
+  // src/entries/synths.ts
+  installFeature("synths", installSynths);
 })();
 // mini-on

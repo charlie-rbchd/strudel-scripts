@@ -13,7 +13,6 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer  | Large  |           |
 | 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer  | Medium |           |
 | 3   | [Strings and bells](#3-strings-and-bells)                         | Synths | Large  |           |
-| 4   | [Glide](#4-glide)                                                 | Synths | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -58,17 +57,6 @@ A sound for plucked strings, bells, mallets and metal, next to `dco`: a short bu
 **The code of Rings** has the MIT license, so it can be used here with its notice. Its author asks not to name what is made from it after the module, or after Mutable Instruments.
 
 **To decide:** the names of the sound and its controls, whether the effect comes along or later, how many notes can ring at once for each track, and whether to include the extra models that Rings hides (an FM voice, strings tuned to chords, and a string with a reverb).
-
-## 4. Glide
-
-Each note of `dco` slides from the one before it, for acid lines, sliding basses and leads. Strudel's own synths can't, because each note is a sound of its own that doesn't know the last one.
-
-- A control sets how long the slide takes. Without it, nothing changes.
-- A pattern can turn it on for some notes only, as on a TB-303.
-
-**To decide:** its name, whether the time is in seconds or cycles, what the notes of a chord slide from, whether the envelopes start again on a note that slides, and whether it also slides after a rest.
-
-**With both features,** `dco.js` holds more than its name says. A broader one, such as `synths.js`, changes the line in people's prebake, so the sooner the better.
 
 ## To propose to Strudel
 
