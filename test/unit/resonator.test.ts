@@ -1,0 +1,123 @@
+import { describe, expect, it } from 'vitest'
+import {
+  createFilter,
+  createModes,
+  createResonator,
+  createString,
+  type Model,
+  type ResonatorParams,
+  tuneStrings,
+} from '../../src/synths/resonator'
+
+const PARTS = { createFilter, createModes, createString, tuneStrings }
+const BLOCK = 128
+const HZ = 220
+interface Settings {
+  hz?: number
+  cents?: number
+  structure?: number
+  brightness?: number
+  damping?: number
+  position?: number
+}
+const play = (model: Model, { hz = HZ, cents = 0, ...rest }: Settings = {}, seconds = 1, rate = 48000, start = 0) => {
+  const run = createResonator(rate, start, model, PARTS)
+  const output = new Float32Array(Math.ceil((seconds * rate) / BLOCK) * BLOCK)
+  let over = Infinity // seconds
+  for (let i = 0; i < output.length && over === Infinity; i += BLOCK) {
+    const params = { structure: 0.25, brightness: 0.5, damping: 0.8, position: 0.3, level: 1, glide: [0], ...rest }
+    run.call(
+      { port: { postMessage: () => void (over = i / rate) } },
+      [],
+      [output.subarray(i, i + BLOCK)],
+      { ...params, frequency: [hz], detune: [cents] } satisfies ResonatorParams,
+      i,
+    )
+  }
+  return { output, over }
+}
+// how strong a frequency is in it, over a second
+const at = (x: Float32Array, hz: number, rate = 48000) => {
+  let [re, im] = [0, 0]
+  for (let i = 0; i < rate; i++) {
+    const w = 1 - Math.cos((2 * Math.PI * i) / rate)
+    re += w * x[i] * Math.cos((2 * Math.PI * hz * i) / rate)
+    im += w * x[i] * Math.sin((2 * Math.PI * hz * i) / rate)
+  }
+  return (2 * Math.hypot(re, im)) / rate
+}
+const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+const MODELS: Model[] = ['modal', 'string', 'sympathetic']
+
+describe('the resonators', () => {
+  it('are in tune, however stiff the string and whatever the sample rate', () => {
+    const cases: [Model, number, number, number][] = [
+      ['modal', 0.75, 220, 48000],
+      ...[0.1, 0.25, 0.4, 0.9].flatMap((x): [Model, number, number, number][] => [
+        ['string', x, 55, 48000],
+        ['string', x, 880, 44100],
+      ]),
+    ]
+    for (const [model, structure, hz, rate] of cases) {
+      const { output } = play(model, { hz, structure }, 1.01, rate)
+      const tuned = [-40, -20, -3, 0, 3, 20, 40].map((c) => at(output, hz * 2 ** (c / 1200), rate))
+      expect(tuned.indexOf(Math.max(...tuned)), `${model} ${structure} ${hz}`).toBeCloseTo(3, -0.5)
+    }
+  })
+
+  it('bend with the detune', () => {
+    const { output } = play('string', { cents: 700 }, 1.01)
+    expect(at(output, HZ * 2 ** (7 / 12))).toBeGreaterThan(20 * at(output, HZ))
+  })
+
+  it('have the partials of what they are made of', () => {
+    const { output } = play('modal', { structure: 0.78, brightness: 0.8 }, 1.01)
+    const near = (ratio: number) =>
+      Math.max(...Array.from({ length: 41 }, (_, i) => at(output, HZ * ratio * (0.96 + i * 0.002))))
+    for (const ratio of [2.76, 5.4]) expect(near(ratio)).toBeGreaterThan(20 * near((ratio * 2) / 3)) // those of a bar
+  })
+
+  it('sound hollow when struck in the middle', () => {
+    for (const model of ['modal', 'string'] as const) {
+      const { output } = play(model, { position: 0.5, brightness: 0.9 }, 1.01)
+      expect(at(output, 3 * HZ)).toBeGreaterThan(5 * at(output, 2 * HZ))
+    }
+  })
+
+  it('ring for longer with more damping, and tell when it is over', () => {
+    for (const model of MODELS) {
+      const [short, long] = [0, 0.4].map((damping) => play(model, { damping }, 20).over)
+      expect(long).toBeGreaterThan(1.5 * short)
+      if (model !== 'sympathetic') expect(short).toBeLessThan(0.3)
+      expect(long).toBeLessThan(20)
+    }
+  })
+
+  it('are about as loud with any setting', () => {
+    for (const model of MODELS)
+      for (const hz of [55, 440, 1760])
+        for (const structure of [0, 0.3, 0.7, 1])
+          for (const [brightness, position] of [
+            [0, 0.3],
+            [0.4, 0],
+            [0.3, 0.5],
+            [1, 0.3],
+          ]) {
+            const loud = peak(play(model, { hz, structure, brightness, position }, 0.3).output)
+            expect(loud, [model, hz, structure, brightness].join()).toBeGreaterThan(0.01)
+            expect(loud, [model, hz, structure, brightness].join()).toBeLessThan(0.65)
+          }
+  })
+
+  it('start at the sample they have to', () => {
+    for (const model of MODELS) {
+      const { output } = play(model, {}, 0.1, 48000, 1000)
+      expect(peak(output.subarray(0, 1000))).toBe(0)
+      expect(peak(output.subarray(1000, 1500))).toBeGreaterThan(0.01)
+    }
+  })
+
+  it('tune the strings that ring along to the note', () => {
+    expect(tuneStrings(0.4).map((x) => Math.round(x) + 0)).toEqual([0, 0, 7, 7, 12, 0, 0, 7])
+  })
+})

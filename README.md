@@ -68,12 +68,14 @@ File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Synths
 
-`dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. With `glide`, their notes slide from one to the next:
+More sounds to play notes with. `dco` has the three waves of a Juno: a ramp, a pulse and a sub, made by one oscillator, with hard sync for the metallic sounds that a Juno can't make. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells and all kinds of strings, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next:
 
 <!-- prettier-ignore -->
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
+bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
+strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
 ```
 
 File: `synths.js`. More in the [manual](MANUAL.md#synths).
@@ -130,4 +132,4 @@ Much of the code, tests and documentation here was written with Claude, Anthropi
 
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
 
-Parts of the grains come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The notice is in [the source](src/effects/grain-parts.ts) and in the built files.
+Parts of the grains come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The resonators come from [Rings](https://github.com/pichenettes/eurorack/tree/master/rings), by the same author and under the same license. The notices are in the source of the [grains](src/effects/grain-parts.ts) and the [resonators](src/synths/resonator.ts), and in the built files.

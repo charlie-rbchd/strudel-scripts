@@ -7,7 +7,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Synths](#synths) | `synths.js` | The oscillator of a Juno, and notes that slide |
+| [Synths](#synths) | `synths.js` | The oscillator of a Juno, strings and bells, and notes that slide |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -269,6 +269,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#juno-oscillator) |
 | | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
+| | `structure`, `brightness`, `damping`, `position` | on [`modal`, `string` and `sympathetic`](#strings-and-bells) |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
@@ -577,6 +578,8 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 
 ## Synths
 
+Sounds to play notes with, and `glide`, which works on all of them.
+
 ### Juno oscillator
 
 `dco` is a sound with the three waves of a Juno, made by one oscillator:
@@ -601,9 +604,47 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).
 
+### Strings and bells
+
+Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on Rings by Mutable Instruments:
+
+```js
+bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
+marimba: note("c3 eb3 g3 c4").s("modal").brightness(.3).damping(.25)
+sitar: note("c3 g3 eb3 bb3").s("string").structure(.05).damping(.7)
+strings: note("<c3 ab2>").s("sympathetic").brightness(.6)
+```
+
+| Sound | What it is |
+| --- | --- |
+| `modal` | Something solid that is struck: bars, plates and bells |
+| `string` | One plucked string |
+| `sympathetic` | A plucked string, with seven others that ring along |
+
+They have the same controls, all from 0 to 1:
+
+| Control | What it does |
+| --- | --- |
+| `structure` | What it is made of: see below |
+| `brightness` | From wood and nylon to glass and steel. `.5` unless you set it. |
+| `damping` | How long it rings, and higher is longer: from about 0.2 to 15 seconds. `.5` unless you set it. High notes of strings ring shorter, and the strings that ring along ring longer. |
+| `position` | Where it is struck. In the middle, at `.5`, the even harmonics go and it sounds hollow. Near the ends, it sounds thin. `.3` unless you set it. |
+
+| `structure` | Low | Middle | High | Unless you set it |
+| --- | --- | --- | --- | --- |
+| `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, far apart, almost only the note itself. | `.78` |
+| `string` | Buzzes, as on a sitar | `.25` is a plain string | Stiff, as in a piano. Above `.8` it gets rough. | `.25` |
+| `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
+
+- **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
+- **How many ring at once.** For each track, 16 of `modal` and of `string`, and 4 of `sympathetic`, since that takes more of the computer. After that, the oldest one makes place.
+- **In tune.** The stiff strings of Rings are out of tune by up to more than a semitone, and its high ones a little. These aren't. Notes with other settings are also closer in level.
+- **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.
+- **With the mixer,** all of its controls follow [live knobs](#live-knobs). A note that rings changes with them, except for the burst that it started with.
+
 ### Glide
 
-`glide` makes a note of `dco` slide from the one before it. The number is how many seconds that takes:
+`glide` makes a note of `dco`, `modal`, `string` or `sympathetic` slide from the one before it. The number is how many seconds that takes:
 
 ```js
 lead: note("c3 eb3 g3 bb3").s("dco").glide(.2)
@@ -617,7 +658,7 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
 
-**What the synths change:** the sound `dco`, and the controls `dcoramp`, `dcopulse`, `dcosub` and `glide`. They live in `src/synths/`.
+**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
 
 ## Live input
 

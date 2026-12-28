@@ -8,11 +8,10 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For    | Size   | Builds on |
-| --- | ----------------------------------------------------------------- | ------ | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer  | Large  |           |
-| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer  | Medium |           |
-| 3   | [Strings and bells](#3-strings-and-bells)                         | Synths | Large  |           |
+| #   | Feature                                                           | For   | Size   | Builds on |
+| --- | ----------------------------------------------------------------- | ----- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer | Large  |           |
+| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -42,22 +41,6 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 
 **To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
 
-## 3. Strings and bells
-
-A sound for plucked strings, bells, mallets and metal, next to `dco`: a short burst rings in a tuned resonator. Strudel has nothing like it, and its delay can't stand in, since browsers don't let one repeat fast enough for high notes. Its features follow [Rings](https://pichenettes.github.io/mutable-instruments-documentation/modules/rings/manual/) by Mutable Instruments:
-
-- Three kinds of resonator: modal, for bars, plates and bells; sympathetic strings, which ring along with the one that is played; and a single string, that can buzz like a sitar or be as stiff as that of a piano.
-- **Structure:** what it is made of. How far apart the partials are, how the strings are tuned to each other, or how much the string buzzes and how stiff it is.
-- **Brightness:** from wood and nylon to glass and steel.
-- **Damping:** how long it rings, from less than 0.1 to about 10 seconds. Notes ring over each other.
-- **Position:** where it is struck. In the middle, the even harmonics go and it sounds hollow.
-- It makes its own burst for each note. Rings can also be struck by any sound that goes into it, which here would be an effect on a track, such as drums that ring in tune.
-- Its controls follow live knobs, like those of `dco`.
-
-**The code of Rings** has the MIT license, so it can be used here with its notice. Its author asks not to name what is made from it after the module, or after Mutable Instruments.
-
-**To decide:** the names of the sound and its controls, whether the effect comes along or later, how many notes can ring at once for each track, and whether to include the extra models that Rings hides (an FM voice, strings tuned to chords, and a string with a reverb).
-
 ## To propose to Strudel
 
 Small changes to Strudel itself. The mixer works around most of these, mainly for [live knobs](MANUAL.md#live-knobs), and the workarounds in `src/shared/strudel.ts` could go once Strudel has them.
@@ -73,6 +56,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
+- **Drums that ring in tune.** The resonators of [strings and bells](MANUAL.md#strings-and-bells) as an effect, struck by whatever plays on a track, as Rings does with the sound that goes into it.
+  - **To decide:** where its notes come from, since those of a drum pattern choose the drum.
 - **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#1-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Sounds that play when a scene lands.** A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play. It plays once, on the boundary where the change lands. It is a track like any other, so it can be muted, and has its own effects.

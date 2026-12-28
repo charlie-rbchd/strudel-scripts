@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test'
-import { expect, test } from './strudel'
+import { expect, listen, test } from './strudel'
 
 // remember the nodes of our synths, and which of them have ended
 const watch = (page: Page) =>
@@ -19,10 +19,12 @@ const watch = (page: Page) =>
       }
     }
   })
-for (const sound of ['dco'])
+const ringing = (page: Page) => page.evaluate(() => (globalThis as any).nodes.filter((n: any) => !n.ended).length)
+
+for (const sound of ['dco', 'string'])
   test(`a note of ${sound} slides from the one before it`, async ({ strudel }) => {
     await watch(strudel.page)
-    await strudel.evaluate(`a: note("<c3 c4>").s("${sound}").glide(1).cps(1)`)
+    await strudel.evaluate(`a: note("<c3 c4>").s("${sound}").glide(1).damping(1).cps(1)`)
     await strudel.page.waitForFunction(() => (globalThis as any).nodes.length > 1)
     const seen = await strudel.page.evaluate(async () => {
       const node = (globalThis as any).nodes[1]
@@ -36,3 +38,25 @@ for (const sound of ['dco'])
     expect(Math.max(...seen)).toBeGreaterThan(50)
     expect(seen.at(-1)).toBeLessThan(Math.max(...seen))
   })
+
+test('plucked and struck notes ring until they are over, or for as long as clip says', async ({ strudel }) => {
+  await watch(strudel.page)
+  const sounds = ['modal', 'string', 'sympathetic']
+  await strudel.evaluate(sounds.map((s) => `${s}: note("c3 ~!7").slow(8).s("${s}").damping(.7)`).join('\n'))
+  await Promise.all(sounds.map((track) => strudel.expectAudible(track)))
+  await strudel.page.waitForTimeout(600) // the notes are held for half a second
+  for (const track of sounds) expect(await strudel.peak(await strudel.orbitOf(track), 200)).toBeGreaterThan(0.001)
+  expect(await ringing(strudel.page)).toBe(3)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await listen(() => ringing(strudel.page), { timeout: 20_000 }).toBeLessThanOrEqual(1) // sympathetic rings longer
+  await strudel.evaluate('a: note("c4 ~!31").slow(4).s("string").damping(1).clip(1)')
+  await strudel.expectAudible('a')
+  await strudel.expectSilent('a')
+})
+
+test('the oldest notes make place when too many ring', async ({ strudel }) => {
+  await watch(strudel.page)
+  await strudel.evaluate('a: note("c3*16").s("sympathetic").damping(1)')
+  await strudel.page.waitForFunction(() => (globalThis as any).nodes.length > 30)
+  expect(await ringing(strudel.page)).toBeLessThan(14) // 4, those that are planned, and those that just faded
+})

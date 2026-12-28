@@ -61,7 +61,8 @@ const has =
 const OSCILLATORS = ['triangle', 'square', 'sawtooth', 'sine', 'user', 'tri', 'sqr', 'saw', 'sin']
 const PULSES = ['pulse', 'dco'] // with a pulse width. The dco is ours, see src/synths.
 const FM_SYNTHS = [...OSCILLATORS, 'supersaw', ...PULSES]
-const PITCHED_SYNTHS = [...FM_SYNTHS, 'sbd', 'goabd']
+const RESONATORS = ['modal', 'string', 'sympathetic'] // these too
+const PITCHED_SYNTHS = [...FM_SYNTHS, 'sbd', 'goabd', ...RESONATORS]
 
 const soundOf = (v: Controls) => {
   const name = String(v.s ?? 'triangle').toLowerCase()
@@ -220,8 +221,8 @@ const fmTargets = (i: number): Record<string, NoteTarget> => {
 
 const hasTremolo = (v: Controls) => v.tremolo !== undefined || v.tremolosync != null
 const hasPhaser = (v: Controls) => has('phaserrate')(v) && num(v.phaserdepth, 0.75) > 0
-const hasVibrato = (v: Controls) =>
-  Number(v.vib) > 0 && (isSynth(v, FM_SYNTHS) || isWavetable(v) || isSample(v) || isSoundfont(v))
+const canVibrate = (v: Controls) => hasFm(v) || isSynth(v, RESONATORS) || isSample(v) || isSoundfont(v)
+const hasVibrato = (v: Controls) => Number(v.vib) > 0 && canVibrate(v)
 const hasDelay = (v: Controls) => Number(v.delay) > 0 && v.delaytime !== 0 && v.delayfeedback !== 0
 
 // a list where it depends on the sound: the first that is ready counts
@@ -284,6 +285,12 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
     ['dcoramp', 'dcopulse', 'dcosub'].map((level) => [
       level,
       { scale: same, as: strudel.partName(level), ready: (v: Controls) => isSynth(v, ['dco']) },
+    ]),
+  ),
+  ...Object.fromEntries(
+    ['structure', 'brightness', 'damping', 'position'].map((control) => [
+      control,
+      { scale: between(0, 1), as: strudel.partName(control), ready: (v: Controls) => isSynth(v, RESONATORS) },
     ]),
   ),
   pw: { scale: same, ready: (v) => isSynth(v, PULSES) },
@@ -352,7 +359,7 @@ export const STARTS: Record<string, { ready: (v: Controls) => boolean; unless?: 
       .filter((control) => control.startsWith('fmi'))
       .map((control) => [control, { ready: hasFm, unless: ['penv', ...stages('p')] }]),
   ),
-  vib: { ready: (v) => hasFm(v) || isSample(v) || isSoundfont(v) },
+  vib: { ready: canVibrate },
   pwsweep: { ready: (v) => isSynth(v, PULSES) },
   wtdepth: { ready: isWavetable },
   warpdepth: { ready: hasWarp },
@@ -381,14 +388,17 @@ const filterEnvelope = (cutoff: string, p: string): EnvelopeTarget => {
   }
 }
 // superdough applies clip to wavetables twice
-const heldTable = (v: Controls, seconds: number) => (isWavetable(v) ? seconds * Math.min(1, num(v.clip, 1)) : seconds)
+const heldFor = (v: Controls, seconds: number) => {
+  if (isSynth(v, RESONATORS) && !isHeld(v)) return Infinity // these ring until they are over, as samples do
+  return isWavetable(v) ? seconds * Math.min(1, num(v.clip, 1)) : seconds
+}
 const tableEnvelope = (p: string, has: (v: Controls) => boolean): EnvelopeTarget => {
   const own = [p + 'env', ...stages(p)]
   return {
     controls: [p, ...own],
     as: p,
     ready: (v) => has(v) && any(...own)(v),
-    curve: (v, seconds) => tableCurve(v, p, heldTable(v, seconds)),
+    curve: (v, seconds) => tableCurve(v, p, heldFor(v, seconds)),
   }
 }
 const pitchControls = ['penv', ...stages('p')]
@@ -397,7 +407,7 @@ const isHeld = any('clip', 'loop', 'release')
 const pitchEnvelope: Omit<EnvelopeTarget, 'ready'> = {
   controls: [...pitchControls, 'panchor'],
   as: 'note',
-  curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldTable(v, seconds)),
+  curve: (v, seconds) => pitchCurve(v, isSample(v) && !isHeld(v) ? Infinity : heldFor(v, seconds)),
 }
 
 // how loud a sound is at the peak of its envelope, and the envelope it has by default
@@ -405,6 +415,7 @@ const NOISES = ['pink', 'blue', 'white', 'brown', 'crackle']
 const levelOf = (v: Controls): [peak: number, defaults: typeof PLAIN_LEVEL] | undefined => {
   if (isSynth(v, ['supersaw'])) return [0.3 / Math.sqrt(between(1, 100)(num(v.unison, 5))), SYNTH_LEVEL]
   if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, 'bytebeat'])) return [1, SYNTH_LEVEL]
+  if (isSynth(v, RESONATORS)) return [1, PLAIN_LEVEL]
   if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL]
   return isSample(v) ? [1, PLAIN_LEVEL] : undefined
 }
@@ -419,7 +430,7 @@ const levelEnvelope: EnvelopeTarget = {
   controls: stages(''),
   as: strudel.partName('level'),
   ready: (v) => !!levelOf(v) && any(...stages(''))(v),
-  curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before)!, heldTable(before, seconds)),
+  curve: (v, seconds, before) => levelCurve(v, before, ...levelOf(before)!, heldFor(before, seconds)),
   part: (handle, v, { inputOf }) => (isSample(v) ? inputOf(handle.node) : handle.node), // samples add a gain for cut
 }
 
