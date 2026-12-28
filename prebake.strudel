@@ -5968,9 +5968,8 @@ try {
     const last = size - 1;
     const KICK = 0.04;
     let now = 0;
-    const from = [NaN, 0, 0, 0, 0, 0, 0];
-    const by = [0, 0, 0, 0, 0, 0, 0];
-    let tremble = 0;
+    const from = [NaN, 0, 0, 0, 0, 0];
+    const by = [0, 0, 0, 0, 0, 0];
     let [loud, most, touch] = [0, 0, 0];
     let [level, limit] = [0, 0];
     let [x1, x2] = [0, 0];
@@ -5989,7 +5988,7 @@ try {
       const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
       return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
     };
-    return function add(input, output, length, [f, buzz, brightness, damping, position, fray = 0], sum) {
+    return function add(input, output, length, [f, buzz, brightness, damping, position], sum) {
       const delay = Math.min(size - 4, Math.max(4, 1 / f));
       const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
       const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
@@ -6003,18 +6002,15 @@ try {
         buzz,
         delay,
         10 ** (-3 * delay / (seconds * rate)),
-        Math.min(1, brightness) ** 2,
-        fray
+        Math.min(1, brightness) ** 2
       ];
       const isNew = isNaN(from[0]);
       for (let i = 0; i < to.length; i++) {
         if (isNew) from[i] = to[i];
         by[i] = (to[i] - from[i]) / length;
       }
-      let [time, pluck, buzzing, cycle, loss, light, fraying] = from;
-      const [time1, pluck1, buzzing1, cycle1, loss1, light1, fraying1] = by;
-      const slowly = 1 - Math.exp(-2 * Math.PI * f);
-      const even = Math.sqrt(3 * (2 - slowly) / slowly);
+      let [time, pluck, buzzing, cycle, loss, light] = from;
+      const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by;
       for (let j = 0; j < length; j++) {
         time += time1;
         pluck += pluck1;
@@ -6022,13 +6018,7 @@ try {
         cycle += cycle1;
         loss += loss1;
         light += light1;
-        fraying += fraying1;
-        let shaken = time;
-        if (fraying > 0) {
-          tremble += slowly * (2 * Math.random() - 1 - tremble);
-          shaken = Math.max(2, time + fraying * cycle * tremble * even);
-        }
-        let s = read2(shaken);
+        let s = read2(time);
         if (buzzing > 1e-3) {
           const swing = around(time, cycle / 12) - around(time, cycle / 2);
           loud = Math.max(Math.abs(swing), loud * (1 - 0.05 / cycle));
@@ -6060,10 +6050,15 @@ try {
       for (let i = 0; i < to.length; i++) from[i] = to[i];
     };
   }
-  function stringState(structure) {
-    const slack = Math.max(0, 1 - 2 * structure);
-    const worn = Math.max(0, 2 * structure - 1);
-    return { sag: 4 * slack ** 2, buzz: slack, fray: 0.05 * worn ** 3 };
+  function slacken(structure, time) {
+    const slack = 1 - structure;
+    const sway = 0.6 * Math.max(0, (slack - 0.4) / 0.6);
+    const sag = 14 * slack ** 3 * Math.exp(-time / (0.06 + 0.24 * slack ** 2));
+    return {
+      bend: sag * (1 - sway + sway * Math.cos(2 * Math.PI * 6 * time)),
+      // semitones
+      buzz: Math.min(1, 1.5 * slack)
+    };
   }
   function tuneStrings(structure) {
     const NOTES2 = [-24, -12, -7.01955, 0, 7.01955, 12, 19.01955, 24, 24];
@@ -6080,7 +6075,6 @@ try {
     const BLOCK = 32;
     const LOUDNESS = 0.6;
     const PICK = 0.8;
-    const SAG = 0.09 * rate;
     const isModal = model === "modal";
     const modes = parts.createModes(isModal ? rate : 1);
     const strings = Array.from(
@@ -6170,12 +6164,12 @@ try {
           modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position);
           modes.add(input, output, length, time < rate / 10);
         } else if (model === "string") {
-          const { sag, buzz, fray } = parts.stringState(structure);
+          const { bend, buzz } = parts.slacken(structure, time / rate);
           const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
-          const own = Math.min(0.45, f * 2 ** (sag * Math.exp(-time / SAG) / 12));
+          const own = Math.min(0.45, f * 2 ** (bend / 12));
           const light = 1 - (1 - brightness) ** 2.5;
           const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
-          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, fray]);
+          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved]);
         } else {
           const light = 1 - (1 - brightness) ** 4;
           const long = 0.4 + 0.55 * damping;
@@ -6226,13 +6220,13 @@ try {
       param2("position", 0.3),
       param2("level", 1)
     ],
-    { createFilter, createModes, createString, tuneStrings, stringState, createResonator },
-    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, stringState })`
+    { createFilter, createModes, createString, tuneStrings, slacken, createResonator },
+    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, slacken })`
   );
 
   // src/synths/resonators.ts
   var CONTROLS3 = ["structure", "brightness", "damping", "position"];
-  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
+  var STRUCTURE = { modal: 0.78, string: 0.7, sympathetic: 0.4 };
   var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
   var RINGING = { modal: 16, string: 16, sympathetic: 4 };
   var LONGEST = 30;

@@ -140,9 +140,8 @@ export function createString(rate: number, filter: Filter) {
   let now = 0
   // what moves smoothly from one block to the next: the delay, where it is plucked, how much it buzzes, the length of a
   // cycle, and the losses
-  const from = [NaN, 0, 0, 0, 0, 0, 0]
-  const by = [0, 0, 0, 0, 0, 0, 0]
-  let tremble = 0
+  const from = [NaN, 0, 0, 0, 0, 0]
+  const by = [0, 0, 0, 0, 0, 0]
   let [loud, most, touch] = [0, 0, 0] // how far it swings, and did before, and how hard it touches the bridge
   let [level, limit] = [0, 0] // how loud a sitar is, and may be
   let [x1, x2] = [0, 0]
@@ -169,7 +168,7 @@ export function createString(rate: number, filter: Filter) {
     input: Float64Array,
     output: Float64Array,
     length: number,
-    [f, buzz, brightness, damping, position, fray = 0]: number[],
+    [f, buzz, brightness, damping, position]: number[],
     sum?: Float64Array, // gets what it adds to the output
   ) {
     const delay = Math.min(size - 4, Math.max(4, 1 / f))
@@ -187,7 +186,6 @@ export function createString(rate: number, filter: Filter) {
       delay,
       10 ** ((-3 * delay) / (seconds * rate)),
       Math.min(1, brightness) ** 2,
-      fray,
     ]
     const isNew = isNaN(from[0])
     for (let i = 0; i < to.length; i++) {
@@ -195,10 +193,8 @@ export function createString(rate: number, filter: Filter) {
       by[i] = (to[i] - from[i]) / length
     }
 
-    let [time, pluck, buzzing, cycle, loss, light, fraying] = from
-    const [time1, pluck1, buzzing1, cycle1, loss1, light1, fraying1] = by
-    const slowly = 1 - Math.exp(-2 * Math.PI * f)
-    const even = Math.sqrt((3 * (2 - slowly)) / slowly) // so that it is as strong for any note
+    let [time, pluck, buzzing, cycle, loss, light] = from
+    const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by
     for (let j = 0; j < length; j++) {
       time += time1
       pluck += pluck1
@@ -206,14 +202,7 @@ export function createString(rate: number, filter: Filter) {
       cycle += cycle1
       loss += loss1
       light += light1
-      fraying += fraying1
-      let shaken = time
-      if (fraying > 0) {
-        // Its length trembles, which matters more for the high partials: they turn into a sizzle, while the low ones ring on
-        tremble += slowly * (2 * Math.random() - 1 - tremble)
-        shaken = Math.max(2, time + fraying * cycle * tremble * even)
-      }
-      let s = read(shaken)
+      let s = read(time)
       if (buzzing > 0.001) {
         // The string of a sitar lies on a wide, curved bridge, and touches it at the end of each swing. That gives it a
         // small kick without the note itself in it, so the highs grow after the pluck, and last as long as the note.
@@ -250,12 +239,16 @@ export function createString(rate: number, filter: Filter) {
   }
 }
 
-// What state a string is in. At 0 it is slack: it starts too high, as the pluck pulls it, and buzzes. In the middle it is a
-// plain string, and from there it frays, until there is more noise than string.
-export function stringState(structure: number) {
-  const slack = Math.max(0, 1 - 2 * structure)
-  const worn = Math.max(0, 2 * structure - 1)
-  return { sag: 4 * slack ** 2, buzz: slack, fray: 0.05 * worn ** 3 } // semitones, a level, and a part of a cycle
+// How a slack string moves, and 1 is a tight one, which doesn't. The pluck pulls it, so it starts too high and sags to its
+// pitch, which takes longer the slacker it is. A very slack one also sways on the way. `time` is in seconds.
+export function slacken(structure: number, time: number) {
+  const slack = 1 - structure
+  const sway = 0.6 * Math.max(0, (slack - 0.4) / 0.6)
+  const sag = 14 * slack ** 3 * Math.exp(-time / (0.06 + 0.24 * slack ** 2))
+  return {
+    bend: sag * (1 - sway + sway * Math.cos(2 * Math.PI * 6 * time)), // semitones
+    buzz: Math.min(1, 1.5 * slack),
+  }
 }
 
 // how far each of the eight strings is from the note, in semitones
@@ -280,13 +273,12 @@ export function createResonator(
     createModes: typeof createModes
     createString: typeof createString
     tuneStrings: typeof tuneStrings
-    stringState: typeof stringState
+    slacken: typeof slacken
   },
 ) {
   const BLOCK = 32
   const LOUDNESS = 0.6 // about that of the synths of Strudel
   const PICK = 0.8 // of the burst of a string is a clean pluck, and the rest noise
-  const SAG = 0.09 * rate // samples, for a slack string to get to its pitch
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
   const strings = Array.from({ length: isModal ? 0 : model === 'string' ? 1 : 8 }, () =>
@@ -386,13 +378,13 @@ export function createResonator(
         modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
         modes.add(input, output, length, time < rate / 10)
       } else if (model === 'string') {
-        const { sag, buzz, fray } = parts.stringState(structure)
+        const { bend, buzz } = parts.slacken(structure, time / rate)
         const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate))) // or high notes are much louder
-        const own = Math.min(0.45, f * 2 ** ((sag * Math.exp(-time / SAG)) / 12))
+        const own = Math.min(0.45, f * 2 ** (bend / 12))
         const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
         // where it is heard moves slowly, so that a long note doesn't stand still
         const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos((2 * Math.PI * DRIFT * time) / rate))
-        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, fray])
+        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved])
       } else {
         const light = 1 - (1 - brightness) ** 4
         const long = 0.4 + 0.55 * damping
@@ -445,6 +437,6 @@ export const resonator = defineWorklet(
     param('position', 0.3),
     param('level', 1),
   ],
-  { createFilter, createModes, createString, tuneStrings, stringState, createResonator },
-  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, stringState })`,
+  { createFilter, createModes, createString, tuneStrings, slacken, createResonator },
+  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, slacken })`,
 )
