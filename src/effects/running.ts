@@ -2,6 +2,7 @@ import type { Controls } from '../shared/controls'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { stutter } from './stutter'
+import { tapeSpeed } from './tape-speed'
 import { tapeStop } from './tape-stop'
 import { wear, WEAR_CONTROLS } from './wear'
 
@@ -19,7 +20,7 @@ export interface RunningEffect {
   on: string | string[] // the controls that turn it on
   controls: Record<string, Control>
   also?(): Record<string, number> // parameters that aren't controls
-  endless?: string[] // the controls that keep it going when nothing plays, until they are 0
+  endless?: string[] // the controls that keep it going when nothing plays, until they are at their default
   make(context: BaseAudioContext, v: Controls, start: number): AudioWorkletNode // `start` is when it is first heard
   prepare(context: BaseAudioContext): Promise<void>
 }
@@ -46,6 +47,17 @@ export const RUNNING = {
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
   },
+  tapespeed: {
+    on: 'tapespeed',
+    controls: {
+      tapespeed: { param: 'tapespeed', def: 1, jumps: true },
+      tapelength: { param: 'tapelength', def: 1, jumps: true }, // cycles
+    },
+    also: grainClock,
+    endless: ['tapespeed'],
+    make: (context) => tapeSpeed.create(context, STEREO),
+    prepare: tapeSpeed.prepare,
+  },
   wear: {
     on: WEAR_CONTROLS,
     controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
@@ -67,5 +79,8 @@ export const RUNNING = {
   },
 } satisfies Record<string, RunningEffect>
 export const RUNNING_LIST: RunningEffect[] = Object.values(RUNNING)
-export const ENDLESS = RUNNING_LIST.flatMap(({ endless = [] }) => endless)
+// and the values that end them
+export const ENDLESS = Object.fromEntries(
+  RUNNING_LIST.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def])),
+)
 export const RUNNING_CONTROLS = RUNNING_LIST.flatMap(({ controls }) => Object.keys(controls))

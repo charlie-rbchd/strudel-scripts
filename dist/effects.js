@@ -489,6 +489,106 @@ try {
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
   );
 
+  // src/effects/tape-speed.ts
+  function createTapeSpeed(rate) {
+    const SIZE = 2 ** Math.ceil(Math.log2(20 * rate));
+    const SLIDE = 0.05 * rate;
+    const FADE2 = Math.round(5e-3 * rate);
+    const EDGE = 3;
+    const FARTHEST = SIZE - 2 * FADE2 - 8;
+    const SHORTEST = 0.02 * rate;
+    const ON_TIME = 0.01 * rate;
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let head = 0;
+    let isLive = true;
+    let speed = 1;
+    let delay = 0;
+    let piece = NaN;
+    let last = 1;
+    let old = [];
+    const levelNow = () => old.reduce((rest, { level }) => rest - level, 1);
+    const jump = (to, live = false) => {
+      old.push({ delay, speed, isLive, level: levelNow() });
+      isLive = live;
+      delay = live ? 0 : Math.min(FARTHEST, Math.max(EDGE, to));
+    };
+    const at = (data, delay2) => {
+      const place = head - delay2 + SIZE;
+      const whole = Math.floor(place);
+      const part = place - whole;
+      const a = data[whole - 1 & SIZE - 1];
+      const b = data[whole & SIZE - 1];
+      if (part === 0) return b;
+      const c = data[whole + 1 & SIZE - 1];
+      const d = data[whole + 2 & SIZE - 1];
+      return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+    };
+    const read = (data, { delay: delay2, speed: speed2, isLive: isLive2 }) => {
+      if (isLive2) return data[head];
+      const steps = Math.max(1, Math.ceil(Math.abs(speed2)));
+      let sum = 0;
+      for (let i = 0; i < steps; i++) sum += at(data, delay2 + i * speed2 / steps);
+      return sum / steps * Math.min(1, Math.abs(speed2) * 5);
+    };
+    return function play(input, output, p, frame) {
+      const target = p.open > 0.5 ? p.tapespeed : 1;
+      let length = Math.max(SHORTEST, p.tapelength * p.cycle * rate);
+      while (length * Math.abs(1 - target) > FARTHEST - SLIDE) length /= 2;
+      for (let i = 0; i < output[0].length; i++) {
+        head = head + 1 & SIZE - 1;
+        for (let c = 0; c < 2; c++) tape2[c][head] = (input[c] ?? input[0])?.[i] ?? 0;
+        const time = (frame + i - p.origin * rate) / length;
+        const now = Math.floor(time + 1e-6);
+        const since = Math.max(0, time - now) * length;
+        if (target === 1) {
+          if (!isLive) jump(0, true);
+          speed = 1;
+        } else {
+          const isOnTime = target !== last && since < ON_TIME;
+          if (isOnTime || now !== piece && !isLive) {
+            jump(target > 1 ? (target - 1) * (length - since) : (1 - target) * since);
+            if (isOnTime) speed = target;
+          } else if (isLive) jump(EDGE);
+          speed += (target - speed) / SLIDE;
+          delay += 1 - speed;
+          if (delay < EDGE) {
+            if (target > 1 && speed > 1) jump((target - 1) * (length - since));
+            delay = Math.max(EDGE, delay);
+          }
+          if (delay > FARTHEST) jump(EDGE);
+        }
+        piece = now;
+        last = target;
+        const current = { delay, speed, isLive };
+        const level = old.length ? levelNow() : 1;
+        for (let c = 0; c < output.length; c++) {
+          let y = read(tape2[c], current) * level;
+          for (const head2 of old) y += read(tape2[c], head2) * head2.level;
+          output[c][i] = y;
+        }
+        if (old.length) {
+          for (const head2 of old) {
+            head2.level -= 1 / FADE2;
+            if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
+          }
+          old = old.filter(({ level: level2 }) => level2 > 1e-6);
+        }
+      }
+    };
+  }
+  var tapeSpeed = defineWorklet(
+    "tape-speed",
+    [
+      { name: "tapespeed", defaultValue: 1, minValue: -4, maxValue: 4 },
+      { name: "tapelength", defaultValue: 1, minValue: 0, maxValue: 1e3 },
+      { name: "cycle", defaultValue: 2, minValue: 0.01, maxValue: 1e3 },
+      { name: "origin", defaultValue: 0, minValue: 0, maxValue: 1e5 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+    ],
+    { createTapeSpeed },
+    `createTapeSpeed(sampleRate)`
+  );
+
   // src/effects/tape-stop.ts
   function createTapeStop(rate, start) {
     const LONGEST = Math.ceil(16 * rate);
@@ -644,6 +744,18 @@ try {
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare
     },
+    tapespeed: {
+      on: "tapespeed",
+      controls: {
+        tapespeed: { param: "tapespeed", def: 1, jumps: true },
+        tapelength: { param: "tapelength", def: 1, jumps: true }
+        // cycles
+      },
+      also: grainClock,
+      endless: ["tapespeed"],
+      make: (context) => tapeSpeed.create(context, STEREO),
+      prepare: tapeSpeed.prepare
+    },
     wear: {
       on: WEAR_CONTROLS,
       controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
@@ -667,7 +779,9 @@ try {
     }
   };
   var RUNNING_LIST = Object.values(RUNNING);
-  var ENDLESS = RUNNING_LIST.flatMap(({ endless = [] }) => endless);
+  var ENDLESS = Object.fromEntries(
+    RUNNING_LIST.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
+  );
   var RUNNING_CONTROLS = RUNNING_LIST.flatMap(({ controls }) => Object.keys(controls));
 
   // src/effects/line.ts
@@ -837,7 +951,7 @@ try {
           Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value));
         }
         for (const [name, control] of Object.entries(effect.controls)) {
-          if (!has && control.def !== 0) continue;
+          if (!has && control.def !== 0 && name !== effect.on) continue;
           const to = param2(slot, control.param);
           if (to) set(control.param, paramValue(control, to, has ? v[name] : void 0));
         }
@@ -846,17 +960,17 @@ try {
     rt.onCleanup(watchNotes(see));
     const endless = (slot, i) => {
       const { endless: endless2 = [], controls } = RUNNING_LIST[i];
-      return endless2.map((name) => param2(slot, controls[name].param));
+      return endless2.map((name) => ({ param: param2(slot, controls[name].param), rest: controls[name].def }));
     };
     const rest = (insert) => {
       insert.isResting = true;
       insert.slots.forEach((slot, i) => {
         const now = slot.context.currentTime;
-        endless(slot, i).forEach((param3) => param3?.cancelScheduledValues(now).setValueAtTime(0, now));
+        endless(slot, i).forEach(({ param: param3, rest: rest2 }) => param3?.cancelScheduledValues(now).setValueAtTime(rest2, now));
         if (!scheduler()) param2(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
       });
     };
-    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some((param3) => param3 && param3.value > 0));
+    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param3, rest: rest2 }) => param3 && param3.value !== rest2));
     let playing2;
     let search = null;
     const findDeleted = (scheduler2) => {

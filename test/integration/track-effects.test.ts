@@ -45,6 +45,40 @@ test('follows a knob while a note rings', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+test('plays one track at another speed, and the others as they are', async ({ strudel }) => {
+  // how often the sound of a track goes up through 0 in a second
+  const pitch = async (track: string) => {
+    const orbit = await strudel.orbitOf(track)
+    return strudel.page.evaluate((orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 8192 })
+      nodes[orbit].output.connect(analyser)
+      return new Promise<number>((resolve) =>
+        setTimeout(() => {
+          const samples = new Float32Array(8192)
+          analyser.getFloatTimeDomainData(samples)
+          nodes[orbit].output.disconnect(analyser)
+          const ups = [...samples.keys()].filter((i) => i && samples[i - 1] <= 0 && samples[i] > 0)
+          resolve(((ups.length - 1) / (ups.at(-1)! - ups[0])) * audioContext.sampleRate)
+        }, 250),
+      )
+    }, orbit)
+  }
+  const near = (hz: number) => (value: number) => Math.abs(value - hz) < 0.05 * hz
+  const code = (effect: string) => `a: note("a4").s("sine").slow(64)${effect}\nb: note("a4").s("sine").slow(64)`
+  await strudel.hold(`setcps(1)\n${code(".tapespeed(knob('a.speed', 1, -4, 4))")}`, { tracks: ['a', 'b'] })
+  for (const [speed, hz] of [
+    [1, 440],
+    [0.5, 220],
+    [2, 880],
+    [-1, 440],
+  ]) {
+    await strudel.page.evaluate((speed) => (globalThis as any).mixer.set('a.speed', speed), speed)
+    await listen(async () => near(hz)(await pitch('a')), TIME).toBe(true)
+    expect(near(440)(await pitch('b'))).toBe(true)
+  }
+})
+
 test('wears out one track as a tape, and leaves the others alone', async ({ strudel }) => {
   const high = (track: string) => `${track}: note("c8").s("sine").slow(64)`
   await strudel.hold(`setcps(1)\n${high('a')}.wear(knob('a.wear', 0, 0, 1))\n${high('b')}`, { tracks: ['a', 'b'] })
@@ -68,6 +102,7 @@ test('hisses while there is a sound, and a while after it', async ({ strudel }) 
 
 for (const [name, controls] of [
   ['a stutter', 'stutter(8)'],
+  ['a tape that plays backwards', 'tapespeed(-1)'],
   ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
 ])
   test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {

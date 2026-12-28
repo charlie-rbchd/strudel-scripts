@@ -137,8 +137,8 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
         Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value))
       }
       for (const [name, control] of Object.entries(effect.controls)) {
-        // without it, what makes it sound goes to 0. The rest stays as it is, for what rings out.
-        if (!has && control.def !== 0) continue
+        // without it, what makes it sound goes to its default. The rest stays as it is, for what rings out.
+        if (!has && control.def !== 0 && name !== effect.on) continue
         const to = param(slot, control.param)
         if (to) set(control.param, paramValue(control, to, has ? v[name] : undefined))
       }
@@ -148,19 +148,19 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
 
   const endless = (slot: Slot | undefined, i: number) => {
     const { endless = [], controls } = RUNNING_LIST[i]
-    return endless.map((name) => param(slot, controls[name].param))
+    return endless.map((name) => ({ param: param(slot, controls[name].param), rest: controls[name].def }))
   }
   // Ends what would go on forever
   const rest = (insert: Insert) => {
     insert.isResting = true
     insert.slots.forEach((slot, i) => {
       const now = slot!.context.currentTime
-      endless(slot, i).forEach((param) => param?.cancelScheduledValues(now).setValueAtTime(0, now))
+      endless(slot, i).forEach(({ param, rest }) => param?.cancelScheduledValues(now).setValueAtTime(rest, now))
       if (!strudel.scheduler()) param(slot, 'playing')?.cancelScheduledValues(now).setValueAtTime(0, now)
     })
   }
   const isEndless = ({ slots }: Insert) =>
-    slots.some((slot, i) => endless(slot, i).some((param) => param && param.value > 0))
+    slots.some((slot, i) => endless(slot, i).some(({ param, rest }) => param && param.value !== rest))
   // A track that is no longer in the code has no note that turns it off. So once other code plays, this looks for one,
   // a cycle at a time as that can take a while.
   let playing: Pattern | undefined

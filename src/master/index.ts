@@ -115,7 +115,7 @@ export function installMaster(rt: FeatureContext) {
   // these would never end
   const atRest = (v: Controls): Controls => ({
     ...v,
-    ...Object.fromEntries(ENDLESS.filter((name) => v[name] !== undefined).map((name) => [name, 0])),
+    ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== undefined)),
   })
   let until = 0 // the cycle up to which it knows the values
   const follow = () => {
