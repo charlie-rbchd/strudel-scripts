@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer and the live input, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rules**
 
@@ -8,11 +8,13 @@ What may come next for the mixer and the live input, grouped by subject. Nothing
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                                       | For   | Size   | Builds on |
-| --- | ----------------------------------------------------------------------------- | ----- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer | Large  |           |
-| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer | Medium |           |
-| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer | Medium |           |
+| #   | Feature                                                                       | For    | Size   | Builds on |
+| --- | ----------------------------------------------------------------------------- | ------ | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer  | Large  |           |
+| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer  | Medium |           |
+| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer  | Medium |           |
+| 4   | [Strings and bells](#4-strings-and-bells)                                     | Synths | Large  |           |
+| 5   | [Glide](#5-glide)                                                             | Synths | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -50,6 +52,33 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 **In the way:** the scenes of a pattern are found by the id that Strudel gives it, and patterns without one share a bank. Their knobs and mutes must not end up in another pattern. The id is also only known once the evaluation has run, so the first notes could still play with the values of the code.
 
 **To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
+
+## 4. Strings and bells
+
+A sound for plucked strings, bells, mallets and metal, next to `dco`: a short burst rings in a tuned resonator. Strudel has nothing like it, and its delay can't stand in, since browsers don't let one repeat fast enough for high notes. Its features follow [Rings](https://pichenettes.github.io/mutable-instruments-documentation/modules/rings/manual/) by Mutable Instruments:
+
+- Three kinds of resonator: modal, for bars, plates and bells; sympathetic strings, which ring along with the one that is played; and a single string, that can buzz like a sitar or be as stiff as that of a piano.
+- **Structure:** what it is made of. How far apart the partials are, how the strings are tuned to each other, or how much the string buzzes and how stiff it is.
+- **Brightness:** from wood and nylon to glass and steel.
+- **Damping:** how long it rings, from less than 0.1 to about 10 seconds. Notes ring over each other.
+- **Position:** where it is struck. In the middle, the even harmonics go and it sounds hollow.
+- It makes its own burst for each note. Rings can also be struck by any sound that goes into it, which here would be an effect on a track, such as drums that ring in tune.
+- Its controls follow live knobs, like those of `dco`.
+
+**The code of Rings** has the MIT license, so it can be used here with its notice. Its author asks not to name what is made from it after the module, or after Mutable Instruments.
+
+**To decide:** the names of the sound and its controls, whether the effect comes along or later, how many notes can ring at once for each track, and whether to include the extra models that Rings hides (an FM voice, strings tuned to chords, and a string with a reverb).
+
+## 5. Glide
+
+Each note of `dco` slides from the one before it, for acid lines, sliding basses and leads. Strudel's own synths can't, because each note is a sound of its own that doesn't know the last one.
+
+- A control sets how long the slide takes. Without it, nothing changes.
+- A pattern can turn it on for some notes only, as on a TB-303.
+
+**To decide:** its name, whether the time is in seconds or cycles, what the notes of a chord slide from, whether the envelopes start again on a note that slides, and whether it also slides after a rest.
+
+**With both features,** `dco.js` holds more than its name says. A broader one, such as `synths.js`, changes the line in people's prebake, so the sooner the better.
 
 ## To propose to Strudel
 
