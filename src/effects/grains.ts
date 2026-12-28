@@ -283,7 +283,8 @@ export function createGrains(rate: number, parts: Parts) {
         back[c] += (dull[c] - back[c]) * worn
       }
 
-      const wet = 2 * amount * (2 - amount) * open * limitGrains(both[0], both[1])
+      let wet = 2 * amount * (2 - amount) * open
+      wet *= limitGrains(both[0] * wet, both[1] * wet) // as loud as they are heard, or they would still get too loud
       const dry = (1 - amount) * (1 + amount)
       both[0] = left * dry + both[0] * wet
       both[1] = right * dry + both[1] * wet

@@ -152,6 +152,12 @@ describe('the grains', () => {
     expect(level(between(again, 4, 6), 440)).toBeLessThan(0.005)
   })
 
+  it('stay within full scale with a lot of feedback', () => {
+    const input = [sine(8, 220).map((v) => 2 * v)]
+    const [left] = run(input, { ...WET, graindensity: 20, grainjitter: 1, graintime: 0.25, grainfeedback: 1 })
+    expect(between(left, 3, 8).reduce((max, v) => Math.max(max, Math.abs(v)), 0)).toBeLessThan(1)
+  })
+
   it('climb with feedback, and never get out of hand', () => {
     const settings = { ...WET, grainpitch: 12, graintime: 0.25 }
     const heard = (grainfeedback: number) => between(run([sine(6, 220)], { ...settings, grainfeedback })[0], 4, 6)

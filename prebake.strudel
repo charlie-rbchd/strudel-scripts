@@ -6174,7 +6174,8 @@ try {
           dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
           back[c] += (dull[c] - back[c]) * worn;
         }
-        const wet = 2 * amount * (2 - amount) * open2 * limitGrains(both[0], both[1]);
+        let wet = 2 * amount * (2 - amount) * open2;
+        wet *= limitGrains(both[0] * wet, both[1] * wet);
         const dry = (1 - amount) * (1 + amount);
         both[0] = left * dry + both[0] * wet;
         both[1] = right * dry + both[1] * wet;
