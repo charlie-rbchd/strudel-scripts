@@ -188,6 +188,7 @@ declare var __liveInputCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __effectsCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __master: import('./master').Master
 declare var __masterCleanup: ((reinstall?: boolean) => void) | undefined
+declare var setResolution: ((width: number, height: number) => void) | undefined // of hydra, once a pattern uses it
 declare var __mixerCleanup: ((reinstall?: boolean) => void) | undefined
 declare var __mixerState: import('./mixer/state').State
 declare var __mixerFillKeys: import('./mixer/fills').FillKeys

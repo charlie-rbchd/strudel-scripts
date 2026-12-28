@@ -802,5 +802,6 @@ Makes Strudel's Vim mode use the system clipboard, as `set clipboard=unnamedplus
 Fixes for clear bugs in Strudel, until it has them itself. They don't change how a pattern sounds that already plays as it should. The other features don't need this one.
 
 - **Missing notes.** A note of `pulse`, `bytebeat` or `goabd`, an LFO or an envelope could stay silent when the browser was busy as it was made. Strudel makes these first and then tells them when to play, and until then they took it that they had already ended. Now they wait.
+- **Hydra in a window that changes size.** Strudel gave the canvas its new size but didn't tell hydra, so the picture was cropped or stretched until you reloaded the page. Now it follows the window, a quarter of a second after you stop resizing. A picture that builds on itself, such as with `src(o0)`, may start over.
 
-**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown.
+**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.

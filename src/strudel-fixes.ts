@@ -1,3 +1,5 @@
+import type { FeatureContext } from './feature'
+
 // Fixes for clear bugs of Strudel, until it has them itself. Nothing here may change how a pattern sounds that
 // already plays as it should. Each fix is also in the roadmap, under what to propose to Strudel.
 
@@ -12,7 +14,23 @@ const TIMED = [
 ]
 const LATER = 1e9 // seconds
 
-export function installStrudelFixes() {
+// When the window changes size, Strudel gives hydra's canvas its new size, but doesn't tell hydra. It would go on drawing
+// at the old size, so the picture is cropped or stretched.
+const RESIZED = 250 // milliseconds. Strudel changes the canvas 200 ms after the last change of the window.
+function fixHydraSize(rt: FeatureContext) {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  rt.listen('resize', () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => {
+      const canvas = document.querySelector<HTMLCanvasElement>('#hydra-canvas')
+      if (canvas) globalThis.setResolution?.(canvas.width, canvas.height)
+    }, RESIZED)
+  })
+  rt.onCleanup(() => clearTimeout(timer))
+}
+
+export function installStrudelFixes(rt: FeatureContext) {
+  fixHydraSize(rt)
   const Original = globalThis.AudioWorkletNode
   const Fixed = new Proxy(Original, {
     construct(target, [context, name, options]: ConstructorParameters<typeof AudioWorkletNode>, newTarget) {

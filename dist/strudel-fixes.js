@@ -40,7 +40,20 @@
     "envelope-processor"
   ];
   var LATER = 1e9;
-  function installStrudelFixes() {
+  var RESIZED = 250;
+  function fixHydraSize(rt) {
+    let timer;
+    rt.listen("resize", () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => {
+        const canvas = document.querySelector("#hydra-canvas");
+        if (canvas) globalThis.setResolution?.(canvas.width, canvas.height);
+      }, RESIZED);
+    });
+    rt.onCleanup(() => clearTimeout(timer));
+  }
+  function installStrudelFixes(rt) {
+    fixHydraSize(rt);
     const Original = globalThis.AudioWorkletNode;
     const Fixed = new Proxy(Original, {
       construct(target, [context, name, options], newTarget) {

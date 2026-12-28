@@ -110,7 +110,7 @@ File: `theme.js`. More in the [manual](MANUAL.md#theme).
 
 ### Strudel fixes
 
-Fixes for clear bugs in Strudel itself, until it has them. For now there is one: notes of `pulse` and a few other sounds that sometimes go missing. Patterns that already play as they should sound the same.
+Fixes for clear bugs in Strudel itself, until it has them. For now there are two: notes of `pulse` and a few other sounds that sometimes go missing, and hydra visuals that are cropped or stretched after the window changes size. Patterns that already play as they should sound the same.
 
 File: `strudel-fixes.js`. More in the [manual](MANUAL.md#strudel-fixes).
 
