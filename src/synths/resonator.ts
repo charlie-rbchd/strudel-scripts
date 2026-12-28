@@ -193,11 +193,17 @@ export function createString(rate: number, filter: Filter) {
       by[i] = (to[i] - from[i]) / length
     }
 
+    let [time, pluck, buzzing, cycle, loss, light] = from
+    const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by
     for (let j = 0; j < length; j++) {
-      for (let i = 0; i < from.length; i++) from[i] += by[i]
-      const [time, pluck, buzzing, cycle, loss, light] = from
+      time += time1
+      pluck += pluck1
+      buzzing += buzzing1
+      cycle += cycle1
+      loss += loss1
+      light += light1
       let s = read(time)
-      if (buzzing > 0) {
+      if (buzzing > 0.001) {
         // The string of a sitar lies on a wide, curved bridge, and touches it at the end of each swing. That gives it a
         // small kick without the note itself in it, so the highs grow after the pluck, and last as long as the note.
         const swing = around(time, cycle / 12) - around(time, cycle / 2)
@@ -229,6 +235,7 @@ export function createString(rate: number, filter: Filter) {
       output[j] += heard
       if (sum) sum[j] = heard
     }
+    for (let i = 0; i < to.length; i++) from[i] = to[i]
   }
 }
 
@@ -463,17 +470,19 @@ export function createResonator(
         // the first ends sooner than the second, so that a note first fades fast, and then slowly
         const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping))
         strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)])
-        for (let j = 0; j < length; j++) along[j] = plucks[(time + j - later) & (plucks.length - 1)]
-        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f * 2 ** (-apart / 1200))]
-        others.forEach((own, n) =>
-          strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position)]),
-        )
         // the high strings of a 12-string have a second one at the same pitch, and none an octave higher
         const high = pick * Math.min(1, Math.max(0, 3 * Math.log2((f * rate) / 196)))
         const to = [pair, octave * (1 - high), wood, 10 ** (loud / 20)]
         if (isNaN(levels[0])) to.forEach((x, n) => (levels[n] = x))
+        for (let j = 0; j < length; j++) along[j] = plucks[(time + j - later) & (plucks.length - 1)]
+        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f * 2 ** (-apart / 1200))]
+        others.forEach((own, n) => {
+          // it stays silent until the next note when it comes in later, which is worth the CPU of all the others
+          if (Math.max(to[n], levels[n]) < 0.001) return
+          strings[n + 1](along, heard[n + 1], length, [own, buzz, light, second, placed(position)])
+        })
         for (let j = 0; j < length; j++) {
-          to.forEach((x, n) => (levels[n] += (x - levels[n]) * SMOOTH))
+          for (let n = 0; n < to.length; n++) levels[n] += (to[n] - levels[n]) * SMOOTH
           const x = heard[0][j] + levels[0] * heard[1][j] + levels[1] * heard[2][j]
           output[j] = levels[3] * (x + levels[2] * (2 * body(x + thump[j]) - 0.4 * x))
         }
