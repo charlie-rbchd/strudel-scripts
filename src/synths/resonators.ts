@@ -8,8 +8,9 @@ import { type Model, resonator } from './resonator'
 // a sample, it rings until it is over, unless it has a `clip` or a `release`.
 
 const CONTROLS = ['structure', 'brightness', 'damping', 'position']
-const STRUCTURE: Record<Model, number> = { modal: 0.78, string: 0.25, sympathetic: 0.4 } // a bar, a string, and fifths
-const RINGING: Record<Model, number> = { modal: 16, string: 16, sympathetic: 4 } // notes on an orbit, for the CPU
+const STRUCTURE: Record<Model, number> = { modal: 0.78, string: 0.5, sympathetic: 0.4 } // a bar, a guitar, and fifths
+const POSITION: Record<Model, number> = { modal: 0.3, string: 0.2, sympathetic: 0.3 }
+const RINGING: Record<Model, number> = { modal: 16, string: 10, sympathetic: 4 } // notes on an orbit, for the CPU
 const LONGEST = 30 // seconds
 const FADE = 0.01 // seconds, for a note that has to make place
 
@@ -42,7 +43,7 @@ export function installResonators(rt: FeatureContext, glide: Glide) {
         parameterData: {
           frequency: hz,
           ...Object.fromEntries(CONTROLS.map((name) => [name, Number(v[name] ?? 0.5)])),
-          position: Number(v.position ?? 0.3),
+          position: Number(v.position ?? POSITION[model]),
           structure: Number(v.structure ?? STRUCTURE[model]),
         },
       })

@@ -1,15 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createBody,
   createFilter,
   createModes,
   createResonator,
   createString,
+  mixStrings,
   type Model,
   type ResonatorParams,
   tuneStrings,
 } from '../../src/synths/resonator'
 
-const PARTS = { createFilter, createModes, createString, tuneStrings }
+const PARTS = { createFilter, createModes, createString, tuneStrings, mixStrings, createBody }
 const BLOCK = 128
 const HZ = 220
 interface Settings {
@@ -65,22 +67,45 @@ describe('the resonators', () => {
     }
   })
 
-  it('get further from harmonic little by little, the stiffer the string', () => {
-    // how many cents a partial is above where it would be in harmony
-    const above = (structure: number, partial: number) => {
-      const { output } = play('string', { structure, brightness: 0.8, position: 0.13 }, 1.01)
-      const cents = Array.from({ length: 101 }, (_, i) => 4 * i - 200)
-      const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
-      return cents[levels.indexOf(Math.max(...levels))]
+  it('keep the partials of a string in harmony, whatever it is', () => {
+    for (const structure of [0.25, 0.5, 0.75, 0.9, 1])
+      for (const partial of [2, 4]) {
+        const { output } = play('string', { structure, brightness: 0.8, position: 0.13 }, 1.01)
+        const cents = Array.from({ length: 61 }, (_, i) => 2 * i - 60)
+        const levels = cents.map((c) => at(output, HZ * partial * 2 ** (c / 1200)))
+        const off = cents[levels.indexOf(Math.max(...levels))]
+        expect(Math.abs(off), [structure, partial].join()).toBeLessThan(12)
+      }
+  })
+
+  it('go from one string to a pair on a body, a hammer, and an octave', () => {
+    const [sitar, one, pair, piano, twelve] = [0, 0.25, 0.5, 0.75, 1].map(mixStrings)
+    expect(sitar.bend).toBe(-1)
+    expect(one).toMatchObject({ bend: 0, hammer: 0, pair: 0, octave: 0, body: 0 })
+    expect(pair).toMatchObject({ hammer: 0, octave: 0, body: 1 })
+    expect(piano).toMatchObject({ hammer: 1, octave: 0 })
+    expect(twelve.hammer).toBe(0)
+    expect(twelve.octave).toBeGreaterThan(twelve.pair)
+    // without jumps
+    for (let x = 0; x < 1; x += 0.01) {
+      const [before, after] = [mixStrings(x), mixStrings(x + 0.01)]
+      for (const name of ['bend', 'hammer', 'pair', 'octave', 'body'] as const)
+        expect(Math.abs(after[name] - before[name])).toBeLessThan(0.1)
     }
-    for (const partial of [2, 3, 5]) {
-      const [plain, half, most] = [0.25, 0.7, 1].map((structure) => above(structure, partial))
-      expect(Math.abs(plain)).toBeLessThan(5)
-      expect(half).toBeGreaterThanOrEqual(plain)
-      expect(most).toBeGreaterThan(half)
-      expect(most).toBeLessThan(100)
+  })
+
+  it('change without a click while a string rings', () => {
+    const run = createResonator(48000, 0, 'string', PARTS)
+    const output = new Float32Array(BLOCK * 750)
+    for (let i = 0; i < output.length; i += BLOCK) {
+      const structure = Math.min(1, Math.max(0, (i / 48000 - 0.5) * 2))
+      const settings = { structure, brightness: 0.3, damping: 0.8, position: 0.3, level: 1 }
+      const block = output.subarray(i, i + BLOCK)
+      run(undefined as never, [block], { ...settings, frequency: [110], detune: [0], glide: [0] }, i)
     }
-    expect(above(1, 5)).toBeGreaterThan(above(1, 2))
+    const steepest = (x: Float32Array) => x.reduce((max, v, i) => (i ? Math.max(max, Math.abs(v - x[i - 1])) : 0), 0)
+    expect(peak(output.subarray(24000))).toBeGreaterThan(0.01)
+    expect(steepest(output.subarray(24000))).toBeLessThan(0.1)
   })
 
   it('bend with the detune', () => {

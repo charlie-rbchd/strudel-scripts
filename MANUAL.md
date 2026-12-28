@@ -667,14 +667,16 @@ Three sounds that are struck or plucked. Each note is a short burst that rings i
 ```js
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 marimba: note("c3 eb3 g3 c4").s("modal").brightness(.3).damping(.25)
+guitar: note("c3 g3 eb3 bb3").s("string").damping(.6)
 sitar: note("c3 g3 eb3 bb3").s("string").structure(.05).damping(.7)
+piano: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("string").structure(.75).damping(.7)
 strings: note("<c3 ab2>").s("sympathetic").brightness(.6)
 ```
 
 | Sound | What it is |
 | --- | --- |
 | `modal` | Something solid that is struck: bars, plates and bells |
-| `string` | One plucked string |
+| `string` | One string or a pair, plucked or hit by a soft hammer |
 | `sympathetic` | A plucked string, with seven others that ring along |
 
 They have the same controls, all from 0 to 1:
@@ -684,17 +686,18 @@ They have the same controls, all from 0 to 1:
 | `structure` | What it is made of: see below |
 | `brightness` | From wood and nylon to glass and steel. `.5` unless you set it. |
 | `damping` | How long it rings, and higher is longer: from about 0.2 to 15 seconds. `.5` unless you set it. High notes of strings ring shorter, and the strings that ring along ring longer. |
-| `position` | Where it is struck. In the middle, at `.5`, the even harmonics go and it sounds hollow. Near the ends, it sounds thin. `.3` unless you set it. |
+| `position` | Where it is struck. In the middle, at `.5`, the even harmonics go and it sounds hollow. Near the ends, it sounds thin. `.3` unless you set it, and `.2` for `string`. |
 
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
 | `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, far apart, almost only the note itself. | `.78` |
-| `string` | Buzzes, as on a sitar | `.25` is a plain string | Stiffer and stiffer, as in a piano: the note stays, and its partials move up a little | `.25` |
+| `string` | Buzzes, as on a sitar. `.25` is one bare string. | `.5` is a pair of strings on a wooden body, as in a guitar or a harp | `.75` is a pair hit by a soft hammer, as in a felt piano, and `1` has one an octave higher, as on a 12-string | `.5` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
 - **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
-- **How many ring at once.** For each track, 16 of `modal` and of `string`, and 4 of `sympathetic`, since that takes more of the computer. After that, the oldest one makes place.
-- **In tune.** The stiff strings of Rings are out of tune, and so are its high ones a little. These aren't. Notes with other settings are also closer in level.
+- **How many ring at once.** For each track, 16 of `modal`, 10 of `string` and 4 of `sympathetic`, as some take more of the computer than others. After that, the oldest one makes place.
+- **`structure` moves smoothly** from one to the next. In a note of `string` that rings, the strings and the body change with it, but not the hammer, which is over by then.
+- **Different from Rings.** Its `string` gets stiffer with `structure`, and out of tune. This one has a second string, an octave, a body and a hammer instead. High notes are in tune too, and notes with other settings are closer in level.
 - **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs). A note that rings changes with them, except for the burst that it started with.
 

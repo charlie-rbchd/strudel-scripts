@@ -231,6 +231,55 @@ export function createString(rate: number, isStiff: boolean, filter: Filter) {
   }
 }
 
+// What `string` is made of. With the structure, it goes from a sitar, through one bare string, a pair of them on a wooden
+// body, and a pair that is hit by a soft hammer, to a pair an octave apart.
+export function mixStrings(structure: number) {
+  // from 0 to 1 between two places
+  const rise = (from: number, to: number) => {
+    const x = Math.min(1, Math.max(0, (structure - from) / (to - from)))
+    return x * x * (3 - 2 * x)
+  }
+  const [pair, octave] = [rise(0.25, 0.5), rise(0.75, 1)]
+  const hammer = rise(0.5, 0.75) - octave
+  return {
+    bend: structure < 0.24 ? (structure - 0.24) / 0.24 : 0.25 * hammer, // below 0 for a buzz, and above for stiff
+    hammer,
+    pair: 0.7 * pair * (1 - 0.6 * octave), // levels
+    octave: 0.6 * octave,
+    body: pair * (1 - 0.3 * hammer - 0.6 * octave),
+    apart: 1 + 5 * Math.max(0, structure - 0.25), // cents
+  }
+}
+
+// The wood that a string is on: a few wide resonances that stay where they are, so that each note sounds a bit different
+export function createBody(rate: number) {
+  const WOOD = [
+    [98, 9, 0.7], // Hz, how narrow, level
+    [196, 11, 1],
+    [271, 10, 0.6],
+    [418, 9, 0.8],
+    [587, 8, 0.6],
+    [930, 6, 0.5],
+    [1480, 5, 0.5],
+    [2600, 3, 0.4],
+  ]
+  const parts = WOOD.map(([hz, q, level]) => {
+    const g = Math.tan((Math.PI * hz) / rate)
+    return { g, r: 1 / q, h: 1 / (1 + g / q + g * g), level, a: 0, b: 0 }
+  })
+  return (x: number) => {
+    let sum = 0
+    for (const p of parts) {
+      const high = (x - (p.r + p.g) * p.a - p.b) * p.h
+      const band = p.g * high + p.a
+      p.a = p.g * high + band
+      p.b += 2 * p.g * band
+      sum += p.level * p.r * band
+    }
+    return sum
+  }
+}
+
 // how far each of the eight strings is from the note, in semitones
 export function tuneStrings(structure: number) {
   const NOTES = [-24, -12, -7.01955, 0, 7.01955, 12, 19.01955, 24, 24]
@@ -253,18 +302,26 @@ export function createResonator(
     createModes: typeof createModes
     createString: typeof createString
     tuneStrings: typeof tuneStrings
+    mixStrings: typeof mixStrings
+    createBody: typeof createBody
   },
 ) {
   const BLOCK = 32
   const LOUDNESS = 0.6 // about that of the synths of Strudel
+  const HAMMER = 0.8 // as loud as a pluck
+  const KNOCK = 2 // how much of the hammer goes right into the wood
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
-  const strings = Array.from({ length: isModal ? 0 : model === 'string' ? 1 : 8 }, () =>
+  const strings = Array.from({ length: isModal ? 0 : model === 'string' ? 3 : 8 }, () =>
     parts.createString(rate, model === 'string', parts.createFilter()),
   )
   const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171] // Hz, at which the strings that ring along move
   const burst = parts.createFilter()
   const [input, along, output] = Array.from({ length: 3 }, () => new Float64Array(BLOCK))
+  const body = parts.createBody(rate)
+  const heard = strings.map(() => new Float64Array(BLOCK))
+  const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate))
+  const levels = [NaN, 0, 0] // of the second string, the octave and the body
   let level = 1
   let loudest = 0.5 // lately, for the limiter
   let time = -1 // samples since it was struck, or -1
@@ -274,10 +331,11 @@ export function createResonator(
   // the burst: a click, or noise that lasts for a part of a cycle and is repeated, for where it is plucked
   let [click, repeat] = [0, 0]
   let noise = new Float64Array(0)
+  let [hammer, hit] = [0, 1] // how much of a soft hammer there is instead, and how many samples it touches the string
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
   let wait = 1
-  const strike = (f: number, brightness: number, position: number) => {
+  const strike = (f: number, structure: number, brightness: number, position: number) => {
     const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)))
     burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1)
     const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3) // or dark notes are hard to hear
@@ -289,6 +347,9 @@ export function createResonator(
     noise = noise.map((x) => (0.577 * force * x) / (strength || 1))
     while (wait >= 255) wait /= 2
     repeat = (1 - position) * 0.8
+    if (model !== 'string') return
+    hammer = parts.mixStrings(structure).hammer
+    hit = 0.0016 * rate * (220 / (f * rate)) ** 0.4 * 2 ** (2 * (0.5 - brightness)) // shorter for high notes
   }
   const excite = (length: number) => {
     for (let i = 0; i < length; i++) {
@@ -302,6 +363,10 @@ export function createResonator(
         echo[(time + i) & 255] = x
       }
       x = burst.lowpass(x)
+      if (hammer) {
+        const felt = time + i < hit ? 0.5 - 0.5 * Math.cos((2 * Math.PI * (time + i)) / hit) : 0
+        x += hammer * (HAMMER * felt - 0.8 * x)
+      }
       if (!isModal) {
         dcOut = dcOut * (1 - 10 / rate) + x - dcIn
         dcIn = x
@@ -336,7 +401,7 @@ export function createResonator(
       const hz = at(params.frequency) * 2 ** ((at(params.detune) + at(params.glide)) / 1200)
       const f = Math.min(0.45, Math.max(8 / rate, hz / rate || 0))
       if (time < 0) {
-        strike(f, brightness, position)
+        strike(f, structure, brightness, position)
         time = 0
       }
       excite(length)
@@ -344,9 +409,23 @@ export function createResonator(
       if (isModal) {
         modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
         modes.add(input, output, length, time < rate / 10)
-      } else if (strings.length === 1) {
-        const bend = structure < 0.24 ? (structure - 0.24) / 0.24 : Math.max(0, (structure - 0.26) / 0.74)
-        strings[0](input, output, length, [f, bend, brightness, 0.95 * damping, position])
+      } else if (model === 'string') {
+        const { bend, pair, octave, body: wood, apart } = parts.mixStrings(structure)
+        heard.forEach((x) => x.fill(0))
+        const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
+        // the first ends sooner than the second, so that a note first fades fast, and then slowly
+        strings[0](input, heard[0], length, [f, bend, light, (0.95 - 0.12 * pair) * damping, position])
+        const others = [f * 2 ** (apart / 1200), Math.min(0.45, 2 * f)]
+        others.forEach((own, n) =>
+          strings[n + 1](input, heard[n + 1], length, [own, Math.max(0, bend), light, 0.95 * damping, position]),
+        )
+        const to = [pair, octave, wood]
+        if (isNaN(levels[0])) to.forEach((x, n) => (levels[n] = x))
+        for (let j = 0; j < length; j++) {
+          to.forEach((x, n) => (levels[n] += (x - levels[n]) * SMOOTH))
+          const x = heard[0][j] + levels[0] * heard[1][j] + levels[1] * heard[2][j]
+          output[j] = x + levels[2] * (2 * body(x + KNOCK * hammer * input[j]) - 0.4 * x)
+        }
       } else {
         const light = 1 - (1 - brightness) ** 4
         const long = 0.4 + 0.55 * damping
@@ -399,6 +478,6 @@ export const resonator = defineWorklet(
     param('position', 0.3),
     param('level', 1),
   ],
-  { createFilter, createModes, createString, tuneStrings, createResonator },
-  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings })`,
+  { createFilter, createModes, createString, tuneStrings, mixStrings, createBody, createResonator },
+  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, mixStrings, createBody })`,
 )
