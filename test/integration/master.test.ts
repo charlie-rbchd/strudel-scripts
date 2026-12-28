@@ -73,6 +73,7 @@ test('repeats the first beat, and stops as a tape does, for as long as a fill la
   expect(await quietest()).toBeLessThan(0.0001)
   await hold(() => listen(quietest).toBeGreaterThan(0.05))
   await listen(quietest).toBeLessThan(0.0001)
+  await strudel.reload() // the note only starts in the first cycle
   await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x.fill(x => x.tapestop(1)))`)
   const open = await loudness(strudel)
   await hold(() => listen(() => loudness(strudel, 1200)).toBeLessThan(0.0001))
