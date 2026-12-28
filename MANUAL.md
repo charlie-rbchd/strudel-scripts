@@ -211,7 +211,7 @@ Fills are decided per grid slot, so they start and end on the grid.
 - **One-shot.** A tap of Alt+F plays the fill on every track that declares one, for one slot. An unused one-shot expires after 8 seconds.
 - **Continuous.** Holding Alt+F longer than 200 ms fills until release.
 - **Timing.** The scheduler decides a slot about 100 ms before it is heard. A fill starts at the first slot not yet decided, so tap early. A late tap lands one slot later.
-- **Badge.** Tracks that declare a fill show `fill` in their cell. It turns amber while waiting for the boundary and bold while active.
+- **Badge.** Tracks that declare a fill show `fill` in their cell. It shows `… fill` while waiting for the boundary, a framed `FILL` while active, and `FILL …` until it ends.
 - **Sustained notes** that started before a fill keep ringing. A fill only replaces events that start inside it.
 
 Which tracks fill is decided in the code: only tracks that call `.fill`, `.fillAdd` or `.fillSet`. The [master effects](#master-effects) can have fills too.
@@ -410,7 +410,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, `files.ts` makes the WAV file, and `recording-store.ts` keeps it on disk until then. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
-| `createThemeSync` | Copies the editor theme into the overlay’s CSS variables |
+| `createThemeSync` | Makes the overlay’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |
 | `createTrackGrid` | Track cells, and the empty cells that complete the last row |
 | `createSceneSlots` | Scene slots |
 | `createModeLine` | The mode line |

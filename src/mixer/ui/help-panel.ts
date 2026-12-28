@@ -13,7 +13,7 @@ export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }
   const key = (label: string) => `<b style="font-weight:500">${esc(label)}</b>`
   // `more` only wraps in between two keys
   const more = ([label, doc]: [string, string]) =>
-    `<span style="white-space:nowrap">${key(label)} <span style="opacity:.7">${esc(doc)}</span></span>`
+    `<span style="white-space:nowrap">${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`
   const row = (b: Binding) => `
     ${key(b.label)}
     <div style="display:flex; flex-wrap:wrap; gap:2px 14px">

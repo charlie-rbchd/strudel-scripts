@@ -261,7 +261,7 @@ describe('fills', () => {
 
     it('show on the mode line whether they wait or play, but not those of tracks', () => {
       const text = () => /fill cycle/i.exec(overlay().mode.textContent!)![0]
-      const amber = () => overlay().mode.innerHTML.includes('#e0b030')
+      const amber = () => overlay().mode.innerHTML.includes('--mx-changed')
       evaluate(() => {
         other(() => lpf(1).fill(lpf(2)))
         note('main').p('a')

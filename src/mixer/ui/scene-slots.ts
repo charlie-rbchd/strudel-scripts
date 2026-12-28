@@ -3,7 +3,10 @@ import type { State } from '../state'
 
 // Scene slots, filled = solid, active = solid outline, queued or on its way = dashed outline, held = inverted
 export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
-  const el = ui.box('display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);')
+  const el = ui.box(`
+    display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);
+    ${ui.ON_CODE} padding:4px 6px;
+  `)
   const setHtml = ui.htmlSetter(el)
 
   const slot = (i: number) => {
@@ -18,8 +21,8 @@ export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
     return `
       <span style="
         width:18px; padding:2px 0; border-radius:3px; text-align:center;
-        background:${held ? 'var(--mx-fg)' : filled ? ui.mix('var(--mx-fg)', 30) : 'transparent'};
-        color:${held ? 'var(--mx-bg)' : filled ? 'var(--mx-fg)' : 'var(--mx-dim)'};
+        background:${held ? 'var(--mx-fg)' : filled ? 'var(--mx-stored)' : 'transparent'};
+        color:${held ? 'var(--mx-bg)' : filled ? 'var(--mx-stored-text)' : 'var(--mx-dim)'};
         outline:${outline}; ${i === 1 ? 'margin-left:5px;' : '' /* the outline takes room from the label */}
       ">${i}</span>`
   }

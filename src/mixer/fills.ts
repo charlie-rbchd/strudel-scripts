@@ -318,18 +318,18 @@ export function createFills({
   const label = (k: string) => {
     if (!fillSeen.has(k)) return '&nbsp;'
     return {
-      on: '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>',
-      waiting: '<span style="color:#e0b030">… fill</span>',
-      ending: '<span style="color:#e0b030">FILL …</span>',
-      off: '<span style="opacity:.6">fill</span>',
+      on: '<b style="outline:1px solid;padding:0 3px;border-radius:2px">FILL</b>',
+      waiting: '… fill',
+      ending: 'FILL …',
+      off: 'fill',
     }[stateOf(k)]
   }
   // the same for the mode line, for fills that aren't of a track. It keeps its width, so that nothing moves.
   const otherLabel = () =>
     ({
       on: '<b style="color:var(--mx-fg);outline:1px solid;outline-offset:2px;border-radius:1px">FILL</b>',
-      waiting: '<span style="color:#e0b030">fill</span>',
-      ending: '<span style="color:#e0b030">FILL</span>',
+      waiting: '<span style="color:var(--mx-changed)">fill</span>',
+      ending: '<span style="color:var(--mx-changed)">FILL</span>',
       off: 'fill',
     })[fillSeen.has(ALL) ? stateOf(ALL) : 'off']
 

@@ -1,3 +1,4 @@
+import type { Locator } from '@playwright/test'
 import { readFileSync } from 'node:fs'
 import { pitch, test } from './microphone'
 import { expect, type Strudel, listen } from './strudel'
@@ -252,7 +253,8 @@ test.describe('with permission for the microphone', () => {
       }
     })
     await strudel.page.waitForTimeout(2000)
-    await expect(note).toHaveCSS('opacity', '0.5')
+    const color = (locator: Locator) => locator.evaluate((el) => getComputedStyle(el).color)
+    await expect.poll(() => color(note)).not.toBe(await color(mic))
     await expect(mic).toHaveText('● mic A4 → A#4')
     expect(Math.abs((await left()) - before)).toBeLessThan(0.5)
     expect(await strudel.page.evaluate(() => (globalThis as any).seen.size)).toBe(1) // it only became faint

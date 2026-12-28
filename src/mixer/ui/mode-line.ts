@@ -26,7 +26,7 @@ export function createModeLine({
 }): Component {
   const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
-    height:22px; white-space:nowrap; color:var(--mx-dim);
+    height:22px; white-space:nowrap; color:var(--mx-dim); ${ui.ON_CODE} padding:0 6px;
   `)
   const setHtml = ui.htmlSetter(el)
 
@@ -53,7 +53,9 @@ export function createModeLine({
     // Those of other features, such as the live input, come first: they change more, and move what is on their left
     const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat()
     const status = (x: Status) =>
-      typeof x === 'string' ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`
+      typeof x === 'string'
+        ? ui.esc(x)
+        : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
     const hint = keyboard.hint()
@@ -62,7 +64,7 @@ export function createModeLine({
     setHtml(`
       ${item(hint, 'color:var(--mx-fg)')}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join('')}
+        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, 'color:var(--mx-fg)')).join('')}
         ${item(restore, '', 'title="Alt+Shift+R restores"')}
         ${item(launch || '', 'color:var(--mx-fg);')}
         ${item(fill || '', fillGrid ? 'color:var(--mx-fg);' : '')}

@@ -96,7 +96,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
   }
 
   const follower = (): Component<FollowerProps> => {
-    const el = box(`${CELL} color:var(--mx-dim); opacity:.55; pointer-events:none;`) // looks and acts disabled
+    const el = box(`${CELL} color:var(--mx-dim); pointer-events:none;`) // looks and acts disabled
     // the empty last line matches a knob's 'was' line, so rows stay aligned
     el.innerHTML = `
       <div data-r="label" style="${LABEL}"></div>

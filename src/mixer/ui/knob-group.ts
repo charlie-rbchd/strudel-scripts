@@ -45,7 +45,8 @@ export function createKnobGroup({
     setText(head, group === null ? 'global' : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group)
     head.style.background = st ? STATUS[st].bg : 'transparent'
     head.style.color = st ? STATUS[st].fg : 'var(--mx-dim)'
-    el.style.opacity = st === 'mute' || st === 'off' ? '0.4' : '1'
+    // the knobs of a silent track step back, but can still be read
+    inner.style.setProperty('--mx-fg', st === 'mute' || st === 'off' ? 'var(--mx-dim)' : '')
   }
   return {
     el,

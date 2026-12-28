@@ -3859,16 +3859,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const label = (k) => {
       if (!fillSeen.has(k)) return "&nbsp;";
       return {
-        on: '<b style="outline:1px solid var(--mx-fg);padding:0 3px;border-radius:2px">FILL</b>',
-        waiting: '<span style="color:#e0b030">… fill</span>',
-        ending: '<span style="color:#e0b030">FILL …</span>',
-        off: '<span style="opacity:.6">fill</span>'
+        on: '<b style="outline:1px solid;padding:0 3px;border-radius:2px">FILL</b>',
+        waiting: "… fill",
+        ending: "FILL …",
+        off: "fill"
       }[stateOf(k)];
     };
     const otherLabel = () => ({
       on: '<b style="color:var(--mx-fg);outline:1px solid;outline-offset:2px;border-radius:1px">FILL</b>',
-      waiting: '<span style="color:#e0b030">fill</span>',
-      ending: '<span style="color:#e0b030">FILL</span>',
+      waiting: '<span style="color:var(--mx-changed)">fill</span>',
+      ending: '<span style="color:var(--mx-changed)">FILL</span>',
       off: "fill"
     })[fillSeen.has(ALL) ? stateOf(ALL) : "off"];
     evaluation.onStart(() => {
@@ -4816,19 +4816,59 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const refs = (el, ...names) => Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)]));
     const mix = (hue, pct) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`;
-    const CHANGED = "#e0b030";
+    const CHANGED2 = "var(--mx-changed)";
     const STATUS = {
-      on: { bg: mix("#2ecc71", 45), fg: "var(--mx-fg)" },
-      mute: { bg: mix("#e74c3c", 45), fg: "var(--mx-fg)" },
-      solo: { bg: mix("#f1c40f", 70), fg: "var(--mx-bg)" },
-      // dark text on the bright yellow
+      on: { bg: "var(--mx-on)", fg: "var(--mx-on-text)" },
+      mute: { bg: "var(--mx-mute)", fg: "var(--mx-mute-text)" },
+      solo: { bg: "var(--mx-solo)", fg: "var(--mx-solo-text)" },
       off: { bg: mix("var(--mx-fg)", 12), fg: "var(--mx-dim)" }
     };
-    return { esc, box, setText, htmlSetter, refs, mix, CHANGED, STATUS };
+    const ON_CODE = "background:var(--mx-bg); border-radius:4px;";
+    return { esc, box, setText, htmlSetter, refs, mix, CHANGED: CHANGED2, STATUS, ON_CODE };
+  }
+
+  // src/mixer/ui/contrast.ts
+  var blend = (color, onto, amount) => color.map((x, i) => x * amount + onto[i] * (1 - amount));
+  var luminance = (color) => {
+    const [r, g, b] = color.map((x) => x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4);
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  var contrast = (a, b) => {
+    const [dark, light] = [luminance(a), luminance(b)].sort((x, y) => x - y);
+    return (light + 0.05) / (dark + 0.05);
+  };
+  var READABLE = 4.6;
+  function readable(color, on) {
+    const worst = (c) => Math.min(...on(c).map((back) => contrast(c, back)));
+    const ends = [
+      [0, 0, 0],
+      [255, 255, 255]
+    ];
+    const end = worst(ends[0]) > worst(ends[1]) ? ends[0] : ends[1];
+    for (let amount = 0; amount < 1; amount += 0.05) {
+      const moved = blend(end, color, amount);
+      if (worst(moved) >= READABLE) return moved;
+    }
+    return end;
   }
 
   // src/mixer/ui/theme-sync.ts
+  var HUES = { on: ["#2ecc71", 0.45], mute: ["#e74c3c", 0.45], solo: ["#f1c40f", 0.7] };
+  var CHANGED = "#e0b030";
+  var ALERT = "#e74c3c";
   function createThemeSync(el) {
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = 1;
+    const context = canvas.getContext("2d", { willReadFrequently: true });
+    const parse = (css, under = [0, 0, 0]) => {
+      if (!context) return under;
+      for (const color of [`rgb(${under.join(" ")})`, css]) {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data;
+      return [r, g, b];
+    };
     const readTheme = () => {
       const root = getComputedStyle(document.documentElement);
       const ed = document.querySelector(".cm-editor");
@@ -4839,23 +4879,45 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         bg: pick("--background", edStyle && opaque(edStyle.backgroundColor) ? edStyle.backgroundColor : "#222"),
         fg: pick("--foreground", edStyle?.color || "#ddd"),
         dim: pick("--gutterForeground", "#888"),
-        accent: pick("--selection", "#555"),
         font: getComputedStyle(document.querySelector(".cm-content") || ed || document.body).fontFamily || "monospace"
       };
     };
+    const colorsOf = (theme) => {
+      const bg = parse(theme.bg);
+      const fg = readable(parse(theme.fg, bg), (c) => [bg, blend(c, bg, 0.12)]);
+      const plain = [bg, blend(fg, bg, 0.12)];
+      const stored = blend(fg, bg, 0.3);
+      const colors = {
+        stored,
+        "stored-text": readable(fg, () => [stored]),
+        bg,
+        fg,
+        dim: readable(parse(theme.dim, bg), () => plain),
+        changed: readable(parse(CHANGED), () => plain),
+        alert: readable(parse(ALERT), () => plain)
+      };
+      for (const [status, [hue, amount]] of Object.entries(HUES)) {
+        const back = blend(parse(hue), bg, amount);
+        colors[status] = back;
+        colors[status + "-text"] = readable(fg, () => [back]);
+      }
+      return colors;
+    };
     let last = "";
     return () => {
-      const t = readTheme();
-      const sig = Object.values(t).join("|");
+      const theme = readTheme();
+      const sig = Object.values(theme).join("|");
       if (sig === last) return;
       last = sig;
-      for (const k in t) el.style.setProperty("--mx-" + k, t[k]);
+      el.style.setProperty("--mx-font", theme.font);
+      for (const [name, color] of Object.entries(colorsOf(theme)))
+        el.style.setProperty("--mx-" + name, `rgb(${color.map(Math.round).join(" ")})`);
     };
   }
 
   // src/mixer/ui/track-grid.ts
   function createTrackGrid({ ui, M, mutes, fills }) {
-    const { esc, mix, STATUS, CHANGED } = ui;
+    const { esc, mix, STATUS } = ui;
     const COLS = 9;
     const CELL = "box-sizing:border-box; border-radius:4px; text-align:center;";
     const CLIP = "overflow:hidden; white-space:nowrap; text-overflow:ellipsis;";
@@ -4868,7 +4930,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const queued = mutes.status(k, target);
       const pending = heard !== queued;
       const dirty = target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k);
-      const name = `${trackLabel(i)} ${esc(k)}${dirty ? ` <span style="color:${CHANGED}">•</span>` : ""}`;
+      const name = `${trackLabel(i)} ${esc(k)}${dirty ? ` •` : ""}`;
       const line2 = pending ? `${heard} → ${queued}` : fills.fillSeen.has(k) ? fills.label(k) : "&nbsp;";
       return `
       <div style="
@@ -4900,7 +4962,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/mixer/ui/scene-slots.ts
   function createSceneSlots({ ui, M }) {
-    const el = ui.box("display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);");
+    const el = ui.box(`
+    display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);
+    ${ui.ON_CODE} padding:4px 6px;
+  `);
     const setHtml = ui.htmlSetter(el);
     const slot = (i) => {
       const filled = !!M.scenes[i];
@@ -4909,8 +4974,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return `
       <span style="
         width:18px; padding:2px 0; border-radius:3px; text-align:center;
-        background:${held ? "var(--mx-fg)" : filled ? ui.mix("var(--mx-fg)", 30) : "transparent"};
-        color:${held ? "var(--mx-bg)" : filled ? "var(--mx-fg)" : "var(--mx-dim)"};
+        background:${held ? "var(--mx-fg)" : filled ? "var(--mx-stored)" : "transparent"};
+        color:${held ? "var(--mx-bg)" : filled ? "var(--mx-stored-text)" : "var(--mx-dim)"};
         outline:${outline}; ${i === 1 ? "margin-left:5px;" : ""}
       ">${i}</span>`;
     };
@@ -4933,7 +4998,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }) {
     const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
-    height:22px; white-space:nowrap; color:var(--mx-dim);
+    height:22px; white-space:nowrap; color:var(--mx-dim); ${ui.ON_CODE} padding:0 6px;
   `);
     const setHtml = ui.htmlSetter(el);
     const launchText = (cycles) => String(cycles || "off");
@@ -4947,7 +5012,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const fill = fillGrid ? `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
       const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
-      const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="opacity:.5">${ui.esc(x.faint)}</span>`;
+      const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
       const hint = keyboard.hint();
@@ -4955,7 +5020,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       setHtml(`
       ${item(hint, "color:var(--mx-fg)")}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((x) => item(`<span style="color:#e74c3c">●</span> ${status(x)}`)).join("")}
+        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
         ${item(launch || "", "color:var(--mx-fg);")}
         ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
@@ -4974,7 +5039,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
   `);
     const key = (label) => `<b style="font-weight:500">${esc(label)}</b>`;
-    const more = ([label, doc]) => `<span style="white-space:nowrap">${key(label)} <span style="opacity:.7">${esc(doc)}</span></span>`;
+    const more = ([label, doc]) => `<span style="white-space:nowrap">${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`;
     const row = (b) => `
     ${key(b.label)}
     <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
@@ -4998,7 +5063,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var DIAL_WIDTH = 58;
   function createDials({ ui, M, mixer, knobs }) {
     const { short, def, live, saved, toPos, fromPos, valIn: valIn2, clamp01: clamp012 } = knobs;
-    const { box, refs, setText, esc, mix, CHANGED } = ui;
+    const { box, refs, setText, esc, mix, CHANGED: CHANGED2 } = ui;
     const CELL = `
     display:flex; flex-direction:column; align-items:center; gap:1px;
     padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`;
@@ -5045,7 +5110,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       </div>
       <div data-r="val" style="font-weight:bold"></div>
       <div data-r="was" style="
-        font-size:10px; color:${CHANGED}; height:12px;
+        font-size:10px; color:${CHANGED2}; height:12px;
         width:100%; text-align:center;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
@@ -5062,7 +5127,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         point(r.needle, toPos(name, now));
         point(r.ghost, toPos(name, pending ? target : was));
         r.ghost.style.opacity = dirty || pending ? "0.9" : "0";
-        r.dial.style.borderColor = dirty || pending ? CHANGED : "var(--mx-dim)";
+        r.dial.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
         r.dial.style.borderStyle = pending ? "dashed" : "solid";
         setText(r.label, index < 9 ? `${index + 1} ${short(name)}` : short(name));
         setText(r.val, fmt(now));
@@ -5071,7 +5136,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return { el, render };
     };
     const follower = () => {
-      const el = box(`${CELL} color:var(--mx-dim); opacity:.55; pointer-events:none;`);
+      const el = box(`${CELL} color:var(--mx-dim); pointer-events:none;`);
       el.innerHTML = `
       <div data-r="label" style="${LABEL}"></div>
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
@@ -5119,7 +5184,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       setText(head, group === null ? "global" : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group);
       head.style.background = st ? STATUS[st].bg : "transparent";
       head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
-      el.style.opacity = st === "mute" || st === "off" ? "0.4" : "1";
+      inner.style.setProperty("--mx-fg", st === "mute" || st === "off" ? "var(--mx-dim)" : "");
     };
     return {
       el,

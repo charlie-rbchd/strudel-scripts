@@ -12,7 +12,7 @@ interface TrackGrid extends Component {
 
 // Track grid
 export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mutes: Mutes; fills: Fills }): TrackGrid {
-  const { esc, mix, STATUS, CHANGED } = ui
+  const { esc, mix, STATUS } = ui
   const COLS = 9
   const CELL = 'box-sizing:border-box; border-radius:4px; text-align:center;'
   const CLIP = 'overflow:hidden; white-space:nowrap; text-overflow:ellipsis;'
@@ -28,7 +28,7 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
     const queued = mutes.status(k, target)
     const pending = heard !== queued
     const dirty = target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k)
-    const name = `${trackLabel(i)} ${esc(k)}${dirty ? ` <span style="color:${CHANGED}">•</span>` : ''}`
+    const name = `${trackLabel(i)} ${esc(k)}${dirty ? ` •` : ''}`
     const line2 = pending ? `${heard} → ${queued}` : fills.fillSeen.has(k) ? fills.label(k) : '&nbsp;'
     return `
       <div style="

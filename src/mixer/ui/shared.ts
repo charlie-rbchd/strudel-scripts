@@ -33,15 +33,19 @@ export function createUi() {
     Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)])) as Record<Name, HTMLElement>
 
   const mix = (hue: string, pct: number) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`
-  const CHANGED = '#e0b030' // amber: differs from the active scene
+  // the colors come from theme-sync.ts
+  const CHANGED = 'var(--mx-changed)'
   const STATUS: Record<Status, { bg: string; fg: string }> = {
-    on: { bg: mix('#2ecc71', 45), fg: 'var(--mx-fg)' },
-    mute: { bg: mix('#e74c3c', 45), fg: 'var(--mx-fg)' },
-    solo: { bg: mix('#f1c40f', 70), fg: 'var(--mx-bg)' }, // dark text on the bright yellow
+    on: { bg: 'var(--mx-on)', fg: 'var(--mx-on-text)' },
+    mute: { bg: 'var(--mx-mute)', fg: 'var(--mx-mute-text)' },
+    solo: { bg: 'var(--mx-solo)', fg: 'var(--mx-solo-text)' },
     off: { bg: mix('var(--mx-fg)', 12), fg: 'var(--mx-dim)' },
   }
 
-  return { esc, box, setText, htmlSetter, refs, mix, CHANGED, STATUS }
+  // for text that is not in a panel, so that the code doesn't show through it
+  const ON_CODE = 'background:var(--mx-bg); border-radius:4px;'
+
+  return { esc, box, setText, htmlSetter, refs, mix, CHANGED, STATUS, ON_CODE }
 }
 
 export type Ui = ReturnType<typeof createUi>
