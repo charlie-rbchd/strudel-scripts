@@ -2,7 +2,6 @@ import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
 import { grains, GRAIN_CONTROLS } from './grains'
-import { juno } from './juno'
 import { tape } from './tape'
 import { installTrackGrains } from './track-grains'
 
@@ -21,19 +20,6 @@ const EFFECTS: NoteEffect[] = [
     make: (context, { wow = 0, flutter = 0 }) =>
       Number(wow) > 0 || Number(flutter) > 0
         ? tape.create(context, { parameterData: { wow: Number(wow), flutter: Number(flutter) } })
-        : undefined,
-  },
-  {
-    controls: ['juno'],
-    prepare: juno.prepare,
-    make: (context, { juno: mode }) =>
-      Number(mode) > 0
-        ? juno.create(context, {
-            channelCount: 2,
-            channelCountMode: 'explicit',
-            outputChannelCount: [2],
-            parameterData: { mode: Number(mode) },
-          })
         : undefined,
   },
 ]

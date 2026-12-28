@@ -1,6 +1,5 @@
 import type { Controls } from '../shared/controls'
 import { grainClock, grainDefault, GRAIN_CONTROLS, grains } from '../effects/grains'
-import { juno } from '../effects/juno'
 import { tape } from '../effects/tape'
 import { cps } from '../shared/strudel'
 import { limiter } from './limiter'
@@ -87,12 +86,6 @@ const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = 
     controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
     make: (context) => tape.create(context, STEREO),
     prepare: tape.prepare,
-  },
-  {
-    on: 'juno',
-    controls: { juno: { param: 'mode', def: 0, jumps: true } },
-    make: (context) => juno.create(context, STEREO),
-    prepare: juno.prepare,
   },
   {
     on: 'stutter', // repeats a cycle

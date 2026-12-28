@@ -395,64 +395,6 @@ try {
     };
   }
 
-  // src/effects/juno.ts
-  function createJuno(rate, line) {
-    const MODES = [
-      { hz: 0, depth: 0 },
-      { hz: 0.514, depth: 213e-5 },
-      // I
-      { hz: 0.842, depth: 171e-5 }
-      // II
-    ];
-    const CENTER = 33e-4;
-    const [DRY, WET] = [0.863, 1.257].map((gain) => gain / Math.hypot(0.863, 1.257));
-    const FADE2 = 1 / (0.01 * rate);
-    const w = 2 * Math.PI * 12e3 / rate;
-    const alpha = Math.sin(w) / Math.SQRT2;
-    const [b0, a1, a2] = [(1 - Math.cos(w)) / 2, -2 * Math.cos(w), 1 - alpha].map((x) => x / (1 + alpha));
-    const filter = () => {
-      let [s1, s2] = [0, 0];
-      return (x) => {
-        const y = b0 * x + s1;
-        s1 = 2 * b0 * x - a1 * y + s2;
-        s2 = b0 * x - a2 * y;
-        return y;
-      };
-    };
-    const before = filter();
-    const after = [filter(), filter()];
-    const delay = line(Math.ceil(6e-3 * rate) + 8);
-    let mode = -1;
-    let wet = 0;
-    return function play(input, output, wanted, frame) {
-      const next = Math.min(2, Math.max(0, Math.round(wanted)));
-      if (mode < 0) {
-        mode = next;
-        wet = 1;
-      }
-      for (let i = 0; i < output[0].length; i++) {
-        if (mode === next) wet = Math.min(1, wet + FADE2);
-        else if ((wet = Math.max(0, wet - FADE2)) === 0) mode = next;
-        const { hz, depth } = MODES[mode];
-        const amount = mode ? wet : 0;
-        const phase = (frame + i) / rate * hz % 1;
-        const lfo = 1 - 4 * Math.abs(phase - 0.5);
-        const [left, right] = [input[0]?.[i] ?? 0, (input[1] ?? input[0])?.[i] ?? 0];
-        delay.write(before((left + right) / 2));
-        for (let c = 0; c < 2; c++) {
-          const delayed = after[c](delay.read((CENTER + (c ? -1 : 1) * depth * lfo) * rate));
-          output[c][i] = (c ? right : left) * (1 + (DRY - 1) * amount) + delayed * WET * amount;
-        }
-      }
-    };
-  }
-  var juno = defineWorklet(
-    "juno",
-    [{ name: "mode", defaultValue: 0, minValue: 0, maxValue: 2 }],
-    { createLine, createJuno },
-    `(play => (input, output, { mode }, frame) => play(input, output, mode, frame))(createJuno(sampleRate, createLine))`
-  );
-
   // src/effects/tape.ts
   function createTape(rate, line) {
     const [WOW, WOW_DEPTH] = [2, 5e-3];
@@ -629,16 +571,6 @@ try {
       controls: ["wow", "flutter"],
       prepare: tape.prepare,
       make: (context, { wow = 0, flutter = 0 }) => Number(wow) > 0 || Number(flutter) > 0 ? tape.create(context, { parameterData: { wow: Number(wow), flutter: Number(flutter) } }) : void 0
-    },
-    {
-      controls: ["juno"],
-      prepare: juno.prepare,
-      make: (context, { juno: mode }) => Number(mode) > 0 ? juno.create(context, {
-        channelCount: 2,
-        channelCountMode: "explicit",
-        outputChannelCount: [2],
-        parameterData: { mode: Number(mode) }
-      }) : void 0
     }
   ];
   function installEffects(rt) {

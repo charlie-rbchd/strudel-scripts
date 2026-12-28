@@ -56,11 +56,10 @@ File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Effects
 
-More effects, for any track or for the whole mix. `juno` is the chorus of the Juno-106, with its two buttons, `wow` and `flutter` bend the pitch like a worn tape, and `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments:
+More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, and `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments:
 
 <!-- prettier-ignore -->
 ```js
-pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).juno(1)
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(1).grainroom(.6)
 ```
