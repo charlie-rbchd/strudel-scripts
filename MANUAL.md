@@ -509,7 +509,7 @@ master(x => x.wow(.3).hiss(.3))
 - **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 5 ms, and by 2.5 ms on average with `wow(1)`.
 - **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
 - **They are on the whole track,** after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
-- **In a fill,** they have what came before to play, also the first time: `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards. The mixer sees what a fill has in store, so the effect is there and records before you press the key, at a value that does nothing. An effect that comes in with a pattern, as in `x.every(4, x => x.grains(1))`, only records from its first time on, and in `master` starts over each time.
+- **They have what came before to play,** also the first time. `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, and so does `x.lastOf(4, x => x.tapespeed(-1))`. They look 8 cycles ahead in the code, and see what a fill has in store, so an effect is there and records before it is used, at a value that does nothing. Only when you turn a knob that chooses between patterns, it starts to record at that moment.
 - **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
 

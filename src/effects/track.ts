@@ -3,14 +3,14 @@ import type { Controls } from '../shared/controls'
 import { extend, extensions, type LiveControl } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { createBypass, type Bypass } from './bypass'
-import { paramValue, RUNNING, turnsOn, type RunningEffect } from './running'
+import { createLookAhead } from './look-ahead'
+import { NEUTRAL, paramValue, RUNNING, turnsOn, type RunningEffect } from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
 // off those that it doesn't have.
 
 const IDLE = 30 // seconds without a note that has it, after which an effect is taken out again
 const SAME = 0.001 // seconds: notes this close start together
-const SEARCH = 8 // cycles in which a track that is still in the code has to play something
 
 // one effect on an orbit
 interface Slot {
@@ -19,7 +19,7 @@ interface Slot {
   node: AudioWorkletNode
   awake: ConstantSourceNode // the worklet would end when no note plays
   latest: number // when the latest note that has it starts
-  since: number | null // the time at which it was turned off, or when a fill could last bring it in
+  since: number | null // the time at which it was turned off, or when it was last still to come
 }
 // what is between the notes of an orbit and its output
 interface Insert {
@@ -151,35 +151,38 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   }
   const isEndless = ({ slots }: Insert) =>
     slots.some((slot, i) => endless(slot, i).some(({ param, rest }) => param && param.value !== rest))
-  // A track that is no longer in the code has no note that turns it off. So once other code plays, this looks for one,
-  // a cycle at a time as that can take a while.
+  // What is still to come in the code that plays: the orbits that have notes, and the effects they turn on
+  const look = createLookAhead()
   let playing: Pattern | undefined
-  let search: { from: number; orbits: Map<string, Insert>; cycles: number } | null = null
-  const findDeleted = (scheduler: Strudel.Scheduler) => {
+  let coming = new Map<string, Set<string>>()
+  let isSearching = false
+  const lookAhead = (scheduler: Strudel.Scheduler) => {
     const pattern = strudel.playing()
+    if (!pattern) return
     if (pattern !== playing) {
       playing = pattern
-      const orbits = new Map<string, Insert>()
-      for (const [number, orbit] of Object.entries(nodesOf())) {
-        const insert = inserts.get(orbit)
-        if (insert && isEndless(insert)) orbits.set(number, insert)
-      }
-      search = orbits.size ? { from: scheduler.now(), orbits, cycles: 0 } : null
+      coming = new Map()
+      isSearching = true
     }
-    if (!search) return
-    const { from, orbits, cycles } = search
-    const haps = pattern?.queryArc(from + cycles, from + cycles + 1) ?? []
-    haps.forEach(({ value }) => orbits.delete(String((value as Controls | undefined)?.orbit ?? 1)))
-    if (++search.cycles >= SEARCH) orbits.forEach(rest)
-    if (search.cycles >= SEARCH || !orbits.size) search = null
-  }
-
-  // Puts in what a fill could bring in, at values that do nothing
-  const prepareFills = () => {
-    const inFills = extensions().find((x) => x.inFills)?.inFills // of the mixer
-    if (!inFills) return
+    const isDone = look(pattern, scheduler.now(), (v) => {
+      const orbit = String(v.orbit ?? 1)
+      const names = coming.get(orbit) ?? new Set()
+      coming.set(orbit, names)
+      for (const name in NEUTRAL) if (v[name] !== undefined) names.add(name)
+    })
+    if (!isDone || !isSearching) return
+    isSearching = false
+    // a track that is no longer in the code has no note that turns it off
     for (const [number, orbit] of Object.entries(nodesOf())) {
-      const names = inFills(+number)
+      const insert = inserts.get(orbit)
+      if (insert && isEndless(insert) && !coming.has(number)) rest(insert)
+    }
+  }
+  // Puts in what is still to come, and what a fill could bring in, at values that do nothing
+  const prepare = () => {
+    const inFills = extensions().find((x) => x.inFills)?.inFills // of the mixer
+    for (const [number, orbit] of Object.entries(nodesOf())) {
+      const names = new Set([...(coming.get(number) ?? []), ...(inFills?.(+number) ?? [])])
       if (!RUNNING.some((effect) => turnsOn(effect, names))) continue
       const { context } = orbit.summingNode
       if (!isReady(context)) return
@@ -195,10 +198,15 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   }
 
   const timer = setInterval(() => {
-    prepareFills()
+    const scheduler = strudel.scheduler()
+    try {
+      if (scheduler) lookAhead(scheduler)
+    } catch (err) {
+      console.debug('effects:', err) // an error in the pattern, which Strudel tells about
+    }
+    prepare()
     if (!inserts.size) return
     const orbits = new Set(Object.values(nodesOf()))
-    const scheduler = strudel.scheduler()
     inserts.forEach((insert, orbit) => {
       if (!orbits.has(orbit)) return remove(orbit, insert)
       insert.slots.forEach((slot, i) => {
@@ -207,12 +215,6 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       if (!insert.slots.some((slot) => slot)) remove(orbit, insert)
       else if (!scheduler && !insert.isResting) rest(insert)
     })
-    try {
-      if (scheduler) findDeleted(scheduler)
-    } catch (err) {
-      search = null // an error in the pattern, which Strudel tells about
-      console.debug('effects:', err)
-    }
   }, 100)
 
   const live = Object.fromEntries(

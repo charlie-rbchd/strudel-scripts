@@ -264,6 +264,19 @@ describe('master', () => {
     expect([stutter.name, stutter.parameters.get('seconds')!.value]).toEqual([expect.stringMatching(/^stutter/), 0])
   })
 
+  it('has an effect before it comes, and keeps it', async () => {
+    evaluate(() => master((x: any) => x.lpf(800).every(4, (x: any) => x.stutter(8))))
+    await vi.advanceTimersByTimeAsync(0)
+    pass(1.2)
+    const [, stutter] = effects() as Worklet[]
+    const seconds = stutter.parameters.get('seconds')!
+    expect([stutter.name, seconds.value]).toEqual([expect.stringMatching(/^stutter/), 0])
+    pass(3)
+    expect([effects()[1], seconds.value]).toEqual([stutter, 0.125])
+    pass(1)
+    expect([effects()[1], seconds.value]).toEqual([stutter, 0])
+  })
+
   it('starts from the first cycle again', () => {
     evaluate(() => master((x: any) => x.lpf(core.slowcat(100, 200))))
     pass(1)

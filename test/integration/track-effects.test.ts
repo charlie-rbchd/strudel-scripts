@@ -80,13 +80,18 @@ test('plays one track at another speed, and the others as they are', async ({ st
 })
 
 for (const [where, code] of [
-  ['a track', 'a: note("a4*4").s("sine").fill(x => x.tapespeed(-1))'],
-  ['the whole mix', 'a: note("a4*4").s("sine")\nmaster(x => x.fill(x => x.tapespeed(-1)))'],
+  ['the first fill on a track', 'a: note("a4*4").s("sine").fill(x => x.tapespeed(-1))'],
+  ['the first fill on the whole mix', 'a: note("a4*4").s("sine")\nmaster(x => x.fill(x => x.tapespeed(-1)))'],
+  ['an effect that is new in a pattern on a track', 'a: note("a4*4").s("sine").lastOf(5, x => x.tapespeed(-1))'],
+  [
+    'an effect that is new in a pattern on the whole mix',
+    'a: note("a4*4").s("sine")\nmaster(x => x.lastOf(5, x => x.tapespeed(-1)))',
+  ],
 ])
-  test(`the first fill on ${where} plays what was heard before it`, async ({ strudel }) => {
+  test(`${where} plays what was heard before it`, async ({ strudel }) => {
     await strudel.evaluate(`setcps(1)\n${code}`)
     await strudel.expectAudible('a')
-    await strudel.page.waitForTimeout(2500)
+    await strudel.waitForCycle(3.3, 3.5, 5)
     // the quietest 50 ms from before the fill until well into it
     const quietest = strudel.page.evaluate(async () => {
       const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()

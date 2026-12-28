@@ -31,6 +31,31 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/effects/look-ahead.ts
+  var AHEAD = 8;
+  var STEP = 1 / 4;
+  var MOST = 4;
+  function createLookAhead() {
+    let pattern;
+    let next = 0;
+    let isDone = false;
+    return function look(pat, now, see) {
+      if (pat !== pattern) isDone = false;
+      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
+      pattern = pat;
+      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
+        const from = next;
+        next += STEP;
+        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+      }
+      isDone ||= next >= now + AHEAD;
+      return isDone;
+    };
+  }
+
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
@@ -244,7 +269,7 @@ try {
     return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
   };
   function createGrains(rate, parts) {
-    const MOST = 30;
+    const MOST2 = 30;
     const LONGEST = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
     const EDGE = 256;
@@ -281,8 +306,8 @@ try {
     const start = (p) => {
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
-      const count = Math.min(MOST, playing2.length + 1);
+      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
+      const count = Math.min(MOST2, playing2.length + 1);
       const spread = p.grainjitter + p.graintimerand + p.grainpitchrand / 24;
       const speed = 2 ** ((p.grainpitch + p.grainpitchrand * parts.randomAround()) / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
@@ -885,9 +910,6 @@ try {
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
-
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
@@ -1151,8 +1173,8 @@ try {
 
   // src/master/index.ts
   var TICK = 15;
-  var AHEAD = 0.04;
-  var STEP = 5e-3;
+  var AHEAD2 = 0.04;
+  var STEP2 = 5e-3;
   var valuesOf = (haps) => {
     const parts = haps.filter(({ value }) => isControls(value)).map(({ value, part }) => ({ value, from: part.begin.valueOf(), to: part.end.valueOf() }));
     const times = [...new Set(parts.map(({ from }) => from))].sort((a, b) => a - b);
@@ -1163,7 +1185,7 @@ try {
   };
   function installMaster(rt) {
     OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name));
-    const M = globalThis.__master ??= { effects: null, declared: null, inFills: /* @__PURE__ */ new WeakMap() };
+    const M = globalThis.__master ??= { effects: null, declared: null, coming: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
       const playing2 = playing();
       if (playing2 !== M.playing) {
@@ -1181,9 +1203,9 @@ try {
         throw new Error("master needs a function that returns its pattern: x => x.lpf(800)");
       };
       const fills = extensions().find((x) => x.fills)?.fills;
-      const controls = (M.declared && M.inFills.get(M.declared)) ?? /* @__PURE__ */ new Set();
+      const controls = (M.declared && M.coming.get(M.declared)) ?? /* @__PURE__ */ new Set();
       M.declared = fills ? fills(make, controls) : make();
-      M.inFills.set(M.declared, controls);
+      M.coming.set(M.declared, controls);
       return silence;
     };
     const warned = /* @__PURE__ */ new Set();
@@ -1237,8 +1259,9 @@ try {
       ...v,
       ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== void 0))
     });
-    const withFills = (v) => {
-      const names = Object.keys(NEUTRAL).filter((name) => M.inFills.get(M.effects)?.has(name));
+    const look = createLookAhead();
+    const withComing = (v) => {
+      const names = Object.keys(NEUTRAL).filter((name) => M.coming.get(M.effects)?.has(name));
       return { ...Object.fromEntries(names.map((name) => [name, NEUTRAL[name]])), ...v };
     };
     let until = 0;
@@ -1249,8 +1272,10 @@ try {
       const now = route.mix.context.currentTime;
       if (!M.effects) return set(route, {}, now);
       const s = scheduler();
-      let end = s ? heardNow(s) + AHEAD * s.cps : until;
-      const step = STEP * cps();
+      const coming = M.coming.get(M.effects);
+      if (s) look(M.effects, s.now(), (v) => Object.keys(v).forEach((name) => coming?.add(name)));
+      let end = s ? heardNow(s) + AHEAD2 * s.cps : until;
+      const step = STEP2 * cps();
       if (!(until < end && end - until < 1)) {
         until = Math.max(0, end - step);
         end = until + step;
@@ -1261,7 +1286,7 @@ try {
       until = end;
       for (let i = 0; i < steps; i++) {
         for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-          set(route, withFills(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
+          set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
       }
     };
     const timer = setInterval(() => {

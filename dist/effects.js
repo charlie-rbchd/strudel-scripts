@@ -214,7 +214,7 @@ try {
     return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
   };
   function createGrains(rate, parts) {
-    const MOST = 30;
+    const MOST2 = 30;
     const LONGEST = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
     const EDGE = 256;
@@ -251,8 +251,8 @@ try {
     const start = (p) => {
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
-      const count = Math.min(MOST, playing2.length + 1);
+      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
+      const count = Math.min(MOST2, playing2.length + 1);
       const spread = p.grainjitter + p.graintimerand + p.grainpitchrand / 24;
       const speed = 2 ** ((p.grainpitch + p.grainpitchrand * parts.randomAround()) / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
@@ -896,10 +896,34 @@ try {
     };
   }
 
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/effects/look-ahead.ts
+  var AHEAD = 8;
+  var STEP = 1 / 4;
+  var MOST = 4;
+  function createLookAhead() {
+    let pattern;
+    let next = 0;
+    let isDone = false;
+    return function look(pat, now, see) {
+      if (pat !== pattern) isDone = false;
+      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
+      pattern = pat;
+      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
+        const from = next;
+        next += STEP;
+        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+      }
+      isDone ||= next >= now + AHEAD;
+      return isDone;
+    };
+  }
+
   // src/effects/track.ts
   var IDLE = 30;
   var SAME = 1e-3;
-  var SEARCH = 8;
   function installTrackEffects(rt, isReady) {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
     const param2 = (slot, name) => slot?.node.parameters.get(name);
@@ -999,31 +1023,35 @@ try {
       });
     };
     const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param3, rest: rest2 }) => param3 && param3.value !== rest2));
+    const look = createLookAhead();
     let playing2;
-    let search = null;
-    const findDeleted = (scheduler2) => {
+    let coming = /* @__PURE__ */ new Map();
+    let isSearching = false;
+    const lookAhead = (scheduler2) => {
       const pattern = playing();
+      if (!pattern) return;
       if (pattern !== playing2) {
         playing2 = pattern;
-        const orbits2 = /* @__PURE__ */ new Map();
-        for (const [number, orbit] of Object.entries(nodesOf())) {
-          const insert = inserts.get(orbit);
-          if (insert && isEndless(insert)) orbits2.set(number, insert);
-        }
-        search = orbits2.size ? { from: scheduler2.now(), orbits: orbits2, cycles: 0 } : null;
+        coming = /* @__PURE__ */ new Map();
+        isSearching = true;
       }
-      if (!search) return;
-      const { from, orbits, cycles } = search;
-      const haps = pattern?.queryArc(from + cycles, from + cycles + 1) ?? [];
-      haps.forEach(({ value }) => orbits.delete(String(value?.orbit ?? 1)));
-      if (++search.cycles >= SEARCH) orbits.forEach(rest);
-      if (search.cycles >= SEARCH || !orbits.size) search = null;
-    };
-    const prepareFills = () => {
-      const inFills = extensions().find((x) => x.inFills)?.inFills;
-      if (!inFills) return;
+      const isDone = look(pattern, scheduler2.now(), (v) => {
+        const orbit = String(v.orbit ?? 1);
+        const names = coming.get(orbit) ?? /* @__PURE__ */ new Set();
+        coming.set(orbit, names);
+        for (const name in NEUTRAL) if (v[name] !== void 0) names.add(name);
+      });
+      if (!isDone || !isSearching) return;
+      isSearching = false;
       for (const [number, orbit] of Object.entries(nodesOf())) {
-        const names = inFills(+number);
+        const insert = inserts.get(orbit);
+        if (insert && isEndless(insert) && !coming.has(number)) rest(insert);
+      }
+    };
+    const prepare = () => {
+      const inFills = extensions().find((x) => x.inFills)?.inFills;
+      for (const [number, orbit] of Object.entries(nodesOf())) {
+        const names = /* @__PURE__ */ new Set([...coming.get(number) ?? [], ...inFills?.(+number) ?? []]);
         if (!RUNNING.some((effect) => turnsOn(effect, names))) continue;
         const { context } = orbit.summingNode;
         if (!isReady(context)) return;
@@ -1038,10 +1066,15 @@ try {
       }
     };
     const timer = setInterval(() => {
-      prepareFills();
+      const scheduler2 = scheduler();
+      try {
+        if (scheduler2) lookAhead(scheduler2);
+      } catch (err) {
+        console.debug("effects:", err);
+      }
+      prepare();
       if (!inserts.size) return;
       const orbits = new Set(Object.values(nodesOf()));
-      const scheduler2 = scheduler();
       inserts.forEach((insert, orbit) => {
         if (!orbits.has(orbit)) return remove(orbit, insert);
         insert.slots.forEach((slot, i) => {
@@ -1050,12 +1083,6 @@ try {
         if (!insert.slots.some((slot) => slot)) remove(orbit, insert);
         else if (!scheduler2 && !insert.isResting) rest(insert);
       });
-      try {
-        if (scheduler2) findDeleted(scheduler2);
-      } catch (err) {
-        search = null;
-        console.debug("effects:", err);
-      }
     }, 100);
     const live = Object.fromEntries(
       RUNNING.flatMap(
