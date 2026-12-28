@@ -2,6 +2,37 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 3.0.0 (2026-12-28)
+
+New sounds that are plucked and struck, notes that slide, and a reverb that climbs.
+
+**Change in your prebake**, if you use `dco`: its file is now `synths.js` instead of `dco.js`.
+
+**Change in your code**, if you use `grains`:
+
+| Before                              | Now                                                                                            |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `.graintime(.25).graintimerand(.2)` | `.graintime(rand.range(.25, .45).perGrain())`                                                  |
+| `.grainpitch(0).grainpitchrand(5)`  | `.grainpitch(rand.range(-5, 5).perGrain())`. It spreads evenly, where most used to stay close. |
+| `.grainroom(.4)`                    | `.shimmer(.4).shimmerfeedback(0)`. Set the amount again by ear.                                |
+
+**Synths**
+
+- **Strings and bells:** the sounds `modal`, `string` and `sympathetic`, inspired by Rings by Mutable Instruments. `structure`, `brightness`, `damping` and `position` shape them. See [Strings and bells](MANUAL.md#strings-and-bells).
+- `glide` makes a note slide from the one before it, on `dco` and the new sounds. See [Glide](MANUAL.md#glide).
+- `strum` plays the notes of a chord one after the other, with any sound. See [Strum](MANUAL.md#strum).
+
+**Effects**
+
+- `shimmer` is a reverb that climbs an octave each time around, for tracks and for the whole mix. With `shimmerfeedback(0)`, it is a plain one. See [Shimmer](MANUAL.md#shimmer).
+- `perGrain()` gives each grain a value of its own from any pattern, such as `.grainpitch("0 7 12".perGrain())`. See [A value for each grain](MANUAL.md#a-value-for-each-grain).
+- Fixed: loud grains could still get too loud with `grains` turned up.
+
+**Mixer**
+
+- Fixed: Alt+\[ and Alt+\] go through the knobs in the order in which they are on screen.
+- Fixed: Ctrl+Enter and Ctrl+. also work after you click a knob.
+
 ## 2.4.1 (2026-12-28)
 
 **DCO**
