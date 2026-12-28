@@ -1,0 +1,64 @@
+import type { Controls } from '../shared/controls'
+import { cps } from '../shared/strudel'
+import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
+import { stutter } from './stutter'
+import { tapeStop } from './tape-stop'
+
+// The effects that need to run all the time, as they play what was heard before. So they can't be made for each note, as
+// Strudel does: they go on a track as a whole (see track.ts) and on the whole mix (see master()), in this order.
+
+export interface Control {
+  param: string
+  def: number
+  curved?: boolean // goes by setGainCurve
+  to?: (value: number) => number // the value of the parameter, where that has another unit
+  jumps?: boolean // changes at once, not smoothly
+}
+export interface RunningEffect {
+  on: string | string[] // the controls that turn it on
+  controls: Record<string, Control>
+  also?(): Record<string, number> // parameters that aren't controls
+  endless?: string[] // the controls that keep it going when nothing plays, until they are 0
+  make(context: BaseAudioContext, v: Controls, start: number): AudioWorkletNode // `start` is when it is first heard
+  prepare(context: BaseAudioContext): Promise<void>
+}
+
+// what a parameter gets for the value of a control
+export const paramValue = ({ def, to = (x) => x }: Control, param: AudioParam, value: unknown) => {
+  const given = Number(value ?? def)
+  return Math.min(param.maxValue, Math.max(param.minValue, to(Number.isFinite(given) ? given : def)))
+}
+
+export const STEREO: AudioWorkletNodeOptions = {
+  channelCount: 2,
+  channelCountMode: 'explicit',
+  outputChannelCount: [2],
+}
+export const RUNNING = {
+  grains: {
+    on: 'grains',
+    controls: Object.fromEntries(
+      GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
+    ),
+    also: grainClock,
+    endless: ['grainfreeze', 'grainfeedback'],
+    make: (context) => grains.create(context, STEREO),
+    prepare: grains.prepare,
+  },
+  stutter: {
+    on: 'stutter', // repeats a cycle
+    controls: { stutter: { param: 'seconds', def: 0, to: (n) => (n > 0 ? 1 / n / cps() : 0), jumps: true } },
+    endless: ['stutter'],
+    make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
+    prepare: stutter.prepare,
+  },
+  tapestop: {
+    on: 'tapestop', // cycles
+    controls: { tapestop: { param: 'seconds', def: 0, to: (cycles) => cycles / cps(), jumps: true } },
+    make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
+    prepare: tapeStop.prepare,
+  },
+} satisfies Record<string, RunningEffect>
+export const RUNNING_LIST: RunningEffect[] = Object.values(RUNNING)
+export const ENDLESS = RUNNING_LIST.flatMap(({ endless = [] }) => endless)
+export const RUNNING_CONTROLS = RUNNING_LIST.flatMap(({ controls }) => Object.keys(controls))

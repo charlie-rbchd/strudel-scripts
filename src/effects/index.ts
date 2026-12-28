@@ -1,9 +1,9 @@
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
-import { grains, GRAIN_CONTROLS } from './grains'
+import { RUNNING_CONTROLS, RUNNING_LIST } from './running'
 import { tape } from './tape'
-import { installTrackGrains } from './track-grains'
+import { installTrackEffects } from './track'
 
 // Effects: more of them for any sound. master() has the same for the whole mix.
 
@@ -28,14 +28,14 @@ export function installEffects(rt: FeatureContext) {
   const register = globalThis.registerChainEffect
   if (!register || !globalThis.registerControl) return
   const names = EFFECTS.flatMap(({ controls }) => controls)
-  const all = [...names, ...GRAIN_CONTROLS]
+  const all = [...names, ...RUNNING_CONTROLS]
   all.forEach((name) => globalThis.registerControl!(name))
 
   const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready'>()
   const prepare = (context: BaseAudioContext) => {
     if (loaded.has(context)) return
     loaded.set(context, 'loading')
-    Promise.all([...EFFECTS, grains].map((effect) => effect.prepare(context))).then(
+    Promise.all([...EFFECTS, ...RUNNING_LIST].map((effect) => effect.prepare(context))).then(
       () => loaded.set(context, 'ready'),
       (err) => console.warn('effects:', err),
     )
@@ -49,7 +49,7 @@ export function installEffects(rt: FeatureContext) {
         // without it, a note plays as it is
         return loaded.get(audioContext) === 'ready' ? make(audioContext, v) : undefined
       })
-  installTrackGrains(rt, (context) => {
+  installTrackEffects(rt, (context) => {
     prepare(context)
     return loaded.get(context) === 'ready'
   })

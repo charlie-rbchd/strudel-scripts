@@ -31,13 +31,6 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
-
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
@@ -404,6 +397,145 @@ try {
     `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomAround, randomPan })`
   );
 
+  // src/effects/stutter.ts
+  function createStutter(rate, start) {
+    const LONGEST = Math.ceil(4 * rate);
+    const EARLY = Math.round(5e-3 * rate);
+    const FADE2 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE2);
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let now = 0;
+    let begin = -1;
+    let at = -1;
+    let before = 0;
+    let fading = 0;
+    return function play(input, output, seconds, frame) {
+      const length = Math.min(LONGEST, Math.max(FADE2, seconds * rate));
+      for (let i = 0; i < output[0].length; i++, now++) {
+        const on = seconds > 0 && frame + i >= start;
+        if (!on) begin = -1;
+        else if (begin < 0) begin = Math.max(0, now - EARLY);
+        const since = now - begin;
+        const isWriting = !on || since < SIZE;
+        const to = on && since >= length ? begin + Math.floor(since % length) : now;
+        if (to !== at + 1) {
+          before = at + 1;
+          fading = at < 0 ? 0 : FADE2;
+        }
+        at = to;
+        for (let c = 0; c < output.length; c++) {
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          if (isWriting) tape2[c][now % SIZE] = x;
+          const y = at === now ? x : tape2[c][at % SIZE];
+          const old = before === now ? x : tape2[c][before % SIZE];
+          output[c][i] = y + (old - y) * fading / FADE2;
+        }
+        if (fading > 0) {
+          fading--;
+          before++;
+        }
+      }
+    };
+  }
+  var stutter = defineWorklet(
+    "stutter",
+    [
+      { name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+      // 0 while the track is muted, which would go on
+    ],
+    { createStutter },
+    `(play => (input, output, { seconds, open }, frame) => play(input, output, open > 0.5 ? seconds : 0, frame))(
+    createStutter(sampleRate, (options.start || 0) * sampleRate))`
+  );
+
+  // src/effects/tape-stop.ts
+  function createTapeStop(rate, start) {
+    const LONGEST = Math.ceil(16 * rate);
+    const SIZE = LONGEST / 2 + 4;
+    const FADE2 = Math.round(5e-3 * rate);
+    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
+    let since = -1;
+    let at = 0;
+    let mix = 0;
+    return function play(input, output, seconds, frame) {
+      const length = Math.min(LONGEST, seconds * rate);
+      for (let i = 0; i < output[0].length; i++) {
+        const on = seconds > 0 && frame + i >= start;
+        if (on && since < 0) {
+          since = at = 0;
+          mix = 1;
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE2));
+        if (mix === 0) since = -1;
+        const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
+        const level = Math.min(1, speed * 4) * mix;
+        const from = Math.floor(at);
+        const part = at - from;
+        for (let c = 0; c < output.length; c++) {
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          if (since >= 0 && since < SIZE) tape2[c][since] = x;
+          const y = tape2[c][from] + (part ? (tape2[c][from + 1] - tape2[c][from]) * part : 0);
+          output[c][i] = y * level + x * (1 - mix);
+        }
+        if (since >= 0) {
+          at = Math.min(SIZE - 2, at + speed);
+          since++;
+        }
+      }
+    };
+  }
+  var tapeStop = defineWorklet(
+    "tape-stop",
+    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
+    { createTapeStop },
+    `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
+    createTapeStop(sampleRate, (options.start || 0) * sampleRate))`
+  );
+
+  // src/effects/running.ts
+  var STEREO = {
+    channelCount: 2,
+    channelCountMode: "explicit",
+    outputChannelCount: [2]
+  };
+  var RUNNING = {
+    grains: {
+      on: "grains",
+      controls: Object.fromEntries(
+        GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
+      ),
+      also: grainClock,
+      endless: ["grainfreeze", "grainfeedback"],
+      make: (context) => grains.create(context, STEREO),
+      prepare: grains.prepare
+    },
+    stutter: {
+      on: "stutter",
+      // repeats a cycle
+      controls: { stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true } },
+      endless: ["stutter"],
+      make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
+      prepare: stutter.prepare
+    },
+    tapestop: {
+      on: "tapestop",
+      // cycles
+      controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true } },
+      make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
+      prepare: tapeStop.prepare
+    }
+  };
+  var RUNNING_LIST = Object.values(RUNNING);
+  var ENDLESS = RUNNING_LIST.flatMap(({ endless = [] }) => endless);
+  var RUNNING_CONTROLS = RUNNING_LIST.flatMap(({ controls }) => Object.keys(controls));
+
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+
   // src/effects/line.ts
   function createLine(size) {
     const data = new Float32Array(size);
@@ -513,97 +645,6 @@ try {
     `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`
   );
 
-  // src/master/stutter.ts
-  function createStutter(rate, start) {
-    const LONGEST = Math.ceil(4 * rate);
-    const EARLY = Math.round(5e-3 * rate);
-    const FADE2 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST + 2 * (EARLY + FADE2);
-    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
-    let now = 0;
-    let begin = -1;
-    let at = -1;
-    let before = 0;
-    let fading = 0;
-    return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST, Math.max(FADE2, seconds * rate));
-      for (let i = 0; i < output[0].length; i++, now++) {
-        const on = seconds > 0 && frame + i >= start;
-        if (!on) begin = -1;
-        else if (begin < 0) begin = Math.max(0, now - EARLY);
-        const since = now - begin;
-        const isWriting = !on || since < SIZE;
-        const to = on && since >= length ? begin + Math.floor(since % length) : now;
-        if (to !== at + 1) {
-          before = at + 1;
-          fading = at < 0 ? 0 : FADE2;
-        }
-        at = to;
-        for (let c = 0; c < output.length; c++) {
-          const x = (input[c] ?? input[0])?.[i] ?? 0;
-          if (isWriting) tape2[c][now % SIZE] = x;
-          const y = at === now ? x : tape2[c][at % SIZE];
-          const old = before === now ? x : tape2[c][before % SIZE];
-          output[c][i] = y + (old - y) * fading / FADE2;
-        }
-        if (fading > 0) {
-          fading--;
-          before++;
-        }
-      }
-    };
-  }
-  var stutter = defineWorklet(
-    "stutter",
-    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
-    { createStutter },
-    `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
-    createStutter(sampleRate, (options.start || 0) * sampleRate))`
-  );
-
-  // src/master/tape-stop.ts
-  function createTapeStop(rate, start) {
-    const LONGEST = Math.ceil(16 * rate);
-    const SIZE = LONGEST / 2 + 4;
-    const FADE2 = Math.round(5e-3 * rate);
-    const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
-    let since = -1;
-    let at = 0;
-    let mix = 0;
-    return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST, seconds * rate);
-      for (let i = 0; i < output[0].length; i++) {
-        const on = seconds > 0 && frame + i >= start;
-        if (on && since < 0) {
-          since = at = 0;
-          mix = 1;
-        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE2));
-        if (mix === 0) since = -1;
-        const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
-        const level = Math.min(1, speed * 4) * mix;
-        const from = Math.floor(at);
-        const part = at - from;
-        for (let c = 0; c < output.length; c++) {
-          const x = (input[c] ?? input[0])?.[i] ?? 0;
-          if (since >= 0 && since < SIZE) tape2[c][since] = x;
-          const y = tape2[c][from] + (part ? (tape2[c][from + 1] - tape2[c][from]) * part : 0);
-          output[c][i] = y * level + x * (1 - mix);
-        }
-        if (since >= 0) {
-          at = Math.min(SIZE - 2, at + speed);
-          since++;
-        }
-      }
-    };
-  }
-  var tapeStop = defineWorklet(
-    "tape-stop",
-    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
-    { createTapeStop },
-    `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
-    createTapeStop(sampleRate, (options.start || 0) * sampleRate))`
-  );
-
   // src/master/effects.ts
   var filter = (type, on, q) => ({
     on,
@@ -647,37 +688,16 @@ try {
     gain("postgain"),
     worklet("djf", "djf-processor", "value", 0.5)
   ];
-  var STEREO = { channelCount: 2, channelCountMode: "explicit", outputChannelCount: [2] };
   var OWN = [
-    {
-      on: "grains",
-      controls: Object.fromEntries(
-        GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
-      ),
-      also: grainClock,
-      make: (context) => grains.create(context, STEREO),
-      prepare: grains.prepare
-    },
+    RUNNING.grains,
     {
       on: ["wow", "flutter"],
       controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
       make: (context) => tape.create(context, STEREO),
       prepare: tape.prepare
     },
-    {
-      on: "stutter",
-      // repeats a cycle
-      controls: { stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true } },
-      make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
-      prepare: stutter.prepare
-    },
-    {
-      on: "tapestop",
-      // cycles
-      controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true } },
-      make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
-      prepare: tapeStop.prepare
-    },
+    RUNNING.stutter,
+    RUNNING.tapestop,
     {
       on: "limit",
       controls: { limit: { param: "ceiling", def: 0 } },
@@ -892,7 +912,10 @@ try {
         warn(`the effects aren't there yet: ${err}`);
       }
     };
-    const atRest = (v) => v.grains === void 0 ? v : { ...v, grainfreeze: 0, grainfeedback: 0 };
+    const atRest = (v) => ({
+      ...v,
+      ...Object.fromEntries(ENDLESS.filter((name) => v[name] !== void 0).map((name) => [name, 0]))
+    });
     let until = 0;
     const follow = () => {
       settle();

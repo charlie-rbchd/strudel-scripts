@@ -28,11 +28,6 @@ export type GrainSettings = Record<GrainControl, number> & {
 }
 export const GRAIN_CONTROLS = Object.keys(SETTINGS) as GrainControl[]
 export const grainDefault = (control: GrainControl) => SETTINGS[control][0]
-export const clampGrain = (control: GrainControl, value: unknown) => {
-  const [otherwise, from, to] = SETTINGS[control]
-  const number = Number(value ?? otherwise)
-  return Number.isFinite(number) ? Math.min(to, Math.max(from, number)) : otherwise
-}
 // Where the beat is. Many cycles at a time, for grains that are more than one apart, but not from the very first: a
 // parameter is only exact with small numbers.
 export const grainClock = () => {

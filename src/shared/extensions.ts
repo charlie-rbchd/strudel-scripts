@@ -57,6 +57,7 @@ export interface LiveControl {
   params: (orbit: Strudel.Orbit, id: number) => (AudioParam | undefined)[]
   ready?: (v: Controls) => boolean // whether the note has the parameter
   resets?: (v: Controls) => boolean // whether a note without the control sets it to its default
+  jumps?: boolean // whether the value changes at once, not smoothly
 }
 
 const all = () => (globalThis.__extensions ??= new Map<string, Extension>())

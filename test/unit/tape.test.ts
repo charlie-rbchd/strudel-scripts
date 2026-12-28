@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { createStutter } from '../../src/master/stutter'
-import { createTapeStop } from '../../src/master/tape-stop'
+import { createStutter } from '../../src/effects/stutter'
+import { createTapeStop } from '../../src/effects/tape-stop'
 import { RATE } from './voice'
 
 const BLOCK = 128

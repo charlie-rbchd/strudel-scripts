@@ -1,4 +1,5 @@
 import type { FeatureContext } from '../feature'
+import { ENDLESS } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
 import { extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
@@ -111,8 +112,11 @@ export function installMaster(rt: FeatureContext) {
     }
   }
 
-  // frozen grains, and those that go around, would never end
-  const atRest = (v: Controls): Controls => (v.grains === undefined ? v : { ...v, grainfreeze: 0, grainfeedback: 0 })
+  // these would never end
+  const atRest = (v: Controls): Controls => ({
+    ...v,
+    ...Object.fromEntries(ENDLESS.filter((name) => v[name] !== undefined).map((name) => [name, 0])),
+  })
   let until = 0 // the cycle up to which it knows the values
   const follow = () => {
     settle()

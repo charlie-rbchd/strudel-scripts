@@ -56,7 +56,7 @@ File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Effects
 
-More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, and `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments:
+More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `stutter` and `tapestop` repeat a sound or bring it to a halt, and `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments:
 
 <!-- prettier-ignore -->
 ```js

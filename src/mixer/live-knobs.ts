@@ -380,9 +380,11 @@ export function createLiveKnobs({
       const target = orbitTargets()[f.control]
       const orbit = ctrl?.nodes[f.orbit]
       if (!orbit || !target) return
-      target
-        .params(orbit, f.orbit)
-        .forEach((param) => param && glide(param, target.scale(value), ctrl.audioContext.currentTime, at))
+      target.params(orbit, f.orbit).forEach((param) => {
+        const [to, now] = [target.scale(value), ctrl.audioContext.currentTime]
+        if (param && target.jumps) param.cancelScheduledValues(now).setValueAtTime(to, Math.max(now, at ?? 0))
+        else if (param) glide(param, to, now, at)
+      })
     })
   }
   const timer = setInterval(() => sync(), 15)

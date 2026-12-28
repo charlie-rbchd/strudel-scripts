@@ -1,10 +1,7 @@
 import type { Controls } from '../shared/controls'
-import { grainClock, grainDefault, GRAIN_CONTROLS, grains } from '../effects/grains'
+import { RUNNING, STEREO, type Control } from '../effects/running'
 import { tape } from '../effects/tape'
-import { cps } from '../shared/strudel'
 import { limiter } from './limiter'
-import { stutter } from './stutter'
-import { tapeStop } from './tape-stop'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
 // same nodes, defaults and order. Those of our own come after them, and the limiter last.
@@ -16,13 +13,6 @@ interface Effect {
   controls: Record<string, Control>
   also?(): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
-}
-interface Control {
-  param: string
-  def: number
-  curved?: boolean // goes by setGainCurve
-  to?: (value: number) => number // the value of the parameter, where that has another unit
-  jumps?: boolean // changes at once, not smoothly
 }
 
 const filter = (type: BiquadFilterType, on: string, q: string): Effect => ({
@@ -70,35 +60,16 @@ const EFFECTS: Effect[] = [
   worklet('djf', 'djf-processor', 'value', 0.5),
 ]
 
-const STEREO: AudioWorkletNodeOptions = { channelCount: 2, channelCountMode: 'explicit', outputChannelCount: [2] }
 const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
-  {
-    on: 'grains',
-    controls: Object.fromEntries(
-      GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
-    ),
-    also: grainClock,
-    make: (context) => grains.create(context, STEREO),
-    prepare: grains.prepare,
-  },
+  RUNNING.grains,
   {
     on: ['wow', 'flutter'],
     controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
     make: (context) => tape.create(context, STEREO),
     prepare: tape.prepare,
   },
-  {
-    on: 'stutter', // repeats a cycle
-    controls: { stutter: { param: 'seconds', def: 0, to: (n) => (n > 0 ? 1 / n / cps() : 0), jumps: true } },
-    make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
-    prepare: stutter.prepare,
-  },
-  {
-    on: 'tapestop', // cycles
-    controls: { tapestop: { param: 'seconds', def: 0, to: (cycles) => cycles / cps(), jumps: true } },
-    make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
-    prepare: tapeStop.prepare,
-  },
+  RUNNING.stutter,
+  RUNNING.tapestop,
   {
     on: 'limit',
     controls: { limit: { param: 'ceiling', def: 0 } },
