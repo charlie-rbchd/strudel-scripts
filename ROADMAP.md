@@ -8,10 +8,12 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For   | Size   | Builds on |
-| --- | ----------------------------------------------------------------- | ----- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer | Large  |           |
-| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer | Medium |           |
+| #   | Feature                                                           | For    | Size   | Builds on |
+| --- | ----------------------------------------------------------------- | ------ | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer  | Large  |           |
+| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer  | Medium |           |
+| 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths | Small  |           |
+| 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -40,6 +42,27 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 **In the way:** the scenes of a pattern are found by the id that Strudel gives it, and patterns without one share a bank. Their knobs and mutes must not end up in another pattern. The id is also only known once the evaluation has run, so the first notes could still play with the values of the code.
 
 **To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
+
+## 3. Low-pass gate
+
+One control that closes the level and the brightness of a note together, for the woody, plucked sounds of Buchla's 292 and the modules after it. It works on any sound, on a track with or without a filter.
+
+- It opens at once and closes slowly, first quickly and then with a long tail, as the light-sensitive part in the real ones does.
+- Loud notes are brighter and ring longer than quiet ones.
+- It remembers: when notes come fast, it doesn't close fully in between, so they blend into each other. An envelope on `lpf` can't do that, because a note in Strudel doesn't know about the one before it. `glide` solves the same problem (`src/synths/glide.ts`).
+
+**To decide:** its name, whether how long it rings is a control of its own, and whether it is part of the synths or of the effects.
+
+## 4. Complex oscillator
+
+A sound for the other half of synth history, after Buchla's 259: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#3-low-pass-gate), it makes a whole West Coast voice.
+
+- Two oscillators in one sound. The second one modulates the first, at a ratio of its pitch.
+- Feedback: an oscillator that modulates itself, from a sine to a ramp to noise. The FM of Strudel can't do this, because browsers silence such a loop between two audio nodes.
+- A wavefolder, with a control for how symmetric it is. It has to be smoothed, or high notes get false tones.
+- It is a sound of its own, next to `dco`, since the two share no controls. `glide`, the envelopes, vibrato and live knobs work as they do there.
+
+**To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own.
 
 ## To propose to Strudel
 
