@@ -133,17 +133,18 @@ export function createModes(rate: number) {
 export function createString(rate: number, filter: Filter) {
   const size = 2 ** Math.ceil(Math.log2(rate / 11))
   const line = new Float32Array(size)
+  const total = new Float64Array(size) // of all until then, for averages
+  let added = 0
   const last = size - 1
+  const KICK = 0.04 // how much a sitar buzzes
   let now = 0
   // what moves smoothly from one block to the next: the delay, where it is plucked, how much it buzzes, the length of a
   // cycle, and the losses
   const from = [NaN, 0, 0, 0, 0, 0]
   const by = [0, 0, 0, 0, 0, 0]
-  let [loud, most] = [0, 0] // how loud it is, and may be
+  let [loud, most, touch] = [0, 0, 0] // how far it swings, and did before, and how hard it touches the bridge
+  let [level, limit] = [0, 0] // how loud a sitar is, and may be
   let [x1, x2] = [0, 0]
-  let bridge = 0
-  let [dcIn, dcOut] = [0, 0]
-  const pole = 1 - 20 / rate
 
   const read = (delay: number) => {
     const whole = Math.floor(delay)
@@ -155,6 +156,12 @@ export function createString(rate: number, filter: Filter) {
     const w = c + v
     const d = w + v + (y3 - y1) * 0.5
     return ((d * f - w - d) * f + c) * f + y1
+  }
+
+  // the average from `wide` before a delay until as much after it
+  const around = (delay: number, wide: number) => {
+    const [from, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))]
+    return (total[(now - to) & last] - total[(now - from - 1) & last]) / (from - to + 1)
   }
 
   return function add(
@@ -171,9 +178,7 @@ export function createString(rate: number, filter: Filter) {
     filter.tune(edge, 0.5)
     // What the filters delay the note by, in cycles. Rings only estimates this, and gets out of tune: high notes by a
     // quarter of a semitone.
-    let late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI
-    const u = 20 / (rate * 2 * Math.PI * f)
-    late -= Math.atan2(buzz * u, 1 + (1 - buzz) * u * u) / (2 * Math.PI)
+    const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI
     const to = [
       Math.max(3, delay * (1 - late)),
       0.5 - 0.9 * Math.abs(position - 0.5), // not all the way to the end, where it would hardly sound
@@ -191,27 +196,31 @@ export function createString(rate: number, filter: Filter) {
     for (let j = 0; j < length; j++) {
       for (let i = 0; i < from.length; i++) from[i] += by[i]
       const [time, pluck, buzzing, cycle, loss, light] = from
-      let s: number
+      let s = read(time)
       if (buzzing > 0) {
-        s = read(Math.max(2, time * (1 - bridge * buzzing * buzzing * 0.01)))
-        dcOut = dcOut * pole + s - dcIn
-        dcIn = s
-        s += buzzing * (dcOut - s)
-        const over = Math.abs(s) - 0.025
-        bridge = over > 0 ? 2 * over * (s > 0 ? 1 : -1.5) : 0
-        // the bridge can add more than the string loses, and then it would never end
-        loud = Math.max(Math.abs(s), loud * (1 - 0.5 / cycle))
-        most *= loss ** (1 / cycle)
-        if (loud > most) s *= most / loud
-      } else s = read(time)
+        // The string of a sitar lies on a wide, curved bridge, and touches it at the end of each swing. That gives it a
+        // small kick without the note itself in it, so the highs grow after the pluck, and last as long as the note.
+        const swing = around(time, cycle / 12) - around(time, cycle / 2)
+        loud = Math.max(Math.abs(swing), loud * (1 - 0.05 / cycle))
+        most = Math.max(loud, most)
+        const calm = loud / (most + 1e-9) // from 1 to 0
+        const edge = 0.8 + 0.15 * calm // it touches for longer as it gets softer, which is less bright
+        const now = Math.max(0, swing - edge * loud) / (1 - edge)
+        // never louder than a string that only fades, or it would keep itself going
+        level = Math.max(Math.abs(s), level * (1 - 0.3 / cycle))
+        if (Math.abs(input[j]) > 1e-4) limit = Math.max(limit, level)
+        limit *= loss ** (1 / cycle)
+        s += (now - touch) * cycle * KICK * buzzing * Math.sqrt(calm) * Math.max(0, 1 - level / (limit + 1e-9))
+        touch = now
+      }
 
       s += input[j]
-      if (Math.abs(input[j]) > 1e-4) most = Math.max(most, Math.abs(s))
       const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2))
       x2 = x1
       x1 = s
       s = filter.lowpass(y)
       line[now & last] = s
+      total[now & last] = added += s
       now++
       const back = cycle * pluck
       const i = Math.floor(back)
@@ -229,13 +238,13 @@ export function mixStrings(structure: number) {
   const KINDS = {
     buzz: [1, 0, 0, 0, 0], // of the bridge
     hammer: [0, 0, 0, 1, 0], // instead of a pluck
-    hard: [0, 1, -2, 0, 2], // how bright the pluck is, in octaves
-    place: [1.2, 1.7, 0.6, 1.4, 2], // from closer to the middle, below 1, to closer to the end
+    hard: [1, 1, -2, 0, 2], // how bright the pluck is, in octaves
+    place: [1.8, 1.7, 0.6, 1.4, 2], // from closer to the middle, below 1, to closer to the end
     tone: [1, 1, 0.75, 0.85, 1], // how long its highs ring
-    ring: [1, 1, 0.95, 1, 1], // and all of it
-    pair: [0, 0, 0.25, 0.8, 0.6], // levels: a second string, one an octave higher, and the body
-    octave: [0, 0, 0, 0, 1],
-    body: [0, 0, 1.3, 0.7, 0.2],
+    ring: [1.1, 1, 0.95, 1, 1], // and all of it
+    pair: [0.35, 0, 0.25, 0.8, 0.6], // levels: a second string, one an octave higher, and the body
+    octave: [0.25, 0, 0, 0, 1],
+    body: [0.5, 0, 1.3, 0.7, 0.2],
   }
   const place = Math.min(3.9999, Math.max(0, structure * 4))
   const i = Math.floor(place)
@@ -421,11 +430,11 @@ export function createResonator(
         heard.forEach((x) => x.fill(0))
         const light = tone * (1 - (1 - brightness) ** 2.5) // that of a single string in Rings is dull for most of the way
         // the first ends sooner than the second, so that a note first fades fast, and then slowly
-        const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => most * ring * damping)
+        const [first, second] = [0.95 - 0.12 * pair, 0.95].map((most) => Math.min(0.95, most * ring * damping))
         strings[0](input, heard[0], length, [f, buzz, light, first, placed(position)])
         const others = [f * 2 ** (1.5 / 1200), Math.min(0.45, 2 * f)]
         others.forEach((own, n) =>
-          strings[n + 1](input, heard[n + 1], length, [own, 0, light, second, placed(position)]),
+          strings[n + 1](input, heard[n + 1], length, [own, buzz, light, second, placed(position)]),
         )
         const to = [pair, octave, wood]
         if (isNaN(levels[0])) to.forEach((x, n) => (levels[n] = x))

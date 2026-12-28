@@ -90,6 +90,18 @@ describe('the resonators', () => {
       for (const name of names) expect(Math.abs(mixStrings(x + 0.01)[name] - mixStrings(x)[name])).toBeLessThan(0.25)
   })
 
+  it('buzz in tune on a sitar, for as long as the note is loud', () => {
+    // several plucks, as each is other noise
+    const highs = (structure: number) =>
+      Array.from({ length: 4 }, () => play('string', { hz: 131, structure, damping: 0.7 }, 1.6).output.subarray(24000))
+        .map((x) => [10, 12, 14, 16].reduce((sum, n) => sum + at(x, 131 * n), 0) / at(x, 131))
+        .reduce((sum, x) => sum + x, 0)
+    expect(highs(0)).toBeGreaterThan(3 * highs(0.25))
+    const { output } = play('string', { hz: 220, structure: 0, brightness: 0.8 }, 1.01)
+    const tuned = [-10, -5, 0, 5, 10].map((c) => at(output, 220 * 2 ** (c / 1200)))
+    expect(tuned.indexOf(Math.max(...tuned))).toBe(2)
+  })
+
   it('always end, also when they buzz', () => {
     for (const [hz, structure] of [
       [220, 0],
