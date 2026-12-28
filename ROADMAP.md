@@ -71,7 +71,7 @@ A sound for the other half of synth history, after Buchla's 259 and Make Noise's
 
 ## 5. Filtered echoes
 
-One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings.
+One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings. The [shimmer](MANUAL.md#shimmer) can do that, but it only gets softer and higher, and has no echoes.
 
 - Several echoes at once, which feed each other through filters.
 - The main control sets how many of them there are and how much they feed each other: from a few echoes, through a blur, to a room.
@@ -82,7 +82,7 @@ One effect that goes from separate echoes to a dense space, and gets darker and 
 - About six controls: how much of it you hear, how dense it is, the time, the decay, the filter, and how much the loop absorbs.
 - For tracks and for the whole mix, like the other effects. The delay line, the hiss and the saturation of the tape and the limiter of the grains can be used again.
 
-**Apart from the grains:** those cut the sound into pieces and play them elsewhere, while this never cuts it. So it gets no freeze, pitch shifting or reverse, and the grains get no more of a delay or a reverb than they have. A single echo that wears out isn't enough reason for it, since `grainfeedback` with `grainwear` comes close to that.
+**Apart from the grains and the shimmer:** the grains cut the sound into pieces and play them elsewhere, and the shimmer is a clean reverb that changes the pitch of its tail. This does neither: it goes from echoes to a room, and wears out on the way. So it gets no freeze, pitch shifting or reverse, the grains get no more of a delay than they have, and the shimmer gets no filter or dirt. A single echo that wears out isn't enough reason for it, since `grainfeedback` with `grainwear` comes close to that.
 
 Make Noise doesn't publish how these work, so this can only go for their character, by ear.
 
