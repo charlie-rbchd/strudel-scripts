@@ -8,13 +8,12 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                                       | For    | Size   | Builds on |
-| --- | ----------------------------------------------------------------------------- | ------ | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer  | Large  |           |
-| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer  | Medium |           |
-| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer  | Medium |           |
-| 4   | [Strings and bells](#4-strings-and-bells)                                     | Synths | Large  |           |
-| 5   | [Glide](#5-glide)                                                             | Synths | Small  |           |
+| #   | Feature                                                           | For    | Size   | Builds on |
+| --- | ----------------------------------------------------------------- | ------ | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer  | Large  |           |
+| 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer  | Medium |           |
+| 3   | [Strings and bells](#3-strings-and-bells)                         | Synths | Large  |           |
+| 4   | [Glide](#4-glide)                                                 | Synths | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -30,16 +29,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Sounds that play when a scene lands
-
-A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play.
-
-- It plays once, on the boundary where the change lands, and not again until the next one.
-- It is a track like any other, so it can be muted, and has its own effects.
-
-**To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
-
-## 3. Picking up where you left off
+## 2. Picking up where you left off
 
 After a page reload, a pattern comes back as you left it: its knobs, mutes, solos and active scene. Today, what you didn't store in a scene is lost, and a stored scene has to be recalled by hand. It should work as on an Elektron machine, where what you are editing survives turning it off, and saving gives you a point to go back to.
 
@@ -53,7 +43,7 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 
 **To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
 
-## 4. Strings and bells
+## 3. Strings and bells
 
 A sound for plucked strings, bells, mallets and metal, next to `dco`: a short burst rings in a tuned resonator. Strudel has nothing like it, and its delay can't stand in, since browsers don't let one repeat fast enough for high notes. Its features follow [Rings](https://pichenettes.github.io/mutable-instruments-documentation/modules/rings/manual/) by Mutable Instruments:
 
@@ -69,7 +59,7 @@ A sound for plucked strings, bells, mallets and metal, next to `dco`: a short bu
 
 **To decide:** the names of the sound and its controls, whether the effect comes along or later, how many notes can ring at once for each track, and whether to include the extra models that Rings hides (an FM voice, strings tuned to chords, and a string with a reverb).
 
-## 5. Glide
+## 4. Glide
 
 Each note of `dco` slides from the one before it, for acid lines, sliding basses and leads. Strudel's own synths can't, because each note is a sound of its own that doesn't know the last one.
 
@@ -97,6 +87,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 - **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#1-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
+- **Sounds that play when a scene lands.** A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play. It plays once, on the boundary where the change lands. It is a track like any other, so it can be muted, and has its own effects.
+  - **To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
 
 ## Decided against
 
