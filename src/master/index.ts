@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import { ENDLESS } from '../effects/running'
+import { ENDLESS, NEUTRAL } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
 import { extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
@@ -17,6 +17,7 @@ const STEP = 0.005 // seconds between two values of a pattern that moves all the
 export interface Master {
   effects: Pattern | null // of the code that plays
   declared: Pattern | null // of the code that is being evaluated
+  inFills: WeakMap<Pattern, Set<string>> // the controls that the fills in effects have, as far as they played
   playing?: Pattern // what Strudel plays, to notice when that changes
   route?: Route
 }
@@ -36,7 +37,7 @@ const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
 export function installMaster(rt: FeatureContext) {
   OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name)) // Strudel has the others
   // survives evaluating the prebake again, so that the effects stay
-  const M = (globalThis.__master ??= { effects: null, declared: null })
+  const M = (globalThis.__master ??= { effects: null, declared: null, inFills: new WeakMap() })
 
   // Strudel plays another pattern once code was evaluated without an error
   const settle = () => {
@@ -57,7 +58,9 @@ export function installMaster(rt: FeatureContext) {
       throw new Error('master needs a function that returns its pattern: x => x.lpf(800)')
     }
     const fills = extensions().find((x) => x.fills)?.fills // of the mixer
-    M.declared = fills ? fills(make) : make()
+    const controls = (M.declared && M.inFills.get(M.declared)) ?? new Set()
+    M.declared = fills ? fills(make, controls) : make()
+    M.inFills.set(M.declared, controls)
     return silence
   }
 
@@ -117,6 +120,11 @@ export function installMaster(rt: FeatureContext) {
     ...v,
     ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== undefined)),
   })
+  // An effect that a fill can bring in is there from the start, at a value that does nothing
+  const withFills = (v: Controls): Controls => {
+    const names = Object.keys(NEUTRAL).filter((name) => M.inFills.get(M.effects!)?.has(name))
+    return { ...Object.fromEntries(names.map((name) => [name, NEUTRAL[name]])), ...v }
+  }
   let until = 0 // the cycle up to which it knows the values
   const follow = () => {
     settle()
@@ -139,7 +147,7 @@ export function installMaster(rt: FeatureContext) {
     until = end
     for (let i = 0; i < steps; i++) {
       for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-        set(route, s ? value : atRest(value), Math.max(now, s ? strudel.heardAt(s, at) : now))
+        set(route, withFills(s ? value : atRest(value)), Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
   const timer = setInterval(() => {

@@ -79,6 +79,37 @@ test('plays one track at another speed, and the others as they are', async ({ st
   }
 })
 
+for (const [where, code] of [
+  ['a track', 'a: note("a4*4").s("sine").fill(x => x.tapespeed(-1))'],
+  ['the whole mix', 'a: note("a4*4").s("sine")\nmaster(x => x.fill(x => x.tapespeed(-1)))'],
+])
+  test(`the first fill on ${where} plays what was heard before it`, async ({ strudel }) => {
+    await strudel.evaluate(`setcps(1)\n${code}`)
+    await strudel.expectAudible('a')
+    await strudel.page.waitForTimeout(2500)
+    // the quietest 50 ms from before the fill until well into it
+    const quietest = strudel.page.evaluate(async () => {
+      const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser = new AnalyserNode(audioContext, { fftSize: 4096 })
+      output.destinationGain.connect(analyser)
+      const samples = new Float32Array(4096)
+      let least = Infinity
+      await new Promise((resolve) => setTimeout(resolve, 200))
+      for (const end = performance.now() + 2500; performance.now() < end;) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        analyser.getFloatTimeDomainData(samples)
+        least = Math.min(least, Math.max(...samples.map(Math.abs)))
+      }
+      output.destinationGain.disconnect(analyser)
+      return least
+    })
+    await strudel.page.keyboard.down('Alt')
+    await strudel.page.keyboard.down('KeyF')
+    expect(await quietest).toBeGreaterThan(0.02)
+    await strudel.page.keyboard.up('KeyF')
+    await strudel.page.keyboard.up('Alt')
+  })
+
 test('wears out one track as a tape, and leaves the others alone', async ({ strudel }) => {
   const high = (track: string) => `${track}: note("c8").s("sine").slow(64)`
   await strudel.hold(`setcps(1)\n${high('a')}.wear(knob('a.wear', 0, 0, 1))\n${high('b')}`, { tracks: ['a', 'b'] })

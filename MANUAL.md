@@ -509,6 +509,7 @@ master(x => x.wow(.3).hiss(.3))
 - **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 5 ms, and by 2.5 ms on average with `wow(1)`.
 - **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
 - **They are on the whole track,** after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
+- **In a fill,** they have what came before to play, also the first time: `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards. The mixer sees what a fill has in store, so the effect is there and records before you press the key, at a value that does nothing. An effect that comes in with a pattern, as in `x.every(4, x => x.grains(1))`, only records from its first time on, and in `master` starts over each time.
 - **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
 
@@ -533,7 +534,6 @@ A live sound can't be played faster than it comes in, or backwards before it was
 
 - **`tapelength`** is in cycles: `tapespeed(-1).tapelength(1/4)` turns each beat around. Pieces that need more than about 20 seconds of sound are halved until they fit.
 - **On the beat or sliding.** A change at the start of a piece is there at once, so that rhythms stay in time. Anywhere else, as with a knob, it slides to the new speed like a tape does.
-- **In a fill,** have it in the code at 1 before that, so that it has something to play: `x.tapespeed(1).fill(x => x.tapespeed(-1))`.
 - **Muting the track or stopping** ends it at once.
 
 ### Grains
@@ -562,12 +562,11 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainwear` | 0 | How fast they wear out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` each time around |
 
 - **It is one effect for the whole track,** on its orbit, like `delay` and `room`. It comes after everything else on the track, with those two included. Without the mixer, tracks share an orbit unless they have an `.orbit(n)`, and then they share their grains too.
-- **The latest note sets it,** and one without `grains` turns it off. At 0, the sound is recorded but stays as it is, so that grains in a fill have something to play: `x.grains(0).fill(x => x.grains(.6))`.
+- **The latest note sets it,** and one without `grains` turns it off. At 0, the sound is recorded but stays as it is.
 - **Knobs** move it at once, also while a note rings. A grain that is playing stays as it is.
 - **It remembers the last 10 seconds.** A grain lasts 4 seconds at most, and up to 30 play at once. The higher they play, the longer ago they have to start from, or they would catch up with what is being recorded.
 - **Left and right.** Grains spread out once something about them is random.
 - **Muting a track** lets its grains ring out, like a reverb, but silences frozen ones. When you stop playing, freeze and feedback end.
-- **In `master`,** an effect that a fill turns on starts all of them over, and the grains with it. Have it in the code at a value that does nothing, such as `x.stutter(0).fill(x => x.stutter(16))`, or put the grains on a track.
 - **With `grainfreeze` at 1 from the start,** they first record as much as they play from, and then freeze. The same goes for when you stop and play again. While you play, it freezes at once.
 - **With `grainwear`,** a frozen cloud slowly falls apart, as a tape loop that plays for too long: `x.grains(1).grainfreeze(1).grainwear(.5)`. First its highs go, then bits of the sound itself. At 1, not much is left after a minute, and at 0.3 it takes many. Grains that play from many places wear each of them less. Unfreeze it for a new recording.
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.

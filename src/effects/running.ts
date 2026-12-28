@@ -89,4 +89,10 @@ export const RUNNING: RunningEffect[] = [
 export const ENDLESS = Object.fromEntries(
   RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def])),
 )
+// Those that turn an effect on, with the values at which it does nothing. An effect that a fill can bring in is there
+// from the start, as it may play what was heard before.
+export const turnsOn = ({ on }: RunningEffect, names: Set<string>) => [on].flat().some((name) => names.has(name))
+export const NEUTRAL = Object.fromEntries(
+  RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def])),
+)
 export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls))

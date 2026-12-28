@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer, the live input and the effects, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
+What may come next for the mixer and the live input, grouped by subject. Nothing here is built yet. The notes on Strudel were checked against the version pinned in `scripts/strudel.mjs`.
 
 **Guiding rules**
 
@@ -8,12 +8,11 @@ What may come next for the mixer, the live input and the effects, grouped by sub
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                                       | For     | Size   | Builds on |
-| --- | ----------------------------------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer   | Large  |           |
-| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer   | Medium |           |
-| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer   | Medium |           |
-| 4   | [Fills that bring in an effect](#4-fills-that-bring-in-an-effect)             | Effects | Medium |           |
+| #   | Feature                                                                       | For   | Size   | Builds on |
+| --- | ----------------------------------------------------------------------------- | ----- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                                       | Mixer | Large  |           |
+| 2   | [Sounds that play when a scene lands](#2-sounds-that-play-when-a-scene-lands) | Mixer | Medium |           |
+| 3   | [Picking up where you left off](#3-picking-up-where-you-left-off)             | Mixer | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -51,17 +50,6 @@ After a page reload, a pattern comes back as you left it: its knobs, mutes, solo
 **In the way:** the scenes of a pattern are found by the id that Strudel gives it, and patterns without one share a bank. Their knobs and mutes must not end up in another pattern. The id is also only known once the evaluation has run, so the first notes could still play with the values of the code.
 
 **To decide:** what a reload in the middle of a morph brings back, and whether going to another pattern and back, without a reload, does the same.
-
-## 4. Fills that bring in an effect
-
-Some effects play what was heard before: `grains`, `tapespeed` backwards or faster. They only record once they are in the code, so a fill that brings one in has nothing to play yet. Today, it has to be there before that at a value that does nothing, as in `x.tapespeed(1).fill(x => x.tapespeed(-1))`. In `master`, an effect that is only in a fill also makes all the others start over, such as grains that ring. It should just work: `x.fill(x => x.tapespeed(-1))`.
-
-- On a track and in `master`, without anything to add to the code.
-- An effect that is in no fill, and not in the code either, still costs nothing.
-
-**In the way:** the effect has to be there before the fill is played, so something has to find out what a fill could bring in. The pattern knows it: `src/mixer/fills.ts` has both what plays now and what the fill plays.
-
-**To decide:** whether `fill` puts these effects on the track by itself, or the effects look ahead in what a fill would play. The first is simpler, the second also works for effects that a knob or a pattern brings in later.
 
 ## To propose to Strudel
 

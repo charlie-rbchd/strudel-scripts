@@ -1,13 +1,13 @@
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
-import { extend, type LiveControl } from '../shared/extensions'
+import { extend, extensions, type LiveControl } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
-import { paramValue, RUNNING, type RunningEffect } from './running'
+import { createBypass, type Bypass } from './bypass'
+import { paramValue, RUNNING, turnsOn, type RunningEffect } from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
 // off those that it doesn't have.
 
-const FADE = 0.01 // seconds, between the sound with and without an effect
 const IDLE = 30 // seconds without a note that has it, after which an effect is taken out again
 const SAME = 0.001 // seconds: notes this close start together
 const SEARCH = 8 // cycles in which a track that is still in the code has to play something
@@ -15,14 +15,11 @@ const SEARCH = 8 // cycles in which a track that is still in the code has to pla
 // one effect on an orbit
 interface Slot {
   context: BaseAudioContext
-  input: GainNode
-  output: GainNode
+  bypass: Bypass // for the sound without it, until the worklet runs
   node: AudioWorkletNode
-  around: GainNode // for the sound without it, until the worklet runs and once it goes
-  through: GainNode
   awake: ConstantSourceNode // the worklet would end when no note plays
   latest: number // when the latest note that has it starts
-  since: number | null // the time at which it was turned off
+  since: number | null // the time at which it was turned off, or when a fill could last bring it in
 }
 // what is between the notes of an orbit and its output
 interface Insert {
@@ -43,11 +40,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     slots
       .slice(0, i)
       .filter((slot) => slot)
-      .at(-1)?.output ??
+      .at(-1)?.bypass.output ??
     orbit.djfNode ??
     orbit.summingNode
   const after = (orbit: Strudel.Orbit, { slots }: Insert, i: number) =>
-    slots.slice(i + 1).find((slot) => slot)?.input ?? orbit.output
+    slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output
 
   const addInsert = (orbit: Strudel.Orbit) => {
     const insert: Insert = { slots: [], isResting: false }
@@ -76,38 +73,31 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     v: Controls,
     start: number,
   ) => {
-    const stereo = { channelCount: 2, channelCountMode: 'explicit' } as const
-    const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo))
-    const through = new GainNode(context, { ...stereo, gain: 0 })
     const node = RUNNING[i].make(context, v, start)
+    const bypass = createBypass(context, node)
     const awake = new ConstantSourceNode(context, { offset: 0 })
     awake.connect(node)
     awake.start()
-    input.connect(node).connect(through).connect(output)
-    input.connect(around).connect(output)
-    const at = context.currentTime + 0.02
-    for (const [gain, value] of [[through.gain, 1] as const, [around.gain, 0] as const]) {
-      gain.setValueAtTime(1 - value, at)
-      gain.linearRampToValueAtTime(value, at + FADE)
-    }
+    bypass.turn(true, context.currentTime + 0.02)
     const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)]
     from.disconnect(to)
-    from.connect(input)
-    output.connect(to)
-    const slot: Slot = { context, input, output, node, around, through, awake, latest: start, since: null }
+    from.connect(bypass.input)
+    bypass.output.connect(to)
+    const slot: Slot = { context, bypass, node, awake, latest: start, since: null }
     if (insert.isMuted) param(slot, 'open')?.setValueAtTime(0, 0)
     return (insert.slots[i] = slot)
   }
   const removeSlot = (orbit: Strudel.Orbit, insert: Insert, i: number) => {
-    const { input, output, node, around, through, awake } = insert.slots[i]!
+    const { bypass, awake } = insert.slots[i]!
     const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)]
     delete insert.slots[i]
     try {
       from.connect(to)
-      from.disconnect(input)
+      from.disconnect(bypass.input)
     } catch (_) {} // Strudel let go of the orbit already
     awake.stop()
-    ;[awake, input, node, around, through, output].forEach((node) => node.disconnect())
+    awake.disconnect()
+    bypass.remove()
   }
   const remove = (orbit: Strudel.Orbit, insert: Insert) => {
     insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i))
@@ -184,7 +174,28 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     if (search.cycles >= SEARCH || !orbits.size) search = null
   }
 
+  // Puts in what a fill could bring in, at values that do nothing
+  const prepareFills = () => {
+    const inFills = extensions().find((x) => x.inFills)?.inFills // of the mixer
+    if (!inFills) return
+    for (const [number, orbit] of Object.entries(nodesOf())) {
+      const names = inFills(+number)
+      if (!RUNNING.some((effect) => turnsOn(effect, names))) continue
+      const { context } = orbit.summingNode
+      if (!isReady(context)) return
+      const insert = inserts.get(orbit) ?? addInsert(orbit)
+      const now = context.currentTime
+      RUNNING.forEach((effect, i) => {
+        if (!turnsOn(effect, names)) return
+        const slot = insert.slots[i]
+        if (!slot) addSlot(orbit, insert, i, context, {}, now).since = now
+        else if (slot.since !== null) slot.since = Math.max(slot.since, now)
+      })
+    }
+  }
+
   const timer = setInterval(() => {
+    prepareFills()
     if (!inserts.size) return
     const orbits = new Set(Object.values(nodesOf()))
     const scheduler = strudel.scheduler()

@@ -1998,6 +1998,7 @@
       t: 0
     };
     const ALL = "";
+    const controlsOf = /* @__PURE__ */ new Map();
     let hasOther = false;
     let counted = null;
     let pending = false;
@@ -2139,9 +2140,18 @@
       );
     });
     const countAt = (cycle) => counted ?? count.bySlot.get(slotAt(cycle, count.steps)) ?? count.next;
-    const apply = (pat, key) => withCount(applyFills(pat, key));
-    const applyFills = (pat, key) => pat.withHaps((haps, state) => {
+    const apply = (pat, key) => {
+      const controls = /* @__PURE__ */ new Set();
+      controlsOf.set(key, controls);
+      return withCount(applyFills(pat, key, controls));
+    };
+    const applyFills = (pat, key, controls) => pat.withHaps((haps, state) => {
       const scheduling = !!state.controls?.cyclist;
+      for (const { value } of haps) {
+        if (!isControls(value)) continue;
+        for (const from2 of [value._fill === "alt" && value, value._fillSet])
+          if (isControls(from2)) Object.keys(from2).forEach((name) => controls.add(name));
+      }
       return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
     }).withValue(strip);
     const defineMethod = (name, fn) => {
@@ -2174,7 +2184,7 @@
         })
       );
     });
-    const applyOther = (make) => {
+    const applyOther = (make, controls = /* @__PURE__ */ new Set()) => {
       const before = pending;
       pending = false;
       try {
@@ -2183,7 +2193,7 @@
           hasOther = true;
           fillSeen.add(ALL);
         }
-        return applyFills(bySlot(pat), ALL);
+        return applyFills(bySlot(pat), ALL, controls);
       } finally {
         pending = before;
       }
@@ -2217,6 +2227,7 @@
       if (!hasOther) fillSeen.delete(ALL);
       if (!M.tracks.length) return;
       fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k));
+      controlsOf.forEach((_, k) => !M.tracks.includes(k) && controlsOf.delete(k));
     });
     const followingGrid = ([quant, steps]) => {
       const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
@@ -2244,6 +2255,7 @@
       applyOther,
       decide,
       fillSeen,
+      controlsOf: (key) => controlsOf.get(key) ?? [],
       isUsed: () => fillSeen.has(ALL) || M.tracks.some((k) => fillSeen.has(k)),
       // called by the track hook as each track registers
       declare(key) {
@@ -3889,7 +3901,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
-    rt.onCleanup(extend("mixer", { follow: liveKnobs.mark, fills: fills.applyOther }));
+    rt.onCleanup(
+      extend("mixer", {
+        follow: liveKnobs.mark,
+        fills: fills.applyOther,
+        inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
+      })
+    );
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });

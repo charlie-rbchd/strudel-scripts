@@ -880,6 +880,9 @@ try {
   var ENDLESS = Object.fromEntries(
     RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
   );
+  var NEUTRAL = Object.fromEntries(
+    RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
+  );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
   // src/shared/controls.ts
@@ -888,6 +891,32 @@ try {
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
+
+  // src/effects/bypass.ts
+  var FADE = 0.01;
+  function createBypass(context, node) {
+    const stereo = { channelCount: 2, channelCountMode: "explicit" };
+    const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo));
+    const through = new GainNode(context, { ...stereo, gain: 0 });
+    input.connect(node);
+    node.connect(through);
+    through.connect(output);
+    input.connect(around);
+    around.connect(output);
+    return {
+      input,
+      output,
+      // returns when it is done
+      turn(on, at) {
+        for (const [gain2, value] of [[through.gain, on ? 1 : 0], [around.gain, on ? 0 : 1]]) {
+          gain2.setValueAtTime(1 - value, at);
+          gain2.linearRampToValueAtTime(value, at + FADE);
+        }
+        return at + FADE;
+      },
+      remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
+    };
+  }
 
   // src/master/limiter.ts
   function createLimiter2(rate) {
@@ -989,52 +1018,95 @@ try {
   var prepareOwn = (context) => Promise.all(OWN.map(({ prepare }) => prepare(context)));
   var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
-  var kindOf = (v) => EFFECTS.filter(isOn(v)).map(({ on, is }) => on + (is ? ":" + (v[is] ?? "") : "")).join();
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;
-  function createChain(context, v, start = 0) {
+  function createChain(context) {
     const stereo = { channelCount: 2, channelCountMode: "explicit" };
-    const effects = EFFECTS.filter(isOn(v)).map((effect) => ({ ...effect, node: effect.make(context, v, start) }));
-    const input = new GainNode(context, stereo);
-    const output = new GainNode(context, { ...stereo, gain: 0 });
+    const [input, output] = [0, 1].map(() => new GainNode(context, stereo));
+    input.connect(output);
     const awake = new ConstantSourceNode(context, { offset: 0 });
     awake.connect(input);
     awake.start();
-    const nodes = [input, ...effects.map(({ node }) => node), output];
-    nodes.slice(1).forEach((node, i) => nodes[i].connect(node));
-    const last = /* @__PURE__ */ new Map();
-    const set = (v2, at) => {
-      for (const { controls, node, also } of effects) {
-        const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
-        for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
-          const param2 = params[name];
-          const given = Number(v2[control] ?? def);
-          if (!param2 || !Number.isFinite(given)) continue;
-          const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-          const value = Math.min(param2.maxValue, Math.max(param2.minValue, curve(to(given))));
-          if (value === last.get(param2)) continue;
-          if (last.has(param2) && jumps) param2.setValueAtTime(value, at);
-          else if (last.has(param2)) param2.setTargetAtTime(value, at, SMOOTH);
-          else param2.value = value;
-          last.set(param2, value);
-        }
-        for (const [name, value] of Object.entries(also?.() ?? {})) {
-          const param2 = params[name];
-          if (!param2 || value === last.get(param2)) continue;
-          param2.setValueAtTime(value, at);
-          last.set(param2, value);
-        }
+    let links = [];
+    const around = (link) => {
+      const i = links.indexOf(link);
+      return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output];
+    };
+    const add = (link) => {
+      links = [...links, link].sort((a, b) => a.place - b.place);
+      const [from, to] = around(link);
+      from.connect(link.bypass.input);
+      link.bypass.output.connect(to);
+      from.disconnect(to);
+    };
+    const drop = (link) => {
+      clearTimeout(link.leaving);
+      const [from, to] = around(link);
+      links = links.filter((x) => x !== link);
+      from.connect(to);
+      from.disconnect(link.bypass.input);
+      link.bypass.remove();
+    };
+    const setLink = ({ effect: { controls, also }, node, last }, v, at) => {
+      const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
+      for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
+        const param2 = params[name];
+        const given = Number(v[control] ?? def);
+        if (!param2 || !Number.isFinite(given)) continue;
+        const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
+        const value = Math.min(param2.maxValue, Math.max(param2.minValue, curve(to(given))));
+        if (value === last.get(param2)) continue;
+        if (last.has(param2) && jumps) param2.setValueAtTime(value, at);
+        else if (last.has(param2)) param2.setTargetAtTime(value, at, SMOOTH);
+        else param2.value = value;
+        last.set(param2, value);
+      }
+      for (const [name, value] of Object.entries(also?.() ?? {})) {
+        const param2 = params[name];
+        if (!param2 || value === last.get(param2)) continue;
+        param2.setValueAtTime(value, at);
+        last.set(param2, value);
       }
     };
-    const dispose = () => {
-      awake.stop();
-      nodes.forEach((node) => node.disconnect());
+    return {
+      input,
+      output,
+      // Throws when the worklets aren't loaded yet, and then nothing changes
+      set(v, at) {
+        const soon = () => Math.max(at, context.currentTime + 0.01);
+        const start = soon();
+        const stays = /* @__PURE__ */ new Set();
+        const added = [];
+        EFFECTS.forEach((effect, place) => {
+          if (!isOn(v)(effect)) return;
+          const is = effect.is && v[effect.is];
+          const link = links.find((x) => !x.leaving && x.place === place && x.is === is);
+          if (link) return stays.add(link);
+          const node = effect.make(context, v, start);
+          added.push({ place, is, effect, node, bypass: createBypass(context, node), last: /* @__PURE__ */ new Map() });
+        });
+        const gone = links.filter((link) => !link.leaving && !stays.has(link));
+        added.forEach(add);
+        const turn = soon();
+        added.forEach(({ bypass }) => bypass.turn(true, turn));
+        gone.forEach((link) => {
+          const end = link.bypass.turn(false, turn);
+          link.leaving = setTimeout(() => drop(link), (end - context.currentTime + 0.1) * 1e3);
+        });
+        links.forEach((link) => link.leaving || setLink(link, v, at));
+      },
+      dispose() {
+        awake.stop();
+        links.forEach(({ leaving, bypass }) => {
+          clearTimeout(leaving);
+          bypass.remove();
+        });
+        [awake, input, output].forEach((node) => node.disconnect());
+      }
     };
-    return { kind: kindOf(v), input, output, set, dispose };
   }
 
   // src/master/route.ts
-  var FADE = 0.02;
   var cut = (from, to) => {
     try {
       from.disconnect(to);
@@ -1046,8 +1118,7 @@ try {
     let from = mix;
     let to = output;
     const own = [];
-    let chain = createChain(context, {});
-    chain.output.gain.value = 1;
+    const chain = createChain(context);
     if (channels > 2) {
       const splitter = new ChannelSplitterNode(context, { numberOfOutputs: channels });
       const pair = new ChannelMergerNode(context, { numberOfInputs: 2 });
@@ -1062,46 +1133,16 @@ try {
       merger.connect(output);
       mix.connect(splitter);
     }
-    const add = ({ input, output: output2 }) => {
-      from.connect(input);
-      output2.connect(to);
-    };
-    add(chain);
+    from.connect(chain.input);
+    chain.output.connect(to);
     cut(mix, output);
-    const leaving = /* @__PURE__ */ new Map();
-    const drop = (old) => {
-      clearTimeout(leaving.get(old));
-      leaving.delete(old);
-      cut(from, old.input);
-      old.dispose();
-    };
-    const fade = ({ output: { gain: gain2 } }, to2, at) => {
-      gain2.setValueAtTime(1 - to2, at);
-      gain2.linearRampToValueAtTime(to2, at + FADE);
-    };
     return {
       mix,
-      set(v, at) {
-        if (chain.kind !== kindOf(v)) {
-          const soon = () => Math.max(at, context.currentTime + 0.01);
-          const next = createChain(context, v, soon());
-          const old = chain;
-          add(next);
-          const start = soon();
-          fade(next, 1, start);
-          fade(old, 0, start);
-          const seconds = start + FADE - context.currentTime + 0.1;
-          leaving.set(
-            old,
-            setTimeout(() => drop(old), seconds * 1e3)
-          );
-          chain = next;
-        }
-        chain.set(v, at);
-      },
+      set: chain.set,
       remove() {
         mix.connect(output);
-        [...leaving.keys(), chain].forEach(drop);
+        cut(from, chain.input);
+        chain.dispose();
         if (own.length) cut(mix, own[0]);
         own.forEach((node) => node.disconnect());
       }
@@ -1122,7 +1163,7 @@ try {
   };
   function installMaster(rt) {
     OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name));
-    const M = globalThis.__master ??= { effects: null, declared: null };
+    const M = globalThis.__master ??= { effects: null, declared: null, inFills: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
       const playing2 = playing();
       if (playing2 !== M.playing) {
@@ -1140,7 +1181,9 @@ try {
         throw new Error("master needs a function that returns its pattern: x => x.lpf(800)");
       };
       const fills = extensions().find((x) => x.fills)?.fills;
-      M.declared = fills ? fills(make) : make();
+      const controls = (M.declared && M.inFills.get(M.declared)) ?? /* @__PURE__ */ new Set();
+      M.declared = fills ? fills(make, controls) : make();
+      M.inFills.set(M.declared, controls);
       return silence;
     };
     const warned = /* @__PURE__ */ new Set();
@@ -1194,6 +1237,10 @@ try {
       ...v,
       ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== void 0))
     });
+    const withFills = (v) => {
+      const names = Object.keys(NEUTRAL).filter((name) => M.inFills.get(M.effects)?.has(name));
+      return { ...Object.fromEntries(names.map((name) => [name, NEUTRAL[name]])), ...v };
+    };
     let until = 0;
     const follow = () => {
       settle();
@@ -1214,7 +1261,7 @@ try {
       until = end;
       for (let i = 0; i < steps; i++) {
         for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-          set(route, s ? value : atRest(value), Math.max(now, s ? heardAt(s, at) : now));
+          set(route, withFills(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
       }
     };
     const timer = setInterval(() => {

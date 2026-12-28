@@ -2,6 +2,7 @@ import * as strudel from '@strudel/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFeature } from '../../src/feature'
 import { installMaster } from '../../src/master'
+import { extend } from '../../src/shared/extensions'
 
 const g = globalThis as any
 const core = strudel as any
@@ -224,6 +225,43 @@ describe('master', () => {
     expect(names()).toEqual([])
     pass(1)
     expect(names()).toEqual(['Filter'])
+  })
+
+  it('keeps the other effects as they are when one comes or goes', () => {
+    evaluate(() =>
+      master((x: any) =>
+        x
+          .lpf(800)
+          .postgain(0.5)
+          .every(2, (x: any) => x.hpf(100)),
+      ),
+    )
+    const [low, high, gain] = effects()
+    expect(high.frequency.value).toBe(100)
+    pass(1)
+    expect(effects()).toEqual([low, gain])
+    pass(1)
+    expect(names()).toEqual(['Filter', 'Filter', 'Gain'])
+    expect([effects()[0], effects()[2]]).toEqual([low, gain])
+  })
+
+  it('has what a fill can bring in from the start, at a value that does nothing', async () => {
+    const fills = (make: () => unknown, controls: Set<string>) => {
+      const pat = make()
+      ;['cutoff', 'stutter'].forEach((name) => controls.add(name))
+      return pat as any
+    }
+    const undo = extend('mixer', { fills })
+    evaluate(() => {
+      master((x: any) => x.hpf(100))
+      master((x: any) => x.postgain(0.5))
+    })
+    undo()
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    const [, , stutter] = effects() as Worklet[]
+    expect(names()).toEqual(['Filter', 'Gain', 'Worklet']) // a filter has nothing to prepare
+    expect([stutter.name, stutter.parameters.get('seconds')!.value]).toEqual([expect.stringMatching(/^stutter/), 0])
   })
 
   it('starts from the first cycle again', () => {

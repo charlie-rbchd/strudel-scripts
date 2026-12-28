@@ -854,10 +854,15 @@ try {
   var ENDLESS = Object.fromEntries(
     RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
   );
+  var turnsOn = ({ on }, names) => [on].flat().some((name) => names.has(name));
+  var NEUTRAL = Object.fromEntries(
+    RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
+  );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
   function extend(name, extension) {
     all().set(name, extension);
     return () => {
@@ -865,8 +870,33 @@ try {
     };
   }
 
-  // src/effects/track.ts
+  // src/effects/bypass.ts
   var FADE = 0.01;
+  function createBypass(context, node) {
+    const stereo = { channelCount: 2, channelCountMode: "explicit" };
+    const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo));
+    const through = new GainNode(context, { ...stereo, gain: 0 });
+    input.connect(node);
+    node.connect(through);
+    through.connect(output);
+    input.connect(around);
+    around.connect(output);
+    return {
+      input,
+      output,
+      // returns when it is done
+      turn(on, at) {
+        for (const [gain, value] of [[through.gain, on ? 1 : 0], [around.gain, on ? 0 : 1]]) {
+          gain.setValueAtTime(1 - value, at);
+          gain.linearRampToValueAtTime(value, at + FADE);
+        }
+        return at + FADE;
+      },
+      remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
+    };
+  }
+
+  // src/effects/track.ts
   var IDLE = 30;
   var SAME = 1e-3;
   var SEARCH = 8;
@@ -874,8 +904,8 @@ try {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
     const param2 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
-    const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.output ?? orbit.djfNode ?? orbit.summingNode;
-    const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.input ?? orbit.output;
+    const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.bypass.output ?? orbit.djfNode ?? orbit.summingNode;
+    const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output;
     const addInsert = (orbit) => {
       const insert = { slots: [], isResting: false };
       if (orbit.getDjf) {
@@ -895,39 +925,32 @@ try {
       return insert;
     };
     const addSlot = (orbit, insert, i, context, v, start) => {
-      const stereo = { channelCount: 2, channelCountMode: "explicit" };
-      const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo));
-      const through = new GainNode(context, { ...stereo, gain: 0 });
       const node = RUNNING[i].make(context, v, start);
+      const bypass = createBypass(context, node);
       const awake = new ConstantSourceNode(context, { offset: 0 });
       awake.connect(node);
       awake.start();
-      input.connect(node).connect(through).connect(output);
-      input.connect(around).connect(output);
-      const at = context.currentTime + 0.02;
-      for (const [gain, value] of [[through.gain, 1], [around.gain, 0]]) {
-        gain.setValueAtTime(1 - value, at);
-        gain.linearRampToValueAtTime(value, at + FADE);
-      }
+      bypass.turn(true, context.currentTime + 0.02);
       const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)];
       from.disconnect(to);
-      from.connect(input);
-      output.connect(to);
-      const slot = { context, input, output, node, around, through, awake, latest: start, since: null };
+      from.connect(bypass.input);
+      bypass.output.connect(to);
+      const slot = { context, bypass, node, awake, latest: start, since: null };
       if (insert.isMuted) param2(slot, "open")?.setValueAtTime(0, 0);
       return insert.slots[i] = slot;
     };
     const removeSlot = (orbit, insert, i) => {
-      const { input, output, node, around, through, awake } = insert.slots[i];
+      const { bypass, awake } = insert.slots[i];
       const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)];
       delete insert.slots[i];
       try {
         from.connect(to);
-        from.disconnect(input);
+        from.disconnect(bypass.input);
       } catch (_) {
       }
       awake.stop();
-      [awake, input, node, around, through, output].forEach((node2) => node2.disconnect());
+      awake.disconnect();
+      bypass.remove();
     };
     const remove = (orbit, insert) => {
       insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i));
@@ -996,7 +1019,26 @@ try {
       if (++search.cycles >= SEARCH) orbits.forEach(rest);
       if (search.cycles >= SEARCH || !orbits.size) search = null;
     };
+    const prepareFills = () => {
+      const inFills = extensions().find((x) => x.inFills)?.inFills;
+      if (!inFills) return;
+      for (const [number, orbit] of Object.entries(nodesOf())) {
+        const names = inFills(+number);
+        if (!RUNNING.some((effect) => turnsOn(effect, names))) continue;
+        const { context } = orbit.summingNode;
+        if (!isReady(context)) return;
+        const insert = inserts.get(orbit) ?? addInsert(orbit);
+        const now = context.currentTime;
+        RUNNING.forEach((effect, i) => {
+          if (!turnsOn(effect, names)) return;
+          const slot = insert.slots[i];
+          if (!slot) addSlot(orbit, insert, i, context, {}, now).since = now;
+          else if (slot.since !== null) slot.since = Math.max(slot.since, now);
+        });
+      }
+    };
     const timer = setInterval(() => {
+      prepareFills();
       if (!inserts.size) return;
       const orbits = new Set(Object.values(nodesOf()));
       const scheduler2 = scheduler();

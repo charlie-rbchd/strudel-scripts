@@ -43,7 +43,13 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio })
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
-  rt.onCleanup(extend('mixer', { follow: liveKnobs.mark, fills: fills.applyOther }))
+  rt.onCleanup(
+    extend('mixer', {
+      follow: liveKnobs.mark,
+      fills: fills.applyOther,
+      inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)])),
+    }),
+  )
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
   evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))))
   const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize })
