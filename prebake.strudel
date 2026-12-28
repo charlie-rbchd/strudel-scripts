@@ -5583,7 +5583,7 @@ try {
     const LEVEL = 0.255;
     let note = 0;
     let phase = 0;
-    let high = true;
+    let high = false;
     let below = 1;
     let flipped = false;
     const smooth = (t) => {
@@ -5606,7 +5606,7 @@ try {
     const run = (part, ago) => {
       let left = part;
       while (left > 0) {
-        const edge = Math.min(high ? width : 1, flipped ? 1 : 0.5);
+        const edge = Math.min(high ? 1 : 1 - width, flipped ? 1 : 0.5);
         const time = Math.max(0, (edge - phase) / speed);
         if (!(time <= left)) {
           phase += left * speed;
@@ -5614,18 +5614,18 @@ try {
         }
         left -= time;
         phase = Math.max(phase, edge);
-        if (high && edge === width) {
-          jump(-2 * pulse, ago + left);
-          high = false;
+        if (!high && edge === 1 - width) {
+          jump(2 * pulse, ago + left);
+          high = true;
         } else if (!flipped) {
           jump(-2 * below * sub, ago + left);
           below = -below;
           flipped = true;
         } else {
           jump(-2 * ramp, ago + left);
-          jump(2 * pulse, ago + left);
+          jump(-2 * pulse, ago + left);
           phase = 0;
-          high = true;
+          high = false;
           flipped = false;
         }
       }
@@ -5654,9 +5654,9 @@ try {
         if (time <= 1) {
           run(time, 1 - time);
           jump(-2 * phase * ramp, 1 - time);
-          if (!high) jump(2 * pulse, 1 - time);
+          if (high) jump(-2 * pulse, 1 - time);
           phase = 0;
-          high = true;
+          high = false;
           flipped = false;
           run(1 - time, 0);
           note = (1 - time) * step;

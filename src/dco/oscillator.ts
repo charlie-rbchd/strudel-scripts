@@ -3,7 +3,9 @@ import { defineWorklet } from '../shared/worklet'
 // The oscillator of a Juno: a ramp, a pulse made from that ramp, and a square an octave lower, locked together.
 // And the hard sync of Winterbloom's Castor & Pollux: the ramp can run faster than the note, which restarts it.
 // There, the square wave that drives the ramp also flips the sub, halfway between two restarts of the ramp. So the sub
-// follows the sync. See U9 in https://github.com/wntrblm/Castor_and_Pollux/blob/main/hardware/mainboard/castor.kicad_sch
+// follows the sync (U9 in https://github.com/wntrblm/Castor_and_Pollux/blob/main/hardware/mainboard/castor.kicad_sch).
+// The pulse is high while the ramp is above some level (U10), so the two make each other stronger. The other way around,
+// they would cancel each other out, up to all of the note itself.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 type Values = ArrayLike<number> // one for each sample, or a single one for all of them
@@ -21,7 +23,7 @@ export function createDco(rate: number, start: number) {
   const LEVEL = 0.255 // as loud as the synths of Strudel
   let note = 0 // phase of the note, from 0 to 1
   let phase = 0 // and of the ramp, which is the same without sync
-  let high = true // the pulse
+  let high = false // the pulse, which is so at the end of the ramp
   let below = 1 // the sub
   let flipped = false // whether the sub did in this cycle of the ramp
 
@@ -49,8 +51,8 @@ export function createDco(rate: number, start: number) {
   const run = (part: number, ago: number) => {
     let left = part
     while (left > 0) {
-      // the next jump: the pulse goes low, the sub flips, or the ramp starts over
-      const edge = Math.min(high ? width : 1, flipped ? 1 : 0.5)
+      // the next jump: the pulse goes high, the sub flips, or the ramp starts over
+      const edge = Math.min(high ? 1 : 1 - width, flipped ? 1 : 0.5)
       const time = Math.max(0, (edge - phase) / speed)
       if (!(time <= left)) {
         phase += left * speed
@@ -58,18 +60,18 @@ export function createDco(rate: number, start: number) {
       }
       left -= time
       phase = Math.max(phase, edge)
-      if (high && edge === width) {
-        jump(-2 * pulse, ago + left)
-        high = false
+      if (!high && edge === 1 - width) {
+        jump(2 * pulse, ago + left)
+        high = true
       } else if (!flipped) {
         jump(-2 * below * sub, ago + left)
         below = -below
         flipped = true
       } else {
         jump(-2 * ramp, ago + left)
-        jump(2 * pulse, ago + left)
+        jump(-2 * pulse, ago + left)
         phase = 0
-        high = true
+        high = false
         flipped = false
       }
     }
@@ -100,9 +102,9 @@ export function createDco(rate: number, start: number) {
       if (time <= 1) {
         run(time, 1 - time)
         jump(-2 * phase * ramp, 1 - time)
-        if (!high) jump(2 * pulse, 1 - time)
+        if (high) jump(-2 * pulse, 1 - time)
         phase = 0
-        high = true
+        high = false
         flipped = false
         run(1 - time, 0)
         note = (1 - time) * step

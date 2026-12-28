@@ -96,6 +96,15 @@ describe('the dco', () => {
     all.forEach((v, i) => expect(v).toBeCloseTo(ramp[i] + pulse[i] + sub[i], 5))
   })
 
+  it('has a ramp and a pulse that make each other stronger', () => {
+    for (const pulsewidth of [0, 0.3, 0.6]) {
+      const [ramp, pulse, both] = [{ ramp: 0.8 }, { pulse: 0.4 }, { ramp: 0.8, pulse: 0.4 }].map((x) =>
+        at(play({ pulsewidth, ...x }), HZ),
+      )
+      expect(both).toBeGreaterThan(0.85 * (ramp + pulse))
+    }
+  })
+
   it('starts on time', () => {
     const [x, late] = [play({ ramp: 1 }), play({ ramp: 1 }, 1000)]
     expect(late.subarray(0, 1000).every((v) => v === 0)).toBe(true)
