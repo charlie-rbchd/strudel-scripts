@@ -218,7 +218,10 @@ class Effect extends AudioWorkletProcessor {
     this.values = {}
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
-    this.port.onmessage = () => (this.waiting = false)
+    this.port.onmessage = ({ data }) => {
+      if (data && this.run.receive) this.run.receive(data)
+      else this.waiting = false
+    }
   }
   process([input = []], [output], parameters) {
     if (input.length) {

@@ -1,5 +1,5 @@
 /*!
- * The envelope, panning, randomness, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * The envelope, panning, limiter and reverb of the grains and the shimmer are ported to TypeScript from Beads:
  * https://github.com/pichenettes/eurorack/tree/master/beads
  *
  * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)
@@ -56,12 +56,6 @@ export function createEnvelope(rate: number, length: number, shape: number) {
   }
 }
 
-// From -1 to 1, mostly around 0
-export function randomAround() {
-  const u = Math.random()
-  return u * (u * (4 * u - 6) + 4) - 1
-}
-
 // How much of each input side goes to each output side: left to left, right to left, left to right, right to right.
 // `spread` is how far from the middle it may go, with some always staying close.
 export function randomPan(spread: number) {
@@ -112,8 +106,8 @@ export function createReverb(rate: number) {
     sum += (a + (b - a) * (delay - whole)) * amount
   }
 
-  // `out` has the sound of both sides and gets the reverb added. `mix` and `tail` go from 0 to 1.
-  return (out: Float32Array | number[], mix: number, tail: number) => {
+  // `out` has the sound of both sides, and gets the reverb instead. `tail` goes from 0 to 1.
+  return (out: number[], tail: number) => {
     at = (at - 1) & MASK
     if ((at & 31) === 0) {
       time += 32 / rate
@@ -121,13 +115,11 @@ export function createReverb(rate: number) {
       slower = 0.5 + 0.5 * Math.cos(2 * Math.PI * 0.3 * time)
     }
     const input = 0.2 * (1 - 0.333 * tail)
-    const send = mix * (2 - mix)
-    const dry = (1 - mix) * (1 + mix)
 
     sum = 0
     readAt(0, 10 + 80 * slow, 1)
     data[(at + BASES[0] + 100) & MASK] = sum
-    sum = (out[0] + out[1]) * send * (2 - send) * input
+    sum = (out[0] + out[1]) * input
     for (let line = 0; line < 4; line++) pass(line, DIFFUSION)
     const diffused = sum
 
@@ -136,7 +128,7 @@ export function createReverb(rate: number) {
     pass(4, -DIFFUSION)
     pass(5, DIFFUSION)
     data[(at + BASES[6]) & MASK] = sum
-    out[0] = out[0] * dry + (sum * 0.4) / input
+    out[0] = (sum * 0.4) / input
 
     sum = diffused
     readAt(6, 4460 + 40 * slow, tail)
@@ -144,6 +136,6 @@ export function createReverb(rate: number) {
     pass(7, DIFFUSION)
     pass(8, -DIFFUSION)
     data[(at + BASES[9]) & MASK] = sum
-    out[1] = out[1] * dry + (sum * 0.4) / input
+    out[1] = (sum * 0.4) / input
   }
 }
