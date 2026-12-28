@@ -40,8 +40,24 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec playwright install --with-deps --only-shell chromium
+      # Kept between runs, so that they don't depend on Codeberg, where Strudel is. Saved before the tests, which can fail.
+      - name: Get the local Strudel of an earlier run
+        id: strudel
+        uses: actions/cache/restore@v6
+        with:
+          path: &strudel |
+            .strudel/.built
+            .strudel/website/dist
+          key: strudel-${{ hashFiles('scripts/strudel.mjs') }}
       - name: Build the local Strudel
+        if: steps.strudel.outputs.cache-hit != 'true'
         run: pnpm strudel --setup
+      - name: Keep the local Strudel
+        if: steps.strudel.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: *strudel
+          key: ${{ steps.strudel.outputs.cache-primary-key }}
       - run: pnpm test:integration
       - uses: actions/upload-artifact@v7
         if: failure()

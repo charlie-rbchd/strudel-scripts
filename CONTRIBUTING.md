@@ -27,7 +27,7 @@ pnpm exec playwright install chromium
 
 The first run also downloads and builds Strudel into `.strudel/`. The version is pinned in `scripts/strudel.mjs`: to test against a newer Strudel, change the commit there. The tests don't need the internet after that, and only use synths because samples are blocked. The live input tests play a tone through a fake microphone, never your own.
 
-GitHub Actions runs `pnpm check` and the integration tests on every push. When an integration test fails there, the run has a `test-results` download with a trace: open it with `pnpm exec playwright show-trace <trace.zip>`.
+GitHub Actions runs `pnpm check` and the integration tests on every push. When an integration test fails there, the run has a `test-results` download with a trace: open it with `pnpm exec playwright show-trace <trace.zip>`. The built Strudel is kept between runs, so it is only downloaded again when `scripts/strudel.mjs` changes, or after a week without runs.
 
 GitHub's machines are slow, so a test that depends on timing can fail there and not on yours. To find out, slow the page down and repeat the test: `SLOW=8 pnpm exec playwright test takes --repeat-each 5`. Their audio also has another sample rate than that of most computers, which `RATE=44100` gives you too. In a test, use `strudel.hold()` for notes that ring for many cycles, and `listen()` to wait for a sound.
 
