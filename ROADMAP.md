@@ -17,6 +17,7 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | 5   | [Filtered echoes](#5-filtered-echoes)                             | Effects  | Medium |           |
 | 6   | [Sound on sound](#6-sound-on-sound)                               | Effects  | Medium |           |
 | 7   | [Loops that mutate](#7-loops-that-mutate)                         | Patterns | Small  |           |
+| 8   | [Chaos](#8-chaos)                                                 | Patterns | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -115,6 +116,21 @@ n(irand(8).segment(8).mutate(0.1)).scale('C:minor').s('modal')
 **In the way:** which steps have changed depends on the number, so turning it down to 0 would go back to the first loop instead of holding the one you hear. To hold it, it has to remember what it played, which patterns don't do.
 
 **To decide:** how to hold a loop, how to loop more than one cycle, and which file it goes in, as it would be the first function for patterns that isn't about the mixer or the grains.
+
+## 8. Chaos
+
+Movement between an LFO and randomness, from two strange attractors: paths that keep going around without ever repeating. Each has three outputs that belong together, so settings that follow them move as one, but never the same way twice. Several `perlin` have nothing to do with each other.
+
+- **Lorenz** circles on one side for a while, and flips to the other at a moment you can't predict.
+- **Rössler** goes around evenly, and its third output is quiet until it suddenly jumps, which suits accents.
+- They are signals from 0 to 1, like `sine` and `perlin`, that go around about once per cycle. So `slow`, `range`, `segment` and `perGrain` work on them, and in `master` they move the effects all the time.
+- The path is worked out ahead, for a few hundred cycles, and then starts over. So the same cycle always plays the same, as with the rest of Strudel.
+
+A prototype of Lorenz in plain Strudel code sounded clearly better than three `perlin` on the filter, its resonance and the panning.
+
+**Limits:** each note takes its value when it starts, so a long note doesn't move. For that, it would have to be a shape of `lfo({...})`, which runs in the audio thread. There is no control for how chaotic it is, as the path would jump each time that changes.
+
+**To decide:** the names of the outputs, and which file it goes in, together with [`mutate`](#7-loops-that-mutate).
 
 ## To propose to Strudel
 
