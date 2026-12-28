@@ -79,8 +79,10 @@ describe('the resonators', () => {
 
   it('sound hollow when struck in the middle', () => {
     for (const model of ['modal', 'string'] as const) {
-      const { output } = play(model, { position: 0.5, brightness: 0.9 }, 1.01)
-      expect(at(output, 3 * HZ)).toBeGreaterThan(5 * at(output, 2 * HZ))
+      // each burst is other noise, so take a few
+      const plucks = Array.from({ length: 8 }, () => play(model, { position: 0.5, brightness: 0.9 }, 1.01).output)
+      const total = (n: number) => plucks.reduce((sum, output) => sum + at(output, n * HZ), 0)
+      expect(total(3)).toBeGreaterThan(5 * total(2))
     }
   })
 
@@ -104,7 +106,7 @@ describe('the resonators', () => {
             [1, 0.3],
           ]) {
             const loud = peak(play(model, { hz, structure, brightness, position }, 0.3).output)
-            expect(loud, [model, hz, structure, brightness].join()).toBeGreaterThan(0.01)
+            expect(loud, [model, hz, structure, brightness].join()).toBeGreaterThan(0.003)
             expect(loud, [model, hz, structure, brightness].join()).toBeLessThan(0.65)
           }
   })

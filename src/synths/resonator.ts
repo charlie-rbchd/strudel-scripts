@@ -278,17 +278,21 @@ export function createResonator(
   let isOver = false
 
   // the burst: a click, or noise that lasts for a part of a cycle and is repeated, for where it is plucked
-  let [click, noise, repeat, force] = [0, 0, 0, 0]
+  let [click, repeat] = [0, 0]
+  let noise = new Float64Array(0)
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
   let wait = 1
   const strike = (f: number, brightness: number, position: number) => {
     const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)))
     burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1)
-    force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3) // or dark notes are hard to hear
+    const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3) // or dark notes are hard to hear
     if (isModal) return void (click = (force * 2 ** (2 * cutoff * cutoff)) / cutoff)
     wait = (position * 0.9 + 0.05) / f
-    noise = Math.floor(wait)
+    // always as strong, since that of a high note is only a few samples long, and could be almost silent
+    noise = new Float64Array(Math.max(1, Math.floor(wait))).map(() => 2 * Math.random() - 1)
+    const strength = Math.sqrt(noise.reduce((sum, x) => sum + x * x, 0) / noise.length)
+    noise = noise.map((x) => (0.577 * force * x) / (strength || 1))
     while (wait >= 255) wait /= 2
     repeat = (1 - position) * 0.8
   }
@@ -297,10 +301,7 @@ export function createResonator(
       let x = click
       click = 0
       if (!isModal) {
-        if (noise > 0) {
-          x = force * (2 * Math.random() - 1)
-          noise--
-        }
+        x = noise[time + i] ?? 0
         const whole = Math.floor(wait)
         const [p, q] = [echo[(time + i - whole) & 255], echo[(time + i - whole - 1) & 255]]
         x += repeat * (p + (q - p) * (wait - whole))
