@@ -669,7 +669,7 @@ bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 marimba: note("c3 eb3 g3 c4").s("modal").brightness(.3).damping(.25)
 toy: note("c5 e5 g5 e5").s("modal").structure(1).brightness(.4).damping(.35)
 guitar: note("c3 g3 eb3 bb3").s("string").damping(.6)
-sitar: note("c3 g3 eb3 bb3").s("string").structure(.05).damping(.7)
+sitar: note("c3 g3 eb3 bb3").s("string").structure(0).damping(.7)
 piano: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("string").structure(.75).damping(.7)
 strings: note("<c3 ab2>").s("sympathetic").brightness(.6)
 ```
@@ -692,12 +692,12 @@ They have the same controls, all from 0 to 1:
 | `structure` | Low | Middle | High | Unless you set it |
 | --- | --- | --- | --- | --- |
 | `modal` | Partials close together, as in a bowl or a gong | `.25` to `.3` is in harmony, as a string. From there to `.7`, plates and bells. | `.78` is a metal bar, as in a glockenspiel. Above `.9`, they are far apart. `1` is a toy piano, with the clack of its hammers. | `.78` |
-| `string` | A sitar, which buzzes on its bridge, with strings that ring along. `.25` is a steel string played with a pick, as on an acoustic guitar. | `.5` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp | `.75` is a pair of strings hit by a soft hammer, as in a felt piano, and `1` is a 12-string: pairs of steel strings that the pick hits one after the other, an octave apart for low notes | `.5` |
+| `string` | A sitar, which buzzes on its bridge, with strings that ring along. `.15` is a steel string played with a pick, as on an acoustic guitar. | `.5` is nylon on a wooden body, plucked with a finger, as on a guitar or a harp | `.75` is a pair of strings hit by a soft hammer, as in a felt piano, and `1` is a 12-string: pairs of steel strings that the pick hits one after the other, an octave apart for low notes | `.5` |
 | `sympathetic` | The others are one or two octaves lower | `.4` is the note, the fifth and the octave | Up to two octaves higher | `.4` |
 
 - **They ring until they are over,** as samples do, so notes ring over each other. `clip(1)` ends each when the next one starts, and `release` ends it where the note does.
 - **How many ring at once.** For each track, 16 of `modal`, 10 of `string` and 4 of `sympathetic`, as some take more of the computer than others. After that, the oldest one makes place.
-- **`structure` moves smoothly** from one to the next. In a note of `string` that rings, the strings and the body change with it, but not how it was struck, which is over by then.
+- **`structure` moves smoothly** from one to the next. In a note of `string` that rings, the strings and the body change with it, but not how it was struck, which is over by then. A second string or an octave that it didn't have yet comes in with the next note.
 - **Soft and loud notes** differ only in volume. For accents that are brighter too, as on a real instrument, use one pattern for both: `const hit = "1 .5 .7 .4"`, and then `.velocity(hit).brightness(hit.mul(.6))`.
 - **Different from Rings.** Its `string` gets stiffer with `structure`, and out of tune. This one has a second string, an octave, a body and a hammer instead. High notes are in tune too, and notes with other settings are closer in level.
 - **What else works on them:** `attack` to `release`, `penv`, `vib`, and all effects. Not `fm`.

@@ -243,6 +243,7 @@ export function createString(rate: number, filter: Filter) {
 // picked, a nylon one that is plucked with a finger, two strings that are hit by a soft hammer, and a 12-string. The
 // levels of the steel ones are from comparing them with recordings of guitars.
 export function mixStrings(structure: number) {
+  const PLACES = [0, 0.15, 0.5, 0.75, 1] // so that the sound changes about as much everywhere
   const KINDS = {
     buzz: [1, 0, 0, 0, 0], // of the bridge
     hammer: [0, 0, 0, 1, 0], // instead of a pluck
@@ -258,9 +259,9 @@ export function mixStrings(structure: number) {
     later: [0, 0, 0, 0, 8], // ms, until the pick gets to the others
     loud: [0, 1, 3, -9, -3.5], // dB, so that all are about as loud
   }
-  const place = Math.min(3.9999, Math.max(0, structure * 4))
-  const i = Math.floor(place)
-  const x = (place - i) ** 2 * (3 - 2 * (place - i))
+  const i = PLACES.slice(1, -1).filter((x) => structure >= x).length
+  const way = Math.min(1, Math.max(0, (structure - PLACES[i]) / (PLACES[i + 1] - PLACES[i])))
+  const x = way ** 2 * (3 - 2 * way)
   const mix = {} as Record<keyof typeof KINDS, number>
   for (const name in KINDS) {
     const [from, to] = KINDS[name as keyof typeof KINDS].slice(i)

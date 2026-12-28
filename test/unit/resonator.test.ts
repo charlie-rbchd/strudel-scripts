@@ -68,7 +68,7 @@ describe('the resonators', () => {
   })
 
   it('keep the partials of a string in harmony, whatever it is', () => {
-    for (const structure of [0.25, 0.5, 0.75, 0.9, 1])
+    for (const structure of [0.15, 0.5, 0.75, 0.9, 1])
       for (const partial of [2, 4, 10]) {
         const { output } = play('string', { structure, brightness: 1, position: 0.3 }, 1.01)
         const cents = Array.from({ length: 61 }, (_, i) => 2 * i - 60)
@@ -79,7 +79,7 @@ describe('the resonators', () => {
   })
 
   it('go from one kind of string to the next, without jumps', () => {
-    const [sitar, steel, nylon, piano, twelve] = [0, 0.25, 0.5, 0.75, 1].map(mixStrings)
+    const [sitar, steel, nylon, piano, twelve] = [0, 0.15, 0.5, 0.75, 1].map(mixStrings)
     expect(sitar.buzz).toBe(1)
     expect(steel).toMatchObject({ buzz: 0, hammer: 0, pair: 0, octave: 0 })
     for (const { pick } of [steel, twelve]) expect(pick).toBeCloseTo(0.95)
@@ -97,8 +97,8 @@ describe('the resonators', () => {
       const total = (n: number) => plucks.reduce((sum, x) => sum + at(x, 131 * n), 0)
       return [1, 2, 3].reduce((sum, n) => sum + total(n), 0) / [20, 21, 22].reduce((sum, n) => sum + total(n), 0)
     }
-    expect(levels(0.25)).toBeGreaterThan(4)
-    expect(levels(0.25)).toBeLessThan(levels(0.5) / 10)
+    expect(levels(0.15)).toBeGreaterThan(4)
+    expect(levels(0.15)).toBeLessThan(levels(0.5) / 10)
   })
 
   it('pluck the second strings of a 12-string later', () => {
@@ -128,7 +128,7 @@ describe('the resonators', () => {
       Array.from({ length: 4 }, () => play('string', { hz: 131, structure, damping: 0.7 }, 1.6).output.subarray(24000))
         .map((x) => [10, 12, 14, 16].reduce((sum, n) => sum + at(x, 131 * n), 0) / at(x, 131))
         .reduce((sum, x) => sum + x, 0)
-    expect(highs(0)).toBeGreaterThan(3 * highs(0.25))
+    expect(highs(0)).toBeGreaterThan(3 * highs(0.15))
     const { output } = play('string', { hz: 220, structure: 0, brightness: 0.8 }, 1.01)
     const tuned = [-10, -5, 0, 5, 10].map((c) => at(output, 220 * 2 ** (c / 1200)))
     expect(tuned.indexOf(Math.max(...tuned))).toBe(2)
