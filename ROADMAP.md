@@ -14,10 +14,11 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | 2   | [Picking up where you left off](#2-picking-up-where-you-left-off) | Mixer    | Medium |           |
 | 3   | [Low-pass gate](#3-low-pass-gate)                                 | Synths   | Small  |           |
 | 4   | [Complex oscillator](#4-complex-oscillator)                       | Synths   | Medium |           |
-| 5   | [Filtered echoes](#5-filtered-echoes)                             | Effects  | Medium |           |
-| 6   | [Sound on sound](#6-sound-on-sound)                               | Effects  | Medium |           |
-| 7   | [Loops that mutate](#7-loops-that-mutate)                         | Patterns | Small  |           |
-| 8   | [Chaos](#8-chaos)                                                 | Patterns | Small  |           |
+| 5   | [Bowed strings](#5-bowed-strings)                                 | Synths   | Medium |           |
+| 6   | [Filtered echoes](#6-filtered-echoes)                             | Effects  | Medium |           |
+| 7   | [Sound on sound](#7-sound-on-sound)                               | Effects  | Medium |           |
+| 8   | [Loops that mutate](#8-loops-that-mutate)                         | Patterns | Small  |           |
+| 9   | [Chaos](#9-chaos)                                                 | Patterns | Small  |           |
 
 ## 1. MIDI controllers
 
@@ -70,7 +71,20 @@ A sound for the other half of synth history, after Buchla's 259 and Make Noise's
 
 **To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own.
 
-## 5. Filtered echoes
+## 5. Bowed strings
+
+A sound that lasts for as long as its note, from a cello to a string that is kept ringing by feedback. The [plucked and struck ones](MANUAL.md#strings-and-bells) can only fade.
+
+- It uses the string and the body of `string`, with a bow that sticks to the string and slips off it, as in Elements by Mutable Instruments.
+- Its attack is part of the sound: a slow one scratches and swells, a fast one bites.
+- One control for how hard the bow presses, from airy, through a clear tone, to rough. `structure`, `brightness`, `damping` and `position` mean the same as on the others.
+- With [`glide`](MANUAL.md#glide) and `vib`, it plays lines that a plucked string can't.
+
+**In the way:** a bow can jump to another octave, or not get the string going at all, when it presses too hard or too softly for the note. It has to follow the pitch.
+
+**To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
+
+## 6. Filtered echoes
 
 One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings. The [shimmer](MANUAL.md#shimmer) can do that, but it only gets softer and higher, and has no echoes.
 
@@ -89,7 +103,7 @@ Make Noise doesn't publish how these work, so this can only go for their charact
 
 **To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
 
-## 6. Sound on sound
+## 7. Sound on sound
 
 A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
 
@@ -100,7 +114,7 @@ A loop that new sound is added to, for building up a track out of its own past, 
 
 **To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
 
-## 7. Loops that mutate
+## 8. Loops that mutate
 
 A random loop that slowly changes, as on a Turing Machine or Marbles: the melody stays recognizable, and now and then one of its notes is another. Strudel can repeat a piece of randomness with `ribbon`, but that is either the same forever or all new.
 
@@ -117,7 +131,7 @@ n(irand(8).segment(8).mutate(0.1)).scale('C:minor').s('modal')
 
 **To decide:** how to hold a loop, how to loop more than one cycle, and which file it goes in, as it would be the first function for patterns that isn't about the mixer or the grains.
 
-## 8. Chaos
+## 9. Chaos
 
 Movement between an LFO and randomness, from two strange attractors: paths that keep going around without ever repeating. Each has three outputs that belong together, so settings that follow them move as one, but never the same way twice. Several `perlin` have nothing to do with each other.
 
@@ -130,7 +144,7 @@ A prototype of Lorenz in plain Strudel code sounded clearly better than three `p
 
 **Limits:** each note takes its value when it starts, so a long note doesn't move. For that, it would have to be a shape of `lfo({...})`, which runs in the audio thread. There is no control for how chaotic it is, as the path would jump each time that changes.
 
-**To decide:** the names of the outputs, and which file it goes in, together with [`mutate`](#7-loops-that-mutate).
+**To decide:** the names of the outputs, and which file it goes in, together with [`mutate`](#8-loops-that-mutate).
 
 ## To propose to Strudel
 
