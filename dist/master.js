@@ -31,31 +31,6 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
-
-  // src/effects/look-ahead.ts
-  var AHEAD = 8;
-  var STEP = 1 / 4;
-  var MOST = 4;
-  function createLookAhead() {
-    let pattern;
-    let next = 0;
-    let isDone = false;
-    return function look(pat, now, see) {
-      if (pat !== pattern) isDone = false;
-      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
-      pattern = pat;
-      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
-        const from = next;
-        next += STEP;
-        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
-      }
-      isDone ||= next >= now + AHEAD;
-      return isDone;
-    };
-  }
-
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
@@ -91,7 +66,10 @@ class Effect extends AudioWorkletProcessor {
     this.values = {}
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
-    this.port.onmessage = () => (this.waiting = false)
+    this.port.onmessage = ({ data }) => {
+      if (data && this.run.receive) this.run.receive(data)
+      else this.waiting = false
+    }
   }
   process([input = []], [output], parameters) {
     if (input.length) {
@@ -160,10 +138,6 @@ try {
         return level;
       }
     };
-  }
-  function randomAround() {
-    const u = Math.random();
-    return u * (u * (4 * u - 6) + 4) - 1;
   }
   function randomPan(spread) {
     const pan = 0.5 + (Math.random() - 0.5) * Math.min(spread * Math.random(), 1);
@@ -252,10 +226,6 @@ try {
     grainpitch: [0, -48, 48],
     // semitones
     grainshape: [0.5, 0, 1],
-    graintimerand: [0, 0, 1e3],
-    // cycles
-    grainpitchrand: [0, 0, 48],
-    // semitones
     grainfeedback: [0, 0, 1],
     grainroom: [0, 0, 1],
     grainfreeze: [0, 0, 1],
@@ -263,12 +233,18 @@ try {
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
   var grainDefault = (control) => SETTINGS[control][0];
+  var grainLimits = (control, value) => {
+    const [otherwise, from, to] = SETTINGS[control];
+    return Number.isFinite(value) ? Math.min(to, Math.max(from, value)) : otherwise;
+  };
+  var EACH = ["graintime", "grainsize", "grainpitch", "grainshape"];
   var grainClock = () => {
     const cycle = 1 / cps();
     const many = 64 * cycle;
     return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
   };
-  function createGrains(rate, parts) {
+  function createGrains(rate, parts, ask2 = (_) => {
+  }) {
     const MOST2 = 30;
     const LONGEST = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
@@ -306,17 +282,58 @@ try {
     let flake = null;
     const FLAKE_STEPS = 50;
     let quiet = TAIL2;
-    const start = (p) => {
+    let spread = 0;
+    let lists;
+    let coming = [];
+    let isAsked = false;
+    let isAgain = false;
+    const listOf = (name) => lists?.values[name];
+    const own = (p, name, number) => {
+      const list = listOf(name);
+      if (!list) return p[name];
+      const i = (number - lists.from) % list.length;
+      return list[i < 0 ? i + list.length : i];
+    };
+    const receive = (message) => {
+      if ("again" in message) isAgain = true;
+      else coming.push(message);
+    };
+    const update = (p, end, number) => {
+      for (const list of coming)
+        if (list.at * rate < end) {
+          lists = list;
+          isAsked = false;
+        }
+      coming = coming.filter(({ at }) => at * rate >= end);
+      if (!lists || isAsked || !(p.graindensity > 0)) return;
+      const least = Math.min(...Object.values(lists.values).map((list) => list.length));
+      if (least === Infinity) return;
+      const isLate = number < lists.from || number > lists.from + least / 2;
+      if (!isAgain && !isLate && lists.density === p.graindensity) return;
+      ask2({ grain: number, density: p.graindensity });
+      isAsked = true;
+      isAgain = false;
+    };
+    const range = (p, name) => {
+      const list = listOf(name);
+      return list ? [Math.min(...list), Math.max(...list)] : [p[name], p[name]];
+    };
+    const varies = (p, name) => {
+      const [low, high] = range(p, name);
+      return high - low;
+    };
+    const start = (settings, number) => {
+      const p = { ...settings };
+      for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
       if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
       const count = Math.min(MOST2, playing2.length + 1);
-      const spread = p.grainjitter + p.graintimerand + p.grainpitchrand / 24;
-      const speed = 2 ** ((p.grainpitch + p.grainpitchrand * parts.randomAround()) / 12) * (p.grainsize < 0 ? -1 : 1);
+      const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
       if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
-      let delay = EDGE + (p.graintime + p.graintimerand * Math.random()) * cycle;
+      let delay = EDGE + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
       delay = Math.max(delay, EDGE + Math.max(0, length * closer));
       const same = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
@@ -389,9 +406,11 @@ try {
     };
     const reach = (p) => {
       const cycle = p.cycle * rate;
-      const [time, size] = [(p.graintime + p.graintimerand) * cycle, Math.min(LONGEST, Math.abs(p.grainsize) * cycle)];
-      const covers = size * 2 ** (p.grainpitch / 12);
-      return Math.min(FARTHEST, EDGE + (p.grainsize < 0 ? time + covers : Math.max(time, covers)));
+      const [shortest, longest] = range(p, "grainsize");
+      const time = range(p, "graintime")[1] * cycle;
+      const size = Math.min(LONGEST, Math.max(-shortest, longest) * cycle);
+      const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
+      return Math.min(FARTHEST, EDGE + (shortest < 0 ? time + covers : Math.max(time, covers)));
     };
     const freeze = (p, samples) => {
       if (p.playing < 0.5) silent = Infinity;
@@ -404,15 +423,19 @@ try {
         else isFrozen = true;
       }
     };
-    return function play(input, output, p, frame) {
+    const play = (input, output, p, frame) => {
       const cycle = p.cycle * rate;
+      const interval = cycle / p.graindensity;
+      const numberAt = (sample) => Math.floor((sample - p.origin * rate) / interval + 1e-6);
+      update(p, frame + output[0].length, numberAt(frame));
+      spread = p.grainjitter + varies(p, "graintime") + varies(p, "grainsize");
+      spread += varies(p, "grainpitch") / 24 + varies(p, "grainshape");
       freeze(p, output[0].length);
       const empty = reach(p);
       const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0;
       if (isNew) [amount, feedback, room] = [p.grains, p.grainfeedback, p.grainroom];
       isNew = false;
       const isOn2 = p.grains > 0 && p.graindensity > 0;
-      const interval = cycle / p.graindensity;
       const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
       wearing = isWearing ? Math.min(0.5, 3 * p.grainwear ** 2 * p.cycle / p.graindensity) : 0;
       if (!isWearing) flake = null;
@@ -445,16 +468,17 @@ try {
         }
         since++;
         if (isOn2) {
-          const now = Math.floor((frame + i - p.origin * rate) / interval + 1e-6);
+          const now = numberAt(frame + i);
           if (now !== slot && since > 0.6 * interval) {
-            if (!Number.isNaN(slot)) waiting.push(p.grainjitter * Math.random() * interval);
+            if (!Number.isNaN(slot)) waiting.push({ left: p.grainjitter * Math.random() * interval, number: now });
             since = 0;
           }
           slot = now;
         }
         if (waiting.length) {
-          for (const wait2 of waiting) if (wait2 < 1) start(p);
-          waiting = waiting.filter((wait2) => wait2 >= 1).map((wait2) => wait2 - 1);
+          for (const { left: left2, number } of waiting) if (left2 < 1) start(p, number);
+          waiting = waiting.filter(({ left: left2 }) => left2 >= 1);
+          for (const one of waiting) one.left--;
         }
         both[0] = both[1] = 0;
         let isOver = false;
@@ -484,6 +508,7 @@ try {
         if (output[1]) output[1][i] = both[1];
       }
     };
+    return Object.assign(play, { receive });
   }
   var param = (name, [defaultValue, minValue, maxValue]) => ({
     name,
@@ -500,9 +525,146 @@ try {
       param("open", [1, 0, 1]),
       param("playing", [1, 0, 1])
     ],
-    { createEnvelope, createLimiter, createReverb, randomAround, randomPan, createGrains },
-    `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomAround, randomPan })`
+    { createEnvelope, createLimiter, createReverb, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, createReverb, randomPan }, (m) => this.port.postMessage(m))`
   );
+
+  // src/effects/per-grain.ts
+  var MANY = 128;
+  var CHECK = 30;
+  var PROBE = 4;
+  var LATER = 37e-4;
+  var COUNTED = 64;
+  var PATTERN = /* @__PURE__ */ Symbol.for("strudel-scripts.perGrain");
+  var patternOf = (value) => value && typeof value === "object" ? value[PATTERN] : void 0;
+  function installPerGrain(rt) {
+    Pattern.prototype.perGrain = function() {
+      const value = Object.defineProperty({ toString: () => "per grain" }, PATTERN, { value: this });
+      return signal(() => value);
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "perGrain"));
+  }
+  var ask = (pat, begin, end) => pat.queryArc(begin, end, { heard: true });
+  var stepsIn = (pat, cycle) => ask(pat, cycle, cycle + 1).filter(({ whole, part }) => whole && whole.begin.valueOf() === part.begin.valueOf()).sort((a, b) => a.part.begin.valueOf() - b.part.begin.valueOf()).map(({ value }) => Number(value));
+  var counts = /* @__PURE__ */ new WeakMap();
+  var countsOf = (pat) => {
+    if (!counts.has(pat)) {
+      const moves = ask(pat, 0, 1).some(({ whole }) => !whole);
+      counts.set(pat, moves ? null : Array.from({ length: COUNTED }, (_, cycle) => stepsIn(pat, cycle).length));
+    }
+    return counts.get(pat);
+  };
+  function valuesOf(pat, from, many, apart, later = 0) {
+    const steps = countsOf(pat);
+    if (!steps)
+      return Array.from({ length: many }, (_, i) => {
+        const at = (from + i) * apart + later;
+        return Number(ask(pat, at, at)[0]?.value);
+      });
+    const all2 = steps.reduce((sum, count) => sum + count, 0);
+    if (!all2) return [];
+    let skip = from - Math.floor(from / all2) * all2;
+    let cycle = 0;
+    while (skip >= steps[cycle]) skip -= steps[cycle++];
+    cycle += Math.floor(from / all2) * COUNTED;
+    const values = [];
+    for (const last = cycle + MANY * COUNTED; values.length < skip + many && cycle < last; cycle++)
+      values.push(...stepsIn(pat, cycle));
+    return values.slice(skip, skip + many);
+  }
+  var createFeed = (node) => {
+    let patterns = {};
+    let since = 0;
+    let density = 0;
+    let first = 0;
+    let probe = "";
+    let timer;
+    const read = (from, many) => {
+      const { cycle, origin } = grainClock();
+      const other = Math.round(((startOf(0) ?? 0) - origin) / cycle * density);
+      const values = {};
+      EACH.forEach((name, i) => {
+        const pat = patterns[name];
+        if (!pat) return;
+        const list = valuesOf(pat, from - other, many, 1 / (density || 1), i * LATER);
+        if (list.length) values[name] = list.map((value) => grainLimits(name, value));
+      });
+      return values;
+    };
+    const send = (from) => {
+      first = from;
+      try {
+        const message = { at: since, from, density, values: read(from, MANY) };
+        node.port.postMessage(message);
+        probe = JSON.stringify(read(from, PROBE));
+      } catch (err) {
+        console.warn("perGrain:", err);
+      }
+    };
+    const check = () => {
+      try {
+        if (JSON.stringify(read(first, PROBE)) !== probe) node.port.postMessage({ again: true });
+      } catch (_) {
+      }
+    };
+    node.port.onmessage = ({ data }) => {
+      density = data.density;
+      send(data.grain);
+    };
+    return {
+      set(v, at) {
+        const now = Object.fromEntries(EACH.map((name) => [name, patternOf(v[name])]));
+        if (EACH.every((name) => now[name] === patterns[name])) return;
+        patterns = now;
+        since = at;
+        density = Math.fround(grainLimits("graindensity", Number(v.graindensity ?? NaN)));
+        const { cycle, origin } = grainClock();
+        send(density ? Math.floor((at - origin) / cycle * density) - 1 : 0);
+        clearInterval(timer);
+        timer = EACH.some((name) => patterns[name]) ? setInterval(check, CHECK) : void 0;
+      },
+      stop() {
+        clearInterval(timer);
+        node.port.onmessage = null;
+      }
+    };
+  };
+  var isWarned = false;
+  var feedGrains = (node, v, at) => {
+    const wrong = GRAIN_CONTROLS.filter((name) => patternOf(v[name]) && !EACH.includes(name));
+    if (wrong.length && !isWarned) console.warn(`perGrain: ${wrong.join(", ")} can't be different for each grain`);
+    isWarned = wrong.length > 0;
+    if (node.perGrain || EACH.some((name) => patternOf(v[name]))) (node.perGrain ??= createFeed(node)).set(v, at);
+  };
+  var stopFeeding = (node) => {
+    node.perGrain?.stop();
+    delete node.perGrain;
+  };
+
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/effects/look-ahead.ts
+  var AHEAD = 8;
+  var STEP = 1 / 4;
+  var MOST = 4;
+  function createLookAhead() {
+    let pattern;
+    let next = 0;
+    let isDone = false;
+    return function look(pat, now, see) {
+      if (pat !== pattern) isDone = false;
+      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
+      pattern = pat;
+      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
+        const from = next;
+        next += STEP;
+        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+      }
+      isDone ||= next >= now + AHEAD;
+      return isDone;
+    };
+  }
 
   // src/effects/stutter.ts
   function createStutter(rate, start) {
@@ -872,7 +1034,9 @@ try {
       also: grainClock,
       endless: ["grainfreeze", "grainfeedback"],
       make: (context) => grains.create(context, STEREO),
-      prepare: grains.prepare
+      prepare: grains.prepare,
+      follow: feedGrains,
+      end: stopFeeding
     },
     {
       on: ["wow", "flutter"],
@@ -1073,15 +1237,17 @@ try {
       link.bypass.output.connect(to);
       from.disconnect(to);
     };
+    const end = ({ effect, node }) => node instanceof AudioWorkletNode && effect.end?.(node);
     const drop = (link) => {
       clearTimeout(link.leaving);
       const [from, to] = around(link);
       links = links.filter((x) => x !== link);
       from.connect(to);
       from.disconnect(link.bypass.input);
+      end(link);
       link.bypass.remove();
     };
-    const setLink = ({ effect: { controls, also }, node, last }, v, at) => {
+    const setLink = ({ effect: { controls, also, follow }, node, last }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
       for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
         const param2 = params[name];
@@ -1095,6 +1261,7 @@ try {
         else param2.value = value;
         last.set(param2, value);
       }
+      if (node instanceof AudioWorkletNode) follow?.(node, v, at);
       for (const [name, value] of Object.entries(also?.() ?? {})) {
         const param2 = params[name];
         if (!param2 || value === last.get(param2)) continue;
@@ -1124,16 +1291,17 @@ try {
         const turn = soon();
         added.forEach(({ bypass }) => bypass.turn(true, turn));
         gone.forEach((link) => {
-          const end = link.bypass.turn(false, turn);
-          link.leaving = setTimeout(() => drop(link), (end - context.currentTime + 0.1) * 1e3);
+          const end2 = link.bypass.turn(false, turn);
+          link.leaving = setTimeout(() => drop(link), (end2 - context.currentTime + 0.1) * 1e3);
         });
         links.forEach((link) => link.leaving || setLink(link, v, at));
       },
       dispose() {
         awake.stop();
-        links.forEach(({ leaving, bypass }) => {
-          clearTimeout(leaving);
-          bypass.remove();
+        links.forEach((link) => {
+          clearTimeout(link.leaving);
+          end(link);
+          link.bypass.remove();
         });
         [awake, input, output].forEach((node) => node.disconnect());
       }
@@ -1187,7 +1355,7 @@ try {
   var TICK = 15;
   var AHEAD2 = 0.04;
   var STEP2 = 5e-3;
-  var valuesOf = (haps) => {
+  var valuesOf2 = (haps) => {
     const parts = haps.filter(({ value }) => isControls(value)).map(({ value, part }) => ({ value, from: part.begin.valueOf(), to: part.end.valueOf() }));
     const times = [...new Set(parts.map(({ from }) => from))].sort((a, b) => a - b);
     return times.map((at) => [
@@ -1197,6 +1365,7 @@ try {
   };
   function installMaster(rt) {
     OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name));
+    installPerGrain(rt);
     const M = globalThis.__master ??= { effects: null, declared: null, coming: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
       const playing2 = playing();
@@ -1297,7 +1466,7 @@ try {
       const begin = until;
       until = end;
       for (let i = 0; i < steps; i++) {
-        for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
+        for (const [at, value] of valuesOf2(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
           set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
       }
     };
@@ -1321,7 +1490,7 @@ try {
   installFeature("master", installMaster);
 })();
 /*!
- * The envelope, panning, randomness, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * The envelope, panning, limiter and reverb of the grains are ported to TypeScript from Beads:
  * https://github.com/pichenettes/eurorack/tree/master/beads
  *
  * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)

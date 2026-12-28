@@ -1,5 +1,6 @@
 import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
+import { installPerGrain } from './per-grain'
 import { RUNNING_CONTROLS, RUNNING } from './running'
 import { installTrackEffects } from './track'
 
@@ -8,6 +9,7 @@ import { installTrackEffects } from './track'
 export function installEffects(rt: FeatureContext) {
   if (!globalThis.registerChainEffect || !globalThis.registerControl) return
   RUNNING_CONTROLS.forEach((name) => globalThis.registerControl!(name))
+  installPerGrain(rt)
 
   const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready'>()
   const prepare = (context: BaseAudioContext) => {

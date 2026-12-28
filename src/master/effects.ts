@@ -1,6 +1,6 @@
 import type { Controls } from '../shared/controls'
 import { createBypass, type Bypass } from '../effects/bypass'
-import { RUNNING, STEREO, type Control } from '../effects/running'
+import { RUNNING, STEREO, type Control, type RunningEffect } from '../effects/running'
 import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
@@ -13,6 +13,8 @@ interface Effect {
   controls: Record<string, Control>
   also?(): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
+  follow?: RunningEffect['follow']
+  end?: RunningEffect['end']
 }
 
 const filter = (type: BiquadFilterType, on: string, q: string): Effect => ({
@@ -119,16 +121,18 @@ export function createChain(context: BaseAudioContext): Chain {
     link.bypass.output.connect(to)
     from.disconnect(to)
   }
+  const end = ({ effect, node }: Link) => node instanceof AudioWorkletNode && effect.end?.(node)
   const drop = (link: Link) => {
     clearTimeout(link.leaving)
     const [from, to] = around(link)
     links = links.filter((x) => x !== link)
     from.connect(to)
     from.disconnect(link.bypass.input)
+    end(link)
     link.bypass.remove()
   }
 
-  const setLink = ({ effect: { controls, also }, node, last }: Link, v: Controls, at: number) => {
+  const setLink = ({ effect: { controls, also, follow }, node, last }: Link, v: Controls, at: number) => {
     const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : (node as object as Params)
     for (const [control, { param: name, def, curved, to = (x: number) => x, jumps }] of Object.entries(controls)) {
       const param = params[name]
@@ -142,6 +146,7 @@ export function createChain(context: BaseAudioContext): Chain {
       else param.value = value
       last.set(param, value)
     }
+    if (node instanceof AudioWorkletNode) follow?.(node, v, at)
     for (const [name, value] of Object.entries(also?.() ?? {})) {
       const param = params[name]
       if (!param || value === last.get(param)) continue
@@ -179,9 +184,10 @@ export function createChain(context: BaseAudioContext): Chain {
     },
     dispose() {
       awake.stop()
-      links.forEach(({ leaving, bypass }) => {
-        clearTimeout(leaving)
-        bypass.remove()
+      links.forEach((link) => {
+        clearTimeout(link.leaving)
+        end(link)
+        link.bypass.remove()
       })
       ;[awake, input, output].forEach((node) => node.disconnect())
     },

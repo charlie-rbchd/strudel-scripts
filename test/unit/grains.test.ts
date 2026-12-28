@@ -1,6 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
-import { createGrains, GRAIN_CONTROLS, grainDefault, type GrainSettings } from '../../src/effects/grains'
+import {
+  createGrains,
+  GRAIN_CONTROLS,
+  grainDefault,
+  type GrainSettings,
+  type GrainValues,
+} from '../../src/effects/grains'
 import { RATE } from './voice'
 
 const BLOCK = 128
@@ -66,7 +72,7 @@ describe('the grains', () => {
     for (const settings of [
       { graindensity: 8, grainsize: 0.5 },
       { graindensity: 64, grainsize: 1 }, // all of the same moment
-      { graindensity: 64, grainsize: 1, graintimerand: 0.25 },
+      { graindensity: 64, grainsize: 1, grainjitter: 1 },
       { graindensity: 8, grainsize: 0.5, grainshape: 0 }, // without a fade
     ]) {
       const [left] = run([input, input], { grains: 1, ...settings })
@@ -215,7 +221,7 @@ describe('the grains', () => {
       [64, 1],
     ] as const)
       for (const amount of [0.5, 1]) {
-        const settings = { grains: amount, graindensity, grainsize, graintime: 0.5, graintimerand: 1, grainjitter: 1 }
+        const settings = { grains: amount, graindensity, grainsize, graintime: 0.5, grainjitter: 1 }
         const ratio = rms(between(run([noise], settings)[0], 3, 6)) / rms(noise)
         expect(ratio).toBeGreaterThan(0.6)
         expect(ratio).toBeLessThan(1.8)
@@ -252,5 +258,81 @@ describe('the grains', () => {
       play([left], [left, right], { ...DEFAULTS, ...WET, graindensity: 8 + (8 * i) / RATE, origin: 0 }, i + 100 * RATE)
     expect(count).toBeLessThan(60)
     expect(count).toBeGreaterThan(20)
+  })
+
+  describe('with a value for each', () => {
+    const list = (values: GrainValues['values'], more: Partial<GrainValues> = {}): GrainValues => ({
+      at: 0,
+      from: 0,
+      density: 4,
+      values,
+      ...more,
+    })
+    const settings = { ...DEFAULTS, grains: 1, graindensity: 4, grainsize: 0.2 }
+    // a sine through the grains, with messages that they get at a time in seconds
+    const play = (seconds: number, messages: [at: number, message: GrainValues | { again: true }][]) => {
+      const asked: { grain: number; density: number }[] = []
+      const grains = createGrains(RATE, parts, (message) => asked.push(message))
+      const input = sine(seconds, 440)
+      const output = new Float32Array(input.length)
+      for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
+        while (messages.length && messages[0][0] <= i / RATE) grains.receive(messages.shift()![1])
+        const block = input.subarray(i, i + BLOCK)
+        grains([block, block], [output.subarray(i, i + BLOCK), new Float32Array(BLOCK)], settings, i)
+      }
+      return { output, asked }
+    }
+    // how much higher the grain is that starts at a beat, in semitones
+    const heard = (x: Float32Array, beat: number) => {
+      const grain = between(x, beat / 4 + 0.05, beat / 4 + 0.15)
+      const all = [0, 7, 12]
+      return all.reduce((a, b) => (level(grain, 440 * 2 ** (b / 12)) > level(grain, 440 * 2 ** (a / 12)) ? b : a))
+    }
+
+    it('take them in turn, by their place on the beat', () => {
+      const { output } = play(4, [[0, list({ grainpitch: [0, 7, 12] })]])
+      expect([6, 7, 8, 9, 10, 11].map((beat) => heard(output, beat))).toEqual([0, 7, 12, 0, 7, 12])
+    })
+
+    it('change at the time that was given, and go back to a single one', () => {
+      const { output } = play(5, [
+        [0, list({ grainpitch: [12] })],
+        [1, list({ grainpitch: [7] }, { at: 2 })],
+        [2.5, list({}, { at: 3 })],
+      ])
+      expect([6, 7, 8, 9, 12, 13].map((beat) => heard(output, beat))).toEqual([12, 12, 7, 7, 0, 0])
+    })
+
+    it('ask for more before they run out, when there are more in a cycle, and when told to', () => {
+      const long = Array.from({ length: 12 }, () => 0)
+      expect(play(1.4, [[0, list({ grainpitch: long })]]).asked).toEqual([])
+      expect(play(3, [[0, list({ grainpitch: long })]]).asked).toEqual([{ grain: 7, density: 4 }]) // once
+      expect(play(1, [[0, list({ grainpitch: long }, { density: 8 })]]).asked).toEqual([{ grain: 0, density: 4 }])
+      const again = play(1.4, [
+        [0, list({ grainpitch: long })],
+        [1.1, { again: true }],
+      ])
+      expect(again.asked).toEqual([{ grain: 4, density: 4 }])
+      expect(play(3, [[0, { again: true }]]).asked).toEqual([])
+    })
+
+    it('play the pieces of a frozen sound in any order', () => {
+      const tones = [300, 500, 700, 900] // one for each quarter of a second
+      const input = sound(4, (t) => 0.3 * Math.sin(2 * Math.PI * tones[Math.floor(t * 4) % 4] * t))
+      const grains = createGrains(RATE, parts)
+      grains.receive(list({ graintime: [0.25, 0.75, 0.5, 1] }))
+      const output = new Float32Array(input.length)
+      for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
+        const block = input.subarray(i, i + BLOCK)
+        const settings = { ...DEFAULTS, grains: 1, graindensity: 4, grainsize: 0.25, grainshape: 0 }
+        const now = { ...settings, grainfreeze: i / RATE >= 2 ? 1 : 0 }
+        grains([block, block], [output.subarray(i, i + BLOCK), new Float32Array(BLOCK)], now, i)
+      }
+      const heard = [12, 13, 14, 15].map((beat) => {
+        const piece = between(output, beat / 4 + 0.05, beat / 4 + 0.2)
+        return tones.reduce((a, b) => (level(piece, b) > level(piece, a) ? b : a))
+      })
+      expect(heard).toEqual([900, 500, 700, 300])
+    })
   })
 })

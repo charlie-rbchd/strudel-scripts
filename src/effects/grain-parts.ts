@@ -1,5 +1,5 @@
 /*!
- * The envelope, panning, randomness, limiter and reverb of the grains are ported to TypeScript from Beads:
+ * The envelope, panning, limiter and reverb of the grains are ported to TypeScript from Beads:
  * https://github.com/pichenettes/eurorack/tree/master/beads
  *
  * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)
@@ -54,12 +54,6 @@ export function createEnvelope(rate: number, length: number, shape: number) {
       return level
     },
   }
-}
-
-// From -1 to 1, mostly around 0
-export function randomAround() {
-  const u = Math.random()
-  return u * (u * (4 * u - 6) + 4) - 1
 }
 
 // How much of each input side goes to each output side: left to left, right to left, left to right, right to right.

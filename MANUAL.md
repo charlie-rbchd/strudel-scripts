@@ -555,12 +555,45 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainsize` | 0.25 | How long they are, in cycles. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
-| `graintimerand` | 0 | How much longer ago some of them play from, up to this many cycles |
-| `grainpitchrand` | 0 | How far off some of them are, up to this many semitones. Most stay close. |
 | `grainfeedback` | 0 | How much of them is recorded again, from 0 to 1. With `grainpitch`, they climb each time around. |
 | `grainroom` | 0 | The reverb, from 0 to 1, on the sound and the grains |
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
 | `grainwear` | 0 | How fast they wear out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` each time around |
+
+#### A value for each grain
+
+A pattern sets the grains with each note. With `.perGrain()` at its end, every grain takes a value of its own:
+
+```js
+cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.7).graindensity(32).grainjitter(1)
+  .grainpitch("0 7 12".perGrain())           // the next step for each grain
+  .grainsize(rand.range(.1, .4).perGrain())  // random
+  .graintime(sine.slow(4).perGrain())        // where the sine is when the grain starts
+```
+
+- **Four settings can have it:** `graintime`, `grainsize`, `grainpitch` and `grainshape`. The others are for all the grains together.
+- **Steps are taken in turn,** whatever their rhythm: `"0 7 12"`, `"0 [7 12]"` and `"<0 7 12>"` do the same. Rests are skipped. The order follows the beat, so it stays in place when you evaluate again.
+- **Patterns that move all the time,** such as `rand` and `sine`, are read when the grain starts.
+- **Knobs in the pattern** move the next grains at once, also while a note rings: `rand.mul(knob('spread', .2, 0, 1)).perGrain()`.
+- **It comes last,** after everything that changes the pattern: `"0 7".add(12).perGrain()`.
+
+#### As a delay, and as a loop
+
+Grains that are as long as the time between them join up. Without pitch, that is a plain delay. With it, each repeat moves by as much:
+
+```js
+echo: s("bd*2, hh*8").grains(.5).graindensity(16).grainsize(1/16).grainshape(0)
+  .graintime(3/16).grainfeedback(.6).grainpitch(12)
+```
+
+Frozen, they loop a piece of the sound, and the time picks which. With one for each grain, they play the pieces in any order:
+
+```js
+loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
+  .graintime(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
+```
+
+#### Good to know
 
 - **It is one effect for the whole track,** on its orbit, like `delay` and `room`. It comes after everything else on the track, with those two included. Without the mixer, tracks share an orbit unless they have an `.orbit(n)`, and then they share their grains too.
 - **The latest note sets it,** and one without `grains` turns it off, also when it is from [another layer](#effects) of the track. At 0, the sound is recorded but stays as it is.
@@ -573,7 +606,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
 
-**What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track.
+**What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
 
 ## Juno oscillator
 

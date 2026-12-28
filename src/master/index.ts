@@ -1,4 +1,5 @@
 import type { FeatureContext } from '../feature'
+import { installPerGrain } from '../effects/per-grain'
 import { createLookAhead } from '../effects/look-ahead'
 import { ENDLESS, NEUTRAL } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
@@ -37,6 +38,7 @@ const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
 
 export function installMaster(rt: FeatureContext) {
   OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name)) // Strudel has the others
+  installPerGrain(rt)
   // survives evaluating the prebake again, so that the effects stay
   const M = (globalThis.__master ??= { effects: null, declared: null, coming: new WeakMap() })
 

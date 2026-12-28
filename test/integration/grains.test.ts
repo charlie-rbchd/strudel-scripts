@@ -149,3 +149,40 @@ test('come in with a fill, with what was heard before it', async ({ strudel }) =
   const during = leftOf(await readWav(await downloading))
   expect(level(during, 880)).toBeGreaterThan(4 * level(during, 440))
 })
+
+const EACH = '.grains(1).graindensity(4).grainsize(.2)'
+test('give each grain a value of its own, which a knob in it moves at once', async ({ strudel }) => {
+  // the pitch of the grain at each beat, in semitones above the note
+  const pitches = async (among: number[]) => {
+    const sound = await record(strudel, 4000)
+    const size = sound.rate / 10
+    const heard: number[] = []
+    for (let from = 0; from + size <= sound.samples.length; from += size / 2) {
+      const piece = { samples: sound.samples.slice(from, from + size), rate: sound.rate }
+      const levels = among.map((up) => level(piece, 440 * 2 ** (up / 12)))
+      const most = Math.max(...levels)
+      const up = among[levels.indexOf(most)]
+      if (most > 0.05 && heard.at(-1) !== up) heard.push(up)
+    }
+    return heard
+  }
+  await strudel.hold(`setcps(1)\n${RINGS}${EACH}.grainpitch("0 7 12".add(knob('up', 0, 0, 5)).perGrain())`)
+  await strudel.page.waitForTimeout(1000)
+  const before = (await pitches([0, 5, 7, 12, 17])).join()
+  expect(before).toContain('0,7,12,0,7,12')
+  await strudel.mixer((m) => m.set('up', 5))
+  await strudel.page.waitForTimeout(500)
+  expect((await pitches([0, 5, 7, 12, 17])).join()).toContain('5,12,17,5,12,17')
+})
+
+test('give each grain of the whole mix a value of its own', async ({ strudel }) => {
+  await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x${EACH}.grainpitch("0 12".perGrain()))`)
+  await strudel.page.waitForTimeout(1500)
+  const sound = await record(strudel, 2000)
+  expect(level(sound, 880)).toBeGreaterThan(0.3 * level(sound, 440))
+  expect(level(sound, 440)).toBeGreaterThan(0.3 * level(sound, 880))
+  await strudel.evaluate(`setcps(1)\n${RINGS}\nmaster(x => x${EACH}.grainpitch(12))`)
+  await strudel.page.waitForTimeout(1500)
+  const after = await record(strudel, 2000)
+  expect(level(after, 440)).toBeLessThan(0.05 * level(after, 880))
+})
