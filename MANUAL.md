@@ -514,8 +514,8 @@ master(x => x.wow(.3).hiss(.3))
 
 | Control | What it does |
 | --- | --- |
-| `wow` | Bends the pitch slowly up and down, as a tape that doesn't run evenly. From 0 to 1, where it goes up to about a semitone off. The upper half of the range does most of it. |
-| `flutter` | Makes the pitch and the level tremble, faster than `wow`. From 0 to 1, where the pitch goes up to about half a semitone off. |
+| `wow` | Bends the pitch slowly, as a tape that doesn't run evenly. From 0 to 1, where it is mostly less than 10 cents off, and now and then more than half a semitone. The upper half of the range does most of it. |
+| `flutter` | Makes the pitch and the level tremble, faster than `wow`. From 0 to 1, where the pitch is up to about half a semitone off. |
 | `wear` | Makes the sound of the tape old: the highs fade, loud parts saturate, and the tone and level are uneven. From 0 to 1. |
 | `dropout` | Loses the sound for a moment, at random: from a long dip every few seconds, close to 0, to short ones several times a second, at 1. |
 | `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
@@ -525,7 +525,7 @@ master(x => x.wow(.3).hiss(.3))
 | `stutter` | Repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. At 0, the sound is back. |
 | `tapestop` | Slows down until it stands still, over a number of cycles, and is silent from then on. At 0, the sound is back. |
 
-- **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 20 ms, and by 10 ms on average with `wow(1)`, but by 1 ms on average with `wow(.3)`.
+- **The tape is never the same twice.** It runs nearly right for a while, and then it doesn't. It delays the sound by up to 25 ms, and by 12 ms on average with `wow(1)`, but by 2 ms on average with `wow(.3)`.
 - **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
 - **They are on the whole track.** They come after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes without `wear` turn it off and the ones with it turn it on again, so it flips all the time. The same goes for a `stack` with an effect on one of its patterns. Put the effect after the `off` or `stack`, so that every note has it, or make the layer a track of its own. Layers whose notes start together, as with `superimpose`, are fine: the effect is on.

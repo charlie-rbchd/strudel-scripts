@@ -53,18 +53,26 @@ describe('the tape', () => {
   it('bends the pitch both ways, slowly with wow and fast with flutter', () => {
     const [wow, flutter] = [{ wow: 1 }, { flutter: 1 }].map((amounts) => cents(play([sine(8, 1000)], amounts)[0], 1000))
     for (const [[low, high], least, most] of [
-      [range(wow), 60, 120],
-      [range(flutter), 25, 70],
+      [range(wow), 30, 100],
+      [range(flutter), 20, 70],
     ] as const) {
       expect(low).toBeGreaterThan(-most)
       expect(low).toBeLessThan(-least)
       expect(high).toBeGreaterThan(least)
       expect(high).toBeLessThan(most)
     }
-    expect(turns(wow) / 8).toBeLessThan(3)
+    expect(turns(wow) / 8).toBeLessThan(5)
     expect(turns(flutter) / 8).toBeGreaterThan(8)
     const [low, high] = range(cents(play([sine(8, 1000)], { wow: 0.2 })[0], 1000))
     expect(high - low).toBeLessThan((range(wow)[1] - range(wow)[0]) / 4)
+  })
+
+  it('mostly runs nearly right, and further off at some times than at others', () => {
+    const off = cents(play([sine(30, 1000)], { wow: 1 })[0], 1000).map(Math.abs)
+    const typical = [...off].sort((a, b) => a - b)[off.length >> 1]
+    expect(typical).toBeLessThan(Math.max(...off) / 5)
+    const furthest = Array.from({ length: 10 }, (_, i) => Math.max(...off.slice(3000 * i, 3000 * (i + 1))))
+    expect(Math.max(...furthest)).toBeGreaterThan(2 * Math.min(...furthest))
   })
 
   it('is the same for all the notes of a chord, and for both sides', () => {

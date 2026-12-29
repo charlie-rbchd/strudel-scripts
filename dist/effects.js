@@ -1036,35 +1036,66 @@ try {
 
   // src/effects/tape.ts
   function createTape(rate, line) {
-    const [WOW, WOW_DEPTH] = [2, 0.02];
-    const [FLUTTER, FLUTTER_DEPTH] = [18, 1e-3];
-    const DIP = 0.25;
+    const [WOW_DEPTH, FLUTTER_DEPTH] = [0.024, 16e-4];
+    const DIP = 0.3;
     const LEAST = 2;
+    const STEP2 = 32;
     const settle = 1 - Math.exp(-1 / (0.5 * rate));
     const curve = (amount, low) => amount * (low + (1 - low) * amount * amount);
     const random = (n) => {
       const x = Math.sin(n * 12.9898) * 43758.5453;
       return x - Math.floor(x);
     };
-    const wander = (at, shift) => {
-      const n = Math.floor(at);
-      const part = at - n;
-      const from = random(n + shift);
-      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
+    let shift = 0;
+    const createWander = (hz) => {
+      const from = shift += 1e3;
+      let [n, a, b, c, d] = [NaN, 0, 0, 0, 0];
+      return (time) => {
+        const whole = Math.floor(time * hz);
+        if (whole !== n) {
+          n = whole;
+          [a, b, c, d] = [0, 1, 2, 3].map((i) => 2 * random(n + i + from) - 1);
+        }
+        const t = time * hz - n;
+        const u = 1 - t;
+        return (u * u * u * a + (4 - 6 * t * t + 3 * t * t * t) * b + (4 - 6 * u * u + 3 * u * u * u) * c + t * t * t * d) / 6;
+      };
     };
+    const createDrift = (swell, least, ...parts) => {
+      const wanders = parts.map(([hz, part]) => ({ part, wander: createWander(hz) }));
+      const strength = createWander(swell);
+      return (time) => {
+        const s = 0.5 + 0.5 * Math.tanh(3 * strength(time));
+        let sum = 0;
+        for (const { part, wander } of wanders) sum += part * wander(time);
+        return 0.5 + 0.5 * Math.tanh(sum * (least + (1 - least) * s));
+      };
+    };
+    const wowing = createDrift(0.35, 0.25, [0.7, 2.2], [1.7, 1.1], [3.9, 0.45]);
+    const fluttering = createDrift(1.3, 0.15, [11, 1.3], [17, 0.8], [29, 0.5]);
+    const dipping = createDrift(1.1, 0.15, [7, 1.5], [15, 1]);
+    const look = (time) => [wowing(time), fluttering(time), dipping(time)];
+    let [at, next, steps] = [look(0), look(0), look(0)];
+    let seen = NaN;
     const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
     const lines = [line(size), line(size)];
     let [wow, flutter, dip] = [-1, -1, -1];
     return function play(input, output, wanted, frame) {
-      const [toWow, toFlutter] = [curve(wanted.wow, 0.25), curve(wanted.flutter, 0.5)];
+      const [toWow, toFlutter] = [curve(wanted.wow, 0.4), curve(wanted.flutter, 0.5)];
       if (wow < 0) [wow, flutter, dip] = [toWow, toFlutter, wanted.flutter];
       for (let i = 0; i < output[0].length; i++) {
         wow += (toWow - wow) * settle;
         flutter += (toFlutter - flutter) * settle;
         dip += (wanted.flutter - dip) * settle;
-        const time = (frame + i) / rate;
-        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
-        const level = 1 - dip * DIP * wander(time * FLUTTER, 2e3);
+        if (i % STEP2 === 0) {
+          at = [...seen === frame + i ? next : look((frame + i) / rate)];
+          seen = frame + i + STEP2;
+          next = look(seen / rate);
+          steps = next.map((x, k) => (x - at[k]) / STEP2);
+        }
+        const delay = wow * WOW_DEPTH * at[0] + flutter * FLUTTER_DEPTH * at[1];
+        const level = 1 - dip * DIP * at[2];
+        for (let k = 0; k < 3; k++) at[k] += steps[k];
         for (let c = 0; c < 2; c++) {
           lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
           if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
