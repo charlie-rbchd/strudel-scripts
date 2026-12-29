@@ -7,7 +7,8 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, notes that slide, and strummed chords |
+| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, and notes that slide |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, and chaotic movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -168,13 +169,24 @@ During a morph:
 A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the overlay compares against, that Alt+R reverts to, and that Alt+S writes to.
 
 - **Slots 1-9.** The overlay shows four slots, and more once higher ones are used.
-- **Banks.** Scenes are stored per pattern, keyed by the id the REPL keeps in `sessionStorage.activePattern`. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
+- **Banks.** Scenes are stored per pattern, keyed by the id the REPL gives it. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
 - **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
+- **Picking up where you left off.** What you hear is kept too, without storing it: after a page reload, mutes, solos, the knobs you moved and the active scene are as you left them. See [below](#picking-up-where-you-left-off).
 - **Going back.** Alt+Shift+R returns to the scene you were in before the last recall, with what you had changed by hand. Pressing it again returns to the other one.
 - **In momentary mode**, a scene lasts while its digit is down. Letting go of it brings back what you had before, without anything you changed in the meantime. With several digits down, you hear the scene of the last one. The active scene stays the same, saving goes by what you had before, and a revert ends it. It never waits for launch quantization. Knobs that aren't [live](#live-knobs) change with the next note.
 - **Undo.** Alt+Z undoes the last change to the scenes of the pattern (storing, saving, clearing or importing), unless you changed a take after it. What you hear stays as it is.
 - **Export and import.** Scenes only live in the browser, so clearing its data loses them. Alt+Q then E downloads the scenes of the pattern as a file. Alt+Q then I loads such a file into the pattern that is open, on this computer or another. It replaces all of its scenes, which Alt+Z undoes, and doesn't change what you hear. The mode line tells when the scenes have tracks or knobs that the code doesn't, and the console which ones.
 - **Switching patterns** loads the new bank after the evaluation finishes, resets the active slot to 1 and drops the restore state.
+
+#### Picking up where you left off
+
+Each pattern remembers how you left it, within half a second of a change. It comes back after a page reload, and when you open another pattern and return to this one.
+
+- **Scenes only change when you store or save.** Alt+R still goes back to the active scene, or to the code when there is none.
+- **Knobs that you didn't move** follow the code, also when their default changes there.
+- **Another pattern starts as its code says,** or as you left it. Mutes and knobs of the one before don't carry over, and neither do they to a duplicate.
+- **What isn't kept:** a scene or a track that you hold, changes that wait, and what Alt+Shift+R and Alt+Z go back to. After a reload in the middle of a [morph](#morphing), the knobs are where they were, and the scene is the one it came from.
+- **A new tab** starts with a copy of your last code, which Strudel treats as a new pattern. To get your mutes, knobs and scenes, open the pattern itself in Strudel's patterns panel.
 
 #### Scenes that change what plays
 
@@ -362,7 +374,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Recording | `toggleRecording`, `deleteRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
-`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
+`mixer.diag()` reports orbits, gate entries, scenes and audio context health (sample rate, state, input and output latency, speed, underruns). `mixer.check()` reports which of the things the script relies on are missing. `mixer.hardReset()` tears the mixer down and deletes its shared state, but not what is stored, after which you re-evaluate the pattern and then the prebake. If the mixer was loaded by URL, reload the page instead: the browser only runs such a file once.
 
 ### 11. What the mixer changes
 
@@ -377,10 +389,10 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
-| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and a `blur` listener |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, and a 100 ms wait after each evaluation starts |
-| Reads | `sessionStorage.activePattern`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']` and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
+| Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -395,12 +407,13 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createState` | The single shared state object, updated in place so earlier patterns keep seeing it |
 | `createMixStore` | The live, saved, queued and previous mix. The only code that changes them. |
 | `createPrefs` | Settings saved across page reloads |
-| `createEvaluation` | The start, settled and failed events of an evaluation |
+| `createEvaluation` | The start, ready, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
 | `createMorph` | Glides to a scene |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |
+| `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, and the scenes. |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
@@ -433,7 +446,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 ### 13. Limits and troubleshooting
 
-- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
+- **Dependencies on Strudel internals.** The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and `viewingPatternData`, and the `userPatterns` key are not promised by Strudel. After a Strudel update, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
 - **A knob isn't heard on a ringing note:** see [live knobs](#live-knobs) for what can be live. The next note always has the new value.
 - **Shared orbits.** When you mute a track on an orbit that an audible track also uses, a note that is already ringing plays to its end, and the next ones are silent. After unmuting, you hear the track again from its next note. Give each track its own orbit to mute at once. An orbit set in `all()`, as in `all(x => x.orbit(3))`, is shared by every track.
 - **Buses.** What a track sends to a bus with `.bus(1)` doesn't go through its orbit, so muting it leaves that sound in the track that plays the bus with `s("bus")`. Mute that one instead. This way, soloing it doesn't cut off what feeds it.
@@ -719,6 +732,12 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
 
+**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
+
+## Patterns
+
+Functions and signals for patterns, which work with any sound.
+
 ### Strum
 
 `strum` plays the notes of a chord one after the other, as a hand does on a guitar or a harp. The number is how many seconds there are between the first and the last:
@@ -734,11 +753,46 @@ harp: chord("<Am7 F^7>").voicing().strum(.8).s("string").damping(.8)
 
 - **Up and down.** It follows the order in which the notes are written, so write them from low to high. A negative number starts with the last one.
 - **The rhythm is that of the chords.** The pattern in `strum` only says how each of them is played. So the hand can keep going up and down, while `struct` picks the strokes that hit the strings.
-- **It works with any sound,** also samples and Strudel's own synths. It takes a cycle at most.
-- **With `glide`,** each note slides from the one before it in the strum, rather than from the last chord.
+- **It takes a cycle at most.**
+- **With [`glide`](#glide),** each note slides from the one before it in the strum, rather than from the last chord.
 - **It's for the notes before it.** Notes that you add after it, as with `superimpose`, aren't part of the chord.
 
-**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`, and the function `strum`. They live in `src/synths/`.
+### Mutate
+
+`mutate` repeats the first cycle of a pattern, and replaces some of its steps by those of later cycles. The melody stays recognizable, and now and then one of its notes is another, as on a Turing Machine:
+
+```js
+// every note is replaced about once in 8 cycles
+drift: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")
+// by hand: turn the knob until you like it
+hold: n(irand(8).segment(8)).mutate(knob('hold.drift', 0, 0, 16)).scale("C:minor").s("triangle")
+// away from the first loop for 16 cycles, and back to it
+back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s("triangle")
+```
+
+- **The number is how far the loop has changed.** At 0 it is the first one. At 1, every step has been replaced once, at 2 twice, and in between it is some of them, one after the other.
+- **The same number is always the same loop.** So a melody that you found with a knob stays, also in a scene and after a reload, and you can write its number in the code.
+- **It works on any pattern that differs from cycle to cycle,** not only on random ones: `s("bd*8").degradeBy(.4).mutate(...)` changes a rhythm. One that is the same every cycle stays as it is.
+- **Signals** such as `irand(8)` need `segment` before it, since it replaces steps.
+- **Longer loops:** squeeze them into one cycle, and stretch them again. `.fast(4).mutate(...).slow(4)` loops 4 cycles.
+
+### Chaos
+
+`lorenz` and `rossler` are signals between an LFO and randomness. They go around about once per cycle, but never the same way twice. Each has three, `x`, `y` and `z`, which belong together: settings that follow them move as one.
+
+```js
+swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).lpq(lorenz.z.slow(2).range(0, 12)).pan(lorenz.y.slow(2))
+accents: note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1)).lpf(rossler.x.slow(2).rangex(400, 3000))
+master(x => x.lpf(lorenz.x.slow(8).rangex(2000, 16000)))
+```
+
+- **`lorenz`** circles on one side for a while, and flips to the other when you don't expect it. `x` and `y` flip nearly together, and `z` goes up and down on either side.
+- **`rossler`** goes around evenly. `x` and `y` do so a quarter of a turn apart, and `z` stays close to 0 until it suddenly jumps up, which suits accents.
+- **They go from 0 to 1,** as `sine` and `perlin` do, so `slow`, `range`, `segment` and [`perGrain`](#a-value-for-each-grain) work on them.
+- **The same cycle always plays the same.** They start over after more than 500 cycles.
+- **A note takes its value when it starts,** so long notes don't move. In [`master`](#master-effects), they move the effects all the time.
+
+**What the patterns change:** the functions `strum` and `mutate` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
 
 ## Live input
 
@@ -966,6 +1020,7 @@ Makes Strudel's Vim mode use the system clipboard, as `set clipboard=unnamedplus
 Fixes for clear bugs in Strudel, until it has them itself. They don't change how a pattern sounds that already plays as it should. The other features don't need this one.
 
 - **Missing notes.** A note of `pulse`, `bytebeat` or `goabd`, an LFO or an envelope could stay silent when the browser was busy as it was made. Strudel makes these first and then tells them when to play, and until then they took it that they had already ended. Now they wait.
+- **Silent notes with a filter.** Strudel uses the filter of a note that ended again for a new one, and now and then such a note was silent from start to end. You hear it most in fast notes, such as 16ths with `lpf`. Now each note has a filter of its own.
 - **Hydra in a window that changes size.** Strudel gave the canvas its new size but didn't tell hydra, so the picture was cropped or stretched until you reloaded the page. Now it follows the window, a quarter of a second after you stop resizing. A picture that builds on itself, such as with `src(o0)`, may start over.
 
-**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.
+**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. `createBiquadFilter` is wrapped until the first note with a filter, and then `BiquadFilterNode.prototype` gets a property that keeps Strudel from using filters again. All of it is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.

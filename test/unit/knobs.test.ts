@@ -8,7 +8,14 @@ import { evaluate, evaluateWithError, press, startEvaluation, state, tracks, use
 useMixer()
 
 const read = (pattern: any) => pattern.queryArc(0, 1)[0].value
-const evaluation = { onStart: () => 0, onSettled: () => 0, onFailed: () => 0, hookP: () => {}, hookPlaying: () => {} }
+const evaluation = {
+  onStart: () => 0,
+  onReady: () => 0,
+  onSettled: () => 0,
+  onFailed: () => 0,
+  hookP: () => {},
+  hookPlaying: () => {},
+}
 const knobs = () => {
   const M = state()
   const quantize = { mixAt: () => M.live } as unknown as Quantize

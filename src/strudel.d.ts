@@ -142,6 +142,7 @@ declare class Pattern {
   perFill(): Pattern
   perGrain(): Pattern
   strum(seconds: unknown): Pattern
+  mutate(amount: unknown): Pattern
 }
 declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern
 declare function stack(...patterns: Pattern[]): Pattern
@@ -171,6 +172,8 @@ declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?:
 declare var mixer: import('./mixer/types').Mixer
 declare var liveInput: import('./live-input').LiveInput
 declare var master: (change: (effects: Pattern) => Pattern) => Pattern
+declare var lorenz: import('./patterns/chaos').Signals
+declare var rossler: import('./patterns/chaos').Signals
 declare var knob: (
   name: string,
   def: number,

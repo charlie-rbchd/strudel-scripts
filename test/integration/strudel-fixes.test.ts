@@ -39,6 +39,31 @@ async function silentWhenBusy(strudel: Strudel) {
   }, WORKLETS)
 }
 
+// how often a filter that a note used before is used for another one
+async function filtersUsedAgain(strudel: Strudel) {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.filters = []
+    const { connect } = AudioNode.prototype
+    AudioNode.prototype.connect = function (this: AudioNode, ...args: any[]) {
+      if (args[0] instanceof BiquadFilterNode) g.filters.push(args[0])
+      return (connect as any).apply(this, args)
+    } as typeof connect
+  })
+  await strudel.evaluate('a: note("c3*16").s("sawtooth").lpf(800)')
+  await strudel.page.waitForFunction(() => (globalThis as any).filters.length > 24)
+  return strudel.page.evaluate(() => {
+    const { filters } = globalThis as any
+    return filters.length - new Set(filters).size
+  })
+}
+
+// a filter that was used before is silent now and then, too rarely to test
+test('each note has a filter of its own', async ({ strudel }) => {
+  expect(await filtersUsedAgain(strudel)).toBe(0)
+  await strudel.expectAudible('a')
+})
+
 test('notes play when the browser is busy as they are made', async ({ strudel }) => {
   expect(await silentWhenBusy(strudel)).toEqual([])
 })
@@ -49,5 +74,9 @@ test.describe('without the fix', () => {
   // when this fails, Strudel has fixed it, and the fix can go
   test('they are silent', async ({ strudel }) => {
     expect(await silentWhenBusy(strudel)).toEqual(Object.keys(WORKLETS))
+  })
+
+  test('notes share their filters', async ({ strudel }) => {
+    expect(await filtersUsedAgain(strudel)).toBeGreaterThan(0)
   })
 })

@@ -3,51 +3,31 @@ import type { Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
+import type { Keep } from './keep'
 import * as strudel from '../shared/strudel'
 import { fromFile, toFile, unknownNames } from './scene-file'
+import { createPatternStore, NO_ID } from './pattern-store'
 import { choose, download, today } from '../shared/files'
 
-type Bank = State['scenes']
-type Banks = Record<string, Bank> // by pattern id
-
-// Scenes: one bank per pattern, keyed by the repl's active pattern id
+// Scenes: one bank per pattern, keyed by the id the repl gives it
 export function createScenes({
   M,
   mixer,
   mixes,
   store,
   evaluation,
+  keep,
 }: {
   M: State
   mixer: Mixer
   mixes: Mixes
   store: MixStore
   evaluation: Evaluation
+  keep: Keep
 }) {
   const { toSnap, fromSnap } = mixes
-  const SCENES_KEY = 'mixer-scenes'
-
-  const readBanks = (): Banks => {
-    try {
-      return JSON.parse(localStorage.getItem(SCENES_KEY) || '{}') || {}
-    } catch (e) {
-      return {}
-    }
-  }
-  const writeBanks = (banks: Banks) => {
-    try {
-      localStorage.setItem(SCENES_KEY, JSON.stringify(banks))
-    } catch (e) {
-      console.warn('mixer: could not save scenes', e)
-    }
-  }
-  const currentBankId = () => strudel.activePatternId() || 'default'
-
-  const persist = () => {
-    const banks = readBanks()
-    banks[M.bankId ?? 'default'] = M.scenes
-    writeBanks(banks)
-  }
+  const banks = createPatternStore<State['scenes']>('mixer-scenes', 'scenes')
+  const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes)
   // one level of undo for changes to the bank, kept per bank
   const remember = (stored: Stored | null = null) => {
     M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
@@ -81,37 +61,27 @@ export function createScenes({
     say(`${count(Object.keys(scenes).length, 'scene')} imported${rest}`, true)
   }
 
-  // load the bank of the pattern that is active now (no-op if it is already loaded)
-  const sync = () => {
-    const id = currentBankId()
+  // Load the scenes of a pattern, and what was heard when it was last open (no-op if it is already loaded)
+  const open = (id: string | null, otherwise: () => void) => {
+    id ||= NO_ID
     if (id === M.bankId) return
-    const first = M.bankId === null
+    keep.save() // of the one before it
     M.bankId = id
-    M.scenes = readBanks()[id] ?? {}
+    M.scenes = banks.get(id) ?? {}
     M.scene = 1
-    if (!first) store.forget()
+    store.forget()
     if (M.scenes[1]) store.setSaved(fromSnap(M.scenes[1]))
+    if (!keep.bringBack()) otherwise()
   }
 
-  // banks of patterns that were deleted in the repl are removed
-  const prune = () => {
-    const patterns = strudel.userPatternIds()
-    if (!patterns.length) return
-    const banks = readBanks()
-    let changed = false
-    Object.keys(banks).forEach((id) => {
-      if (id !== 'default' && id !== M.bankId && !patterns.includes(id)) {
-        delete banks[id]
-        changed = true
-      }
-    })
-    if (changed) writeBanks(banks)
-  }
-
-  sync()
-  prune()
-  // activePattern is only updated once the evaluation has run, so read it afterwards
-  evaluation.onSettled(sync)
+  open(strudel.activePatternId(), keep.startOver)
+  banks.prune(M.bankId)
+  keep.prune(M.bankId)
+  // before its first note
+  evaluation.onReady(() => open(strudel.openPatternId(), keep.startOver))
+  // Strudel gives a new pattern, or an example that you changed, its id once it plays. It is still the same one, so
+  // what you hear goes on.
+  evaluation.onSettled(() => open(strudel.openPatternId(), () => {}))
 
   // Momentary mode: the latest key that is still down decides which scene you hear
   let holds: { source: string; enter: () => void }[] = []

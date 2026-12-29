@@ -52,8 +52,30 @@
     });
     rt.onCleanup(() => clearTimeout(timer));
   }
+  function fixReusedFilters(rt) {
+    const context = BaseAudioContext.prototype;
+    const { createBiquadFilter } = context;
+    let last;
+    const create = function() {
+      const mark = last && Object.getOwnPropertySymbols(last).find((s) => s.description === "nodePoolKey");
+      if (mark) {
+        Object.defineProperty(BiquadFilterNode.prototype, mark, { configurable: true, get: () => void 0, set() {
+        } });
+        rt.onCleanup(() => Reflect.deleteProperty(BiquadFilterNode.prototype, mark));
+        Reflect.deleteProperty(last, mark);
+        restore();
+      }
+      return last = createBiquadFilter.call(this);
+    };
+    const restore = () => {
+      if (context.createBiquadFilter === create) context.createBiquadFilter = createBiquadFilter;
+    };
+    context.createBiquadFilter = create;
+    rt.onCleanup(restore);
+  }
   function installStrudelFixes(rt) {
     fixHydraSize(rt);
+    fixReusedFilters(rt);
     const Original = globalThis.AudioWorkletNode;
     const Fixed = new Proxy(Original, {
       construct(target, [context, name, options], newTarget) {

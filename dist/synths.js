@@ -53,6 +53,7 @@
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
     nameWorkletParams: () => nameWorkletParams,
+    openPatternId: () => openPatternId,
     partName: () => partName,
     partOf: () => partOf,
     pitchPartName: () => pitchPartName,
@@ -183,7 +184,18 @@
     };
   }
   var ACTIVE_PATTERN = "activePattern";
-  var activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN);
+  var activePatternId = () => {
+    const id = sessionStorage.getItem(ACTIVE_PATTERN);
+    return id === "null" ? null : id;
+  };
+  var openPatternId = () => {
+    try {
+      const open = JSON.parse(sessionStorage.getItem("viewingPatternData") || "null");
+      return open ? open.id || null : activePatternId();
+    } catch (e) {
+      return activePatternId();
+    }
+  };
   var USER_PATTERNS = "strudel-settingsuserPatterns";
   var userPatternIds = () => {
     try {
@@ -982,41 +994,6 @@ try {
     });
   }
 
-  // src/synths/strum.ts
-  var number2 = (value) => Number(value) || 0;
-  function installStrum(rt) {
-    Pattern.prototype.strum = function(seconds) {
-      const strokes = reify(seconds);
-      return new Pattern((state) => {
-        const { begin, end } = state.span;
-        const cps2 = number2(state.controls?._cps) || 1;
-        const time = (cycles) => begin.sub(begin).add(Math.round(cycles * 1e6)).div(1e6);
-        const later = (value) => Math.min(1, Math.abs(number2(value)) * cps2);
-        const recent = strokes.queryArc(begin.sub(1), end, state.controls).map((stroke) => later(stroke.value));
-        const early = begin.sub(time(Math.max(0, ...recent)));
-        const haps = this.query(state.withSpan((span) => span.withTime((t) => t === begin ? early : t)));
-        const chords = /* @__PURE__ */ new Map();
-        for (const hap of haps) {
-          const key = [hap.whole?.begin, hap.whole?.end, hap.part.begin, hap.part.end].map((t) => t?.valueOf()).join();
-          chords.set(key, [...chords.get(key) ?? [], hap]);
-        }
-        const within = (t) => t.valueOf() < begin.valueOf() ? begin : t.valueOf() > end.valueOf() ? end : t;
-        return [...chords.values()].flatMap((chord) => {
-          const at = chord[0].whole?.begin;
-          const stroke = at && strokes.queryArc(at, at, state.controls)[0]?.value;
-          return chord.flatMap((hap, i) => {
-            const place = chord.length > 1 ? i / (chord.length - 1) : 0;
-            const by = time(later(stroke) * (number2(stroke) < 0 ? 1 - place : place));
-            const moved = hap.withSpan((span) => span.withTime((t) => t.add(by)));
-            moved.part = moved.part.withTime(within);
-            return moved.part.begin.valueOf() < moved.part.end.valueOf() ? [moved] : [];
-          });
-        });
-      });
-    };
-    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "strum"));
-  }
-
   // src/synths/index.ts
   function installSynths(rt) {
     if (!globalThis.registerSound || !globalThis.registerControl) return;
@@ -1024,7 +1001,6 @@ try {
     globalThis.registerControl("glide");
     installDco(rt, glide);
     installResonators(rt, glide);
-    installStrum(rt);
     const timeout = setTimeout(() => {
       const context = audioController()?.audioContext;
       if (!context?.audioWorklet) return;

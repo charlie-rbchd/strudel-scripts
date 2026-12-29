@@ -10,6 +10,7 @@ import { createQuantize } from './quantize'
 import { createMutes } from './mutes'
 import { createMorph } from './morph'
 import { createSession } from './session'
+import { createKeep } from './keep'
 import { createScenes } from './scenes'
 import { createKnobs } from './knobs'
 import { createLiveKnobs } from './live-knobs'
@@ -36,7 +37,8 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const evaluation = createEvaluation({ rt })
   const quantize = createQuantize({ rt, M, mixer, store, prefs })
   const mutes = createMutes({ M, mixer, store, evaluation })
-  const scenes = createScenes({ M, mixer, mixes, store, evaluation })
+  const keep = createKeep({ rt, M, mixes, store })
+  const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep })
   const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize })
   const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize })
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })

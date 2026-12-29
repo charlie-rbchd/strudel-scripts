@@ -58,8 +58,30 @@
     });
     rt.onCleanup(() => clearTimeout(timer));
   }
+  function fixReusedFilters(rt) {
+    const context = BaseAudioContext.prototype;
+    const { createBiquadFilter } = context;
+    let last;
+    const create = function() {
+      const mark = last && Object.getOwnPropertySymbols(last).find((s) => s.description === "nodePoolKey");
+      if (mark) {
+        Object.defineProperty(BiquadFilterNode.prototype, mark, { configurable: true, get: () => void 0, set() {
+        } });
+        rt.onCleanup(() => Reflect.deleteProperty(BiquadFilterNode.prototype, mark));
+        Reflect.deleteProperty(last, mark);
+        restore();
+      }
+      return last = createBiquadFilter.call(this);
+    };
+    const restore = () => {
+      if (context.createBiquadFilter === create) context.createBiquadFilter = createBiquadFilter;
+    };
+    context.createBiquadFilter = create;
+    rt.onCleanup(restore);
+  }
   function installStrudelFixes(rt) {
     fixHydraSize(rt);
+    fixReusedFilters(rt);
     const Original = globalThis.AudioWorkletNode;
     const Fixed = new Proxy(Original, {
       construct(target, [context, name, options], newTarget) {
@@ -185,6 +207,7 @@
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
     nameWorkletParams: () => nameWorkletParams,
+    openPatternId: () => openPatternId,
     partName: () => partName,
     partOf: () => partOf,
     pitchPartName: () => pitchPartName,
@@ -315,7 +338,18 @@
     };
   }
   var ACTIVE_PATTERN = "activePattern";
-  var activePatternId = () => sessionStorage.getItem(ACTIVE_PATTERN);
+  var activePatternId = () => {
+    const id = sessionStorage.getItem(ACTIVE_PATTERN);
+    return id === "null" ? null : id;
+  };
+  var openPatternId = () => {
+    try {
+      const open2 = JSON.parse(sessionStorage.getItem("viewingPatternData") || "null");
+      return open2 ? open2.id || null : activePatternId();
+    } catch (e) {
+      return activePatternId();
+    }
+  };
   var USER_PATTERNS = "strudel-settingsuserPatterns";
   var userPatternIds = () => {
     try {
@@ -1957,15 +1991,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       seen = /* @__PURE__ */ new Set();
       M.links.length = 0;
     });
-    const keep = (names) => Object.keys(M.knobs).filter((n) => !names.has(n)).forEach(drop);
+    const others = (names) => Object.keys(M.knobs).filter((n) => !names.has(n));
     const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
     let playing2 = declared();
     evaluation.onSettled(() => {
-      keep(seen);
+      others(seen).forEach(drop);
       playing2 = declared();
     });
     evaluation.onFailed(() => {
-      keep(new Set(Object.keys(playing2.knobs)));
+      others(new Set(Object.keys(playing2.knobs))).forEach((n) => delete M.knobs[n]);
       Object.assign(M.knobs, playing2.knobs);
       M.links.splice(0, Infinity, ...playing2.links);
     });
@@ -2249,12 +2283,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const setSaved = (mix) => {
       M.saved = mix;
     };
+    const replace = (live, saved) => {
+      M.live = live;
+      M.saved = saved;
+    };
     const forget = () => {
       leave();
       M.saved = empty();
       M.prev = M.staged = M.morph = null;
     };
     return {
+      lasting,
       edit,
       declare,
       setParam,
@@ -2275,6 +2314,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       arrive,
       save,
       setSaved,
+      replace,
       forget
     };
   }
@@ -2359,6 +2399,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function createEvaluation({ rt }) {
     const SETTLE_MS = 100;
     const startFns = [];
+    const readyFns = [];
     const settleFns = [];
     const failFns = [];
     let timer;
@@ -2383,13 +2424,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     rt.onCleanup(() => clearTimeout(timer));
     return {
       onStart: (fn) => startFns.push(fn),
+      onReady: (fn) => readyFns.push(fn),
       onSettled: (fn) => settleFns.push(fn),
       onFailed: (fn) => failFns.push(fn),
       // wrap what `name: pattern` calls
       hookP: (wrap) => rt.onCleanup(hookRegister(wrap, begin)),
       // the last step before the scheduler plays a pattern: nothing can change its events after this
       hookPlaying(wrap) {
-        const { hook, unhook } = hookScheduler(wrap);
+        const { hook, unhook } = hookScheduler((pat) => {
+          run(readyFns);
+          return wrap(pat);
+        });
         startFns.push(hook);
         rt.onCleanup(unhook);
       }
@@ -2636,6 +2681,81 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return { queueing, launch, releaseAll };
   }
 
+  // src/mixer/pattern-store.ts
+  var NO_ID = "default";
+  function createPatternStore(key, what) {
+    const read2 = () => {
+      try {
+        return JSON.parse(localStorage.getItem(key) || "{}") || {};
+      } catch (e) {
+        return {};
+      }
+    };
+    const write = (all3) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(all3));
+      } catch (e) {
+        console.warn(`mixer: could not save ${what}`, e);
+      }
+    };
+    return {
+      get: (id) => read2()[id],
+      set: (id, value) => write({ ...read2(), [id]: value }),
+      // forget the patterns that were deleted in the repl
+      prune(current) {
+        const patterns = userPatternIds();
+        if (!patterns.length) return;
+        const all3 = read2();
+        const left = Object.entries(all3).filter(([id]) => id === NO_ID || id === current || patterns.includes(id));
+        if (left.length < Object.keys(all3).length) write(Object.fromEntries(left));
+      }
+    };
+  }
+
+  // src/mixer/keep.ts
+  function createKeep({ rt, M, mixes, store }) {
+    const EVERY_MS = 500;
+    const kept = createPatternStore("mixer-kept", "what you hear");
+    const { toSnap, fromSnap } = mixes;
+    const now = () => ({
+      scene: M.scene,
+      live: toSnap(store.lasting()),
+      saved: toSnap(M.saved),
+      marks: { ...M.marks }
+    });
+    let last = "";
+    const save = () => {
+      if (M.bankId === null || M.bankId === NO_ID) return;
+      const mix = now();
+      const text = JSON.stringify(mix);
+      if (text === last) return;
+      last = text;
+      kept.set(M.bankId, mix);
+    };
+    const bringBack = () => {
+      const mix = M.bankId !== null && M.bankId !== NO_ID ? kept.get(M.bankId) : void 0;
+      last = "";
+      if (!mix) return false;
+      M.scene = mix.scene;
+      M.marks = { ...mix.marks };
+      store.replace(fromSnap(mix.live), fromSnap(mix.saved));
+      last = JSON.stringify(now());
+      return true;
+    };
+    const startOver = () => {
+      M.marks = {};
+      store.replace(mixes.empty(), M.saved);
+      last = JSON.stringify(now());
+    };
+    const timer = setInterval(save, EVERY_MS);
+    rt.listen("pagehide", save);
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      save();
+    });
+    return { save, bringBack, startOver, prune: kept.prune };
+  }
+
   // src/mixer/scene-file.ts
   var KIND = "strudel-scripts scenes";
   var toFile = (scenes) => JSON.stringify({ kind: KIND, version: 1, scenes }, null, 2) + "\n";
@@ -2680,30 +2800,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     mixer,
     mixes,
     store,
-    evaluation
+    evaluation,
+    keep
   }) {
     const { toSnap, fromSnap } = mixes;
-    const SCENES_KEY = "mixer-scenes";
-    const readBanks = () => {
-      try {
-        return JSON.parse(localStorage.getItem(SCENES_KEY) || "{}") || {};
-      } catch (e) {
-        return {};
-      }
-    };
-    const writeBanks = (banks) => {
-      try {
-        localStorage.setItem(SCENES_KEY, JSON.stringify(banks));
-      } catch (e) {
-        console.warn("mixer: could not save scenes", e);
-      }
-    };
-    const currentBankId = () => activePatternId() || "default";
-    const persist = () => {
-      const banks = readBanks();
-      banks[M.bankId ?? "default"] = M.scenes;
-      writeBanks(banks);
-    };
+    const banks = createPatternStore("mixer-scenes", "scenes");
+    const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes);
     const remember = (stored = null) => {
       M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
     };
@@ -2727,32 +2829,23 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const rest = names.length ? ` · ${count(names.length, "name")} not in the code, see the console` : "";
       say(`${count(Object.keys(scenes).length, "scene")} imported${rest}`, true);
     };
-    const sync = () => {
-      const id = currentBankId();
+    const open2 = (id, otherwise) => {
+      id ||= NO_ID;
       if (id === M.bankId) return;
-      const first2 = M.bankId === null;
+      keep.save();
       M.bankId = id;
-      M.scenes = readBanks()[id] ?? {};
+      M.scenes = banks.get(id) ?? {};
       M.scene = 1;
-      if (!first2) store.forget();
+      store.forget();
       if (M.scenes[1]) store.setSaved(fromSnap(M.scenes[1]));
+      if (!keep.bringBack()) otherwise();
     };
-    const prune = () => {
-      const patterns = userPatternIds();
-      if (!patterns.length) return;
-      const banks = readBanks();
-      let changed = false;
-      Object.keys(banks).forEach((id) => {
-        if (id !== "default" && id !== M.bankId && !patterns.includes(id)) {
-          delete banks[id];
-          changed = true;
-        }
-      });
-      if (changed) writeBanks(banks);
-    };
-    sync();
-    prune();
-    evaluation.onSettled(sync);
+    open2(activePatternId(), keep.startOver);
+    banks.prune(M.bankId);
+    keep.prune(M.bankId);
+    evaluation.onReady(() => open2(openPatternId(), keep.startOver));
+    evaluation.onSettled(() => open2(openPatternId(), () => {
+    }));
     let holds = [];
     const hold = (source, scene, enter = store.enter) => {
       if (!M.scenes[scene]) return;
@@ -3405,7 +3498,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         onConnect?.();
         dest.disconnect = (...args) => {
           delete dest.disconnect;
-          disconnect.call(node, dest);
+          try {
+            disconnect.call(node, dest);
+          } catch (e) {
+          }
           disconnect.apply(dest, args);
           onRelease?.();
         };
@@ -4106,8 +4202,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
     let anon = 0;
+    let marks2 = [];
     evaluation.onStart(() => {
       anon = 0;
+      marks2 = [];
       M.tracks.length = 0;
     });
     let playing2 = [...M.tracks];
@@ -4147,6 +4245,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         flip(s.soloed, key, mark === "solo");
       });
     };
+    evaluation.onReady(() => marks2.splice(0).forEach(([key, mark]) => applyMark(key, mark)));
     const wrap = (register) => function(id) {
       const { name, mark } = parseId(id);
       const anonymous = name === void 0 || name === "" || name === "$";
@@ -4154,7 +4253,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       audio.forget(key);
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
-      applyMark(key, mark);
+      marks2.push([key, mark]);
       return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? "$" : name);
     };
     evaluation.hookP(wrap);
@@ -5524,7 +5623,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const evaluation = createEvaluation({ rt });
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
-    const scenes = createScenes({ M, mixer, mixes, store, evaluation });
+    const keep = createKeep({ rt, M, mixes, store });
+    const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep });
     const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize });
     const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
@@ -6329,16 +6429,135 @@ try {
     });
   }
 
-  // src/synths/strum.ts
+  // src/synths/index.ts
+  function installSynths(rt) {
+    if (!globalThis.registerSound || !globalThis.registerControl) return;
+    const glide = createGlide();
+    globalThis.registerControl("glide");
+    installDco(rt, glide);
+    installResonators(rt, glide);
+    const timeout = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (!context?.audioWorklet) return;
+      [dco, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn("synths:", err)));
+    });
+    rt.onCleanup(() => {
+      clearTimeout(timeout);
+      Reflect.deleteProperty(Pattern.prototype, "glide");
+    });
+  }
+
+  // src/entries/synths.ts
+  installFeature("synths", installSynths);
+
+  // src/patterns/chaos.ts
+  var LORENZ = {
+    flow: ([x, y, z]) => [10 * (y - x), x * (28 - z) - y, x * y - 8 / 3 * z],
+    start: [1, 1, 20],
+    period: 0.75
+  };
+  var ROSSLER = {
+    flow: ([x, y, z]) => [-y - z, x + 0.2 * y, 0.2 + z * (x - 5.7)],
+    start: [1, 1, 0],
+    period: 5.86
+  };
+  var STEPS = 64;
+  var SETTLE = 20;
+  var [SHORTEST, LONGEST2] = [500, 600];
+  function pathOf({ flow, start, period }) {
+    const d = period / STEPS;
+    const along = (p2, v, by) => p2.map((x, i) => x + v[i] * by);
+    const next = (p2) => {
+      const a = flow(p2);
+      const b = flow(along(p2, a, d / 2));
+      const c = flow(along(p2, b, d / 2));
+      const e = flow(along(p2, c, d));
+      return p2.map((x, i) => x + (a[i] + 2 * b[i] + 2 * c[i] + e[i]) * d / 6);
+    };
+    let p = start;
+    for (let i = 0; i < SETTLE * STEPS; i++) p = next(p);
+    const path = [p];
+    while (path.length <= LONGEST2 * STEPS) path.push(p = next(p));
+    const ranges = [0, 1, 2].map((i) => {
+      const values = path.map((p2) => p2[i]);
+      const min = values.reduce((a, b) => Math.min(a, b));
+      return { min, size: values.reduce((a, b) => Math.max(a, b)) - min };
+    });
+    const scaled = path.map((p2) => p2.map((x, i) => (x - ranges[i].min) / ranges[i].size));
+    const far = (p2) => Math.hypot(...p2.map((x, i) => x - scaled[0][i]));
+    let last = SHORTEST * STEPS;
+    for (let i = last; i < scaled.length; i++) if (far(scaled[i]) < far(scaled[last])) last = i;
+    return scaled.slice(0, last);
+  }
+  function signalsOf(attractor) {
+    let path;
+    const output = (i) => signal((time) => {
+      path ??= pathOf(attractor);
+      const at = time.valueOf() * STEPS;
+      const before = Math.floor(at);
+      const point = (n) => path[(n % path.length + path.length) % path.length][i];
+      return point(before) + (at - before) * (point(before + 1) - point(before));
+    });
+    return { x: output(0), y: output(1), z: output(2) };
+  }
+  function installChaos(rt) {
+    globalThis.lorenz = signalsOf(LORENZ);
+    globalThis.rossler = signalsOf(ROSSLER);
+    rt.onCleanup(() => ["lorenz", "rossler"].forEach((name) => Reflect.deleteProperty(globalThis, name)));
+  }
+
+  // src/patterns/mutate.ts
   var number2 = (value) => Number(value) || 0;
+  var LOOKS = 16;
+  var pointOf = (step, round) => {
+    let h = Math.imul(Math.round(step * 1e4) + 1, 2654435761) ^ Math.imul(round + 1, 2246822507);
+    h = Math.imul(h ^ h >>> 15, 739982445);
+    h = Math.imul(h ^ h >>> 12, 695872825);
+    return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
+  };
+  var sourceOf = (step, amount) => {
+    const round = Math.floor(amount);
+    return round + (amount - round > pointOf(step, round) ? 1 : 0);
+  };
+  function installMutate(rt) {
+    Pattern.prototype.mutate = function(amount) {
+      const amounts = reify(amount);
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const { begin, end } = span;
+          const cycle = Math.floor(begin.valueOf());
+          const amountAt = (time) => Math.max(0, number2(amounts.queryArc(time, time, state.controls)[0]?.value));
+          const sources = /* @__PURE__ */ new Set();
+          const look = (time) => {
+            const round = Math.floor(amountAt(time));
+            sources.add(round).add(round + 1);
+          };
+          for (let time = begin; time.valueOf() < end.valueOf(); time = time.add(1 / LOOKS)) look(time);
+          look(end);
+          return [...sources].flatMap((source) => {
+            const by = cycle - source;
+            return this.query(state.setSpan(span.withTime((t) => t.sub(by)))).map((hap) => hap.withSpan((s) => s.withTime((t) => t.add(by)))).filter((hap) => {
+              const onset = (hap.whole ?? hap.part).begin;
+              const from = Math.floor(onset.valueOf());
+              return sourceOf(onset.valueOf() - from, amountAt(onset)) === from - by;
+            });
+          });
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "mutate"));
+  }
+
+  // src/patterns/strum.ts
+  var number3 = (value) => Number(value) || 0;
   function installStrum(rt) {
     Pattern.prototype.strum = function(seconds) {
       const strokes = reify(seconds);
       return new Pattern((state) => {
         const { begin, end } = state.span;
-        const cps2 = number2(state.controls?._cps) || 1;
+        const cps2 = number3(state.controls?._cps) || 1;
         const time = (cycles) => begin.sub(begin).add(Math.round(cycles * 1e6)).div(1e6);
-        const later = (value) => Math.min(1, Math.abs(number2(value)) * cps2);
+        const later = (value) => Math.min(1, Math.abs(number3(value)) * cps2);
         const recent = strokes.queryArc(begin.sub(1), end, state.controls).map((stroke) => later(stroke.value));
         const early = begin.sub(time(Math.max(0, ...recent)));
         const haps = this.query(state.withSpan((span) => span.withTime((t) => t === begin ? early : t)));
@@ -6353,7 +6572,7 @@ try {
           const stroke = at && strokes.queryArc(at, at, state.controls)[0]?.value;
           return chord.flatMap((hap, i) => {
             const place = chord.length > 1 ? i / (chord.length - 1) : 0;
-            const by = time(later(stroke) * (number2(stroke) < 0 ? 1 - place : place));
+            const by = time(later(stroke) * (number3(stroke) < 0 ? 1 - place : place));
             const moved = hap.withSpan((span) => span.withTime((t) => t.add(by)));
             moved.part = moved.part.withTime(within);
             return moved.part.begin.valueOf() < moved.part.end.valueOf() ? [moved] : [];
@@ -6364,27 +6583,15 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "strum"));
   }
 
-  // src/synths/index.ts
-  function installSynths(rt) {
-    if (!globalThis.registerSound || !globalThis.registerControl) return;
-    const glide = createGlide();
-    globalThis.registerControl("glide");
-    installDco(rt, glide);
-    installResonators(rt, glide);
+  // src/patterns/index.ts
+  function installPatterns(rt) {
     installStrum(rt);
-    const timeout = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (!context?.audioWorklet) return;
-      [dco, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn("synths:", err)));
-    });
-    rt.onCleanup(() => {
-      clearTimeout(timeout);
-      Reflect.deleteProperty(Pattern.prototype, "glide");
-    });
+    installMutate(rt);
+    installChaos(rt);
   }
 
-  // src/entries/synths.ts
-  installFeature("synths", installSynths);
+  // src/entries/patterns.ts
+  installFeature("patterns", installPatterns);
 
   // src/effects/grain-parts.ts
   function createEnvelope(rate, length, shape) {
@@ -6524,7 +6731,7 @@ try {
   function createGrains(rate, parts, ask2 = (_) => {
   }) {
     const MOST2 = 30;
-    const LONGEST2 = 4 * rate;
+    const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
     const EDGE = 256;
     const FARTHEST = SIZE - EDGE;
@@ -6563,17 +6770,17 @@ try {
     let isAsked = false;
     let isAgain = false;
     const listOf = (name) => lists?.values[name];
-    const own = (p, name, number3) => {
+    const own = (p, name, number4) => {
       const list = listOf(name);
       if (!list) return p[name];
-      const i = (number3 - lists.from) % list.length;
+      const i = (number4 - lists.from) % list.length;
       return list[i < 0 ? i + list.length : i];
     };
     const receive = (message) => {
       if ("again" in message) isAgain = true;
       else coming.push(message);
     };
-    const update = (p, end, number3) => {
+    const update = (p, end, number4) => {
       for (const list of coming)
         if (list.at * rate < end) {
           lists = list;
@@ -6583,9 +6790,9 @@ try {
       if (!lists || isAsked || !(p.graindensity > 0)) return;
       const least = Math.min(...Object.values(lists.values).map((list) => list.length));
       if (least === Infinity) return;
-      const isLate = number3 < lists.from || number3 > lists.from + least / 2;
+      const isLate = number4 < lists.from || number4 > lists.from + least / 2;
       if (!isAgain && !isLate && lists.density === p.graindensity) return;
-      ask2({ grain: number3, density: p.graindensity });
+      ask2({ grain: number4, density: p.graindensity });
       isAsked = true;
       isAgain = false;
     };
@@ -6597,16 +6804,16 @@ try {
       const [low, high] = range(p, name);
       return high - low;
     };
-    const start = (settings, number3) => {
+    const start = (settings, number4) => {
       const p = { ...settings };
-      for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number3);
+      for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number4);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
       if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
       const count = Math.min(MOST2, playing2.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
-      let length = Math.min(LONGEST2, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
+      let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
       if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
       let delay = EDGE + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
@@ -6683,7 +6890,7 @@ try {
       const cycle = p.cycle * rate;
       const [shortest, longest] = range(p, "grainsize");
       const time = range(p, "graintime")[1] * cycle;
-      const size = Math.min(LONGEST2, Math.max(-shortest, longest) * cycle);
+      const size = Math.min(LONGEST3, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
       return Math.min(FARTHEST, EDGE + (shortest < 0 ? time + covers : Math.max(time, covers)));
     };
@@ -6748,7 +6955,7 @@ try {
           slot = now;
         }
         if (waiting2.length) {
-          for (const { left: left2, number: number3 } of waiting2) if (left2 < 1) start(p, number3);
+          for (const { left: left2, number: number4 } of waiting2) if (left2 < 1) start(p, number4);
           waiting2 = waiting2.filter(({ left: left2 }) => left2 >= 1);
           for (const one of waiting2) one.left--;
         }
@@ -7006,10 +7213,10 @@ try {
 
   // src/effects/stutter.ts
   function createStutter(rate, start) {
-    const LONGEST2 = Math.ceil(4 * rate);
+    const LONGEST3 = Math.ceil(4 * rate);
     const EARLY = Math.round(5e-3 * rate);
     const FADE4 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST2 + 2 * (EARLY + FADE4);
+    const SIZE = LONGEST3 + 2 * (EARLY + FADE4);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -7017,7 +7224,7 @@ try {
     let before = 0;
     let fading = 0;
     return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST2, Math.max(FADE4, seconds * rate));
+      const length = Math.min(LONGEST3, Math.max(FADE4, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -7130,7 +7337,7 @@ try {
     const FADE4 = Math.round(5e-3 * rate);
     const EDGE = 3;
     const FARTHEST = SIZE - 2 * FADE4 - 8;
-    const SHORTEST = 0.02 * rate;
+    const SHORTEST2 = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let head = 0;
@@ -7166,7 +7373,7 @@ try {
     };
     return function play(input, output, p, frame) {
       const target = p.open > 0.5 ? p.tapespeed : 1;
-      let length = Math.max(SHORTEST, p.tapelength * p.cycle * rate);
+      let length = Math.max(SHORTEST2, p.tapelength * p.cycle * rate);
       while (length * Math.abs(1 - target) > FARTHEST - SLIDE) length /= 2;
       for (let i = 0; i < output[0].length; i++) {
         head = head + 1 & SIZE - 1;
@@ -7225,15 +7432,15 @@ try {
 
   // src/effects/tape-stop.ts
   function createTapeStop(rate, start) {
-    const LONGEST2 = Math.ceil(16 * rate);
-    const SIZE = LONGEST2 / 2 + 4;
+    const LONGEST3 = Math.ceil(16 * rate);
+    const SIZE = LONGEST3 / 2 + 4;
     const FADE4 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
     let mix = 0;
     return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST2, seconds * rate);
+      const length = Math.min(LONGEST3, seconds * rate);
       for (let i = 0; i < output[0].length; i++) {
         const on = seconds > 0 && frame + i >= start;
         if (on && since < 0) {
@@ -7609,15 +7816,15 @@ try {
       });
       if (!isDone || !isSearching) return;
       isSearching = false;
-      for (const [number3, orbit] of Object.entries(nodesOf())) {
+      for (const [number4, orbit] of Object.entries(nodesOf())) {
         const insert = inserts.get(orbit);
-        if (insert && isEndless(insert) && !coming.has(number3)) rest(insert);
+        if (insert && isEndless(insert) && !coming.has(number4)) rest(insert);
       }
     };
     const prepare = () => {
       const inFills = extensions().find((x) => x.inFills)?.inFills;
-      for (const [number3, orbit] of Object.entries(nodesOf())) {
-        const names = /* @__PURE__ */ new Set([...coming.get(number3) ?? [], ...inFills?.(+number3) ?? []]);
+      for (const [number4, orbit] of Object.entries(nodesOf())) {
+        const names = /* @__PURE__ */ new Set([...coming.get(number4) ?? [], ...inFills?.(+number4) ?? []]);
         if (!RUNNING.some((effect) => turnsOn(effect, names))) continue;
         const { context } = orbit.summingNode;
         if (!isReady(context)) return;

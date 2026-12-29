@@ -131,7 +131,9 @@ export function createLiveKnobs({
       onConnect?.()
       dest.disconnect = (...args: unknown[]) => {
         delete (dest as Partial<AudioNode>).disconnect
-        disconnect.call(node, dest)
+        try {
+          disconnect.call(node, dest)
+        } catch (e) {} // a reset of superdough, as when you open another pattern, did it already
         disconnect.apply(dest, args)
         onRelease?.()
       }

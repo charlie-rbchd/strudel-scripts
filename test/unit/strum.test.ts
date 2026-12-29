@@ -1,7 +1,7 @@
 import * as core from '@strudel/core'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installFeature } from '../../src/feature'
-import { installStrum } from '../../src/synths/strum'
+import { installStrum } from '../../src/patterns/strum'
 
 const { note, reify, sequence, stack, slowcat } = core as any
 const CPS = 0.5

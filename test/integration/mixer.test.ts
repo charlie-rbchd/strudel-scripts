@@ -212,6 +212,7 @@ test('scenes survive a page reload', async ({ strudel }) => {
   await strudel.alt('KeyQ', 'Shift', 'Digit3')
   await strudel.reload()
   await strudel.evaluate(drones('a', 'b'))
+  await strudel.alt('Digit2') // it was still muted
   await strudel.expectAudible('b')
   await strudel.alt('KeyQ', 'Digit3')
   await strudel.expectSilent('b')

@@ -14,6 +14,7 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/di
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/effects.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/live-input.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/synths.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/patterns.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/vim-clipboard.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/theme.js')
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.0.0/dist/strudel-fixes.js')
@@ -68,7 +69,7 @@ File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Synths
 
-More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `strum` plays the notes of any chord one after the other:
+More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next:
 
 <!-- prettier-ignore -->
 ```js
@@ -76,10 +77,22 @@ bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
-guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("string").clip(1)
 ```
 
 File: `synths.js`. More in the [manual](MANUAL.md#synths).
+
+### Patterns
+
+Functions and signals for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, and `lorenz` and `rossler` are LFOs that never go around the same way twice:
+
+<!-- prettier-ignore -->
+```js
+guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("sawtooth").lpf(1500).clip(1)
+melody: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")
+swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(lorenz.y.slow(2))
+```
+
+File: `patterns.js`. More in the [manual](MANUAL.md#patterns).
 
 ### Live input
 
@@ -113,7 +126,7 @@ File: `theme.js`. More in the [manual](MANUAL.md#theme).
 
 ### Strudel fixes
 
-Fixes for clear bugs in Strudel itself, until it has them. For now there are two: notes of `pulse` and a few other sounds that sometimes go missing, and hydra visuals that are cropped or stretched after the window changes size. Patterns that already play as they should sound the same.
+Fixes for clear bugs in Strudel itself, until it has them. For now there are three: notes of `pulse` and a few other sounds that sometimes go missing, notes with a filter that are silent now and then, and hydra visuals that are cropped or stretched after the window changes size. Patterns that already play as they should sound the same.
 
 File: `strudel-fixes.js`. More in the [manual](MANUAL.md#strudel-fixes).
 

@@ -85,18 +85,16 @@ export function createKnobs({
     seen = new Set()
     M.links.length = 0
   })
-  const keep = (names: Set<string>) =>
-    Object.keys(M.knobs)
-      .filter((n) => !names.has(n))
-      .forEach(drop)
+  const others = (names: Set<string>) => Object.keys(M.knobs).filter((n) => !names.has(n))
   const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] })
   let playing = declared() // by the last evaluation that worked
   evaluation.onSettled(() => {
-    keep(seen)
+    others(seen).forEach(drop)
     playing = declared()
   })
   evaluation.onFailed(() => {
-    keep(new Set(Object.keys(playing.knobs)))
+    // their values stay, for when the code works: after a reload, that is all there is of them
+    others(new Set(Object.keys(playing.knobs))).forEach((n) => delete M.knobs[n])
     Object.assign(M.knobs, playing.knobs) // the code may have changed a range before its error
     M.links.splice(0, Infinity, ...playing.links)
   })
