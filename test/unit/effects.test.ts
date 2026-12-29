@@ -52,11 +52,14 @@ describe('the tape', () => {
 
   it('bends the pitch both ways, slowly with wow and fast with flutter', () => {
     const [wow, flutter] = [{ wow: 1 }, { flutter: 1 }].map((amounts) => cents(play([sine(8, 1000)], amounts)[0], 1000))
-    for (const [low, high] of [range(wow), range(flutter)]) {
-      expect(low).toBeGreaterThan(-60)
-      expect(low).toBeLessThan(-10)
-      expect(high).toBeGreaterThan(10)
-      expect(high).toBeLessThan(60)
+    for (const [[low, high], least, most] of [
+      [range(wow), 60, 120],
+      [range(flutter), 25, 70],
+    ] as const) {
+      expect(low).toBeGreaterThan(-most)
+      expect(low).toBeLessThan(-least)
+      expect(high).toBeGreaterThan(least)
+      expect(high).toBeLessThan(most)
     }
     expect(turns(wow) / 8).toBeLessThan(3)
     expect(turns(flutter) / 8).toBeGreaterThan(8)
@@ -73,12 +76,12 @@ describe('the tape', () => {
     expect(right).toEqual(apart[0])
   })
 
-  it('bends less than a semitone or so while an amount changes, without a click', () => {
+  it('bends less than two semitones while an amount changes, without a click', () => {
     const input = sine(3, 1000)
     const [output] = play([input], { wow: 1, flutter: 1 }, 1)
     const [low, high] = range(cents(output.subarray(0.9 * RATE), 1000))
-    expect(low).toBeGreaterThan(-110)
-    expect(high).toBeLessThan(110)
+    expect(low).toBeGreaterThan(-200)
+    expect(high).toBeLessThan(200)
     expect(steepest(output)).toBeLessThan(steepest(input) * 1.1)
   })
 })

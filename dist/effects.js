@@ -1036,11 +1036,12 @@ try {
 
   // src/effects/tape.ts
   function createTape(rate, line) {
-    const [WOW, WOW_DEPTH] = [2, 5e-3];
-    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
+    const [WOW, WOW_DEPTH] = [2, 0.02];
+    const [FLUTTER, FLUTTER_DEPTH] = [18, 1e-3];
     const DIP = 0.25;
     const LEAST = 2;
     const settle = 1 - Math.exp(-1 / (0.5 * rate));
+    const curve = (amount, low) => amount * (low + (1 - low) * amount * amount);
     const random = (n) => {
       const x = Math.sin(n * 12.9898) * 43758.5453;
       return x - Math.floor(x);
@@ -1053,15 +1054,17 @@ try {
     };
     const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
     const lines = [line(size), line(size)];
-    let [wow, flutter] = [-1, -1];
+    let [wow, flutter, dip] = [-1, -1, -1];
     return function play(input, output, wanted, frame) {
-      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
+      const [toWow, toFlutter] = [curve(wanted.wow, 0.25), curve(wanted.flutter, 0.5)];
+      if (wow < 0) [wow, flutter, dip] = [toWow, toFlutter, wanted.flutter];
       for (let i = 0; i < output[0].length; i++) {
-        wow += (wanted.wow - wow) * settle;
-        flutter += (wanted.flutter - flutter) * settle;
+        wow += (toWow - wow) * settle;
+        flutter += (toFlutter - flutter) * settle;
+        dip += (wanted.flutter - dip) * settle;
         const time = (frame + i) / rate;
         const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
-        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
+        const level = 1 - dip * DIP * wander(time * FLUTTER, 2e3);
         for (let c = 0; c < 2; c++) {
           lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
           if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
