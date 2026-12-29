@@ -23,7 +23,9 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     display:flex; flex-direction:column; align-items:center; gap:1px;
     padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`
   const LABEL = 'font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'
-  const DIAL = 'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;'
+  // a group sets --mx-dial and --mx-value for the knobs of a silent track
+  const DIAL =
+    'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box; opacity:var(--mx-dial, 1);'
   const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
     transform-origin:1px 15px; border-radius:1px;`
@@ -79,7 +81,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
         <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
         <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
         width:100%; text-align:center;
@@ -111,7 +113,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
         <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div style="height:12px"></div>`
     const r = refs(el, 'label', 'needle', 'val')
 

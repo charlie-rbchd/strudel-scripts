@@ -29,7 +29,7 @@ export function createKnobGroup({
 }): KnobGroup {
   const { box, mix, setText, STATUS } = ui
   const el = box(`
-    background:${mix('var(--mx-fg)', 12)}; border:1px solid ${mix('var(--mx-fg)', 22)};
+    border:1px solid ${mix('var(--mx-fg)', 22)};
     border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
   `)
   const head = box(`
@@ -47,8 +47,12 @@ export function createKnobGroup({
     head.title = group ?? ''
     head.style.background = st ? STATUS[st].bg : 'transparent'
     head.style.color = st ? STATUS[st].fg : 'var(--mx-dim)'
-    // the knobs of a silent track step back, but can still be read
-    inner.style.setProperty('--mx-fg', st === 'mute' || st === 'off' ? 'var(--mx-dim)' : '')
+    // the group of a silent track looks disabled, but can still be read, and its knobs still turn
+    const isSilent = st === 'mute' || st === 'off'
+    el.style.background = isSilent ? 'var(--mx-bg)' : mix('var(--mx-fg)', 12)
+    inner.style.setProperty('--mx-fg', isSilent ? 'var(--mx-dim)' : '')
+    inner.style.setProperty('--mx-dial', isSilent ? '0.35' : '')
+    inner.style.setProperty('--mx-value', isSilent ? 'normal' : '')
   }
   return {
     el,

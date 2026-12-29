@@ -5186,7 +5186,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     display:flex; flex-direction:column; align-items:center; gap:1px;
     padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`;
     const LABEL = "font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
-    const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;";
+    const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box; opacity:var(--mx-dial, 1);";
     const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
     transform-origin:1px 15px; border-radius:1px;`;
@@ -5237,7 +5237,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
         <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED2}; height:12px;
         width:100%; text-align:center;
@@ -5266,7 +5266,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
         <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div style="height:12px"></div>`;
       const r = refs(el, "label", "needle", "val");
       const render = ({ link }) => {
@@ -5293,7 +5293,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }) {
     const { box, mix, setText, STATUS } = ui;
     const el = box(`
-    background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
+    border:1px solid ${mix("var(--mx-fg)", 22)};
     border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
   `);
     const head = box(`
@@ -5310,7 +5310,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       head.title = group ?? "";
       head.style.background = st ? STATUS[st].bg : "transparent";
       head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
-      inner.style.setProperty("--mx-fg", st === "mute" || st === "off" ? "var(--mx-dim)" : "");
+      const isSilent = st === "mute" || st === "off";
+      el.style.background = isSilent ? "var(--mx-bg)" : mix("var(--mx-fg)", 12);
+      inner.style.setProperty("--mx-fg", isSilent ? "var(--mx-dim)" : "");
+      inner.style.setProperty("--mx-dial", isSilent ? "0.35" : "");
+      inner.style.setProperty("--mx-value", isSilent ? "normal" : "");
     };
     return {
       el,
