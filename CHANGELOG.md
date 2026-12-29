@@ -2,6 +2,28 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 3.1.0 (2026-12-28)
+
+Patterns come back as you left them, loops that change bit by bit, and chaotic movement.
+
+**Add a line to your prebake**, if you use `strum`: it moved from `synths.js` to the new `patterns.js`. See [Install](README.md#install).
+
+**Patterns**
+
+- A new feature: functions and signals for patterns, which work with any sound. To use it, add the line for `patterns.js` to your [prebake](README.md#install).
+- `mutate` lets a loop change a step at a time, by itself or with a knob. See [Mutate](MANUAL.md#mutate).
+- `lorenz` and `rossler` are chaotic signals: they go around like an LFO, but never the same way twice. See [Chaos](MANUAL.md#chaos).
+
+**Mixer**
+
+- **Picking up where you left off:** after a page reload, a pattern has its mutes, solos, the knobs you moved and its active scene again. See [Picking up where you left off](MANUAL.md#picking-up-where-you-left-off).
+- Each pattern now has its own mutes and knobs. They no longer carry over when you open another one.
+- Fixed: notes with live knobs could cause errors as they ended, after you opened another pattern.
+
+**Strudel fixes**
+
+- Notes with a filter, such as `lpf`, were silent now and then, which you heard most in fast ones. That no longer happens.
+
 ## 3.0.0 (2026-12-28)
 
 New sounds that are plucked and struck, notes that slide, and a reverb that climbs.
