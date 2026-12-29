@@ -654,8 +654,179 @@ try {
     };
   }
 
-  // src/effects/shimmer.ts
+  // src/effects/haze.ts
   var SETTINGS2 = {
+    haze: [0, 0, 1],
+    // default, from, to
+    hazedensity: [0.3, 0, 1],
+    hazetime: [0.1875, 0, 8],
+    // cycles
+    hazedecay: [0.5, 0, 1],
+    hazefilter: [0.4, 0, 1],
+    hazewear: [0.3, 0, 1]
+  };
+  var HAZE_CONTROLS = Object.keys(SETTINGS2);
+  var hazeDefault = (control) => SETTINGS2[control][0];
+  function createHaze(rate, parts) {
+    const LONGEST = 5;
+    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST * rate + 8));
+    const SMOOTH2 = 1 - Math.exp(-1 / (0.03 * rate));
+    const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
+    const FASTEST = 0.8;
+    const QUIET = 1e-5;
+    const pole = (hz) => 1 - Math.exp(-2 * Math.PI * Math.min(hz, 0.45 * rate) / rate);
+    const LINES = [
+      { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
+      { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
+      { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
+      { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] }
+    ].map((line) => ({
+      ...line,
+      data: new Float32Array(SIZE),
+      smears: line.smear.map(() => new Float32Array(SIZE / 4)),
+      length: line.echo,
+      // next to the time
+      keep: 0,
+      // what is left of it after each time around
+      out: 0,
+      dull: 0,
+      duller: 0,
+      low: 0,
+      lower: 0,
+      noise: 0
+    }));
+    const limit = parts.createLimiter(1 / (4 * rate), 0.9);
+    let head = 0;
+    const read = (data, delay) => {
+      const mask = data.length - 1;
+      const place = head - delay + data.length;
+      const whole = Math.floor(place);
+      const [a, b] = [data[whole & mask], data[whole + 1 & mask]];
+      return a + (b - a) * (place - whole);
+    };
+    let last;
+    let [amount, density, time] = [0, 0, 0];
+    let [turn, smear, enter] = [0, 0, 0];
+    let [sway, still] = [0, Infinity];
+    const now = [0, 0, 0, 0];
+    return function play(input, output, p) {
+      const isNew = !last;
+      if (!last || p.haze > 0) last = { ...p };
+      const { hazedensity, hazetime, hazefilter, hazewear } = last;
+      let seconds = Math.max(4e-3, hazetime * p.cycle);
+      while (seconds * 1.03 > LONGEST) seconds /= 2;
+      const wanted = seconds * rate;
+      if (isNew) amount = p.haze;
+      if (isNew || still > SIZE) {
+        time = wanted;
+        density = hazedensity;
+      }
+      const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
+      const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
+      const memory = Math.min(14e3, 1100 / (time / rate));
+      const highs = pole(18e3 * (350 / 18e3) ** Math.max(0, 1 - 2 * hazefilter) * (memory / 18e3) ** (0.8 * hazewear));
+      const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1));
+      const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate);
+      const drive = 1 + 1.5 * hazewear;
+      const level = Math.sqrt(Math.max(0.12, 1 - around * around));
+      density += (hazedensity - density) * (1 - (1 - SMOOTH2) ** output[0].length);
+      const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
+      const blend = room * room * (3 - 2 * room);
+      turn = Math.PI / 4 * Math.min(1, density * 1.5);
+      smear = 0.65 * blend;
+      enter = Math.min(1, density * 2.5);
+      const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
+      const share = 1 / Math.sqrt(1 + enter * enter);
+      for (const line of LINES) {
+        line.length = line.echo + (line.room - line.echo) * blend;
+        line.keep = around ** line.length;
+      }
+      for (let i = 0; i < output[0].length; i++) {
+        amount += (p.haze - amount) * SMOOTH2;
+        if (p.haze === 0 && amount < 1e-5) amount = 0;
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        const send = amount * (2 - amount);
+        const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
+        still = isHeard ? 0 : still + 1;
+        let [wetLeft, wetRight] = [0, 0];
+        if (still <= SIZE) {
+          time += Math.min(FASTEST, Math.max(-FASTEST, (wanted - time) * MOVE));
+          sway += 0.7 / rate;
+          for (let n = 0; n < 4; n++) {
+            const line = LINES[n];
+            const whole = time * line.length;
+            const off = 1 + 12e-4 * hazewear * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
+            let rest = whole * off;
+            for (const part of line.smear) rest -= whole * part;
+            let x = read(line.data, Math.max(1, rest));
+            for (let k = 0; k < 2; k++) {
+              const data = line.smears[k];
+              const before = read(data, Math.max(1, whole * line.smear[k]));
+              const into = x - smear * before;
+              data[head & data.length - 1] = into;
+              x = before + smear * into;
+            }
+            line.dull += (x - line.dull) * highs;
+            line.duller += (line.dull - line.duller) * highs;
+            line.low += (line.duller - line.low) * lows;
+            let y = line.duller - line.low;
+            if (grit > 0) {
+              line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
+              y += y * line.noise * grit * 4;
+            }
+            now[n] = y * line.keep;
+            line.out = x;
+          }
+          for (const [a, b] of [
+            [0, 1],
+            [2, 3],
+            [0, 2],
+            [1, 3]
+          ]) {
+            const x = now[a];
+            now[a] = cos * x - sin * now[b];
+            now[b] = sin * x + cos * now[b];
+          }
+          let loudest = 0;
+          for (let n = 0; n < 4; n++) {
+            const { first, data } = LINES[n];
+            const side = n % 2 ? right : left;
+            const fresh = first[n % 2] ? side : side * enter;
+            const x = now[n] + fresh * send * share * level;
+            data[head & SIZE - 1] = Math.tanh(x * drive) / drive;
+            loudest = Math.max(loudest, Math.abs(now[n]));
+          }
+          if (loudest > QUIET) still = 0;
+          head = head + 1 & SIZE - 1;
+          wetLeft = LINES[0].out + LINES[2].out * enter;
+          wetRight = LINES[1].out + LINES[3].out * enter;
+          const down = limit(wetLeft, wetRight);
+          wetLeft *= down;
+          wetRight *= down;
+        }
+        const dry = (1 - amount) * (1 + amount);
+        output[0][i] = left * dry + wetLeft;
+        if (output[1]) output[1][i] = right * dry + wetRight;
+      }
+    };
+  }
+  var haze = defineWorklet(
+    "haze",
+    [
+      ...HAZE_CONTROLS.map((name) => {
+        const [defaultValue, minValue, maxValue] = SETTINGS2[name];
+        return { name, defaultValue, minValue, maxValue };
+      }),
+      { name: "cycle", defaultValue: 1, minValue: 0.01, maxValue: 1e3 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+    ],
+    { createLimiter, createHaze },
+    `createHaze(sampleRate, { createLimiter })`
+  );
+
+  // src/effects/shimmer.ts
+  var SETTINGS3 = {
     shimmer: [0, 0, 1],
     // default, from, to
     shimmersize: [0.7, 0, 1],
@@ -663,8 +834,8 @@ try {
     shimmerpitch: [12, -24, 24]
     // semitones
   };
-  var SHIMMER_CONTROLS = Object.keys(SETTINGS2);
-  var shimmerDefault = (control) => SETTINGS2[control][0];
+  var SHIMMER_CONTROLS = Object.keys(SETTINGS3);
+  var shimmerDefault = (control) => SETTINGS3[control][0];
   function createShimmer(rate, parts) {
     const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
     const PIECE = Math.round(0.16 * rate);
@@ -741,7 +912,7 @@ try {
   var shimmer = defineWorklet(
     "shimmer",
     SHIMMER_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS2[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS3[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createReverb, createLimiter, createShimmer },
@@ -1119,6 +1290,16 @@ try {
       prepare: grains.prepare,
       follow: feedGrains,
       end: stopFeeding
+    },
+    {
+      on: "haze",
+      controls: Object.fromEntries(
+        HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }])
+      ),
+      also: grainClock,
+      endless: ["hazedecay"],
+      make: (context) => haze.create(context, STEREO),
+      prepare: haze.prepare
     },
     {
       on: "shimmer",

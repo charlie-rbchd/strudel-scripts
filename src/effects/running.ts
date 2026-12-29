@@ -1,6 +1,7 @@
 import type { Controls } from '../shared/controls'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
+import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
 import { feedGrains, stopFeeding } from './per-grain'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
@@ -54,6 +55,16 @@ export const RUNNING: RunningEffect[] = [
     prepare: grains.prepare,
     follow: feedGrains,
     end: stopFeeding,
+  },
+  {
+    on: 'haze',
+    controls: Object.fromEntries(
+      HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }]),
+    ),
+    also: grainClock,
+    endless: ['hazedecay'],
+    make: (context) => haze.create(context, STEREO),
+    prepare: haze.prepare,
   },
   {
     on: 'shimmer',

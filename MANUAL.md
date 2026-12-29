@@ -286,7 +286,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
-| | [`grains`](#grains), [`shimmer`](#shimmer) and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
+| | [`grains`](#grains), [`haze`](#haze), [`shimmer`](#shimmer) and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
@@ -478,6 +478,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
 | Grains | [`grains`](#grains) and its settings |
+| Haze | [`haze`](#haze) and its settings |
 | Shimmer | [`shimmer`](#shimmer) and its settings |
 | Worn tape | [`wow`, `flutter`](#effects) |
 | Tape speed | [`tapespeed`, `tapelength`](#tape-speed) |
@@ -486,7 +487,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Tape stop | [`tapestop`](#effects) |
 | Limiter | `limit` |
 
-`limit` only exists in `master`, and does nothing on a track. The seven above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+`limit` only exists in `master`, and does nothing on a track. The eight above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
@@ -500,7 +501,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the controls `grains`, `shimmer` and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `grains`, `haze`, `shimmer` and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
@@ -518,6 +519,7 @@ master(x => x.wow(.3).hiss(.3))
 | `wear` | Makes the sound of the tape old: the highs fade, loud parts saturate, and the tone and level are uneven. From 0 to 1. |
 | `dropout` | Loses the sound for a moment, at random: from a long dip every few seconds, close to 0, to short ones several times a second, at 1. |
 | `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
+| [`haze`](#haze) | Echoes that blur into a room and wear out. From 0 to 1. |
 | [`shimmer`](#shimmer) | A reverb that climbs. From 0 to 1. |
 | [`lpg`](#low-pass-gate) | Makes a pluck of each note, from short at 0 to a long ring at 1. Not in `master`. |
 | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards. 1 is the sound as it is. |
@@ -554,6 +556,33 @@ A live sound can't be played faster than it comes in, or backwards before it was
 - **`tapelength`** is in cycles: `tapespeed(-1).tapelength(1/4)` turns each beat around. Pieces that need more than about 20 seconds of sound are halved until they fit.
 - **On the beat or sliding.** A change at the start of a piece is there at once, so that rhythms stay in time. Anywhere else, as with a knob, it slides to the new speed like a tape does.
 - **Muting the track or stopping** ends it at once.
+
+### Haze
+
+`haze` goes from a few echoes to a dense room, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: Bruxa, Strega and Plexiphon.
+
+```js
+dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7) // echoes
+blur: note("c4 eb4 g4 bb4").s("triangle").haze(.5).hazedensity(.6).hazefilter(.6)
+room: s("bd*2, hh*8").haze(.3).hazedensity(1).hazetime(1/64) // small, as the time is short
+drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay(.97).hazewear(.7)
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `haze` | | How much of it you hear, from 0 (only the sound) to 1 (only the echoes). At 0.5, both are about as loud. |
+| `hazedensity` | 0.3 | How many echoes there are and how much they feed each other. At 0, there is one on each side. Then more come in between, in rhythm. From about 0.4, they blur, and at 1 they are a room. |
+| `hazetime` | 3/16 | The time between the echoes, or the size of the room, in cycles |
+| `hazedecay` | 0.5 | How much is left after each time around, from 0 to 1. From about 0.95, it goes on forever. |
+| `hazefilter` | 0.4 | What each time around takes away: the highs below 0.5, and the lows above it |
+| `hazewear` | 0.3 | How cheap the delay is. Up from 0, the echoes get duller, noisier and rougher, and longer times make that worse. |
+
+- **Moving `hazetime`** bends the pitch of what is in it, as on a tape. It takes about a second to get there.
+- **It can't get out of hand.** What builds up saturates, so the drone finds a level of its own, and new notes push it aside.
+- **A drone ends** when a note comes without `haze`, or when you mute the track, stop, or take the track out. It then rings out. In `master`, it also ends when you stop.
+- **Notes can send different amounts:** `haze("<0 0 0 .6>")` only puts every fourth into it. The other settings are for the whole track, and the latest note sets them.
+- **The longest time** is about 5 seconds. More than that is halved until it fits, so it stays in rhythm.
+- **It differs from `delay`,** where nothing happens to the echoes but that they get softer. And from [`shimmer`](#shimmer), a clean reverb that changes the pitch of its tail. Together, the haze comes first: `x.haze(.4).shimmer(.3)`.
 
 ### Shimmer
 

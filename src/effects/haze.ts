@@ -1,0 +1,202 @@
+import { defineWorklet } from '../shared/worklet'
+import { createLimiter } from './grain-parts'
+
+// Echoes that feed each other through a filter, from a few of them to a room, and wear out each time around. After
+// the delays of Make Noise's Bruxa and Strega, and Plexiphon, by ear: how those work isn't published.
+//
+// Four delays go around. They only repeat themselves at first, and go into each other as it gets denser. Then the
+// echoes are smeared as well, until none can be told apart.
+//
+// It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
+const SETTINGS = {
+  haze: [0, 0, 1], // default, from, to
+  hazedensity: [0.3, 0, 1],
+  hazetime: [0.1875, 0, 8], // cycles
+  hazedecay: [0.5, 0, 1],
+  hazefilter: [0.4, 0, 1],
+  hazewear: [0.3, 0, 1],
+} as const
+export type HazeControl = keyof typeof SETTINGS
+export const HAZE_CONTROLS = Object.keys(SETTINGS) as HazeControl[]
+export const hazeDefault = (control: HazeControl) => SETTINGS[control][0]
+export type HazeParams = Record<HazeControl, number> & {
+  cycle: number // seconds
+  open: number // 0 while the track is muted
+}
+
+interface Parts {
+  createLimiter: typeof createLimiter
+}
+export function createHaze(rate: number, parts: Parts) {
+  const LONGEST = 5 // seconds
+  const SIZE = 2 ** Math.ceil(Math.log2(LONGEST * rate + 8))
+  const SMOOTH = 1 - Math.exp(-1 / (0.03 * rate))
+  const MOVE = 1 - Math.exp(-1 / (0.25 * rate)) // the time follows as a tape does
+  const FASTEST = 0.8 // how much faster or slower that can play it
+  const QUIET = 1e-5
+  const pole = (hz: number) => 1 - Math.exp((-2 * Math.PI * Math.min(hz, 0.45 * rate)) / rate)
+
+  // How long each is, next to the time: in rhythm for echoes, and without a common rhythm for a room. Then what part of
+  // that smears it, and how much of the sound goes into it when there are only echoes: these are left and right.
+  const LINES = [
+    { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
+    { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
+    { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
+    { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] },
+  ].map((line) => ({
+    ...line,
+    data: new Float32Array(SIZE),
+    smears: line.smear.map(() => new Float32Array(SIZE / 4)),
+    length: line.echo, // next to the time
+    keep: 0, // what is left of it after each time around
+    out: 0,
+    dull: 0,
+    duller: 0,
+    low: 0,
+    lower: 0,
+    noise: 0,
+  }))
+  const limit = parts.createLimiter(1 / (4 * rate), 0.9)
+  let head = 0
+  // `delay` in samples, from 1
+  const read = (data: Float32Array, delay: number) => {
+    const mask = data.length - 1
+    const place = head - delay + data.length
+    const whole = Math.floor(place)
+    const [a, b] = [data[whole & mask], data[(whole + 1) & mask]]
+    return a + (b - a) * (place - whole)
+  }
+
+  let last: HazeParams | undefined
+  let [amount, density, time] = [0, 0, 0] // the time in samples
+  let [turn, smear, enter] = [0, 0, 0]
+  let [sway, still] = [0, Infinity]
+  const now = [0, 0, 0, 0]
+
+  return function play(input: Float32Array[], output: Float32Array[], p: HazeParams) {
+    const isNew = !last
+    // what rings out keeps its settings, such as after a fill
+    if (!last || p.haze > 0) last = { ...p }
+    const { hazedensity, hazetime, hazefilter, hazewear } = last
+    let seconds = Math.max(0.004, hazetime * p.cycle)
+    while (seconds * 1.03 > LONGEST) seconds /= 2 // stays in rhythm
+    const wanted = seconds * rate
+    if (isNew) amount = p.haze
+    if (isNew || still > SIZE) {
+      time = wanted // nothing to bend
+      density = hazedensity
+    }
+
+    // It can go on forever, but not without the sound
+    const most = p.haze > 0 && p.open > 0 ? 1 : 0.85
+    const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8
+    // From dark to thin, with everything in the middle. A cheap delay chip has a small memory, which it stretches to
+    // get to a longer time: that takes the highs, and adds noise.
+    const memory = Math.min(14000, 1100 / (time / rate)) // Hz
+    const highs = pole(18000 * (350 / 18000) ** Math.max(0, 1 - 2 * hazefilter) * (memory / 18000) ** (0.8 * hazewear))
+    const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1))
+    const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate)
+    const drive = 1 + 1.5 * hazewear
+    // the longer it goes on, the more adds up
+    const level = Math.sqrt(Math.max(0.12, 1 - around * around))
+
+    density += (hazedensity - density) * (1 - (1 - SMOOTH) ** output[0].length)
+    const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5))
+    const blend = room * room * (3 - 2 * room)
+    turn = (Math.PI / 4) * Math.min(1, density * 1.5) // from each for itself, to all into all
+    smear = 0.65 * blend
+    enter = Math.min(1, density * 2.5) // the other two
+    const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
+    const share = 1 / Math.sqrt(1 + enter * enter)
+    for (const line of LINES) {
+      line.length = line.echo + (line.room - line.echo) * blend
+      line.keep = around ** line.length
+    }
+
+    for (let i = 0; i < output[0].length; i++) {
+      amount += (p.haze - amount) * SMOOTH
+      if (p.haze === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
+      const left = input[0]?.[i] ?? 0
+      const right = (input[1] ?? input[0])?.[i] ?? 0
+      // what goes in follows the amount, rather than what comes out, so that it rings out when you turn it off
+      const send = amount * (2 - amount)
+      const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET
+      still = isHeard ? 0 : still + 1
+      let [wetLeft, wetRight] = [0, 0]
+      if (still <= SIZE) {
+        time += Math.min(FASTEST, Math.max(-FASTEST, (wanted - time) * MOVE))
+        sway += 0.7 / rate
+        for (let n = 0; n < 4; n++) {
+          const line = LINES[n]
+          const whole = time * line.length
+          // the clock isn't quite even
+          const off = 1 + 0.0012 * hazewear * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4))
+          let rest = whole * off
+          for (const part of line.smear) rest -= whole * part
+          let x = read(line.data, Math.max(1, rest))
+          for (let k = 0; k < 2; k++) {
+            const data = line.smears[k]
+            const before = read(data, Math.max(1, whole * line.smear[k]))
+            const into = x - smear * before
+            data[head & (data.length - 1)] = into
+            x = before + smear * into
+          }
+          line.dull += (x - line.dull) * highs
+          line.duller += (line.dull - line.duller) * highs
+          line.low += (line.duller - line.low) * lows
+          let y = line.duller - line.low
+          if (grit > 0) {
+            line.noise += (2 * Math.random() - 1 - line.noise) * 0.4
+            y += y * line.noise * grit * 4
+          }
+          now[n] = y * line.keep
+          line.out = x
+        }
+        // turns them into each other, without making it any louder
+        for (const [a, b] of [
+          [0, 1],
+          [2, 3],
+          [0, 2],
+          [1, 3],
+        ]) {
+          const x = now[a]
+          now[a] = cos * x - sin * now[b]
+          now[b] = sin * x + cos * now[b]
+        }
+        let loudest = 0
+        for (let n = 0; n < 4; n++) {
+          const { first, data } = LINES[n]
+          const side = n % 2 ? right : left
+          const fresh = first[n % 2] ? side : side * enter
+          const x = now[n] + fresh * send * share * level
+          data[head & (SIZE - 1)] = Math.tanh(x * drive) / drive
+          loudest = Math.max(loudest, Math.abs(now[n]))
+        }
+        if (loudest > QUIET) still = 0
+        head = (head + 1) & (SIZE - 1)
+        wetLeft = LINES[0].out + LINES[2].out * enter
+        wetRight = LINES[1].out + LINES[3].out * enter
+        const down = limit(wetLeft, wetRight)
+        wetLeft *= down
+        wetRight *= down
+      }
+      const dry = (1 - amount) * (1 + amount)
+      output[0][i] = left * dry + wetLeft
+      if (output[1]) output[1][i] = right * dry + wetRight
+    }
+  }
+}
+
+export const haze = defineWorklet(
+  'haze',
+  [
+    ...HAZE_CONTROLS.map((name) => {
+      const [defaultValue, minValue, maxValue] = SETTINGS[name]
+      return { name, defaultValue, minValue, maxValue }
+    }),
+    { name: 'cycle', defaultValue: 1, minValue: 0.01, maxValue: 1000 },
+    { name: 'open', defaultValue: 1, minValue: 0, maxValue: 1 },
+  ],
+  { createLimiter, createHaze },
+  `createHaze(sampleRate, { createLimiter })`,
+)

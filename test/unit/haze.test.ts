@@ -1,0 +1,135 @@
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import * as parts from '../../src/effects/grain-parts'
+import { createHaze, HAZE_CONTROLS, hazeDefault, type HazeParams } from '../../src/effects/haze'
+import { RATE } from './voice'
+
+const BLOCK = 128
+type Settings = Partial<HazeParams>
+const DEFAULTS = {
+  ...Object.fromEntries(HAZE_CONTROLS.map((name) => [name, hazeDefault(name)])),
+  cycle: 1,
+  open: 1,
+} as HazeParams
+const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
+  const play = createHaze(RATE, parts)
+  const output = [0, 1].map(() => new Float32Array(input.length))
+  for (let i = 0; i < input.length; i += BLOCK) {
+    const now = typeof settings === 'function' ? settings(i / RATE) : settings
+    const part = (x: Float32Array) => x.subarray(i, i + BLOCK)
+    play([part(input)], output.map(part), { ...DEFAULTS, ...now })
+  }
+  return output[0]
+}
+const sound = (seconds: number, fn: (time: number) => number) =>
+  Float32Array.from({ length: Math.floor((seconds * RATE) / BLOCK) * BLOCK }, (_, i) => fn(i / RATE))
+const sine = (seconds: number, hz: number, until = Infinity) =>
+  sound(seconds, (t) => (t < until ? 0.3 * Math.sin(2 * Math.PI * hz * t) : 0))
+const click = (seconds: number) => sound(seconds, (t) => (t < 0.004 ? 0.5 * Math.sin(2 * Math.PI * 1000 * t) : 0))
+const between = (x: Float32Array, from: number, to: number) => x.subarray(from * RATE, to * RATE)
+const rms = (x: Float32Array) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length)
+const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+// how often it crosses the middle, in Hz: its pitch, or how bright it is
+const crossings = (x: Float32Array) => {
+  const count = x.reduce((n, v, i) => n + (i && v > 0 !== x[i - 1] > 0 ? 1 : 0), 0)
+  return (count * RATE) / x.length / 2
+}
+
+describe('the haze', () => {
+  // not a spy, which would remember each of the millions of calls
+  const { random } = Math
+  beforeEach(() => {
+    let seed = 1
+    Math.random = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+  })
+  afterEach(() => {
+    Math.random = random
+  })
+
+  it('passes the sound as it is at 0', () => {
+    const input = sine(1, 440)
+    expect(run(input, { haze: 0 })).toEqual(input)
+  })
+
+  it('repeats on time without density, each softer than the last', () => {
+    const output = run(click(2), { haze: 1, hazedensity: 0, hazetime: 1 / 8, cycle: 2 })
+    const echoes = [1, 2, 3, 4].map((n) => peak(between(output, n / 4 - 0.01, n / 4 + 0.03)))
+    echoes.forEach((level, i) => expect(level).toBeLessThan(i ? echoes[i - 1] : 1))
+    expect(echoes[3]).toBeGreaterThan(0.01)
+    for (const n of [0, 1, 2, 3]) expect(peak(between(output, n / 4 + 0.05, n / 4 + 0.23))).toBeLessThan(0.001)
+  })
+
+  it('goes from echoes to a room as it gets denser', () => {
+    // how much of the time there is something to hear: about a third is above the average in a noise
+    const filled = (hazedensity: number) => {
+      const tail = between(run(click(2), { haze: 1, hazedensity }), 1, 1.75)
+      const level = rms(tail)
+      return tail.filter((v) => Math.abs(v) > level).length / tail.length
+    }
+    const [none, few, blur, room] = [0, 0.3, 0.45, 1].map(filled)
+    expect(none).toBeLessThan(0.03)
+    expect(few).toBeGreaterThan(1.5 * none)
+    expect(blur).toBeGreaterThan(1.5 * few)
+    expect(room).toBeGreaterThan(0.2)
+  })
+
+  it('gets darker or thinner each time around, and more so when it is worn', () => {
+    const noise = sound(4, (t) => (t < 0.5 ? 0.3 * (2 * Math.random() - 1) : 0))
+    const colour = (settings: Settings) =>
+      crossings(between(run(noise, { haze: 1, hazedecay: 0.8, ...settings }), 2, 3.5))
+    const [dark, middle, thin] = [0.15, 0.5, 0.85].map((hazefilter) => colour({ hazefilter, hazewear: 0 }))
+    expect(dark).toBeLessThan(middle / 3)
+    expect(thin).toBeGreaterThan(middle)
+    expect(colour({ hazefilter: 0.5, hazewear: 1, hazetime: 0.4 })).toBeLessThan(middle / 2)
+  })
+
+  it('is about as loud as the sound, until near the top of the decay', () => {
+    const input = sound(10, (t) => {
+      const hz = 110 * 2 ** ([0, 3, 7, 10, 12, 5][Math.floor(t * 4) % 6] / 12)
+      return 0.1 * (Math.sin(2 * Math.PI * hz * t) + Math.sin(4 * Math.PI * hz * t) + Math.sin(6 * Math.PI * hz * t))
+    })
+    for (const hazedensity of [0, 0.5, 1])
+      for (const hazedecay of [0, 0.5, 0.9]) {
+        const output = run(input, { haze: 1, hazedensity, hazedecay })
+        const louder = 20 * Math.log10(rms(between(output, 4, 10)) / rms(between(input, 4, 10)))
+        expect(Math.abs(louder)).toBeLessThan(6)
+      }
+  })
+
+  it('goes on forever at the top of the decay, within bounds, until it is off or muted', () => {
+    const input = sine(30, 220, 2)
+    for (const hazedensity of [0, 1]) {
+      const settings = { haze: 1, hazedecay: 1, hazedensity }
+      const drone = run(input, settings)
+      expect(peak(drone)).toBeLessThan(1)
+      expect(rms(between(drone, 28, 30))).toBeGreaterThan(0.05)
+      for (const end of [{ haze: 0 }, { open: 0 }]) {
+        const ended = run(input, (t) => (t < 5 ? settings : { ...settings, ...end }))
+        expect(rms(between(ended, 5.5, 6))).toBeGreaterThan(0.01) // it rings out
+        expect(rms(between(ended, 28, 30))).toBeLessThan(0.002)
+      }
+    }
+    const short = run(input, { haze: 1, hazedecay: 0.5 })
+    expect(rms(between(short, 10, 11))).toBeLessThan(0.0001)
+  })
+
+  it('bends the pitch as the time moves, and then keeps to it', () => {
+    const input = sine(4, 220)
+    const output = run(input, (t) => ({ haze: 1, hazedensity: 0, hazedecay: 0, hazetime: t < 2 ? 0.1 : 0.3 }))
+    expect(crossings(between(output, 1, 2))).toBeCloseTo(220, -1)
+    expect(crossings(between(output, 2.05, 2.2))).toBeLessThan(180)
+    expect(crossings(between(output, 3.6, 4))).toBeCloseTo(220, -1)
+  })
+
+  it('stays within bounds, whatever moves it', () => {
+    const input = sound(8, (t) => Math.sin(2 * Math.PI * 80 * t))
+    const output = run(input, (t) => ({
+      haze: 0.5 + 0.5 * Math.sin(3 * t),
+      hazedensity: 0.5 + 0.5 * Math.sin(5 * t),
+      hazetime: 4 + 4 * Math.sin(2 * t),
+      hazedecay: 1,
+      hazefilter: 0.5 + 0.5 * Math.sin(t),
+      hazewear: 0.5 + 0.5 * Math.sin(7 * t),
+    }))
+    expect(output.every((v) => Math.abs(v) < 2.5)).toBe(true) // also not NaN
+  })
+})
