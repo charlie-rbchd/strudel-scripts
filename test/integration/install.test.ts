@@ -20,6 +20,7 @@ test.describe('the lines of the README', () => {
       '__liveInputCleanup',
       '__masterCleanup',
       '__mixerCleanup',
+      '__patternsCleanup',
       '__strudelFixesCleanup',
       '__synthsCleanup',
       '__themeOverridesCleanup',

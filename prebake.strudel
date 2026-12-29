@@ -6407,7 +6407,28 @@ try {
     });
   }
 
-  // src/synths/strum.ts
+  // src/synths/index.ts
+  function installSynths(rt) {
+    if (!globalThis.registerSound || !globalThis.registerControl) return;
+    const glide = createGlide();
+    globalThis.registerControl("glide");
+    installDco(rt, glide);
+    installResonators(rt, glide);
+    const timeout = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (!context?.audioWorklet) return;
+      [dco, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn("synths:", err)));
+    });
+    rt.onCleanup(() => {
+      clearTimeout(timeout);
+      Reflect.deleteProperty(Pattern.prototype, "glide");
+    });
+  }
+
+  // src/entries/synths.ts
+  installFeature("synths", installSynths);
+
+  // src/patterns/strum.ts
   var number2 = (value) => Number(value) || 0;
   function installStrum(rt) {
     Pattern.prototype.strum = function(seconds) {
@@ -6442,27 +6463,13 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "strum"));
   }
 
-  // src/synths/index.ts
-  function installSynths(rt) {
-    if (!globalThis.registerSound || !globalThis.registerControl) return;
-    const glide = createGlide();
-    globalThis.registerControl("glide");
-    installDco(rt, glide);
-    installResonators(rt, glide);
+  // src/patterns/index.ts
+  function installPatterns(rt) {
     installStrum(rt);
-    const timeout = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (!context?.audioWorklet) return;
-      [dco, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn("synths:", err)));
-    });
-    rt.onCleanup(() => {
-      clearTimeout(timeout);
-      Reflect.deleteProperty(Pattern.prototype, "glide");
-    });
   }
 
-  // src/entries/synths.ts
-  installFeature("synths", installSynths);
+  // src/entries/patterns.ts
+  installFeature("patterns", installPatterns);
 
   // src/effects/grain-parts.ts
   function createEnvelope(rate, length, shape) {
