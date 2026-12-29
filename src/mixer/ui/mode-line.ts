@@ -26,7 +26,7 @@ export function createModeLine({
 }): Component {
   const el = ui.box(`
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
-    height:22px; white-space:nowrap; color:var(--mx-dim); ${ui.ON_CODE} padding:0 6px;
+    flex:1; min-width:0; height:22px; white-space:nowrap; color:var(--mx-dim);
   `)
   el.dataset.r = 'mode'
   const setHtml = ui.htmlSetter(el)
@@ -63,7 +63,7 @@ export function createModeLine({
     const item = (text: string, css = '', attributes = '') =>
       text && `<span style="${css}" ${attributes}>${text}</span>`
     setHtml(`
-      ${item(hint, 'color:var(--mx-fg)')}
+      ${item(hint, 'color:var(--mx-fg); margin-right:auto; min-width:0; overflow:hidden; text-overflow:ellipsis')}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, 'color:var(--mx-fg)')).join('')}
         ${item(restore, '', 'title="Alt+Shift+R restores"')}

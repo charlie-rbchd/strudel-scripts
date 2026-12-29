@@ -4,8 +4,7 @@ import type { State } from '../state'
 // Scene slots, filled = solid, active = solid outline, queued or on its way = dashed outline, held = inverted
 export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
   const el = ui.box(`
-    display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);
-    ${ui.ON_CODE} padding:4px 6px;
+    display:flex; gap:4px; align-items:center; flex:none; color:var(--mx-dim); padding:4px 0;
   `)
   const setHtml = ui.htmlSetter(el)
 

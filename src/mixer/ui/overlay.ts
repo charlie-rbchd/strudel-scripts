@@ -51,20 +51,23 @@ export function createOverlay({
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
   const overlay = ui.box(`
-    position:absolute; z-index:11; left:12px; right:12px; bottom:12px;
-    display:flex; flex-direction:column; gap:6px; align-items:flex-end; pointer-events:none;
+    position:absolute; z-index:11; left:0; right:0; bottom:0;
+    display:flex; flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `)
   overlay.id = 'mixer-overlay'
-  // The knobs are in the left corner, and the tracks and scenes in the right one. The mode line has a row of its own above
-  // them, so that a long hint doesn't move the knobs.
-  const corner = ui.box('display:flex; flex-direction:column; gap:6px; align-items:flex-end; flex:none;')
-  corner.append(components.tracks.el, components.scenes.el)
-  const bottom = ui.box(
-    'display:flex; gap:12px; justify-content:space-between; align-items:flex-end; align-self:stretch;',
-  )
-  bottom.append(components.knobs.el, corner)
-  overlay.append(components.help.el, components.mode.el, bottom)
+  // A bar along the bottom with the scenes and the mode line, and on it the knobs at the left and the tracks at the right
+  const panels = ui.box(`
+    display:flex; gap:12px; justify-content:space-between; align-items:flex-end; align-self:stretch; padding:0 12px;
+  `)
+  panels.append(components.knobs.el, components.tracks.el)
+  const bar = ui.box(`
+    display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
+    background:${ui.mix('var(--mx-fg)', 12)}; border-top:1px solid ${ui.mix('var(--mx-fg)', 22)};
+  `)
+  bar.append(components.scenes.el, components.mode.el)
+  components.help.el.style.marginRight = '12px'
+  overlay.append(components.help.el, panels, bar)
 
   // mounted inside the code pane, so it can never cover the settings panel
   const host = codePane() ?? document.body

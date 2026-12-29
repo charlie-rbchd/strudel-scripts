@@ -343,13 +343,13 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   expect(new Set(groups.map(({ y }) => y)).size).toBe(1)
   expect(groups[1].x).toBeGreaterThan(groups[0].x)
 
-  // in the left corner, with the scenes in the right one, and a hint doesn't move them
-  const all = await boxOf(strudel.overlay())
-  const scenes = await boxOf(strudel.overlay().getByText('scene', { exact: false }).last())
-  expect(groups[0].x).toBe(all.x)
-  expect(groups[0].y + groups[0].height).toBeCloseTo(all.y + all.height, 0)
-  expect(scenes.y + scenes.height).toBeCloseTo(all.y + all.height, 0)
-  expect(scenes.x + scenes.width).toBeCloseTo(all.x + all.width, 0)
+  // they are at the left, on a bar along the whole bottom of the pane, and a hint doesn't move them
+  const pane = await boxOf(page.locator('.code-container'))
+  const bar = await boxOf(strudel.overlay().locator('> div').last())
+  expect([bar.x, bar.width]).toEqual([pane.x, pane.width])
+  expect(bar.y + bar.height).toBeCloseTo(pane.y + pane.height, 0)
+  expect(groups[0].x).toBe(pane.x + 12)
+  expect(groups[0].y + groups[0].height).toBeCloseTo(bar.y - 8, 0)
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyF')
   await expect(strudel.overlay()).toContainText('FILL')

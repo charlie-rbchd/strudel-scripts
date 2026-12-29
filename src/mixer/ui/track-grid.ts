@@ -16,7 +16,7 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
   const COLS = 4 // narrow, so that the knobs next to it have room
   const CELL = 'box-sizing:border-box; border-radius:4px; text-align:center;'
   const CLIP = 'overflow:hidden; white-space:nowrap; text-overflow:ellipsis;'
-  const el = ui.box('')
+  const el = ui.box('flex:none;')
   el.dataset.r = 'tracks'
   const setHtml = ui.htmlSetter(el)
 
