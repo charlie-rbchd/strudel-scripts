@@ -179,7 +179,8 @@ test('echoes one track in rhythm, and a knob makes it a drone', async ({ strudel
       `.hazedecay(knob('a.decay', .3, 0, 1))\nb: note("a5 ~!7").s("sine").clip(.4)`,
   )
   await strudel.expectAudible('a')
-  // what is there in each eighth of a cycle, over two of them
+  // What is there in each 32nd of a cycle, over two of them. An echo is shorter than the silence after it, so that some of
+  // these are silent wherever it starts to listen.
   const levels = async () => {
     const orbit = await strudel.orbitOf('a')
     return strudel.page.evaluate(async (orbit) => {
@@ -187,23 +188,30 @@ test('echoes one track in rhythm, and a knob makes it a drone', async ({ strudel
       const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 1024 })
       nodes[orbit].output.connect(analyser)
       const samples = new Float32Array(1024)
-      const all: number[] = Array(8).fill(0)
+      const all: number[] = Array(32).fill(NaN) // stays so where a slow computer didn't get to look
       const first = audioContext.currentTime
       while (audioContext.currentTime < first + 2) {
         await new Promise((resolve) => setTimeout(resolve, 10))
         analyser.getFloatTimeDomainData(samples)
-        const place = Math.floor(((audioContext.currentTime - first) % 1) * 8)
-        all[place] = Math.max(all[place], ...samples.map(Math.abs))
+        const place = Math.floor(((audioContext.currentTime - first) % 1) * 32)
+        all[place] = Math.max(all[place] || 0, ...samples.map(Math.abs))
       }
       nodes[orbit].output.disconnect(analyser)
       return all
     }, orbit)
   }
+  // the softest echo next to the loudest one, with one in each quarter
+  const softest = (all: number[]) => {
+    const echoes = [0, 8, 16, 24].map((i) => Math.max(...all.slice(i, i + 8).filter((level) => level >= 0)))
+    return Math.min(...echoes) / Math.max(...echoes)
+  }
   const echoes = await levels()
-  expect(echoes.filter((level) => level > 0.01).length).toBeGreaterThanOrEqual(2)
-  expect(Math.min(...echoes)).toBeLessThan(0.002)
+  expect(echoes.filter((level) => level < 0.002).length).toBeGreaterThan(4)
+  expect(softest(echoes)).toBeGreaterThan(0.02)
+  expect(softest(echoes)).toBeLessThan(0.4)
+  // then they no longer fade
   await strudel.mixer((m) => m.set('a.decay', 1))
-  await listen(async () => Math.min(...(await levels())), { timeout: 20_000 }).toBeGreaterThan(0.01)
+  await listen(async () => softest(await levels()), { timeout: 20_000 }).toBeGreaterThan(0.6)
   expect(await quietest(strudel, 'b')).toBeLessThan(0.0001)
 })
 
