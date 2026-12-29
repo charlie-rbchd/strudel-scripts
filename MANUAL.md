@@ -269,7 +269,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
 | Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd`, and not with FM |
-| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#dco) too |
+| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#dco) and [`complex`](#complex-oscillator) too |
 | FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phasersweep`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
@@ -281,6 +281,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#dco) |
 | | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
+| | `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `selfmod`, and `warp` with its LFO | on [`complex`](#complex-oscillator) |
 | | `structure`, `brightness`, `damping`, `position` | on [`modal`, `string` and `sympathetic`](#strings-and-bells) |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
@@ -691,6 +692,35 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).
 
+### Complex oscillator
+
+`complex` starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. It takes after Buchla's 259 and Make Noise's DPO: one oscillator that is folded, and a second one that modulates it.
+
+```js
+pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
+bass: note("c2 c2 eb2 g1").s("complex").warp(.2).warpenv(.5).warpdecay(.15).selfmod(.15)
+wide: note("<c3 ab2>").s("complex").warp(sine.range(.2, .6).slow(8)).foldwidth(.8).attack(.3).release(.5)
+bell: note("c4 g4 eb5 bb4").s("complex").cross(.6).crossratio(3.5).decay(1.5).sustain(0)
+growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
+```
+
+| Control | What it does |
+| --- | --- |
+| `warp` | The wavefolder: how far the sine is folded over, from 0 to 1. The note stays, and the sound gets brighter. `warpenv`, `warpdecay`, `warprate` and the others that go with it work too. |
+| `foldbias` | How uneven the folds are. 0 has the odd harmonics, as a square does, 1 has the even ones, and in between you get both. |
+| `foldwidth` | Folds the left less and the right more, from 0 to 1. The note itself stays in the middle. |
+| `cross` | How much the second oscillator modulates the first, from 0 to 1 |
+| `crossratio` | The pitch of the second, as a multiple of the note. 1 unless you set it. Whole numbers are in harmony, and others sound like metal. |
+| `crossback` | How much the first modulates the second back, from 0 to 1. It gets rougher, and wild near the top. It needs some `cross`. |
+| `selfmod` | How much the first modulates itself, from 0 to 1: from a sine to a ramp around `.4`, and to noise at the top |
+
+- **`warp` is the main knob,** as it is on `dco`, with another way to get there: folds here, hard sync there.
+- **Struck sounds** are bright at first, and then go back to a sine. Give the `warp` an envelope, or use the [low-pass gate](#low-pass-gate). For an electric piano, add Strudel's `fm` with an envelope of its own: `note("c4 eb4 g4").s("complex").warp(.1).fm(1).fmh(14).fmdecay(.1).fmsustain(0).decay(1.5).sustain(0)`.
+- **`cross` or `fm`?** Strudel's `fm` works on it as well, comes on top, and has envelopes. But browsers don't let two of its oscillators modulate each other, or one modulate itself, which is what `crossback` and `selfmod` are for.
+- **High notes get less** of the second oscillator when you turn everything up, as they would sound false otherwise.
+- **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
+- **With the mixer,** all of its controls follow [live knobs](#live-knobs).
+
 ### Strings and bells
 
 Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on Rings by Mutable Instruments:
@@ -736,7 +766,7 @@ They have the same controls, all from 0 to 1:
 
 ### Glide
 
-`glide` makes a note of `dco`, `modal`, `string` or `sympathetic` slide from the one before it. The number is how many seconds that takes:
+`glide` makes a note of `dco`, `complex`, `modal`, `string` or `sympathetic` slide from the one before it. The number is how many seconds that takes:
 
 ```js
 lead: note("c3 eb3 g3 bb3").s("dco").glide(.2)
@@ -750,7 +780,7 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
 
-**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
+**What the synths change:** the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `selfmod`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
 
 ## Patterns
 

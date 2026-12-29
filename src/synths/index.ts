@@ -1,24 +1,25 @@
 import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
-import { installDco } from './dco'
+import { complex } from './complex'
+import { dco } from './dco'
 import { createGlide } from './glide'
-import { dco } from './oscillator'
+import { installOscillators } from './oscillators'
 import { resonator } from './resonator'
 import { installResonators } from './resonators'
 
-// Sounds of our own: `dco`, and the plucked and struck ones. Their notes can slide from one to the next.
+// Sounds of our own: two oscillators, and the plucked and struck ones. Their notes can slide from one to the next.
 export function installSynths(rt: FeatureContext) {
   if (!globalThis.registerSound || !globalThis.registerControl) return
   const glide = createGlide()
   globalThis.registerControl('glide')
-  installDco(rt, glide)
+  installOscillators(rt, glide)
   installResonators(rt, glide)
 
   // ahead of the first note, once the prebake has run, since it can have settings for the audio
   const timeout = setTimeout(() => {
     const context = strudel.audioController()?.audioContext
     if (!context?.audioWorklet) return
-    ;[dco, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn('synths:', err)))
+    ;[dco, complex, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn('synths:', err)))
   })
   rt.onCleanup(() => {
     clearTimeout(timeout)

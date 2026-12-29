@@ -70,12 +70,13 @@ File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Synths
 
-More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next:
+More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `complex` starts as a sine and gets brighter as you fold it, inspired by the synths of Buchla and Make Noise. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next:
 
 <!-- prettier-ignore -->
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
+pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
 ```

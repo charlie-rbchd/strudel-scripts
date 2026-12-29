@@ -9,7 +9,7 @@ const watch = (page: Page) =>
     g.AudioWorkletNode = class extends AudioWorkletNode {
       constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
         super(...args)
-        if (!/^(dco|resonator)/.test(args[1])) return
+        if (!/^(dco|complex|resonator)/.test(args[1])) return
         g.nodes.push(this)
         const { postMessage } = this.port
         this.port.postMessage = (...message: any[]) => {
@@ -21,7 +21,7 @@ const watch = (page: Page) =>
   })
 const ringing = (page: Page) => page.evaluate(() => (globalThis as any).nodes.filter((n: any) => !n.ended).length)
 
-for (const sound of ['dco', 'string'])
+for (const sound of ['dco', 'complex', 'string'])
   test(`a note of ${sound} slides from the one before it`, async ({ strudel }) => {
     await watch(strudel.page)
     await strudel.evaluate(`a: note("<c3 c4>").s("${sound}").glide(1).damping(1).cps(1)`)
@@ -38,6 +38,34 @@ for (const sound of ['dco', 'string'])
     expect(Math.max(...seen)).toBeGreaterThan(50)
     expect(seen.at(-1)).toBeLessThan(Math.max(...seen))
   })
+
+test('a complex oscillator is a sine as loud as that of Strudel, and everything moves it', async ({ strudel }) => {
+  const errors: string[] = []
+  strudel.page.on(
+    'console',
+    (msg) => /error|failed|Could not/i.test(msg.type() + msg.text()) && errors.push(msg.text()),
+  )
+  await watch(strudel.page)
+  await strudel.hold('a: note("c3").s("complex").slow(64)\nb: note("c3").s("sine").slow(64)')
+  const [ours, theirs] = [
+    await strudel.peak(await strudel.orbitOf('a')),
+    await strudel.peak(await strudel.orbitOf('b')),
+  ]
+  expect(ours / theirs).toBeGreaterThan(0.6)
+  expect(ours / theirs).toBeLessThan(1.6)
+  await strudel.reload() // those notes go on for a long time
+  await watch(strudel.page)
+  await strudel.evaluate(
+    'a: note("c3*8").s("complex").warp(.3).foldbias(.5).foldwidth(1).cross(.5).crossratio(2).crossback(.4).selfmod(.2)' +
+      '.warpenv(.5).warpdecay(.1).warprate(2).vib(5).fm(2).penv(12).pattack(.1).release(.1).glide(.1)' +
+      '.lfo({ c: "warp", r: 3, da: .2 })',
+  )
+  await strudel.expectAudible('a')
+  await strudel.page.waitForTimeout(1500)
+  await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await listen(() => ringing(strudel.page)).toBe(0)
+  expect(errors).toEqual([])
+})
 
 test('plucked and struck notes ring until they are over, or for as long as clip says', async ({ strudel }) => {
   await watch(strudel.page)
