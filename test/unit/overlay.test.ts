@@ -129,12 +129,12 @@ describe('the rest of the overlay', () => {
   })
 
   it('leaves no room on the mode line for what it does not show', () => {
-    const items = () => [...overlay().mode.lastElementChild!.children].map((el) => el.textContent)
+    const items = () => [...overlay().mode.firstElementChild!.children].map((el) => el.textContent)
     mixer.setLaunchQuant(0)
     evaluate(tracks('a'))
     expect(items()).toEqual(['-- IMMEDIATE --'])
     evaluate(() => note('c').fill(note('d')).p('a'))
-    expect(items()).toEqual(['fill cycle', '-- IMMEDIATE --'])
+    expect(items()).toEqual(['-- IMMEDIATE --', 'fill cycle'])
   })
 
   it('shows more scene slots once higher ones are used', () => {

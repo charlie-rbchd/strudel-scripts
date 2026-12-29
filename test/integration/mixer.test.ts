@@ -343,12 +343,14 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   expect(new Set(groups.map(({ y }) => y)).size).toBe(1)
   expect(groups[1].x).toBeGreaterThan(groups[0].x)
 
-  // they are at the left, on a bar along the whole bottom of the pane, and a hint doesn't move them
+  // they come after the tracks, on a bar along the whole bottom of the pane, and a hint doesn't move them
   const pane = await boxOf(page.locator('.code-container'))
   const bar = await boxOf(strudel.overlay().locator('> div').last())
   expect([bar.x, bar.width]).toEqual([pane.x, pane.width])
   expect(bar.y + bar.height).toBeCloseTo(pane.y + pane.height, 0)
-  expect(groups[0].x).toBe(pane.x + 12)
+  const cells = await Promise.all((await strudel.cells().all()).map(boxOf))
+  expect(cells[0].x).toBe(pane.x + 12)
+  expect(groups[0].x).toBe(cells[2].x + cells[2].width + 12)
   expect(groups[0].y + groups[0].height).toBeCloseTo(bar.y - 8, 0)
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyF')

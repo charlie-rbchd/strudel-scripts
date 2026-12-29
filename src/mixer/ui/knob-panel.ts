@@ -48,7 +48,7 @@ export function createKnobPanel({
   strip.dataset.r = 'groups'
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus, and with it its shortcuts
   // For what is out of sight on each side: they stand out when a knob there has changed, and a click goes there. Both are
-  // on the right, so that the first group stays in the corner.
+  // on the right, so that the first group stays next to the tracks.
   const createEdge = (text: string, direction: number) => {
     const edge = ui.box(`
       ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; cursor:pointer;

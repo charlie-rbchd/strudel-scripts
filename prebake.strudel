@@ -5114,7 +5114,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     recorder
   }) {
     const el = ui.box(`
-    display:flex; justify-content:flex-end; align-items:center; gap:12px;
+    display:flex; align-items:center; gap:12px;
     flex:1; min-width:0; height:22px; white-space:nowrap; color:var(--mx-dim);
   `);
     el.dataset.r = "mode";
@@ -5136,14 +5136,14 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const hint = keyboard.hint();
       const item = (text, css = "", attributes = "") => text && `<span style="${css}" ${attributes}>${text}</span>`;
       setHtml(`
-      ${item(hint, "color:var(--mx-fg); margin-right:auto; min-width:0; overflow:hidden; text-overflow:ellipsis")}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
-        ${item(restore, "", 'title="Alt+Shift+R restores"')}
-        ${item(launch || "", "color:var(--mx-fg);")}
-        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
-      </span>`);
+        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
+        ${item(launch || "", "color:var(--mx-fg);")}
+        ${item(restore, "", 'title="Alt+Shift+R restores"')}
+        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
+      </span>
+      ${item(hint, "color:var(--mx-fg); min-width:0; overflow:hidden; text-overflow:ellipsis")}`);
     };
     return { el, render };
   }
@@ -5487,20 +5487,20 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const overlay = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;
-    display:flex; flex-direction:column; gap:8px; align-items:flex-end; pointer-events:none;
+    display:flex; flex-direction:column; gap:8px; align-items:flex-start; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `);
     overlay.id = "mixer-overlay";
     const panels = ui.box(`
-    display:flex; gap:12px; justify-content:space-between; align-items:flex-end; align-self:stretch; padding:0 12px;
+    display:flex; gap:12px; align-items:flex-end; align-self:stretch; padding:0 12px;
   `);
-    panels.append(components.knobs.el, components.tracks.el);
+    panels.append(components.tracks.el, components.knobs.el);
     const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix("var(--mx-fg)", 12)}; border-top:1px solid ${ui.mix("var(--mx-fg)", 22)};
   `);
     bar.append(components.scenes.el, components.mode.el);
-    components.help.el.style.marginRight = "12px";
+    components.help.el.style.marginLeft = "12px";
     overlay.append(components.help.el, panels, bar);
     const host = codePane() ?? document.body;
     if (getComputedStyle(host).position === "static") {
