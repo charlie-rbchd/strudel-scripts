@@ -91,8 +91,29 @@ describe('the haze', () => {
       for (const hazedecay of [0, 0.5, 0.9]) {
         const output = run(input, { haze: 1, hazedensity, hazedecay })
         const louder = 20 * Math.log10(rms(between(output, 4, 10)) / rms(between(input, 4, 10)))
-        expect(Math.abs(louder)).toBeLessThan(6)
+        expect(Math.abs(louder)).toBeLessThan(7)
       }
+  })
+
+  it('keeps short notes as loud when it gets denser', () => {
+    const notes = sound(6, (t) => 0.3 * Math.sin(2 * Math.PI * 196 * t) * Math.exp(-(t % 0.25) * 48))
+    // the loudest tenth, in pieces of 50 ms
+    const loudness = (x: Float32Array) => {
+      const pieces = Array.from({ length: 60 }, (_, i) => rms(between(x, 3 + i / 20, 3 + (i + 1) / 20)))
+      const loudest = pieces.sort((a, b) => b - a).slice(0, 6)
+      return 20 * Math.log10(loudest.reduce((sum, v) => sum + v, 0) / 6)
+    }
+    const [few, blur, room] = [0, 0.6, 1].map((hazedensity) =>
+      loudness(run(notes, { haze: 1, hazedensity, hazetime: 0.375 })),
+    )
+    for (const level of [blur, room]) expect(Math.abs(level - few)).toBeLessThan(4)
+  })
+
+  it('has a drone that is there at once, and stays', () => {
+    const notes = sound(12, (t) => (t % 2 < 0.4 ? 0.2 * Math.sin(2 * Math.PI * 65.4 * t) : 0))
+    const output = run(notes, { haze: 0.8, hazedensity: 0.8, hazedecay: 0.97, hazewear: 0.7, hazetime: 0.375 })
+    // between the notes, which are at 0.14
+    for (const from of [1, 5, 9, 11]) expect(rms(between(output, from, from + 1))).toBeGreaterThan(0.07)
   })
 
   it('goes on forever at the top of the decay, within bounds, until it is off or muted', () => {

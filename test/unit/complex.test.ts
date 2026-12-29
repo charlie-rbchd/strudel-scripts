@@ -99,11 +99,11 @@ describe('the complex oscillator', () => {
   })
 
   it('goes from a sine to a ramp to noise as it moves itself', () => {
-    const ramp = harmonics(play({ self: 0.4 })[0])
+    const ramp = harmonics(play({ self: 0.6 })[0])
     ramp.slice(1).forEach((level, i) => expect(level).toBeLessThan(ramp[i])) // each softer than the last
     expect(ramp[9]).toBeGreaterThan(0.04 * ramp[0])
     const outside = (self: number) => at(play({ self })[0], 7.5 * HZ)
-    expect(outside(0.4)).toBeLessThan(0.0001)
+    expect(outside(0.6)).toBeLessThan(0.0001)
     expect(outside(1)).toBeGreaterThan(0.0005)
   })
 

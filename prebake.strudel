@@ -5817,7 +5817,8 @@ try {
         const room = (0.45 / (1 + sides[1].gain) - Math.abs(step)) / Math.abs(other || 1e-9);
         const to = Math.min(amount(cross[i * c] * Math.abs(cross[i * c]), 6), Math.max(0, room) / TURN);
         const from = amount(back[i * k] * Math.abs(back[i * k]), 4);
-        const own = amount(self[i * m], 4);
+        const x = Math.min(1, Math.max(0, self[i * m])) || 0;
+        const own = (1.7 * x + 2.3 * x ** 10) / TURN;
         const isWide = wide > 0;
         for (let n = 0; n < TIMES2; n++) {
           first2 += step;
@@ -5829,8 +5830,8 @@ try {
           before = last;
           last = now;
           place = (place + 1) % TAPS;
-          for (let x = 0; x < (isWide ? 2 : 1); x++) {
-            const side = sides[x];
+          for (let x2 = 0; x2 < (isWide ? 2 : 1); x2++) {
+            const side = sides[x2];
             const plain = sine(side.gain * now / TURN + offset);
             const folded = plain + CORNERS * plain * (3 - 4 * plain * plain);
             const rest = folded - side.note * now - side.middle;
@@ -7448,6 +7449,7 @@ try {
     let [amount, density, time] = [0, 0, 0];
     let [turn, smear, enter] = [0, 0, 0];
     let [sway, still] = [0, Infinity];
+    let makeup = 1;
     const now = [0, 0, 0, 0];
     return function play(input, output, p) {
       const isNew = !last;
@@ -7468,7 +7470,7 @@ try {
       const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1));
       const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate);
       const drive = 1 + 1.5 * hazewear;
-      const level = Math.sqrt(Math.max(0.12, 1 - around * around));
+      const level = Math.max(0.12, 1 - around * around) ** 0.35;
       density += (hazedensity - density) * (1 - (1 - SMOOTH2) ** output[0].length);
       const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
       const blend2 = room * room * (3 - 2 * room);
@@ -7477,6 +7479,8 @@ try {
       enter = Math.min(1, density * 2.5);
       const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
       const share = 1 / Math.sqrt(1 + enter * enter);
+      const fuller = (1 + 0.8 * blend2 * time / (time + 0.04 * rate)) * Math.sqrt(drive);
+      if (isNew) makeup = fuller;
       for (const line of LINES) {
         line.length = line.echo + (line.room - line.echo) * blend2;
         line.keep = around ** line.length;
@@ -7539,8 +7543,9 @@ try {
           }
           if (loudest > QUIET) still = 0;
           head = head + 1 & SIZE - 1;
-          wetLeft = LINES[0].out + LINES[2].out * enter;
-          wetRight = LINES[1].out + LINES[3].out * enter;
+          makeup += (fuller - makeup) * SMOOTH2;
+          wetLeft = (LINES[0].out + LINES[2].out * enter) * makeup;
+          wetRight = (LINES[1].out + LINES[3].out * enter) * makeup;
           const down = limit(wetLeft, wetRight);
           wetLeft *= down;
           wetRight *= down;

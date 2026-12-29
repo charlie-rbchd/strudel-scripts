@@ -741,7 +741,7 @@ growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
 | `cross` | How much the second oscillator modulates the first, from 0 to 1 |
 | `crossratio` | The pitch of the second, as a multiple of the note. 1 unless you set it. Whole numbers are in harmony, and others sound like metal. |
 | `crossback` | How much the first modulates the second back, from 0 to 1. It gets rougher, and wild near the top. It needs some `cross`. |
-| `selfmod` | How much the first modulates itself, from 0 to 1: from a sine to a ramp around `.4`, and to noise at the top |
+| `selfmod` | How much the first modulates itself, from 0 to 1: from a sine to a ramp around `.6`, and to noise above `.9` |
 
 - **`warp` is the main knob,** as it is on `dco`, with another way to get there: folds here, hard sync there.
 - **Struck sounds** are bright at first, and then go back to a sine. Give the `warp` an envelope, or use the [low-pass gate](#low-pass-gate). For an electric piano, add Strudel's `fm` with an envelope of its own: `note("c4 eb4 g4").s("complex").warp(.1).fm(1).fmh(14).fmdecay(.1).fmsustain(0).decay(1.5).sustain(0)`.

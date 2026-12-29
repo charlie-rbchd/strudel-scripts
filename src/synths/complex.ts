@@ -132,7 +132,9 @@ export function createComplex(rate: number, start: number) {
       const room = (0.45 / (1 + sides[1].gain) - Math.abs(step)) / Math.abs(other || 1e-9)
       const to = Math.min(amount(cross[i * c] * Math.abs(cross[i * c]), 6), Math.max(0, room) / TURN)
       const from = amount(back[i * k] * Math.abs(back[i * k]), 4)
-      const own = amount(self[i * m], 4)
+      // most of the way it is a ramp that gets sharper, and only the end is noise
+      const x = Math.min(1, Math.max(0, self[i * m])) || 0
+      const own = (1.7 * x + 2.3 * x ** 10) / TURN
       const isWide = wide > 0
 
       for (let n = 0; n < TIMES; n++) {

@@ -741,6 +741,7 @@ try {
     let [amount, density, time] = [0, 0, 0];
     let [turn, smear, enter] = [0, 0, 0];
     let [sway, still] = [0, Infinity];
+    let makeup = 1;
     const now = [0, 0, 0, 0];
     return function play(input, output, p) {
       const isNew = !last;
@@ -761,7 +762,7 @@ try {
       const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1));
       const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate);
       const drive = 1 + 1.5 * hazewear;
-      const level = Math.sqrt(Math.max(0.12, 1 - around * around));
+      const level = Math.max(0.12, 1 - around * around) ** 0.35;
       density += (hazedensity - density) * (1 - (1 - SMOOTH) ** output[0].length);
       const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
       const blend = room * room * (3 - 2 * room);
@@ -770,6 +771,8 @@ try {
       enter = Math.min(1, density * 2.5);
       const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
       const share = 1 / Math.sqrt(1 + enter * enter);
+      const fuller = (1 + 0.8 * blend * time / (time + 0.04 * rate)) * Math.sqrt(drive);
+      if (isNew) makeup = fuller;
       for (const line of LINES) {
         line.length = line.echo + (line.room - line.echo) * blend;
         line.keep = around ** line.length;
@@ -832,8 +835,9 @@ try {
           }
           if (loudest > QUIET) still = 0;
           head = head + 1 & SIZE - 1;
-          wetLeft = LINES[0].out + LINES[2].out * enter;
-          wetRight = LINES[1].out + LINES[3].out * enter;
+          makeup += (fuller - makeup) * SMOOTH;
+          wetLeft = (LINES[0].out + LINES[2].out * enter) * makeup;
+          wetRight = (LINES[1].out + LINES[3].out * enter) * makeup;
           const down = limit(wetLeft, wetRight);
           wetLeft *= down;
           wetRight *= down;

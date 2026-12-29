@@ -377,7 +377,8 @@ try {
         const room = (0.45 / (1 + sides[1].gain) - Math.abs(step)) / Math.abs(other || 1e-9);
         const to = Math.min(amount(cross[i * c] * Math.abs(cross[i * c]), 6), Math.max(0, room) / TURN);
         const from = amount(back[i * k] * Math.abs(back[i * k]), 4);
-        const own = amount(self[i * m], 4);
+        const x = Math.min(1, Math.max(0, self[i * m])) || 0;
+        const own = (1.7 * x + 2.3 * x ** 10) / TURN;
         const isWide = wide > 0;
         for (let n = 0; n < TIMES; n++) {
           first += step;
@@ -389,8 +390,8 @@ try {
           before = last;
           last = now;
           place = (place + 1) % TAPS;
-          for (let x = 0; x < (isWide ? 2 : 1); x++) {
-            const side = sides[x];
+          for (let x2 = 0; x2 < (isWide ? 2 : 1); x2++) {
+            const side = sides[x2];
             const plain = sine(side.gain * now / TURN + offset);
             const folded = plain + CORNERS * plain * (3 - 4 * plain * plain);
             const rest = folded - side.note * now - side.middle;

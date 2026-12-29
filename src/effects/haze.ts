@@ -71,6 +71,7 @@ export function createHaze(rate: number, parts: Parts) {
   let [amount, density, time] = [0, 0, 0] // the time in samples
   let [turn, smear, enter] = [0, 0, 0]
   let [sway, still] = [0, Infinity]
+  let makeup = 1
   const now = [0, 0, 0, 0]
 
   return function play(input: Float32Array[], output: Float32Array[], p: HazeParams) {
@@ -97,8 +98,9 @@ export function createHaze(rate: number, parts: Parts) {
     const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1))
     const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate)
     const drive = 1 + 1.5 * hazewear
-    // the longer it goes on, the more adds up
-    const level = Math.sqrt(Math.max(0.12, 1 - around * around))
+    // The longer it goes on, the more adds up. This makes up for a part of that: with all of it, short notes would get
+    // too soft, and a drone would take too long to grow.
+    const level = Math.max(0.12, 1 - around * around) ** 0.35
 
     density += (hazedensity - density) * (1 - (1 - SMOOTH) ** output[0].length)
     const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5))
@@ -108,6 +110,9 @@ export function createHaze(rate: number, parts: Parts) {
     enter = Math.min(1, density * 2.5) // the other two
     const [cos, sin] = [Math.cos(turn), Math.sin(turn)]
     const share = 1 / Math.sqrt(1 + enter * enter)
+    // a room spreads a note over time, so that it sounds softer, unless it is small. What saturates sooner stays softer too
+    const fuller = (1 + (0.8 * blend * time) / (time + 0.04 * rate)) * Math.sqrt(drive)
+    if (isNew) makeup = fuller
     for (const line of LINES) {
       line.length = line.echo + (line.room - line.echo) * blend
       line.keep = around ** line.length
@@ -174,8 +179,9 @@ export function createHaze(rate: number, parts: Parts) {
         }
         if (loudest > QUIET) still = 0
         head = (head + 1) & (SIZE - 1)
-        wetLeft = LINES[0].out + LINES[2].out * enter
-        wetRight = LINES[1].out + LINES[3].out * enter
+        makeup += (fuller - makeup) * SMOOTH
+        wetLeft = (LINES[0].out + LINES[2].out * enter) * makeup
+        wetRight = (LINES[1].out + LINES[3].out * enter) * makeup
         const down = limit(wetLeft, wetRight)
         wetLeft *= down
         wetRight *= down
