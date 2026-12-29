@@ -1,5 +1,5 @@
 import type { Mixes } from './mixes'
-import type { FillGrid, FillQuant, KnobSpec, Mix, Mode, Snapshot } from './types'
+import type { FillGrid, FillQuant, KnobSpec, Mix, Mode, Snapshot, View } from './types'
 
 export type Mark = 'mute' | 'solo' | null
 export type Hold = 'mute' | 'solo' | 'open'
@@ -78,7 +78,7 @@ export interface State {
   morphLen: number // cycles
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
-  hidden: boolean // overlay hidden
+  view: View // what the overlay shows
   prefsLoaded: boolean // prefs are read from localStorage once per page load
 }
 
@@ -114,7 +114,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     morphLen: 4,
     fillQuant: 'cycle',
     fillSteps: 16,
-    hidden: false,
+    view: 'full',
     prefsLoaded: false,
   })
 

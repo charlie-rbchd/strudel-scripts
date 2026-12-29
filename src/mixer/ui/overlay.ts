@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../../feature'
 import type { State } from '../state'
-import type { Mixer } from '../types'
+import { type Mixer, VIEWS } from '../types'
 import type { Prefs } from '../prefs'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
@@ -11,7 +11,6 @@ import type { Recorder } from '../recorder'
 import { codePane } from '../../shared/strudel'
 import { type Component, createUi } from './shared'
 import { createThemeSync } from './theme-sync'
-import { createTrackGrid } from './track-grid'
 import { createSceneSlots } from './scene-slots'
 import { createModeLine } from './mode-line'
 import { createHelpPanel } from './help-panel'
@@ -42,11 +41,9 @@ export function createOverlay({
   recorder: Recorder
 }) {
   const ui = createUi()
-  const tracks = createTrackGrid({ ui, M, mutes, fills })
   const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
-    knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }), // group headers show track numbers
-    tracks,
+    knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, fills }),
     scenes: createSceneSlots({ ui, M }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
@@ -57,11 +54,11 @@ export function createOverlay({
   `)
   overlay.id = 'mixer-overlay'
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
-  // tracks and then the knobs
+  // tracks with their knobs
   const panels = ui.box(`
     display:flex; flex-direction:column; gap:8px; align-items:flex-start; align-self:stretch; padding:0 12px;
   `)
-  panels.append(components.help.el, components.knobs.el, components.tracks.el)
+  panels.append(components.help.el, components.knobs.el)
   const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix('var(--mx-fg)', 12)}; border-top:1px solid ${ui.mix('var(--mx-fg)', 22)};
@@ -78,13 +75,13 @@ export function createOverlay({
   host.appendChild(overlay)
   rt.onCleanup(() => overlay.remove())
 
-  const applyHidden = () => {
-    overlay.style.display = M.hidden ? 'none' : 'flex'
+  const applyView = () => {
+    overlay.style.display = M.view === 'hidden' ? 'none' : 'flex'
   }
-  applyHidden()
+  applyView()
   mixer.toggleOverlay = () => {
-    M.hidden = !M.hidden
-    applyHidden()
+    M.view = VIEWS[(VIEWS.indexOf(M.view) + 1) % VIEWS.length]
+    applyView()
     prefs.save()
   }
 
@@ -104,7 +101,7 @@ export function createOverlay({
   let frame = 0
   const draw = () => {
     raf = requestAnimationFrame(draw)
-    if (M.hidden) return
+    if (M.view === 'hidden') return
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
     for (const name in components) attempt(name, components[name].render)
   }

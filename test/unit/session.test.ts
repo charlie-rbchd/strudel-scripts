@@ -142,11 +142,11 @@ describe('preferences', () => {
   it('ignore values of the wrong type, and a mode that is gone', () => {
     localStorage.setItem(
       'mixer-prefs',
-      JSON.stringify({ mode: 'prepared', fillSteps: 'two', hidden: true, unknown: 1 }),
+      JSON.stringify({ mode: 'prepared', fillSteps: 'two', view: 'tracks', unknown: 1 }),
     )
     delete (globalThis as any).__mixerState
     install()
-    expect(state()).toMatchObject({ mode: 'immediate', fillSteps: 16, hidden: true })
+    expect(state()).toMatchObject({ mode: 'immediate', fillSteps: 16, view: 'tracks' })
     expect(state()).not.toHaveProperty('unknown')
   })
 

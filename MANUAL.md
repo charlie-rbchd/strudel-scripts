@@ -53,7 +53,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 - **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
 - **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. Numbers that your code uses itself are skipped: a track that already had one moves to another from its next note. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 12.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
-- **Track cells.** Green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
+- **Track headers.** On the [overlay](#8-overlay), green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
 
 ### 3. What the mixer adds to Strudel
 
@@ -101,7 +101,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
 | Esc | Cancel queued changes, and stop a morph |
 | C | Start or stop [recording](#9-recording). With Delete, stop without saving it. |
-| H | Hide or show the overlay |
+| H | Show only the tracks, hide the overlay, or show all of it |
 | L | Toggle the [live input](#live-input), when that feature is installed |
 | V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Delete then a digit clears that take, and Delete twice clears all of them. E downloads the takes as files, and I imports audio files as takes. |
 | / (hold) | Show the help panel |
@@ -337,15 +337,18 @@ pad: note("c3").s("sawtooth").lpf(800)
 
 ### 8. Overlay
 
-The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. A bar along the bottom has the scenes and the mode line. Above it are the tracks, and above those the knobs. All of it starts at the left, like the code:
+The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. A bar along the bottom has the scenes and the mode line. Above it are the tracks and their knobs. All of it starts at the left, like the code:
 
 1. Help panel (only while `/` is held).
-2. Knob groups, next to each other and two rows high, so that the code keeps the rest of the height. When they don't fit, they scroll sideways, and follow the knob you select. The arrows on their right show on which side there are more, and light up when one of those has changed or is about to. Click one to go there. The group of a muted track, or one that a solo silences, looks disabled, but its knobs still turn. A name that is too long is cut off: point at it to see all of it.
-3. Track cells, nine per row, like the digits on the keyboard. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
-4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
-5. The mode line, next to the scenes. First comes what applies: always the mode, then the fill grid, launch quantization, a restore marker, a take, the live input and a recording. After it is the hint, which changes with what you are doing (queued changes, an armed key, the undo message). It is cut off when it doesn't fit.
+2. Tracks with their knobs, next to each other. The header of a group is the track, which is also there when it has no knobs. Its color is the state of the track, a dot marks a difference with the active scene, a dashed outline a queued change, and the second line says what will change, or that the track has a fill. The knobs are two rows high, so that the code keeps the rest of the height. Those of a silent track look disabled, but still turn. Other groups, and the knobs without one (`global`), come after the tracks. A name that is too long is cut off: point at it to see all of it.
 
-Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second. Alt+H hides it. Shortcuts keep working while it is hidden.
+   When the groups don't fit, they scroll sideways, and follow the knob you select. At their right are the numbers of the tracks that are out of sight, in the color of their state. The arrows show on which side there are more knobs, and light up when one of those has changed or is about to. Click one to go there.
+3. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
+4. The mode line, next to the scenes. First comes what applies: always the mode, then the fill grid, launch quantization, a restore marker, a take, the live input and a recording. After it is the hint, which changes with what you are doing (queued changes, an armed key, the undo message). It is cut off when it doesn't fit.
+
+Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second.
+
+Alt+H goes from all of it to only the tracks, nine per row like the digits on the keyboard, then hides it, and then shows all of it again. This is saved across page reloads. Shortcuts keep working whatever it shows, also those of knobs you don't see.
 
 ### 9. Recording
 
@@ -426,12 +429,12 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Makes the overlay’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |
-| `createTrackGrid` | Track cells, and the empty cells that complete the last row |
+| `trackStatus` | What the overlay shows of a track: its state, the one that is queued, and whether it differs from the scene |
 | `createSceneSlots` | Scene slots |
 | `createModeLine` | The mode line |
 | `createHelpPanel` | The help panel |
 | `createDials` | Knob and follower dials, including dragging |
-| `createKnobGroup` | One titled group of dials |
+| `createKnobGroup` | One group of dials, with the track as its header |
 | `createKnobPanel` | Which groups and dials exist, and their order |
 | `createOverlay` | Mounts the UI components and redraws them every frame |
 | `createOutputWatch` | Notices when the audio runs at the wrong speed, and opens its output again |

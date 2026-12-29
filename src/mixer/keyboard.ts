@@ -234,7 +234,11 @@ export function createKeyboard({
       picks: true,
       run: actions.pickLaunchQuant,
     },
-    KeyH: { label: 'H', doc: 'hide / show the overlay', run: () => mixer.toggleOverlay() },
+    KeyH: {
+      label: 'H',
+      doc: 'show only the tracks, hide the overlay, or show all of it',
+      run: () => mixer.toggleOverlay(),
+    },
   }
   const bracketKey: KeyBinding = {
     label: '[ ]',

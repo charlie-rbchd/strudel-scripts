@@ -195,14 +195,16 @@ for (const [error, breakIt] of [
     await expect(strudel.overlay().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
   })
 
-test('the last row of tracks is completed, and lines up', async ({ strudel }) => {
-  await strudel.evaluate(drones(...Array.from({ length: 10 }, (_, i) => 't' + (i + 1))))
-  await expect(strudel.cells()).toHaveCount(18)
+test('without the knobs, the tracks line up in rows of nine', async ({ strudel }) => {
+  await strudel.evaluate(drones(...Array.from({ length: 11 }, (_, i) => 't' + (i + 1))) + "\nknob('t2.x', 1)")
+  await strudel.alt('KeyH')
+  await expect(strudel.overlay().locator('[data-r=dial]')).toBeHidden()
   const boxes = await Promise.all((await strudel.cells().all()).map((cell) => cell.boundingBox()))
-  for (let i = 0; i < 9; i++) {
+  expect(boxes).toHaveLength(11)
+  expect(new Set(boxes.map((box) => box!.y)).size).toBe(2)
+  for (const i of [0, 1]) {
     expect(boxes[i + 9]!.x).toBe(boxes[i]!.x)
     expect(boxes[i + 9]!.width).toBe(boxes[i]!.width)
-    expect(boxes[i + 9]!.height).toBe(boxes[9]!.height)
   }
 })
 
@@ -339,20 +341,17 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   await page.setViewportSize({ width: 1800, height: 1000 })
   await expect(strip.locator('[data-r=dial]')).toHaveCount(16)
   const groups = await Promise.all((await strip.locator('> div').all()).map(boxOf))
-  expect(groups.map(({ width }) => width)).toEqual([368, 128, 68])
+  expect(groups.map(({ width }) => width)).toEqual([368, 128, 80])
   expect(new Set(groups.map(({ y }) => y)).size).toBe(1)
   expect(groups[1].x).toBeGreaterThan(groups[0].x)
 
-  // they are above the tracks, on a bar along the whole bottom of the pane, and a hint doesn't move them
+  // they start at the left, on a bar along the whole bottom of the pane, and a hint doesn't move them
   const pane = await boxOf(page.locator('.code-container'))
   const bar = await boxOf(strudel.overlay().locator('> div').last())
   expect([bar.x, bar.width]).toEqual([pane.x, pane.width])
   expect(bar.y + bar.height).toBeCloseTo(pane.y + pane.height, 0)
-  const cells = await Promise.all((await strudel.cells().all()).map(boxOf))
-  expect(cells[0].x).toBe(pane.x + 12)
-  expect(groups[0].x).toBe(cells[0].x)
-  expect(groups[0].y + groups[0].height).toBeCloseTo(cells[0].y - 8, 0)
-  expect(cells[0].y + cells[0].height).toBeCloseTo(bar.y - 8, 0)
+  expect(groups[0].x).toBe(pane.x + 12)
+  expect(groups[0].y + groups[0].height).toBeCloseTo(bar.y - 8, 0)
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyF')
   await expect(strudel.overlay()).toContainText('FILL')
@@ -373,9 +372,13 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
     return x >= around.x && x + width <= around.x + around.width
   }
   expect(await isInside(15)).toBe(false)
+  const away = strudel.overlay().locator('[data-r=away] > div')
+  const seen = () => away.evaluateAll((all) => all.map((el) => getComputedStyle(el).visibility === 'visible'))
+  expect(await seen()).toEqual([false, true, true]) // the tracks that are out of sight
   await strudel.alt('BracketLeft') // from the first to the last
   await expect.poll(() => isInside(15)).toBe(true)
   await expect(after).toBeHidden()
+  await expect.poll(seen).toEqual([true, false, false])
   await strudel.alt('BracketRight')
   await expect.poll(() => isInside(0)).toBe(true)
 

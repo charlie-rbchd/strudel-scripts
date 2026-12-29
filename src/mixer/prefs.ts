@@ -1,8 +1,8 @@
 import type { State } from './state'
-import { MODES } from './types'
+import { MODES, VIEWS } from './types'
 
 // the fields of the state that survive a page reload: to save another one, add it here
-const SAVED = ['mode', 'launchQuant', 'morphLen', 'fillQuant', 'fillSteps', 'hidden'] as const
+const SAVED = ['mode', 'launchQuant', 'morphLen', 'fillQuant', 'fillSteps', 'view'] as const
 
 type Stored = Pick<State, (typeof SAVED)[number]>
 
@@ -25,6 +25,7 @@ export function createPrefs(M: State) {
     } catch (e) {}
   }
   if (!MODES.includes(M.mode)) M.mode = 'immediate' // older versions had another one
+  if (!VIEWS.includes(M.view)) M.view = 'full'
   return { save }
 }
 

@@ -2342,7 +2342,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       morphLen: 4,
       fillQuant: "cycle",
       fillSteps: 16,
-      hidden: false,
+      view: "full",
       prefsLoaded: false
     });
     const M = globalThis.__mixerState ??= defaults();
@@ -2363,9 +2363,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/mixer/types.ts
   var MODES = ["immediate", "momentary"];
+  var VIEWS = ["full", "tracks", "hidden"];
 
   // src/mixer/prefs.ts
-  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "hidden"];
+  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "view"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
@@ -2385,6 +2386,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
     }
     if (!MODES.includes(M.mode)) M.mode = "immediate";
+    if (!VIEWS.includes(M.view)) M.view = "full";
     return { save };
   }
 
@@ -4576,7 +4578,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         picks: true,
         run: actions.pickLaunchQuant
       },
-      KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
+      KeyH: {
+        label: "H",
+        doc: "show only the tracks, hide the overlay, or show all of it",
+        run: () => mixer.toggleOverlay()
+      }
     };
     const bracketKey = {
       label: "[ ]",
@@ -5032,52 +5038,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
   }
 
-  // src/mixer/ui/track-grid.ts
-  function createTrackGrid({ ui, M, mutes, fills }) {
-    const { esc, mix, STATUS } = ui;
-    const COLS = 9;
-    const CELL = "box-sizing:border-box; border-radius:4px; text-align:center;";
-    const CLIP = "overflow:hidden; white-space:nowrap; text-overflow:ellipsis;";
-    const el = ui.box("max-width:100%;");
-    el.dataset.r = "tracks";
-    const setHtml = ui.htmlSetter(el);
-    const trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
-    const trackCell = (k, i) => {
-      const target = M.staged ?? morphOf(M)?.to ?? M.live;
-      const heard = mutes.status(k, M.live);
-      const queued = mutes.status(k, target);
-      const pending = heard !== queued;
-      const dirty = target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k);
-      const name = `${trackLabel(i)} ${esc(k)}${dirty ? ` •` : ""}`;
-      const line2 = pending ? `${heard} → ${queued}` : fills.fillSeen.has(k) ? fills.label(k) : "&nbsp;";
-      return `
-      <div style="
-        ${CELL} padding:4px; overflow:hidden;
-        background:${STATUS[heard].bg}; color:${STATUS[heard].fg};
-        outline:${pending ? "2px dashed var(--mx-fg)" : "2px solid transparent"};
-      ">
-        <div style="${CLIP} font-weight:bold">${name}</div>
-        <div style="${CLIP} font-size:10px">${line2}</div>
-      </div>`;
-    };
-    const emptyCell = (i) => `
-      <div style="
-        ${CELL} padding:3px; font-weight:bold; color:var(--mx-dim);
-        background:${mix("var(--mx-fg)", 8)}; border:1px solid ${mix("var(--mx-fg)", 22)};
-      ">${trackLabel(i)}</div>`;
-    const render = () => {
-      const n = M.tracks.length;
-      const cols = Math.max(1, Math.min(COLS, n));
-      const empty = (cols - n % cols) % cols;
-      setHtml(`
-      <div style="display:grid; grid-template-columns:repeat(${cols},minmax(0,72px)); gap:6px">
-        ${M.tracks.map(trackCell).join("")}
-        ${Array.from({ length: empty }, (_, j) => emptyCell(n + j)).join("")}
-      </div>`);
-    };
-    return { el, render, trackLabel };
-  }
-
   // src/mixer/ui/scene-slots.ts
   function createSceneSlots({ ui, M }) {
     const el = ui.box(`
@@ -5175,6 +5135,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       el.style.display = on ? "grid" : "none";
     };
     return { el, render };
+  }
+
+  // src/mixer/ui/track-status.ts
+  var trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
+  function trackStatus(M, mutes, track) {
+    const target = M.staged ?? morphOf(M)?.to ?? M.live;
+    const heard = mutes.status(track, M.live);
+    const queued = mutes.status(track, target);
+    const dirty = target.muted.has(track) !== M.saved.muted.has(track) || target.soloed.has(track) !== M.saved.soloed.has(track);
+    return { heard, queued, pending: heard !== queued, dirty };
   }
 
   // src/mixer/ui/dials.ts
@@ -5288,30 +5258,40 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     M,
     mutes,
     knobs,
-    trackLabel,
+    fills,
     group
   }) {
-    const { box, mix, setText, STATUS } = ui;
-    const el = box(`
-    border:1px solid ${mix("var(--mx-fg)", 22)};
-    border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
-  `);
+    const { box, mix, esc, htmlSetter, STATUS } = ui;
+    const CLIP = "overflow:hidden; white-space:nowrap; text-overflow:ellipsis;";
+    const el = box("border-radius:8px; box-sizing:border-box; flex:none;");
     const head = box(`
-    font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
-    margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    text-align:center; padding:4px; border-radius:4px; outline-offset:-2px;
     box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `);
-    const inner = box("display:grid; gap:2px;");
+    const setHead = htmlSetter(head);
+    const inner = box("gap:2px; margin-top:2px; justify-content:center;");
     el.append(head, inner);
     const render = () => {
       const track = knobs.trackOf(group);
-      const st = track ? mutes.status(track, M.live) : null;
-      setText(head, group === null ? "global" : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group);
+      const status = track === null ? null : trackStatus(M, mutes, track);
+      const name = track === null ? group ?? "global" : `${trackLabel(M.tracks.indexOf(track))} ${track}`;
+      const line2 = track !== null && status?.pending ? `${status.heard} → ${status.queued}` : track === null ? "" : fills.label(track);
+      setHead(`
+      <div style="${CLIP} font-weight:bold">${esc(name)}${status?.dirty ? " •" : ""}</div>
+      <div style="${CLIP} font-size:10px">${line2 || "&nbsp;"}</div>`);
+      head.dataset.r = track === null ? "" : "track";
       head.title = group ?? "";
-      head.style.background = st ? STATUS[st].bg : "transparent";
-      head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
-      const isSilent = st === "mute" || st === "off";
-      el.style.background = isSilent ? "var(--mx-bg)" : mix("var(--mx-fg)", 12);
+      head.style.background = status ? STATUS[status.heard].bg : "transparent";
+      head.style.color = status ? STATUS[status.heard].fg : "var(--mx-dim)";
+      head.style.outline = status?.pending ? "2px dashed var(--mx-fg)" : "none";
+      const isFull = M.view === "full";
+      el.style.display = isFull || track !== null ? "" : "none";
+      el.style.padding = isFull ? "4px" : "0";
+      el.style.minWidth = isFull ? "80px" : "0";
+      inner.style.display = isFull ? "grid" : "none";
+      const isSilent = status?.heard === "mute" || status?.heard === "off";
+      el.style.background = !isFull ? "none" : isSilent ? "var(--mx-bg)" : mix("var(--mx-fg)", 12);
+      el.style.border = isFull ? `1px solid ${mix("var(--mx-fg)", 22)}` : "none";
       inner.style.setProperty("--mx-fg", isSilent ? "var(--mx-dim)" : "");
       inner.style.setProperty("--mx-dial", isSilent ? "0.35" : "");
       inner.style.setProperty("--mx-value", isSilent ? "normal" : "");
@@ -5327,6 +5307,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/knob-panel.ts
+  var COLS = 9;
   var EDGE = 5;
   function createKnobPanel({
     ui,
@@ -5334,12 +5315,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     mixer,
     mutes,
     knobs,
-    trackLabel
+    fills
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
     const el = ui.box("display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;");
     const strip = ui.box(`
-    display:flex; gap:8px; position:relative; min-width:0;
+    position:relative; min-width:0;
     overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
   `);
     strip.dataset.r = "groups";
@@ -5360,9 +5341,23 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return { edge, show };
     };
     const [before, after] = [createEdge("‹", -1), createEdge("›", 1)];
-    const edges = ui.box("display:flex; flex-direction:column; justify-content:center; gap:12px; flex:none;");
-    edges.append(before.edge, after.edge);
-    el.append(strip, edges);
+    const arrows = ui.box("display:flex; flex-direction:column; justify-content:center; gap:12px; flex:none;");
+    arrows.append(before.edge, after.edge);
+    const away = ui.box(`
+    display:none; grid-template-rows:repeat(${COLS}, auto); grid-auto-flow:column; gap:4px; align-content:center;
+    flex:none; font-size:10px; font-weight:bold; text-align:center;
+  `);
+    away.dataset.r = "away";
+    const setAway = ui.htmlSetter(away);
+    const awayTrack = (track, i) => {
+      const { heard, pending } = trackStatus(M, mutes, track);
+      const { bg, fg } = ui.STATUS[heard];
+      return `<div style="
+      width:20px; padding:2px 0; border-radius:3px; background:${bg}; color:${fg}; outline-offset:-1px;
+      outline:${pending ? "1px dashed var(--mx-fg)" : "none"}; visibility:${isAway(track) ? "visible" : "hidden"};
+    ">${trackLabel(i)}</div>`;
+    };
+    el.append(strip, away, arrows);
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
@@ -5413,9 +5408,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         if (global) global.items.push(...orphans);
         else layout.push({ group: null, items: orphans });
       }
+      M.tracks.forEach((track, i) => {
+        if (layout[i]?.group !== track) layout.splice(i, 0, { group: track, items: [] });
+      });
       return layout;
     };
     let places = [];
+    let headers = /* @__PURE__ */ new Map();
+    const isAway = (track) => {
+      const middle = headers.get(track) ?? 0;
+      return middle < strip.scrollLeft || middle > strip.scrollLeft + strip.clientWidth;
+    };
     let lastWidth = 0;
     const measure = () => {
       lastWidth = strip.scrollWidth;
@@ -5423,6 +5426,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const dial = knobDials.get(`k:${name}`)?.el;
         return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : [];
       });
+      headers = new Map([...knobGroups].map(([group, { el: el2 }]) => [group, el2.offsetLeft + el2.offsetWidth / 2]));
     };
     let lastSelected = null;
     const follow = () => {
@@ -5443,7 +5447,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       prune(followerDials, keys);
       prune(knobGroups, new Set(layout.map((x) => x.group)));
       const drawn = layout.map(({ group, items }) => {
-        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group }));
+        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }));
         frame.render();
         return { frame, els: items.map((it) => it.draw()) };
       });
@@ -5455,10 +5459,24 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           frame.place(els);
           strip.appendChild(frame.el);
         });
+      const isFull = M.view === "full";
+      strip.style.display = isFull ? "flex" : "grid";
+      strip.style.gap = isFull ? "8px" : "6px";
+      strip.style.gridTemplateColumns = `repeat(${Math.min(COLS, M.tracks.length)}, minmax(0, 72px))`;
+      if (!isFull) {
+        lastWidth = 0;
+        lastSelected = null;
+        away.style.display = "none";
+        before.show(false, []);
+        after.show(false, []);
+        return;
+      }
       if (isNew || strip.scrollWidth !== lastWidth) measure();
       follow();
       const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth];
       const isNeeded = lastWidth > el.clientWidth;
+      away.style.display = isNeeded ? "grid" : "none";
+      if (isNeeded) setAway(M.tracks.map(awayTrack).join(""));
       const namesOf = (hidden) => hidden.map(({ name }) => name);
       before.show(isNeeded, namesOf(places.filter((place) => place.left < from - 1)));
       after.show(isNeeded, namesOf(places.filter((place) => place.right > to + 1)));
@@ -5480,12 +5498,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     recorder
   }) {
     const ui = createUi();
-    const tracks = createTrackGrid({ ui, M, mutes, fills });
     const components = {
       help: createHelpPanel({ ui, keyboard }),
-      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }),
-      // group headers show track numbers
-      tracks,
+      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, fills }),
       scenes: createSceneSlots({ ui, M }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
@@ -5498,7 +5513,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const panels = ui.box(`
     display:flex; flex-direction:column; gap:8px; align-items:flex-start; align-self:stretch; padding:0 12px;
   `);
-    panels.append(components.help.el, components.knobs.el, components.tracks.el);
+    panels.append(components.help.el, components.knobs.el);
     const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix("var(--mx-fg)", 12)}; border-top:1px solid ${ui.mix("var(--mx-fg)", 22)};
@@ -5512,13 +5527,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     }
     host.appendChild(overlay);
     rt.onCleanup(() => overlay.remove());
-    const applyHidden = () => {
-      overlay.style.display = M.hidden ? "none" : "flex";
+    const applyView = () => {
+      overlay.style.display = M.view === "hidden" ? "none" : "flex";
     };
-    applyHidden();
+    applyView();
     mixer.toggleOverlay = () => {
-      M.hidden = !M.hidden;
-      applyHidden();
+      M.view = VIEWS[(VIEWS.indexOf(M.view) + 1) % VIEWS.length];
+      applyView();
       prefs.save();
     };
     const warned = /* @__PURE__ */ new Set();
@@ -5535,7 +5550,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     let frame = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      if (M.hidden) return;
+      if (M.view === "hidden") return;
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
       for (const name in components) attempt(name, components[name].render);
     };

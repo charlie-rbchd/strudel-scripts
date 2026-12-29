@@ -7,21 +7,14 @@ useMixer()
 const text = (els: HTMLElement[]) => els.map((el) => (el.firstElementChild ?? el).textContent!.trim())
 const many = (n: number) => tracks(...Array.from({ length: n }, (_, i) => 't' + (i + 1)))
 
-describe('track grid', () => {
-  it.each([
-    [3, 3],
-    [9, 9],
-    [10, 18],
-    [18, 18],
-    [20, 27],
-  ])('%d tracks take %d cells', (n, cells) => {
-    evaluate(many(n))
-    expect(overlay().cells).toHaveLength(cells)
-  })
-
-  it('numbers tracks and placeholders', () => {
-    evaluate(many(10))
-    expect(text(overlay().cells).slice(8, 12)).toEqual(['9 t9', 'T1 t10', 'T2', 'T3'])
+describe('tracks', () => {
+  it('are numbered like the keys, with or without knobs', () => {
+    evaluate(() => {
+      knob('t2.x', 1)
+      knob('volume', 1)
+      many(10)()
+    })
+    expect(text(overlay().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'T1 t10'])
   })
 
   it('marks tracks that differ from the scene, and queued changes', () => {
@@ -58,7 +51,9 @@ describe('knob panel', () => {
       tracks('a', 'b')()
     })
     expect(
-      [...overlay().knobs.querySelector('[data-r=groups]')!.children].map((g) => g.firstChild!.textContent),
+      [...overlay().knobs.querySelector('[data-r=groups]')!.children].map(
+        (g) => g.firstElementChild!.firstElementChild!.textContent,
+      ),
     ).toEqual(['1 a', '2 b'])
     expect(overlay().knobs.textContent).toContain('↳ a.x.1')
     expect(dials()).toHaveLength(2)
@@ -151,11 +146,36 @@ describe('the rest of the overlay', () => {
     expect(overlay().help.style.display).toBe('none')
   })
 
-  it('hides and shows', () => {
+  it('shows only the tracks, then nothing, then everything', () => {
+    evaluate(() => {
+      knob('a.x', 1)
+      knob('volume', 1)
+      tracks('a', 'b')()
+    })
+    const shown = () => {
+      const { el, knobs } = overlay()
+      const groups = [...knobs.querySelector('[data-r=groups]')!.children] as HTMLElement[]
+      const isShown = (x: Element) => (x as HTMLElement).style.display !== 'none'
+      return (
+        isShown(el) &&
+        groups.filter(isShown).map((g) => [text([g.firstElementChild as HTMLElement])[0], isShown(g.lastElementChild!)])
+      )
+    }
+    const all = [
+      ['1 a', true],
+      ['2 b', true],
+      ['global', true],
+    ]
+    expect(shown()).toEqual(all)
     press('KeyH')
-    expect(overlay().el.style.display).toBe('none')
+    expect(shown()).toEqual([
+      ['1 a', false],
+      ['2 b', false],
+    ])
     press('KeyH')
-    expect(overlay().el.style.display).toBe('flex')
+    expect(shown()).toBe(false)
+    press('KeyH')
+    expect(shown()).toEqual(all)
   })
 })
 
