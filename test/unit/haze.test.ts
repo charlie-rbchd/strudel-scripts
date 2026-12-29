@@ -122,6 +122,16 @@ describe('the haze', () => {
     expect(colour({ hazefilter: 0.5, hazedegrade: 1, hazetime: 0.4 })).toBeLessThan(middle / 1.5) // also with the tones of its clock
   })
 
+  it('closes at the bottom of its filter, also for the bass and what would go on forever', () => {
+    const bass = sine(8, 65)
+    const settings = { haze: 1, hazedecay: 1, hazeq: 1 }
+    const output = run(bass, (t) => ({ ...settings, hazefilter: t < 4 ? 0.4 : 0 }))
+    expect(rms(between(output, 3, 4))).toBeGreaterThan(0.1)
+    expect(rms(between(output, 7, 8))).toBeLessThan(0.01)
+    // and what is above that stays open for it
+    expect(rms(between(run(bass, { ...settings, hazefilter: 0.2 }), 7, 8))).toBeGreaterThan(0.1)
+  })
+
   // how much there is of a frequency
   const level = (x: Float32Array, hz: number) => {
     let [re, im] = [0, 0]

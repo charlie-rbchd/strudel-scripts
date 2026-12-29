@@ -771,7 +771,8 @@ try {
       const [highs, lows] = [pole(top), pole(10)];
       const isHigh = filter2 > 0.5;
       const open = Math.min(12e3, 1.2 * top);
-      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open * (250 / open) ** (1 - 2 * filter2);
+      const closing = Math.max(0, 1 - filter2 / 0.2);
+      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open * (250 / open) ** (1 - 2 * filter2) * 0.03 ** closing;
       const depth = Math.min(1, Math.abs(filter2 - 0.5) / 0.03);
       const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
       const kept = 1 / (1 + (cutoff / top) ** 2);
@@ -816,7 +817,7 @@ try {
       const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
       const damps = LINES.map(({ keep }) => {
         const least = Math.min(Math.SQRT2, Math.max(0.15, keep * kept / ring));
-        return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q);
+        return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q * (1 - closing));
       });
       const tame = 25 * q;
       for (let i = 0; i < output[0].length; i++) {

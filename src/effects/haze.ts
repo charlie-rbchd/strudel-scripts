@@ -150,7 +150,11 @@ export function createHaze(rate: number, parts: Parts) {
     // or a part of its way would do nothing.
     const isHigh = filter > 0.5
     const open = Math.min(12000, 1.2 * top)
-    const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter - 1) : open * (250 / open) ** (1 - 2 * filter)
+    // Near the bottom it closes for good, and with it the resonance, so that nothing is left to go around.
+    const closing = Math.max(0, 1 - filter / 0.2)
+    const cutoff = isHigh
+      ? 35 * (2500 / 35) ** (2 * filter - 1)
+      : open * (250 / open) ** (1 - 2 * filter) * 0.03 ** closing
     const depth = Math.min(1, Math.abs(filter - 0.5) / 0.03)
     const tune = Math.tan((Math.PI * Math.min(cutoff, 0.4 * rate)) / rate)
     const kept = 1 / (1 + (cutoff / top) ** 2) // of the cutoff, by the chip
@@ -210,7 +214,7 @@ export function createHaze(rate: number, parts: Parts) {
     // left there after a time around: above 1, it whistles.
     const damps = LINES.map(({ keep }) => {
       const least = Math.min(Math.SQRT2, Math.max(0.15, (keep * kept) / ring))
-      return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q)
+      return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q * (1 - closing))
     })
     const tame = 25 * q // and more so where the resonance is loud, or it would drown the rest
 
