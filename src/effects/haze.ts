@@ -36,6 +36,7 @@ export function createHaze(rate: number, parts: Parts) {
   const MOVE = 1 - Math.exp(-1 / (0.25 * rate)) // the time follows as a tape does
   const FASTEST = 0.8 // how much faster or slower that can play it
   const QUIET = 1e-5
+  const FILTER = 1 - Math.exp(-1 / (0.12 * rate)) // glides, so that a note with another setting doesn't jump
   const pole = (hz: number) => 1 - Math.exp((-2 * Math.PI * Math.min(hz, 0.45 * rate)) / rate)
 
   // How long each is, next to the time: in rhythm for echoes, and without a common rhythm for a room. Then what part of
@@ -62,9 +63,8 @@ export function createHaze(rate: number, parts: Parts) {
     dull: 0,
     duller: 0,
     low: 0,
-    lower: 0,
     noise: 0,
-    ring: [0, 0], // of the resonance
+    filter: [0, 0],
     clock: 0, // from 0 to 1, until the next sample of the chip
     held: 0,
   }))
@@ -124,21 +124,22 @@ export function createHaze(rate: number, parts: Parts) {
     const size = output[0].length
     const time = times[1]
     const block = 1 - (1 - SMOOTH) ** size
-    filter += (last.hazefilter - filter) * block
+    filter += (last.hazefilter - filter) * (1 - (1 - FILTER) ** size)
     q += ((most < 1 ? 0 : last.hazeq) - q) * block // which could whistle forever as well
-    // From dark to thin, with everything in the middle. A cheap delay chip has a small memory, which it stretches to
-    // get to a longer time: that takes the highs, and adds noise.
+    // A cheap delay chip has a small memory, which it stretches to get to a longer time: that takes the highs, and adds
+    // noise.
     const memory = Math.min(14000, 1100 / (time / rate)) // Hz
-    const top = 18000 * (350 / 18000) ** Math.max(0, 1 - 2 * filter) * (memory / 18000) ** (0.8 * hazewear)
-    const bottom = 35 * (2500 / 35) ** Math.max(0, 2 * filter - 1)
-    const [highs, lows] = [pole(top), pole(bottom)]
-    // The resonance is where the filter closes. It makes up for a part of what the filter and the decay take
-    // there, and near the top for more than that, so that it whistles. That saturates by itself, or it would drown
-    // the rest. So little of it goes around that you would hardly hear it, so what comes out gets more.
-    const peak = Math.min(4000, filter > 0.5 ? bottom : 0.7 * top)
-    const kept = 1 / (1 + (peak / top) ** 2) / Math.sqrt(1 + (bottom / peak) ** 2)
-    const [tune, narrow] = [Math.tan((Math.PI * peak) / rate), 1 / (2 + 8 * q)]
-    const settle = 1 / (1 + tune * (tune + narrow))
+    const top = 18000 * (memory / 18000) ** (0.8 * hazewear)
+    const [highs, lows] = [pole(top), pole(35)]
+    // After the chip comes the filter, and what you hear comes out of that. From dark to thin, with everything in the
+    // middle: a low-pass that closes below it, and a high-pass above it. The low-pass starts from what the chip leaves,
+    // or a part of its way would do nothing.
+    const isHigh = filter > 0.5
+    const open = Math.min(12000, 1.2 * top)
+    const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter - 1) : open * (250 / open) ** (1 - 2 * filter)
+    const depth = Math.min(1, Math.abs(filter - 0.5) / 0.03)
+    const tune = Math.tan((Math.PI * Math.min(cutoff, 0.4 * rate)) / rate)
+    const kept = 1 / (1 + (cutoff / top) ** 2) // of the cutoff, by the chip
     // The chip takes a sample this often, and holds it until the next. That adds tones that aren't in the sound.
     // Only a delay that is quite worn does, so that echoes can be clean.
     const dirt = Math.max(0, (hazewear - 0.3) / 0.7)
@@ -186,7 +187,13 @@ export function createHaze(rate: number, parts: Parts) {
     })
 
     const ring = 0.8 + 0.17 * q + 0.35 * q ** 8
-    const boosts = LINES.map(({ keep }) => Math.max(0, Math.min(6 * q, ring / (keep * kept || 1e-9) - 1)))
+    // How much the filter of each damps its resonance. With all of hazeq, that is as little as it takes for `ring` to be
+    // left there after a time around: above 1, it whistles.
+    const damps = LINES.map(({ keep }) => {
+      const least = Math.min(Math.SQRT2, Math.max(0.15, (keep * kept) / ring))
+      return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q)
+    })
+    const tame = 25 * q // and more so where the resonance is loud, or it would drown the rest
 
     for (let i = 0; i < output[0].length; i++) {
       amount += (p.haze - amount) * SMOOTH
@@ -226,20 +233,10 @@ export function createHaze(rate: number, parts: Parts) {
             data[head & (data.length - 1)] = into
             x = before + smear * into
           }
-          line.out = x
           line.dull += (x - line.dull) * highs
           line.duller += (line.dull - line.duller) * highs
           line.low += (line.duller - line.low) * lows
           let y = line.duller - line.low
-          if (q > 1e-4) {
-            const { ring } = line
-            const v = settle * (ring[0] + tune * (y - ring[1]))
-            const w = ring[1] + tune * v
-            ring[0] = 2 * v - ring[0]
-            ring[1] = 2 * w - ring[1]
-            y += Math.tanh(boosts[n] * narrow * v * 32) / 32
-            line.out = x + Math.tanh(6 * q * narrow * v * 10) / 10
-          }
           if (chip < 1) {
             line.clock += chip
             if (line.clock >= 1) {
@@ -252,6 +249,14 @@ export function createHaze(rate: number, parts: Parts) {
             line.noise += (2 * Math.random() - 1 - line.noise) * 0.4
             y += (y * grit * 4 + hiss * floor) * line.noise
           }
+          const { filter } = line
+          const damp = Math.min(2, damps[n] + tame * filter[0] * filter[0])
+          const band = (filter[0] + tune * (y - filter[1])) / (1 + tune * (tune + damp))
+          const low = filter[1] + tune * band
+          filter[0] = 2 * band - filter[0]
+          filter[1] = 2 * low - filter[1]
+          y += ((isHigh ? y - damp * band - low : low) - y) * depth
+          line.out = y
           now[n] = y * line.keep
         }
         // turns them into each other, without making it any louder
@@ -269,7 +274,7 @@ export function createHaze(rate: number, parts: Parts) {
           const { first, data, smears } = line
           if (n >= count) {
             // nothing old may be left for when they come back
-            line.dull = line.duller = line.low = line.held = line.ring[0] = line.ring[1] = 0
+            line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0
             data[head & (SIZE - 1)] = 0
             for (const old of smears) old[head & (old.length - 1)] = 0
             continue

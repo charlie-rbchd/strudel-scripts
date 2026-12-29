@@ -621,6 +621,7 @@ try {
     const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
     const FASTEST = 0.8;
     const QUIET = 1e-5;
+    const FILTER = 1 - Math.exp(-1 / (0.12 * rate));
     const pole = (hz) => 1 - Math.exp(-2 * Math.PI * Math.min(hz, 0.45 * rate) / rate);
     const LINES = [
       { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
@@ -647,10 +648,8 @@ try {
       dull: 0,
       duller: 0,
       low: 0,
-      lower: 0,
       noise: 0,
-      ring: [0, 0],
-      // of the resonance
+      filter: [0, 0],
       clock: 0,
       // from 0 to 1, until the next sample of the chip
       held: 0
@@ -701,16 +700,17 @@ try {
       const size = output[0].length;
       const time = times[1];
       const block = 1 - (1 - SMOOTH) ** size;
-      filter += (last.hazefilter - filter) * block;
+      filter += (last.hazefilter - filter) * (1 - (1 - FILTER) ** size);
       q += ((most < 1 ? 0 : last.hazeq) - q) * block;
       const memory = Math.min(14e3, 1100 / (time / rate));
-      const top = 18e3 * (350 / 18e3) ** Math.max(0, 1 - 2 * filter) * (memory / 18e3) ** (0.8 * hazewear);
-      const bottom = 35 * (2500 / 35) ** Math.max(0, 2 * filter - 1);
-      const [highs, lows] = [pole(top), pole(bottom)];
-      const peak = Math.min(4e3, filter > 0.5 ? bottom : 0.7 * top);
-      const kept = 1 / (1 + (peak / top) ** 2) / Math.sqrt(1 + (bottom / peak) ** 2);
-      const [tune, narrow] = [Math.tan(Math.PI * peak / rate), 1 / (2 + 8 * q)];
-      const settle = 1 / (1 + tune * (tune + narrow));
+      const top = 18e3 * (memory / 18e3) ** (0.8 * hazewear);
+      const [highs, lows] = [pole(top), pole(35)];
+      const isHigh = filter > 0.5;
+      const open = Math.min(12e3, 1.2 * top);
+      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter - 1) : open * (250 / open) ** (1 - 2 * filter);
+      const depth = Math.min(1, Math.abs(filter - 0.5) / 0.03);
+      const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
+      const kept = 1 / (1 + (cutoff / top) ** 2);
       const dirt = Math.max(0, (hazewear - 0.3) / 0.7);
       const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt);
       const hiss = 6e-3 * dirt * dirt;
@@ -747,7 +747,11 @@ try {
         line.swayStep = (off - line.sway) / size;
       });
       const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
-      const boosts = LINES.map(({ keep }) => Math.max(0, Math.min(6 * q, ring / (keep * kept || 1e-9) - 1)));
+      const damps = LINES.map(({ keep }) => {
+        const least = Math.min(Math.SQRT2, Math.max(0.15, keep * kept / ring));
+        return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q);
+      });
+      const tame = 25 * q;
       for (let i = 0; i < output[0].length; i++) {
         amount += (p.haze - amount) * SMOOTH;
         if (p.haze === 0 && amount < 1e-5) amount = 0;
@@ -783,20 +787,10 @@ try {
               data[head & data.length - 1] = into;
               x = before + smear * into;
             }
-            line.out = x;
             line.dull += (x - line.dull) * highs;
             line.duller += (line.dull - line.duller) * highs;
             line.low += (line.duller - line.low) * lows;
             let y = line.duller - line.low;
-            if (q > 1e-4) {
-              const { ring: ring2 } = line;
-              const v = settle * (ring2[0] + tune * (y - ring2[1]));
-              const w = ring2[1] + tune * v;
-              ring2[0] = 2 * v - ring2[0];
-              ring2[1] = 2 * w - ring2[1];
-              y += Math.tanh(boosts[n] * narrow * v * 32) / 32;
-              line.out = x + Math.tanh(6 * q * narrow * v * 10) / 10;
-            }
             if (chip < 1) {
               line.clock += chip;
               if (line.clock >= 1) {
@@ -809,6 +803,14 @@ try {
               line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
               y += (y * grit * 4 + hiss * floor) * line.noise;
             }
+            const { filter: filter2 } = line;
+            const damp = Math.min(2, damps[n] + tame * filter2[0] * filter2[0]);
+            const band = (filter2[0] + tune * (y - filter2[1])) / (1 + tune * (tune + damp));
+            const low = filter2[1] + tune * band;
+            filter2[0] = 2 * band - filter2[0];
+            filter2[1] = 2 * low - filter2[1];
+            y += ((isHigh ? y - damp * band - low : low) - y) * depth;
+            line.out = y;
             now[n] = y * line.keep;
           }
           for (let n = 0; n < count; n += 4) {
@@ -824,7 +826,7 @@ try {
             const line = LINES[n];
             const { first, data, smears } = line;
             if (n >= count) {
-              line.dull = line.duller = line.low = line.held = line.ring[0] = line.ring[1] = 0;
+              line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0;
               data[head & SIZE - 1] = 0;
               for (const old of smears) old[head & old.length - 1] = 0;
               continue;

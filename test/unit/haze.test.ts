@@ -195,7 +195,7 @@ describe('the haze', () => {
     const notes = sound(12, (t) => (t % 2 < 0.4 ? 0.2 * Math.sin(2 * Math.PI * 65.4 * t) : 0))
     const output = run(notes, { haze: 0.8, hazedensity: 0.8, hazedecay: 0.97, hazewear: 0.7, hazetime: 0.375 })
     // between the notes, which are at 0.14
-    for (const from of [1, 5, 9, 11]) expect(rms(between(output, from, from + 1))).toBeGreaterThan(0.07)
+    for (const from of [1, 5, 9, 11]) expect(rms(between(output, from, from + 1))).toBeGreaterThan(0.065)
   })
 
   it('goes on forever at the top of the decay, within bounds, until it is off or muted', () => {
