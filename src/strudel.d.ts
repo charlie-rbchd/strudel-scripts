@@ -172,6 +172,8 @@ declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?:
 declare var mixer: import('./mixer/types').Mixer
 declare var liveInput: import('./live-input').LiveInput
 declare var master: (change: (effects: Pattern) => Pattern) => Pattern
+declare var lorenz: import('./patterns/chaos').Signals
+declare var rossler: import('./patterns/chaos').Signals
 declare var knob: (
   name: string,
   def: number,

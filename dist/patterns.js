@@ -31,6 +31,62 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/patterns/chaos.ts
+  var LORENZ = {
+    flow: ([x, y, z]) => [10 * (y - x), x * (28 - z) - y, x * y - 8 / 3 * z],
+    start: [1, 1, 20],
+    period: 0.75
+  };
+  var ROSSLER = {
+    flow: ([x, y, z]) => [-y - z, x + 0.2 * y, 0.2 + z * (x - 5.7)],
+    start: [1, 1, 0],
+    period: 5.86
+  };
+  var STEPS = 64;
+  var SETTLE = 20;
+  var [SHORTEST, LONGEST] = [500, 600];
+  function pathOf({ flow, start, period }) {
+    const d = period / STEPS;
+    const along = (p2, v, by) => p2.map((x, i) => x + v[i] * by);
+    const next = (p2) => {
+      const a = flow(p2);
+      const b = flow(along(p2, a, d / 2));
+      const c = flow(along(p2, b, d / 2));
+      const e = flow(along(p2, c, d));
+      return p2.map((x, i) => x + (a[i] + 2 * b[i] + 2 * c[i] + e[i]) * d / 6);
+    };
+    let p = start;
+    for (let i = 0; i < SETTLE * STEPS; i++) p = next(p);
+    const path = [p];
+    while (path.length <= LONGEST * STEPS) path.push(p = next(p));
+    const ranges = [0, 1, 2].map((i) => {
+      const values = path.map((p2) => p2[i]);
+      const min = values.reduce((a, b) => Math.min(a, b));
+      return { min, size: values.reduce((a, b) => Math.max(a, b)) - min };
+    });
+    const scaled = path.map((p2) => p2.map((x, i) => (x - ranges[i].min) / ranges[i].size));
+    const far = (p2) => Math.hypot(...p2.map((x, i) => x - scaled[0][i]));
+    let last = SHORTEST * STEPS;
+    for (let i = last; i < scaled.length; i++) if (far(scaled[i]) < far(scaled[last])) last = i;
+    return scaled.slice(0, last);
+  }
+  function signalsOf(attractor) {
+    let path;
+    const output = (i) => signal((time) => {
+      path ??= pathOf(attractor);
+      const at = time.valueOf() * STEPS;
+      const before = Math.floor(at);
+      const point = (n) => path[(n % path.length + path.length) % path.length][i];
+      return point(before) + (at - before) * (point(before + 1) - point(before));
+    });
+    return { x: output(0), y: output(1), z: output(2) };
+  }
+  function installChaos(rt) {
+    globalThis.lorenz = signalsOf(LORENZ);
+    globalThis.rossler = signalsOf(ROSSLER);
+    rt.onCleanup(() => ["lorenz", "rossler"].forEach((name) => Reflect.deleteProperty(globalThis, name)));
+  }
+
   // src/patterns/mutate.ts
   var number = (value) => Number(value) || 0;
   var LOOKS = 16;
@@ -112,6 +168,7 @@
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
+    installChaos(rt);
   }
 
   // src/entries/patterns.ts

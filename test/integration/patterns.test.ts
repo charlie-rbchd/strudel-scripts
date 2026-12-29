@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs'
 import { expect, test } from './strudel'
 
 test('strum starts the notes of a chord one after the other, in seconds', async ({ strudel }) => {
@@ -20,4 +21,14 @@ test('strum starts the notes of a chord one after the other, in seconds', async 
   for (const gap of apart) expect(Math.min(Math.abs(gap - 0.1), Math.abs(gap - 0.8))).toBeLessThan(0.01)
   await strudel.expectAudible('a')
   expect(strudel.problems).toEqual([])
+})
+
+test('the examples of the manual play', async ({ strudel }) => {
+  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
+  const [, part] = /\n## Patterns\n([^]*?)\n## /.exec(manual)!
+  const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
+  expect(examples).toHaveLength(3)
+  await strudel.evaluate(examples.join('\n'))
+  for (const track of ['guitar', 'harp', 'drift', 'hold', 'back', 'swarm', 'accents'])
+    await strudel.expectAudible(track)
 })

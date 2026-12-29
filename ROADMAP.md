@@ -8,15 +8,14 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                     | For      | Size   | Builds on |
-| --- | ------------------------------------------- | -------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)     | Mixer    | Large  |           |
-| 2   | [Low-pass gate](#2-low-pass-gate)           | Synths   | Small  |           |
-| 3   | [Complex oscillator](#3-complex-oscillator) | Synths   | Medium |           |
-| 4   | [Bowed strings](#4-bowed-strings)           | Synths   | Medium |           |
-| 5   | [Filtered echoes](#5-filtered-echoes)       | Effects  | Medium |           |
-| 6   | [Sound on sound](#6-sound-on-sound)         | Effects  | Medium |           |
-| 7   | [Chaos](#7-chaos)                           | Patterns | Small  |           |
+| #   | Feature                                     | For     | Size   | Builds on |
+| --- | ------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)     | Mixer   | Large  |           |
+| 2   | [Low-pass gate](#2-low-pass-gate)           | Synths  | Small  |           |
+| 3   | [Complex oscillator](#3-complex-oscillator) | Synths  | Medium |           |
+| 4   | [Bowed strings](#4-bowed-strings)           | Synths  | Medium |           |
+| 5   | [Filtered echoes](#5-filtered-echoes)       | Effects | Medium |           |
+| 6   | [Sound on sound](#6-sound-on-sound)         | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -98,21 +97,6 @@ A loop that new sound is added to, for building up a track out of its own past, 
 - It needs more memory than the grains have now, for loops of 4 or 8 cycles.
 
 **To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
-
-## 7. Chaos
-
-Movement between an LFO and randomness, from two strange attractors: paths that keep going around without ever repeating. Each has three outputs that belong together, so settings that follow them move as one, but never the same way twice. Several `perlin` have nothing to do with each other.
-
-- **Lorenz** circles on one side for a while, and flips to the other at a moment you can't predict.
-- **Rössler** goes around evenly, and its third output is quiet until it suddenly jumps, which suits accents.
-- They are signals from 0 to 1, like `sine` and `perlin`, that go around about once per cycle. So `slow`, `range`, `segment` and `perGrain` work on them, and in `master` they move the effects all the time.
-- The path is worked out ahead, for a few hundred cycles, and then starts over. So the same cycle always plays the same, as with the rest of Strudel.
-
-A prototype of Lorenz in plain Strudel code sounded clearly better than three `perlin` on the filter, its resonance and the panning.
-
-**Limits:** each note takes its value when it starts, so a long note doesn't move. For that, it would have to be a shape of `lfo({...})`, which runs in the audio thread. There is no control for how chaotic it is, as the path would jump each time that changes.
-
-**To decide:** the names of the outputs, next to `mutate` in `patterns.js`.
 
 ## To propose to Strudel
 

@@ -8,7 +8,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
 | [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, and notes that slide |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords and loops that change bit by bit, with any sound |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, and chaotic movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -736,7 +736,7 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 
 ## Patterns
 
-Functions for patterns, which work with any sound.
+Functions and signals for patterns, which work with any sound.
 
 ### Strum
 
@@ -776,7 +776,23 @@ back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s
 - **Signals** such as `irand(8)` need `segment` before it, since it replaces steps.
 - **Longer loops:** squeeze them into one cycle, and stretch them again. `.fast(4).mutate(...).slow(4)` loops 4 cycles.
 
-**What the patterns change:** the functions `strum` and `mutate` of patterns. They live in `src/patterns/`.
+### Chaos
+
+`lorenz` and `rossler` are signals between an LFO and randomness. They go around about once per cycle, but never the same way twice. Each has three, `x`, `y` and `z`, which belong together: settings that follow them move as one.
+
+```js
+swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).lpq(lorenz.z.slow(2).range(0, 12)).pan(lorenz.y.slow(2))
+accents: note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1)).lpf(rossler.x.slow(2).rangex(400, 3000))
+master(x => x.lpf(lorenz.x.slow(8).rangex(2000, 16000)))
+```
+
+- **`lorenz`** circles on one side for a while, and flips to the other when you don't expect it. `x` and `y` flip nearly together, and `z` goes up and down on either side.
+- **`rossler`** goes around evenly. `x` and `y` do so a quarter of a turn apart, and `z` stays close to 0 until it suddenly jumps up, which suits accents.
+- **They go from 0 to 1,** as `sine` and `perlin` do, so `slow`, `range`, `segment` and [`perGrain`](#a-value-for-each-grain) work on them.
+- **The same cycle always plays the same.** They start over after more than 500 cycles.
+- **A note takes its value when it starts,** so long notes don't move. In [`master`](#master-effects), they move the effects all the time.
+
+**What the patterns change:** the functions `strum` and `mutate` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
 
 ## Live input
 
