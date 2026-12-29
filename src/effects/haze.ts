@@ -155,13 +155,18 @@ export function createHaze(rate: number, parts: Parts) {
     const tune = Math.tan((Math.PI * Math.min(cutoff, 0.4 * rate)) / rate)
     const kept = 1 / (1 + (cutoff / top) ** 2) // of the cutoff, by the chip
     // The chip takes a sample this often, and holds it until the next. That adds tones that aren't in the sound.
-    // Only a delay that is quite worn does, so that echoes can be clean.
-    const dirt = Math.max(0, (hazewear - 0.3) / 0.7)
+    // Only a delay that is quite worn does. Before that, it gets warmer.
+    const dirt = Math.max(0, (hazewear - 0.35) / 0.65)
     const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt)
     const hiss = 0.006 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate))) // more for a longer time
     const isDrone = around >= 1
-    const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate)
-    const drive = 1 + 1.5 * hazewear
+    const grit = 0.2 * dirt * dirt * Math.min(1, 0.3 + time / rate)
+    // It saturates twice, and what is soft as it was before: on the way into the chip, where one side of the wave gives in
+    // sooner, which is warmer, and after the noise, so that this sticks to the sound.
+    const drive = 1 + 4 * hazewear
+    const lean = 0.5 * Math.min(1, 1.6 * hazewear)
+    const [leans, steep] = [Math.tanh(lean), 1 / (drive * (1 - Math.tanh(lean) ** 2))]
+    const press = 1 + 3 * hazewear
     // The longer it goes on, the more adds up. This makes up for a part of that: with all of it, short notes would get
     // too soft, and a drone would take too long to grow.
     const level = Math.max(0.12, 1 - around * around) ** 0.35
@@ -185,7 +190,7 @@ export function createHaze(rate: number, parts: Parts) {
     for (const name of names) steps[name] = (next[name] - mix[name]) / size
     // a room spreads a note over time, so that it sounds softer, unless it is small. Notes that
     // follow each other add up in it, so this is halfway. What saturates sooner stays softer too
-    const fuller = (1 + (0.6 * blend * time) / (time + 0.04 * rate)) * Math.sqrt(drive)
+    const fuller = (1 + (0.6 * blend * time) / (time + 0.04 * rate)) * drive ** 0.25
     if (isNew) makeup = fuller
     sway += (0.7 * size) / rate
     // the four others are there when it is a room, or was at the start of this block
@@ -263,6 +268,7 @@ export function createHaze(rate: number, parts: Parts) {
             line.noise += (2 * Math.random() - 1 - line.noise) * 0.4
             y += (y * grit * 4 + hiss * floor) * line.noise
           }
+          if (hazewear > 0) y = Math.tanh(y * press) / press
           const { filter } = line
           const damp = Math.min(2, damps[n] + tame * filter[0] * filter[0])
           const band = (filter[0] + tune * (y - filter[1])) / (1 + tune * (tune + damp))
@@ -295,7 +301,7 @@ export function createHaze(rate: number, parts: Parts) {
           }
           const side = n % 2 ? right : left
           const x = now[n] + side * (n > 3 ? blend : first[n % 2] || enter) * send * fresh
-          data[head & (SIZE - 1)] = Math.tanh(x * drive) / drive
+          data[head & (SIZE - 1)] = (Math.tanh(x * drive + lean) - leans) * steep
           loudest = Math.max(loudest, Math.abs(now[n]))
         }
         if (loudest > QUIET) still = 0

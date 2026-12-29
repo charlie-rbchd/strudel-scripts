@@ -182,6 +182,23 @@ describe('the haze', () => {
     expect(Math.abs(late - 0.4)).toBeLessThan(0.01)
   })
 
+  it('gets warmer before it gets noisy, also for soft sounds', () => {
+    // the second harmonic, what is not a harmonic, and the offset, next to the note
+    const parts = (hazewear: number) => {
+      const settings = { haze: 1, hazedensity: 0, hazedecay: 0.7, hazetime: 0.4, hazefilter: 0.5, hazewear }
+      const input = sound(4, (t) => 0.05 * Math.sin(2 * Math.PI * 200 * t))
+      const tail = between(run(input, settings), 2.9, 3.9)
+      const note = level(tail, 200)
+      return { warm: level(tail, 400) / note, noise: level(tail, 730) / note, offset: level(tail, 0) / note }
+    }
+    const [clean, warm, worn] = [0, 0.4, 1].map(parts)
+    expect(clean.warm).toBeLessThan(0.002)
+    expect(warm.warm).toBeGreaterThan(0.08)
+    expect(warm.noise).toBeLessThan(0.002)
+    expect(worn.noise).toBeGreaterThan(2 * warm.noise)
+    for (const { offset } of [clean, warm, worn]) expect(offset).toBeLessThan(0.05)
+  })
+
   it('hisses more for longer times when it is worn, and not when it is clean', () => {
     // what is there besides a click and its only echo
     const hiss = (hazetime: number, hazewear: number) =>
