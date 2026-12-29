@@ -50,7 +50,7 @@ export function createKnobPanel({
   // On both sides, for what is out of sight: they stand out when a knob there has changed, and a click goes there.
   const createEdge = (text: string, direction: number) => {
     const edge = ui.box(`
-      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:16px; cursor:pointer;
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; cursor:pointer;
     `)
     edge.textContent = text
     edge.addEventListener('click', () => (strip.scrollLeft += direction * 0.8 * strip.clientWidth))
@@ -58,7 +58,7 @@ export function createKnobPanel({
       const isChanged = hidden.some(dials.isChanged)
       edge.style.display = isNeeded ? 'flex' : 'none'
       edge.style.visibility = hidden.length ? 'visible' : 'hidden' // keeps its place, so that nothing moves
-      edge.style.color = isChanged ? ui.CHANGED : 'var(--mx-dim)'
+      edge.style.color = isChanged ? ui.CHANGED : 'var(--mx-fg)'
       edge.style.fontWeight = isChanged ? 'bold' : ''
     }
     return { edge, show }
