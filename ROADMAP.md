@@ -8,14 +8,15 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                     | For     | Size   | Builds on |
-| --- | ------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)     | Mixer   | Large  |           |
-| 2   | [Low-pass gate](#2-low-pass-gate)           | Synths  | Small  |           |
-| 3   | [Complex oscillator](#3-complex-oscillator) | Synths  | Medium |           |
-| 4   | [Bowed strings](#4-bowed-strings)           | Synths  | Medium |           |
-| 5   | [Filtered echoes](#5-filtered-echoes)       | Effects | Medium |           |
-| 6   | [Sound on sound](#6-sound-on-sound)         | Effects | Medium |           |
+| #   | Feature                                               | For     | Size   | Builds on |
+| --- | ----------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer   | Large  |           |
+| 2   | [Low-pass gate](#2-low-pass-gate)                     | Synths  | Small  |           |
+| 3   | [Complex oscillator](#3-complex-oscillator)           | Synths  | Medium |           |
+| 4   | [Bowed strings](#4-bowed-strings)                     | Synths  | Medium |           |
+| 5   | [Resonators as an effect](#5-resonators-as-an-effect) | Effects | Medium |           |
+| 6   | [Filtered echoes](#6-filtered-echoes)                 | Effects | Medium |           |
+| 7   | [Sound on sound](#7-sound-on-sound)                   | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -68,7 +69,18 @@ A sound that lasts for as long as its note, from a cello to a string that is kep
 
 **To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
 
-## 5. Filtered echoes
+## 5. Resonators as an effect
+
+Drums that ring in tune: the resonators of [strings and bells](MANUAL.md#strings-and-bells), struck by whatever plays on a track, as Rings does with the sound that goes into it.
+
+- All three can be used: `modal` turns a drum loop into bells and plates, `string` into plucks, and `sympathetic` into a chord that rings along.
+- `structure`, `brightness`, `damping` and `position` mean the same as on the sounds.
+- Loud hits pull a slack `string` further from its pitch, so that it bends with the drums.
+- One resonator goes on for the whole track, so hits add up in it instead of each starting a new one.
+
+**To decide:** where its notes come from, since those of a drum pattern choose the drum, and the names of its controls. Which of the three are worth keeping is best heard on the same drum loop.
+
+## 6. Filtered echoes
 
 One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings. The [shimmer](MANUAL.md#shimmer) can do that, but it only gets softer and higher, and has no echoes.
 
@@ -87,7 +99,7 @@ Make Noise doesn't publish how these work, so this can only go for their charact
 
 **To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
 
-## 6. Sound on sound
+## 7. Sound on sound
 
 A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
 
@@ -114,8 +126,6 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Maybe
 
-- **Drums that ring in tune.** The resonators of [strings and bells](MANUAL.md#strings-and-bells) as an effect, struck by whatever plays on a track, as Rings does with the sound that goes into it.
-  - **To decide:** where its notes come from, since those of a drum pattern choose the drum.
 - **A crossfader between two scenes.** Move between them by hand instead of over a number of cycles: stop halfway, go back, or stay around the middle. The knobs would glide as they do in a [morph](MANUAL.md#morphing). Keys only move it in steps, so it needs a real fader, and comes after [MIDI controllers](#1-midi-controllers).
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Sounds that play when a scene lands.** A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play. It plays once, on the boundary where the change lands. It is a track like any other, so it can be muted, and has its own effects.
