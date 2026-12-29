@@ -60,8 +60,8 @@ const has =
 
 const OSCILLATORS = ['triangle', 'square', 'sawtooth', 'sine', 'user', 'tri', 'sqr', 'saw', 'sin']
 const PULSES = ['pulse', 'dco'] // with a pulse width. The dco is ours, see src/synths.
-const FM_SYNTHS = [...OSCILLATORS, 'supersaw', ...PULSES]
-const RESONATORS = ['modal', 'string', 'sympathetic'] // these too
+const FM_SYNTHS = [...OSCILLATORS, 'supersaw', ...PULSES, 'complex'] // this one too
+const RESONATORS = ['modal', 'string', 'sympathetic'] // and these
 const PITCHED_SYNTHS = [...FM_SYNTHS, 'sbd', 'goabd', ...RESONATORS]
 
 const soundOf = (v: Controls) => {
@@ -74,7 +74,7 @@ const isSynth = (v: Controls, names: string[]) => {
   return type === 'synth' && names.includes(name)
 }
 const isWavetable = (v: Controls) => soundOf(v).type === 'wavetable'
-const hasWarp = (v: Controls) => isWavetable(v) || isSynth(v, ['dco'])
+const hasWarp = (v: Controls) => isWavetable(v) || isSynth(v, ['dco', 'complex'])
 const isSample = (v: Controls) => soundOf(v).type === 'sample'
 const isSoundfont = (v: Controls) => soundOf(v).type === 'soundfont' && !!soundOf(v).fonts
 
@@ -282,10 +282,15 @@ export const NOTE_TARGETS: Record<string, NoteTarget | NoteTarget[]> = {
   detune: { scale: same, ready: (v) => isSynth(v, ['supersaw']) || isWavetable(v) },
   spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ['supersaw']) || isWavetable(v)) && num(v.unison, 5) > 1 },
   ...Object.fromEntries(
-    ['dcoramp', 'dcopulse', 'dcosub'].map((level) => [
-      level,
-      { scale: same, as: strudel.partName(level), ready: (v: Controls) => isSynth(v, ['dco']) },
-    ]),
+    Object.entries({
+      dco: ['dcoramp', 'dcopulse', 'dcosub'],
+      complex: ['foldbias', 'foldwidth', 'cross', 'crossratio', 'crossback', 'crossfold', 'selfmod', 'complexsub'],
+    }).flatMap(([sound, controls]) =>
+      controls.map((control) => [
+        control,
+        { scale: same, as: strudel.partName(control), ready: (v: Controls) => isSynth(v, [sound]) },
+      ]),
+    ),
   ),
   ...Object.fromEntries(
     ['structure', 'brightness', 'damping', 'position'].map((control) => [
@@ -414,7 +419,7 @@ const pitchEnvelope: Omit<EnvelopeTarget, 'ready'> = {
 const NOISES = ['pink', 'blue', 'white', 'brown', 'crackle']
 const levelOf = (v: Controls): [peak: number, defaults: typeof PLAIN_LEVEL] | undefined => {
   if (isSynth(v, ['supersaw'])) return [0.3 / Math.sqrt(between(1, 100)(num(v.unison, 5))), SYNTH_LEVEL]
-  if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, 'bytebeat'])) return [1, SYNTH_LEVEL]
+  if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, 'complex', 'bytebeat'])) return [1, SYNTH_LEVEL]
   if (isSynth(v, RESONATORS)) return [1, PLAIN_LEVEL]
   if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL]
   return isSample(v) ? [1, PLAIN_LEVEL] : undefined

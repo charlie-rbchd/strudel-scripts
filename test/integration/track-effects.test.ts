@@ -139,6 +139,7 @@ test('hisses while there is a sound, and a while after it', async ({ strudel }) 
 for (const [name, controls] of [
   ['a stutter', 'stutter(8)'],
   ['a tape that plays backwards', 'tapespeed(-1)'],
+  ['a haze that goes on forever', 'haze(1).hazedecay(1).hazetime(.05).hazeq(1)'],
   ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
 ])
   test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {
@@ -170,6 +171,40 @@ test('shimmers on one track, rings out after a fill, and leaves the other tracks
   await strudel.page.waitForTimeout(600)
   expect(await everything(strudel)).toBeGreaterThan(0.001)
   await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
+})
+
+test('echoes one track in rhythm, and a knob makes it a drone', async ({ strudel }) => {
+  await strudel.evaluate(
+    `setcps(1)\na: note("a5 ~!7").s("sine").clip(.4).haze(.8).hazetime(1/4).hazedensity(0)` +
+      `.hazedecay(knob('a.decay', .3, 0, 1))\nb: note("a5 ~!7").s("sine").clip(.4)`,
+  )
+  await strudel.expectAudible('a')
+  // what is there in each eighth of a cycle, over two of them
+  const levels = async () => {
+    const orbit = await strudel.orbitOf('a')
+    return strudel.page.evaluate(async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 1024 })
+      nodes[orbit].output.connect(analyser)
+      const samples = new Float32Array(1024)
+      const all: number[] = Array(8).fill(0)
+      const first = audioContext.currentTime
+      while (audioContext.currentTime < first + 2) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        analyser.getFloatTimeDomainData(samples)
+        const place = Math.floor(((audioContext.currentTime - first) % 1) * 8)
+        all[place] = Math.max(all[place], ...samples.map(Math.abs))
+      }
+      nodes[orbit].output.disconnect(analyser)
+      return all
+    }, orbit)
+  }
+  const echoes = await levels()
+  expect(echoes.filter((level) => level > 0.01).length).toBeGreaterThanOrEqual(2)
+  expect(Math.min(...echoes)).toBeLessThan(0.002)
+  await strudel.mixer((m) => m.set('a.decay', 1))
+  await listen(async () => Math.min(...(await levels())), { timeout: 20_000 }).toBeGreaterThan(0.01)
+  expect(await quietest(strudel, 'b')).toBeLessThan(0.0001)
 })
 
 test('a knob brings in the shimmer while a note rings', async ({ strudel }) => {

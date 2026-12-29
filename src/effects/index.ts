@@ -7,7 +7,7 @@ import { installTrackEffects } from './track'
 // Effects: more of them for any sound. master() has the same for the whole mix.
 
 export function installEffects(rt: FeatureContext) {
-  if (!globalThis.registerChainEffect || !globalThis.registerControl) return
+  if (!globalThis.registerControl) return
   RUNNING_CONTROLS.forEach((name) => globalThis.registerControl!(name))
   installPerGrain(rt)
 
@@ -20,10 +20,11 @@ export function installEffects(rt: FeatureContext) {
       (err) => console.warn('effects:', err),
     )
   }
-  installTrackEffects(rt, (context) => {
+  const isReady = (context: BaseAudioContext) => {
     prepare(context)
     return loaded.get(context) === 'ready'
-  })
+  }
+  installTrackEffects(rt, isReady)
   // ahead of the first note, which may be a long one. Once the prebake has run, since it can have settings for the audio.
   const timer = setTimeout(() => {
     const context = strudel.audioController()?.audioContext

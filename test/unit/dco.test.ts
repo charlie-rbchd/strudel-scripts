@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createDco } from '../../src/synths/oscillator'
+import { createDco } from '../../src/synths/dco'
 import { RATE } from './voice'
 
 const BLOCK = 128

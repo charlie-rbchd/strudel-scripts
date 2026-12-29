@@ -6,8 +6,8 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
-| [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
-| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, and notes that slide |
+| [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop, grains, echoes that wear out and a reverb that climbs |
+| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, one that folds a sine, strings and bells, notes that slide, and a low-pass gate |
 | [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, and chaotic movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
@@ -269,7 +269,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Level envelope | `attack`, `decay`, `sustain`, `release` | on synths, noises, wavetables, samples and the `gm_` soundfonts, but not on `sbd` and `zzfx`. The release can get shorter, not longer than it was when the note started. |
 | Filter envelopes | `lpenv`, `lpattack`, `lpdecay`, `lpsustain`, `lprelease`, the same for `hp` and `bp`, and `fanchor` | the filter is set |
 | Pitch envelope | `penv`, `pattack`, `pdecay`, `psustain`, `prelease`, `panchor` | like `note`, but not on `sbd`, and not with FM |
-| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#dco) too |
+| Wavetable envelopes | `wtenv`, `wtattack`, `wtdecay`, `wtsustain`, `wtrelease`, and the same for `warp` | on wavetables, and those of `warp` on [`dco`](#dco) and [`complex`](#complex-oscillator) too |
 | FM envelopes | `fmattack`, `fmdecay`, `fmsustain`, `fmrelease`, and those of `fm2` to `fm8` | on synths and wavetables, with FM |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `distortvol`, `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` | the effect itself is set |
 | Tremolo and phaser | `tremolo`, `tremolosync`, `tremoloskew`, `phaser`, `phasercenter`, `phasersweep`, `phaserdepth` | the effect itself is set, and `phaserdepth` didn't start at 0 |
@@ -281,11 +281,12 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#dco) |
 | | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
+| | `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, and `warp` with its LFO | on [`complex`](#complex-oscillator) |
 | | `structure`, `brightness`, `damping`, `position` | on [`modal`, `string` and `sympathetic`](#strings-and-bells) |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
-| | [`grains`](#grains), [`shimmer`](#shimmer) and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
+| | [`grains`](#grains), [`haze`](#haze), [`shimmer`](#shimmer) and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
@@ -293,7 +294,7 @@ These can't be live. They change at the next note:
 | Not live | Why |
 | --- | --- |
 | `s`, `n`, `bank`, `begin`, `end`, `loop`, `cut`, `unison`, `partials`, `vowel`, `ftype`, `distorttype`, `warpmode` | They choose how the note is built, or what it plays. That is done once, when it starts. |
-| `clip`, `nudge`, `glide`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
+| `clip`, `nudge`, `glide`, `lpg`, `duckorbit`, `duckattack`, `duckdepth` | They are about timing, which is also fixed when the note starts. |
 | `roomsize`, `roomfade`, `roomlp`, `roomdim`, `ir` | Each value needs a new reverb, which has to be calculated and would cut the tail. |
 | `lpshape` and the other LFO shapes | Shapes are numbered. Anything between two whole numbers, as in a smooth change, stops the LFO with an error. |
 | `tremolophase`, `transient` | The audio code reads these once, when the note starts. |
@@ -477,15 +478,16 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
 | Grains | [`grains`](#grains) and its settings |
+| Haze | [`haze`](#haze) and its settings |
 | Shimmer | [`shimmer`](#shimmer) and its settings |
-| Worn tape | [`wow`, `flutter`](#effects) |
+| Worn tape | [`wow`, `flutter`](#effects) and their rates |
 | Tape speed | [`tapespeed`, `tapelength`](#tape-speed) |
 | Wear | [`wear`, `dropout`, `hiss`](#effects) |
 | Repeat | [`stutter`](#effects) |
 | Tape stop | [`tapestop`](#effects) |
 | Limiter | `limit` |
 
-`limit` only exists in `master`, and does nothing on a track. The seven above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
+`limit` only exists in `master`, and does nothing on a track. The eight above it also work on a track with [`effects.js`](#effects), which `master` doesn't need. The others mean the same as on a track, with the same defaults. All of them go in the order of the table, whatever the order in the code. Other controls do nothing here, and the browser's console tells which ones: Strudel makes most effects for each note, not for a mix.
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
@@ -499,7 +501,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the controls `grains`, `shimmer` and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
@@ -512,19 +514,23 @@ master(x => x.wow(.3).hiss(.3))
 
 | Control | What it does |
 | --- | --- |
-| `wow` | Bends the pitch slowly up and down, as a tape that doesn't run evenly. From 0 to 1, where it goes up to half a semitone off. |
-| `flutter` | Makes the pitch and the level tremble, faster than `wow`. From 0 to 1. |
+| `wow` | Bends the pitch slowly, as a tape machine that doesn't turn evenly. From 0 to 1, where it goes about half a semitone up and down, and at times up to a whole one. |
+| `flutter` | Makes the pitch tremble, faster than `wow`. From 0 to 1, where it goes about a third of a semitone up and down, and at times twice that. |
+| `wowrate` | How many times a second `wow` turns, from 0.1 to 10. 1 unless you change it. |
+| `flutterrate` | The same for `flutter`, from 10 to 100. 12 unless you change it. Up from about 30, it makes the sound rough rather than tremble. |
 | `wear` | Makes the sound of the tape old: the highs fade, loud parts saturate, and the tone and level are uneven. From 0 to 1. |
 | `dropout` | Loses the sound for a moment, at random: from a long dip every few seconds, close to 0, to short ones several times a second, at 1. |
 | `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
+| [`haze`](#haze) | Echoes that blur into a room and wear out. From 0 to 1. |
 | [`shimmer`](#shimmer) | A reverb that climbs. From 0 to 1. |
 | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards. 1 is the sound as it is. |
 | `stutter` | Repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. At 0, the sound is back. |
 | `tapestop` | Slows down until it stands still, over a number of cycles, and is silent from then on. At 0, the sound is back. |
 
-- **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 5 ms, and by 2.5 ms on average with `wow(1)`.
+- **The tape turns.** `wow` and `flutter` come back with every turn, but no two turns are the same: their speed and depth wander, and some drift comes on top. Tracks with the same settings move together.
+- **`wow` delays the sound,** by about 13 ms on average at 1 and 2 ms at 0.3. A slower `wowrate` needs a longer delay to bend as far. It stops at 30 ms on average, so below about 0.4, `wow` bends less.
 - **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
-- **They are on the whole track,** after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
+- **They are on the whole track.** They come after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes without `wear` turn it off and the ones with it turn it on again, so it flips all the time. The same goes for a `stack` with an effect on one of its patterns. Put the effect after the `off` or `stack`, so that every note has it, or make the layer a track of its own. Layers whose notes start together, as with `superimpose`, are fine: the effect is on.
 - **They have what came before to play,** also the first time. `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, and so does `x.lastOf(4, x => x.tapespeed(-1))`. They look 8 cycles ahead in the code, and see what a fill has in store, so an effect is there and records before it is used, at a value that does nothing. Only when you turn a knob that chooses between patterns, it starts to record at that moment.
 - **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
@@ -552,6 +558,41 @@ A live sound can't be played faster than it comes in, or backwards before it was
 - **`tapelength`** is in cycles: `tapespeed(-1).tapelength(1/4)` turns each beat around. Pieces that need more than about 20 seconds of sound are halved until they fit.
 - **On the beat or sliding.** A change at the start of a piece is there at once, so that rhythms stay in time. Anywhere else, as with a knob, it slides to the new speed like a tape does.
 - **Muting the track or stopping** ends it at once.
+
+### Haze
+
+`haze` goes from a few echoes to a dense room, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: Bruxa, Strega and Plexiphon.
+
+```js
+dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7) // echoes
+blur: note("c4 eb4 g4 bb4").s("triangle").haze(.5).hazedensity(.6).hazefilter(.6)
+room: s("bd*2, hh*8").haze(.3).hazedensity(1).hazetime(1/64) // small, as the time is short
+drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay(.97).hazedegrade(.7)
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `haze` | | How much of it you hear, from 0 (only the sound) to 1 (only the echoes). At 0.5, both are about as loud. |
+| `hazedensity` | 0.3 | How many echoes there are and how much they feed each other. At 0, there is one on each side. Then more come in between, in rhythm. From about 0.4, they blur, and at 1 they are a room. |
+| `hazetime` | 3/16 | The time between the echoes, or the size of the room, in cycles |
+| `hazewidth` | 0 | Makes the echoes on the left faster than those on the right, which stay on the beat: at 0.5 they take 3/4 of the time, and at 1 half of it |
+| `hazedecay` | 0.5 | How much is left after each time around, from 0 to 1. From about 0.95, it goes on forever. |
+| `hazefilter` | 0.4 | The filter that the echoes go through each time around, from the first one on: it takes the highs below 0.5, and the lows above it |
+| `hazeq` | 0 | The resonance of that filter. It colors the echoes more each time around, then rings, and whistles from about 0.9. Loud notes push it down. |
+| `hazedegrade` | 0.2 | How cheap the delay is. At 0, it is clean. Then the echoes get warmer and thicker, as they saturate, and duller. From about 0.4, its clock slows down until you hear it, and it hisses. Longer times make all but the warmth worse. |
+| `hazeself` | 0 | How much the echoes influence themselves: as they get louder, the time gets longer and the filter opens, and the other way around. From about 0.2, a drone keeps moving by itself. From about 0.6, the pitch goes all over the place. |
+
+- **Where to start:**
+  - Clean echoes: `.haze(.4).hazedensity(0).hazedegrade(0).hazefilter(.5)`
+  - A room: `.haze(.3).hazedensity(1).hazetime(1/32).hazedecay(.7).hazedegrade(0)`. For a larger one, turn up the time and the decay.
+  - A drone: `.haze(.7).hazedensity(.2).hazedecay(.96).hazedegrade(.8).hazeq(.6).hazeself(.3)`
+- **Moving `hazetime`** bends the pitch of what is in it, as on a tape. It takes about a second to get there.
+- **It can't get out of hand.** What builds up saturates, so the drone finds a level of its own, and new notes push it aside.
+- **The whistle** follows `hazefilter`, and `hazetime` too when there is `hazedegrade`. It needs some sound to start.
+- **A drone ends,** and so does a whistle, when a note comes without `haze`, or when you mute the track, stop, or take the track out. It then rings out. In `master`, it also ends when you stop.
+- **Notes can send different amounts:** `haze("<0 0 0 .6>")` only puts every fourth into it. The other settings are for the whole track, and the latest note sets them.
+- **The longest time** is about 5 seconds. More than that is halved until it fits, so it stays in rhythm.
+- **It differs from `delay`,** where nothing happens to the echoes but that they get softer. And from [`shimmer`](#shimmer), a clean reverb that changes the pitch of its tail. Together, the haze comes first: `x.haze(.4).shimmer(.3)`.
 
 ### Shimmer
 
@@ -643,11 +684,11 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
 
-**What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
+**What it changes:** the controls above, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
 
 ## Synths
 
-Sounds to play notes with, and `glide`, which works on all of them.
+Sounds to play notes with, `glide`, which works on all of them, and a [low-pass gate](#low-pass-gate) for any sound.
 
 ### DCO
 
@@ -670,6 +711,40 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 - **The waves are locked together,** so they add up the same way in every note. It is also one sound for the computer, where a `stack` would be three.
 - **The sub follows the sync,** as on Castor & Pollux. It flips once in every cycle of the ramp, so it leaves the low end when you turn `warp` up. To keep that, play a second `dco` without `warp` under it, which is what Castor does for Pollux.
 - **The levels are plain.** Your gain curve doesn't change them. They add up, so turn `gain` down when you use all three.
+- **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
+- **With the mixer,** all of its controls follow [live knobs](#live-knobs).
+
+### Complex oscillator
+
+`complex` starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. It takes after Buchla's 259 and Make Noise's DPO: one oscillator that is folded, and a second one that modulates it.
+
+```js
+pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
+bass: note("c2 c2 eb2 g1").s("complex").warp(.2).warpenv(.5).warpdecay(.15).selfmod(.15)
+wide: note("<c3 ab2>").s("complex").warp(sine.range(.2, .6).slow(8)).foldwidth(.8).attack(.3).release(.5)
+bell: note("c4 g4 eb5 bb4").s("complex").cross(.6).crossratio(3.5).decay(1.5).sustain(0)
+snarl: note("c2 c2 eb2 g1").s("complex").warp(.3).crossfold("<.2 .5>").crossratio(2).complexsub(.6)
+growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
+```
+
+| Control | What it does |
+| --- | --- |
+| `warp` | The wavefolder: how far the sine is folded over, from 0 to 1. The note stays, and the sound gets brighter. `warpenv`, `warpdecay`, `warprate` and the others that go with it work too. |
+| `foldbias` | How uneven the folds are. 0 has the odd harmonics, as a square does, 1 has the even ones, and in between you get both. |
+| `foldwidth` | Folds the left less and the right more, from 0 to 1. The note itself stays in the middle. |
+| `cross` | How much the second oscillator modulates the first, from 0 to 1 |
+| `crossratio` | The pitch of the second, as a multiple of the note. 1 unless you set it. Whole numbers are in harmony, and others sound like metal. |
+| `crossback` | How much the first modulates the second back, from 0 to 1. It gets rougher, and wild near the top. It needs some `cross`. |
+| `crossfold` | How much the second moves the folds of the first, from 0 to 1: from a growl to a snarl. It works without `warp` too, and follows `crossratio` and `crossback`. |
+| `selfmod` | How much the first modulates itself, from 0 to 1: from a sine to a ramp around `.6`, and to noise above `.9` |
+| `complexsub` | Level of a sine an octave lower. 0 unless you set it, and as loud as the note at 1. |
+
+- **`warp` is the main knob,** as it is on `dco`, with another way to get there: folds here, hard sync there.
+- **Struck sounds** are bright at first, and then go back to a sine. Give the `warp` an envelope, or use the [low-pass gate](#low-pass-gate). For an electric piano, add Strudel's `fm` with an envelope of its own: `note("c4 eb4 g4").s("complex").warp(.1).fm(1).fmh(14).fmdecay(.1).fmsustain(0).decay(1.5).sustain(0)`.
+- **`cross` or `fm`?** Strudel's `fm` works on it as well, comes on top, and has envelopes. But browsers don't let two of its oscillators modulate each other, or one modulate itself, which is what `crossback` and `selfmod` are for.
+- **The sub skips everything else,** so a bass stays solid while `cross` and `selfmod` take the note apart. It is in the middle, and doesn't follow your gain curve.
+- **With `foldwidth` and `crossfold`** together, the sound can lean to one side.
+- **High notes get less** of the second oscillator when you turn everything up, as they would sound false otherwise.
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).
 
@@ -718,7 +793,7 @@ They have the same controls, all from 0 to 1:
 
 ### Glide
 
-`glide` makes a note of `dco`, `modal`, `string` or `sympathetic` slide from the one before it. The number is how many seconds that takes:
+`glide` makes a note of `dco`, `complex`, `modal`, `string` or `sympathetic` slide from the one before it. The number is how many seconds that takes:
 
 ```js
 lead: note("c3 eb3 g3 bb3").s("dco").glide(.2)
@@ -732,7 +807,24 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
 
-**What the synths change:** the sounds `dco`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
+### Low-pass gate
+
+`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
+
+```js
+pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
+drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
+drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
+```
+
+- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1. It closes quickly at first, and then slowly.
+- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner. It is what `lpg` sets to make them last, so other envelopes still work on top.
+- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
+- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer. After a rest, it starts over. Each track has its own memory, or each [orbit](#effects) without the mixer.
+- **It comes first,** before the filters and effects of the note.
+- **It is for notes,** so not for `master`. A [knob](#live-knobs) on it changes the next note.
+
+**What the synths change:** the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, `structure`, `brightness`, `damping`, `position`, `glide` and `lpg`. `lpg` goes through `registerChainEffect`, before Strudel's own effects. They live in `src/synths/`.
 
 ## Patterns
 

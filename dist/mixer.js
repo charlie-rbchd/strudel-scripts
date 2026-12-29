@@ -1356,7 +1356,7 @@
   var has = (...controls) => (v) => controls.every((c) => v[c] !== void 0);
   var OSCILLATORS = ["triangle", "square", "sawtooth", "sine", "user", "tri", "sqr", "saw", "sin"];
   var PULSES = ["pulse", "dco"];
-  var FM_SYNTHS = [...OSCILLATORS, "supersaw", ...PULSES];
+  var FM_SYNTHS = [...OSCILLATORS, "supersaw", ...PULSES, "complex"];
   var RESONATORS = ["modal", "string", "sympathetic"];
   var PITCHED_SYNTHS = [...FM_SYNTHS, "sbd", "goabd", ...RESONATORS];
   var soundOf = (v) => {
@@ -1369,7 +1369,7 @@
     return type === "synth" && names.includes(name);
   };
   var isWavetable = (v) => soundOf(v).type === "wavetable";
-  var hasWarp = (v) => isWavetable(v) || isSynth(v, ["dco"]);
+  var hasWarp = (v) => isWavetable(v) || isSynth(v, ["dco", "complex"]);
   var isSample = (v) => soundOf(v).type === "sample";
   var isSoundfont = (v) => soundOf(v).type === "soundfont" && !!soundOf(v).fonts;
   var toHz = (note) => 440 * 2 ** ((note - 69) / 12);
@@ -1535,10 +1535,15 @@
     detune: { scale: same, ready: (v) => isSynth(v, ["supersaw"]) || isWavetable(v) },
     spread: { scale: between(0, 1), ready: (v) => (isSynth(v, ["supersaw"]) || isWavetable(v)) && num2(v.unison, 5) > 1 },
     ...Object.fromEntries(
-      ["dcoramp", "dcopulse", "dcosub"].map((level) => [
-        level,
-        { scale: same, as: partName(level), ready: (v) => isSynth(v, ["dco"]) }
-      ])
+      Object.entries({
+        dco: ["dcoramp", "dcopulse", "dcosub"],
+        complex: ["foldbias", "foldwidth", "cross", "crossratio", "crossback", "crossfold", "selfmod", "complexsub"]
+      }).flatMap(
+        ([sound, controls]) => controls.map((control) => [
+          control,
+          { scale: same, as: partName(control), ready: (v) => isSynth(v, [sound]) }
+        ])
+      )
     ),
     ...Object.fromEntries(
       ["structure", "brightness", "damping", "position"].map((control) => [
@@ -1635,7 +1640,7 @@
   var NOISES = ["pink", "blue", "white", "brown", "crackle"];
   var levelOf = (v) => {
     if (isSynth(v, ["supersaw"])) return [0.3 / Math.sqrt(between(1, 100)(num2(v.unison, 5))), SYNTH_LEVEL];
-    if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, "bytebeat"])) return [1, SYNTH_LEVEL];
+    if (isSynth(v, [...OSCILLATORS, ...NOISES, ...PULSES, "complex", "bytebeat"])) return [1, SYNTH_LEVEL];
     if (isSynth(v, RESONATORS)) return [1, PLAIN_LEVEL];
     if (isWavetable(v) || isSoundfont(v)) return [0.3, PLAIN_LEVEL];
     return isSample(v) ? [1, PLAIN_LEVEL] : void 0;

@@ -654,8 +654,288 @@ try {
     };
   }
 
-  // src/effects/shimmer.ts
+  // src/effects/haze.ts
   var SETTINGS2 = {
+    haze: [0, 0, 1],
+    // default, from, to
+    hazedensity: [0.3, 0, 1],
+    hazetime: [0.1875, 0, 8],
+    // cycles
+    hazewidth: [0, 0, 1],
+    hazedecay: [0.5, 0, 1],
+    hazefilter: [0.4, 0, 1],
+    hazeq: [0, 0, 1],
+    hazedegrade: [0.2, 0, 1],
+    hazeself: [0, 0, 1]
+  };
+  var HAZE_CONTROLS = Object.keys(SETTINGS2);
+  var hazeDefault = (control) => SETTINGS2[control][0];
+  function createHaze(rate, parts) {
+    const LONGEST = 5;
+    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST * rate + 8));
+    const SMOOTH2 = 1 - Math.exp(-1 / (0.03 * rate));
+    const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
+    const FASTEST = 0.8;
+    const QUIET = 1e-5;
+    const FILTER = 1 - Math.exp(-1 / (0.12 * rate));
+    const pole = (hz) => 1 - Math.exp(-2 * Math.PI * Math.min(hz, 0.45 * rate) / rate);
+    const LINES = [
+      { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
+      { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
+      { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
+      { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] },
+      // only in a room, which needs many for it not to sound like metal
+      { echo: 0.93, room: 0.93, smear: [0.149, 0.061], first: [0, 0] },
+      { echo: 0.79, room: 0.79, smear: [0.181, 0.079], first: [0, 0] },
+      { echo: 0.65, room: 0.65, smear: [0.211, 0.089], first: [0, 0] },
+      { echo: 0.49, room: 0.49, smear: [0.241, 0.103], first: [0, 0] }
+    ].map((line) => ({
+      ...line,
+      data: new Float32Array(SIZE),
+      smears: line.smear.map(() => new Float32Array(SIZE / 4)),
+      keep: 0,
+      // what is left of it after each time around
+      step: 0,
+      // of that, for each sample
+      sway: 0,
+      // samples, how far its length is off
+      swayStep: 0,
+      out: 0,
+      dull: 0,
+      duller: 0,
+      low: 0,
+      noise: 0,
+      filter: [0, 0],
+      clock: 0,
+      // from 0 to 1, until the next sample of the chip
+      held: 0
+    }));
+    const limit = parts.createLimiter(1 / (4 * rate), 0.9);
+    let head = 0;
+    const read = (data, delay) => {
+      const mask = data.length - 1;
+      const place = head - delay + data.length;
+      const whole = Math.floor(place);
+      const [a, b] = [data[whole & mask], data[whole + 1 & mask]];
+      return a + (b - a) * (place - whole);
+    };
+    let last;
+    let [amount, density] = [0, 0];
+    const times = [0, 0];
+    const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
+    const names = Object.keys(mix);
+    const steps = { ...mix };
+    let [sway, still] = [0, Infinity];
+    let [loud, usual, heard] = [0, 0, 0];
+    let makeup = 1;
+    let [filter2, q] = [0, 0];
+    let silent = Infinity;
+    let floor = 0;
+    let empty = 0;
+    const now = LINES.map(() => 0);
+    const turnPair = (a, b, cos, sin) => {
+      const x = now[a];
+      now[a] = cos * x - sin * now[b];
+      now[b] = sin * x + cos * now[b];
+    };
+    return function play(input, output, p) {
+      const isNew = !last;
+      if (!last || p.haze > 0) last = { ...p };
+      const { hazedensity, hazetime, hazedegrade, hazeself } = last;
+      let seconds = Math.max(4e-3, hazetime * p.cycle);
+      while (seconds * 1.03 > LONGEST) seconds /= 2;
+      const faster = 1 - last.hazewidth / 2;
+      const size = output[0].length;
+      const follow = (seconds2) => 1 - Math.exp(-size / (seconds2 * rate));
+      loud += (Math.sqrt(heard / size) - loud) * follow(0.04);
+      usual += (loud - usual) * follow(1.5);
+      heard = 0;
+      const push = hazeself > 0 ? hazeself * Math.tanh(2 * (loud - usual) / (usual + 2e-3)) : 0;
+      const wanted = [faster, 1].map((x) => seconds * rate * x * (1 + 0.1 * hazeself * push));
+      if (isNew) amount = p.haze;
+      if (isNew || still > SIZE) {
+        wanted.forEach((x, i) => times[i] = x);
+        density = hazedensity;
+        [filter2, q] = [last.hazefilter, last.hazeq];
+      }
+      const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
+      const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
+      const time = times[1];
+      const block = 1 - (1 - SMOOTH2) ** size;
+      const opened = last.hazefilter + (last.hazefilter > 0.5 ? -0.2 : 0.2) * push;
+      const target = last.hazefilter > 0.5 ? Math.min(1, Math.max(0.5, opened)) : Math.min(0.5, Math.max(0, opened));
+      filter2 += (target - filter2) * (1 - (1 - FILTER) ** size);
+      q += ((most < 1 ? 0 : last.hazeq) - q) * block;
+      const memory = Math.min(14e3, 1100 / (time / rate));
+      const top = 18e3 * (memory / 18e3) ** (0.8 * hazedegrade);
+      const [highs, lows] = [pole(top), pole(10)];
+      const isHigh = filter2 > 0.5;
+      const open = Math.min(12e3, 1.2 * top);
+      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open * (250 / open) ** (1 - 2 * filter2);
+      const depth = Math.min(1, Math.abs(filter2 - 0.5) / 0.03);
+      const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
+      const kept = 1 / (1 + (cutoff / top) ** 2);
+      const dirt = Math.max(0, (hazedegrade - 0.35) / 0.65);
+      const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt);
+      const hiss = 6e-3 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate)));
+      const isDrone = around >= 1;
+      const grit = 0.2 * dirt * dirt * Math.min(1, 0.3 + time / rate);
+      const drive = 1 + 4 * hazedegrade;
+      const lean = 0.5 * Math.min(1, 1.6 * hazedegrade);
+      const [leans, steep] = [Math.tanh(lean), 1 / (drive * (1 - Math.tanh(lean) ** 2))];
+      const press = 1 + 3 * hazedegrade;
+      const level = Math.max(0.12, 1 - around * around) ** 0.35;
+      density += (hazedensity - density) * block;
+      const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
+      const blend = room * room * (3 - 2 * room);
+      const turn = Math.PI / 4 * Math.min(1, density * 1.5);
+      const more = Math.min(1, density * 2.5);
+      const next = {
+        cos: Math.cos(turn),
+        sin: Math.sin(turn),
+        smear: 0.65 * blend,
+        enter: more,
+        fresh: level / Math.sqrt(1 + more * more + 2 * blend * blend),
+        blend,
+        wideCos: Math.cos(Math.PI / 4 * blend),
+        wideSin: Math.sin(Math.PI / 4 * blend)
+      };
+      if (isNew) Object.assign(mix, next);
+      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
+      const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
+      if (isNew) makeup = fuller;
+      sway += 0.7 * size / rate;
+      const count = blend > 0 || mix.blend > 1e-9 ? 8 : 4;
+      LINES.forEach((line, n) => {
+        const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster));
+        if (isNew) line.keep = keep;
+        line.step = (keep - line.keep) / size;
+        const off = (12e-4 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
+        line.swayStep = (off - line.sway) / size;
+      });
+      const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
+      const damps = LINES.map(({ keep }) => {
+        const least = Math.min(Math.SQRT2, Math.max(0.15, keep * kept / ring));
+        return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q);
+      });
+      const tame = 25 * q;
+      for (let i = 0; i < output[0].length; i++) {
+        amount += (p.haze - amount) * SMOOTH2;
+        if (p.haze === 0 && amount < 1e-5) amount = 0;
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        const send = amount * (2 - amount);
+        const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
+        still = isHeard ? 0 : still + 1;
+        silent = isHeard ? 0 : silent + 1;
+        let [wetLeft, wetRight] = [0, 0];
+        for (const name of names) mix[name] += steps[name];
+        for (const line of LINES) {
+          line.keep += line.step;
+          line.sway += line.swayStep;
+        }
+        if (still <= SIZE) {
+          const { cos, sin, smear, enter, fresh, blend: blend2, wideCos, wideSin } = mix;
+          for (let side = 0; side < 2; side++)
+            times[side] += Math.min(FASTEST, Math.max(-FASTEST, (wanted[side] - times[side]) * MOVE));
+          const hides = most === 1 && (isDrone || silent < rate / 2);
+          floor += ((hides ? 1 : 0) - floor) * (2 / rate);
+          for (let n = 0; n < count; n++) {
+            const line = LINES[n];
+            const time2 = times[n % 2];
+            const whole = time2 * line.echo;
+            const part = whole * (line.smear[0] + line.smear[1]);
+            let x = blend2 < 1 ? read(line.data, Math.max(1, whole + line.sway - part)) : 0;
+            if (blend2 > 0) x += (read(line.data, Math.max(1, time2 * line.room + line.sway - part)) - x) * blend2;
+            for (let k = 0; k < 2; k++) {
+              const data = line.smears[k];
+              const before = read(data, Math.max(1, whole * line.smear[k]));
+              const into = x - smear * before;
+              data[head & data.length - 1] = into;
+              x = before + smear * into;
+            }
+            line.dull += (x - line.dull) * highs;
+            line.duller += (line.dull - line.duller) * highs;
+            line.low += (line.duller - line.low) * lows;
+            let y = line.duller - line.low;
+            if (chip < 1) {
+              line.clock += chip;
+              if (line.clock >= 1) {
+                line.clock -= 1;
+                line.held = y;
+              }
+              y = line.held;
+            }
+            if (grit > 0) {
+              line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
+              y += (y * grit * 4 + hiss * floor) * line.noise;
+            }
+            if (hazedegrade > 0) y = Math.tanh(y * press) / press;
+            const { filter: filter3 } = line;
+            const damp = Math.min(2, damps[n] + tame * filter3[0] * filter3[0]);
+            const band = (filter3[0] + tune * (y - filter3[1])) / (1 + tune * (tune + damp));
+            const low = filter3[1] + tune * band;
+            filter3[0] = 2 * band - filter3[0];
+            filter3[1] = 2 * low - filter3[1];
+            y += ((isHigh ? y - damp * band - low : low) - y) * depth;
+            line.out = y;
+            now[n] = y * line.keep;
+          }
+          for (let n = 0; n < count; n += 4) {
+            turnPair(n, n + 1, cos, sin);
+            turnPair(n + 2, n + 3, cos, sin);
+            turnPair(n, n + 2, cos, sin);
+            turnPair(n + 1, n + 3, cos, sin);
+          }
+          if (count > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin);
+          let loudest = 0;
+          empty = count > 4 ? 0 : empty + 1;
+          for (let n = 0; n < (empty > SIZE ? 4 : 8); n++) {
+            const line = LINES[n];
+            const { first, data, smears } = line;
+            if (n >= count) {
+              line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0;
+              data[head & SIZE - 1] = 0;
+              for (const old of smears) old[head & old.length - 1] = 0;
+              continue;
+            }
+            const side = n % 2 ? right : left;
+            const x = now[n] + side * (n > 3 ? blend2 : first[n % 2] || enter) * send * fresh;
+            data[head & SIZE - 1] = (Math.tanh(x * drive + lean) - leans) * steep;
+            loudest = Math.max(loudest, Math.abs(now[n]));
+          }
+          if (loudest > QUIET) still = 0;
+          head = head + 1 & SIZE - 1;
+          makeup += (fuller - makeup) * SMOOTH2;
+          wetLeft = (LINES[0].out + LINES[2].out * enter + (LINES[4].out + LINES[6].out) * blend2) * makeup;
+          wetRight = (LINES[1].out + LINES[3].out * enter + (LINES[5].out + LINES[7].out) * blend2) * makeup;
+          const down = limit(wetLeft, wetRight);
+          wetLeft *= down;
+          wetRight *= down;
+          heard += (wetLeft * wetLeft + wetRight * wetRight) / 2;
+        }
+        const dry = (1 - amount) * (1 + amount);
+        output[0][i] = left * dry + wetLeft;
+        if (output[1]) output[1][i] = right * dry + wetRight;
+      }
+    };
+  }
+  var haze = defineWorklet(
+    "haze",
+    [
+      ...HAZE_CONTROLS.map((name) => {
+        const [defaultValue, minValue, maxValue] = SETTINGS2[name];
+        return { name, defaultValue, minValue, maxValue };
+      }),
+      { name: "cycle", defaultValue: 1, minValue: 0.01, maxValue: 1e3 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+    ],
+    { createLimiter, createHaze },
+    `createHaze(sampleRate, { createLimiter })`
+  );
+
+  // src/effects/shimmer.ts
+  var SETTINGS3 = {
     shimmer: [0, 0, 1],
     // default, from, to
     shimmersize: [0.7, 0, 1],
@@ -663,8 +943,8 @@ try {
     shimmerpitch: [12, -24, 24]
     // semitones
   };
-  var SHIMMER_CONTROLS = Object.keys(SETTINGS2);
-  var shimmerDefault = (control) => SETTINGS2[control][0];
+  var SHIMMER_CONTROLS = Object.keys(SETTINGS3);
+  var shimmerDefault = (control) => SETTINGS3[control][0];
   function createShimmer(rate, parts) {
     const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
     const PIECE = Math.round(0.16 * rate);
@@ -741,7 +1021,7 @@ try {
   var shimmer = defineWorklet(
     "shimmer",
     SHIMMER_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS2[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS3[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createReverb, createLimiter, createShimmer },
@@ -826,43 +1106,94 @@ try {
   }
 
   // src/effects/tape.ts
+  var SETTINGS4 = {
+    wow: [0, 0, 1],
+    // default, from, to
+    wowrate: [1, 0.1, 10],
+    // Hz
+    flutter: [0, 0, 1],
+    flutterrate: [12, 10, 100]
+  };
+  var TAPE_CONTROLS = Object.keys(SETTINGS4);
+  var tapeDefault = (control) => SETTINGS4[control][0];
   function createTape(rate, line) {
-    const [WOW, WOW_DEPTH] = [2, 5e-3];
-    const [FLUTTER, FLUTTER_DEPTH] = [18, 5e-4];
-    const DIP = 0.25;
+    const [WOW, FLUTTER] = [70, 35];
+    const LONGEST = 0.015;
+    const MIDDLE = 2;
     const LEAST = 2;
-    const settle = 1 - Math.exp(-1 / (0.5 * rate));
+    const STEP3 = 8;
+    const settle = 1 - Math.exp(-STEP3 / (0.5 * rate));
     const random = (n) => {
       const x = Math.sin(n * 12.9898) * 43758.5453;
       return x - Math.floor(x);
     };
-    const wander = (at, shift) => {
-      const n = Math.floor(at);
-      const part = at - n;
-      const from = random(n + shift);
-      return from + (random(n + 1 + shift) - from) * part * part * (3 - 2 * part);
+    let shift = 0;
+    const createWander = () => {
+      const from = shift += 1e3;
+      let [n, a, b, c, d] = [NaN, 0, 0, 0, 0];
+      return (at) => {
+        const whole = Math.floor(at);
+        if (whole !== n) {
+          n = whole;
+          [a, b, c, d] = [0, 1, 2, 3].map((i) => 2 * random(n + i + from) - 1);
+        }
+        const t = at - n;
+        const u = 1 - t;
+        return (u * u * u * a + (4 - 6 * t * t + 3 * t * t * t) * b + (4 - 6 * u * u + 3 * u * u * u) * c + t * t * t * d) / 6;
+      };
     };
-    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
-    const lines = [line(size), line(size)];
-    let [wow, flutter] = [-1, -1];
+    const [speed, depth, drift] = [createWander(), createWander(), createWander()];
+    const wowing = (turns2) => {
+      const angle = 2 * Math.PI * (turns2 + 0.6 * speed(turns2 * 0.5));
+      return Math.sin(angle) * (0.7 + 0.5 * depth(turns2 * 0.4)) + 0.1 * Math.sin(2 * angle + 1) + 0.7 * drift(turns2 * 0.9);
+    };
+    const [hurry, strength, shiver] = [createWander(), createWander(), createWander()];
+    const fluttering = (turns2) => {
+      const angle = 2 * Math.PI * (turns2 + 0.4 * hurry(turns2 * 0.35));
+      const shape = Math.sin(angle) + 0.25 * Math.sin(2 * angle + 2) + 0.12 * Math.sin(3 * angle + 4);
+      return shape * (0.8 + 0.4 * strength(turns2 * 0.11)) + 0.35 * shiver(turns2 * 1.3);
+    };
+    const reach = (cents, hz) => Math.min(LONGEST, Math.LN2 / 1200 * cents / (2 * Math.PI * hz)) * rate;
+    const curve = (amount) => amount * (0.4 + 0.6 * amount * amount);
+    const lines = [line(Math.ceil(4 * MIDDLE * LONGEST * rate)), line(Math.ceil(4 * MIDDLE * LONGEST * rate))];
+    let now;
+    const turns = { wow: 0, flutter: 0 };
+    const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
+    let [delay, slope] = [0, 0];
     return function play(input, output, wanted, frame) {
-      if (wow < 0) [wow, flutter] = [wanted.wow, wanted.flutter];
+      const to = { ...wanted, wow: curve(wanted.wow), flutter: curve(wanted.flutter) };
+      if (!now) {
+        now = { ...to };
+        turns.wow = frame / rate * now.wowrate;
+        turns.flutter = frame / rate * now.flutterrate;
+        delay = look(now);
+      }
       for (let i = 0; i < output[0].length; i++) {
-        wow += (wanted.wow - wow) * settle;
-        flutter += (wanted.flutter - flutter) * settle;
-        const time = (frame + i) / rate;
-        const delay = wow * WOW_DEPTH * wander(time * WOW, 0) + flutter * FLUTTER_DEPTH * wander(time * FLUTTER, 1e3);
-        const level = 1 - flutter * DIP * wander(time * FLUTTER, 2e3);
+        if (i % STEP3 === 0) {
+          now.wowrate *= (to.wowrate / now.wowrate) ** settle;
+          now.flutterrate *= (to.flutterrate / now.flutterrate) ** settle;
+          for (const name of ["wow", "flutter"]) {
+            now[name] += (to[name] - now[name]) * settle;
+            if (to[name] === 0 && now[name] < 1e-5) now[name] = 0;
+          }
+          turns.wow += now.wowrate * STEP3 / rate;
+          turns.flutter += now.flutterrate * STEP3 / rate;
+          slope = (look(now) - delay) / STEP3;
+        }
+        delay += slope;
         for (let c = 0; c < 2; c++) {
           lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
-          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
+          if (output[c]) output[c][i] = lines[c].read(delay);
         }
       }
     };
   }
   var tape = defineWorklet(
     "tape",
-    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    TAPE_CONTROLS.map((name) => {
+      const [defaultValue, minValue, maxValue] = SETTINGS4[name];
+      return { name, defaultValue, minValue, maxValue };
+    }),
     { createLine, createTape },
     `createTape(sampleRate, createLine)`
   );
@@ -1121,6 +1452,16 @@ try {
       end: stopFeeding
     },
     {
+      on: "haze",
+      controls: Object.fromEntries(
+        HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }])
+      ),
+      also: grainClock,
+      endless: ["hazedecay", "hazeq"],
+      make: (context) => haze.create(context, STEREO),
+      prepare: haze.prepare
+    },
+    {
       on: "shimmer",
       controls: Object.fromEntries(
         SHIMMER_CONTROLS.map((name) => [name, { param: name, def: shimmerDefault(name), jumps: true }])
@@ -1130,7 +1471,9 @@ try {
     },
     {
       on: ["wow", "flutter"],
-      controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
+      controls: Object.fromEntries(
+        TAPE_CONTROLS.map((name) => [name, { param: name, def: tapeDefault(name), jumps: true }])
+      ),
       make: (context) => tape.create(context, STEREO),
       prepare: tape.prepare
     },
