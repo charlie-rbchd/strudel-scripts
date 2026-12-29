@@ -79,7 +79,49 @@ describe('the haze', () => {
     const [dark, middle, thin] = [0.15, 0.5, 0.85].map((hazefilter) => colour({ hazefilter, hazewear: 0 }))
     expect(dark).toBeLessThan(middle / 3)
     expect(thin).toBeGreaterThan(middle)
-    expect(colour({ hazefilter: 0.5, hazewear: 1, hazetime: 0.4 })).toBeLessThan(middle / 2)
+    expect(colour({ hazefilter: 0.5, hazewear: 1, hazetime: 0.4 })).toBeLessThan(middle / 1.5) // also with the tones of its clock
+  })
+
+  // how much there is of a frequency
+  const level = (x: Float32Array, hz: number) => {
+    let [re, im] = [0, 0]
+    x.forEach((v, i) => {
+      const w = 1 - Math.cos((2 * Math.PI * i) / x.length)
+      re += w * v * Math.cos((2 * Math.PI * hz * i) / RATE)
+      im += w * v * Math.sin((2 * Math.PI * hz * i) / RATE)
+    })
+    return (2 * Math.hypot(re, im)) / x.length
+  }
+
+  it('rings where the filter closes, and whistles at the top of hazeq until it is off', () => {
+    const noise = sound(20, (t) => (t < 1 ? 0.2 * (2 * Math.random() - 1) : 0))
+    const settings = { haze: 1, hazefilter: 0.15, hazewear: 0, hazetime: 0.375 }
+    // the strongest it gets around where the filter is, about 800 Hz
+    const around = (x: Float32Array) => Math.max(...Array.from({ length: 40 }, (_, i) => level(x, 550 + 15 * i)))
+    const [none, some, whistle] = [0, 0.6, 1].map((hazeq) => run(noise, { ...settings, hazeq }))
+    expect(around(between(some, 2, 3))).toBeGreaterThan(2 * around(between(none, 2, 3)))
+    expect(rms(between(some, 18, 20))).toBeLessThan(0.001)
+    expect(rms(between(whistle, 18, 20))).toBeGreaterThan(0.03)
+    expect(peak(whistle)).toBeLessThan(1)
+    const ended = run(noise, (t) => ({ ...settings, hazeq: 1, haze: t < 8 ? 1 : 0 }))
+    expect(rms(between(ended, 18, 20))).toBeLessThan(0.002)
+  })
+
+  it('gets grittier with wear, more so for longer times, and is silent after a while', () => {
+    const input = sine(4, 441)
+    // what is there apart from the note
+    const grit = (settings: Settings) => {
+      const tail = between(run(input, { haze: 1, hazedensity: 0, ...settings }), 3, 4)
+      return 1 - level(tail, 441) ** 2 / 2 / rms(tail) ** 2
+    }
+    const [clean, worn, long] = [{ hazewear: 0 }, { hazewear: 1, hazetime: 0.05 }, { hazewear: 1, hazetime: 0.6 }].map(
+      grit,
+    )
+    expect(clean).toBeLessThan(0.001)
+    expect(worn).toBeGreaterThan(0.003)
+    expect(long).toBeGreaterThan(2 * worn)
+    const ended = run(sine(12, 220, 1), { haze: 1, hazewear: 1, hazedecay: 0.5 })
+    expect(rms(between(ended, 10, 12))).toBeLessThan(0.0001)
   })
 
   it('is about as loud as the sound, until near the top of the decay', () => {

@@ -14,6 +14,7 @@ const SETTINGS = {
   hazetime: [0.1875, 0, 8], // cycles
   hazedecay: [0.5, 0, 1],
   hazefilter: [0.4, 0, 1],
+  hazeq: [0, 0, 1],
   hazewear: [0.3, 0, 1],
 } as const
 export type HazeControl = keyof typeof SETTINGS
@@ -55,6 +56,9 @@ export function createHaze(rate: number, parts: Parts) {
     low: 0,
     lower: 0,
     noise: 0,
+    ring: [0, 0], // of the resonance
+    clock: 0, // from 0 to 1, until the next sample of the chip
+    held: 0,
   }))
   const limit = parts.createLimiter(1 / (4 * rate), 0.9)
   let head = 0
@@ -72,13 +76,16 @@ export function createHaze(rate: number, parts: Parts) {
   let [turn, smear, enter] = [0, 0, 0]
   let [sway, still] = [0, Infinity]
   let makeup = 1
+  let [filter, q] = [0, 0]
+  let silent = Infinity // samples since something came in
+  let floor = 0 // whether there is noise, from 0 to 1
   const now = [0, 0, 0, 0]
 
   return function play(input: Float32Array[], output: Float32Array[], p: HazeParams) {
     const isNew = !last
     // what rings out keeps its settings, such as after a fill
     if (!last || p.haze > 0) last = { ...p }
-    const { hazedensity, hazetime, hazefilter, hazewear } = last
+    const { hazedensity, hazetime, hazewear } = last
     let seconds = Math.max(0.004, hazetime * p.cycle)
     while (seconds * 1.03 > LONGEST) seconds /= 2 // stays in rhythm
     const wanted = seconds * rate
@@ -86,23 +93,39 @@ export function createHaze(rate: number, parts: Parts) {
     if (isNew || still > SIZE) {
       time = wanted // nothing to bend
       density = hazedensity
+      ;[filter, q] = [last.hazefilter, last.hazeq]
     }
 
     // It can go on forever, but not without the sound
     const most = p.haze > 0 && p.open > 0 ? 1 : 0.85
     const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8
+    const block = 1 - (1 - SMOOTH) ** output[0].length
+    filter += (last.hazefilter - filter) * block
+    q += ((most < 1 ? 0 : last.hazeq) - q) * block // which could whistle forever as well
     // From dark to thin, with everything in the middle. A cheap delay chip has a small memory, which it stretches to
     // get to a longer time: that takes the highs, and adds noise.
     const memory = Math.min(14000, 1100 / (time / rate)) // Hz
-    const highs = pole(18000 * (350 / 18000) ** Math.max(0, 1 - 2 * hazefilter) * (memory / 18000) ** (0.8 * hazewear))
-    const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1))
+    const top = 18000 * (350 / 18000) ** Math.max(0, 1 - 2 * filter) * (memory / 18000) ** (0.8 * hazewear)
+    const bottom = 35 * (2500 / 35) ** Math.max(0, 2 * filter - 1)
+    const [highs, lows] = [pole(top), pole(bottom)]
+    // The resonance is where the filter closes. It makes up for a part of what the filter and the decay take
+    // there, and near the top for more than that, so that it whistles. That saturates by itself, or it would drown
+    // the rest. So little of it goes around that you would hardly hear it, so what comes out gets more.
+    const peak = Math.min(4000, filter > 0.5 ? bottom : 0.7 * top)
+    const kept = 1 / (1 + (peak / top) ** 2) / Math.sqrt(1 + (bottom / peak) ** 2)
+    const [tune, narrow] = [Math.tan((Math.PI * peak) / rate), 1 / (2 + 8 * q)]
+    const settle = 1 / (1 + tune * (tune + narrow))
+    // The chip takes a sample this often, and holds it until the next. That adds tones that aren't in the sound.
+    const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** (hazewear ** 1.2))
+    const hiss = 0.006 * hazewear * hazewear
+    const isDrone = around >= 1
     const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate)
     const drive = 1 + 1.5 * hazewear
     // The longer it goes on, the more adds up. This makes up for a part of that: with all of it, short notes would get
     // too soft, and a drone would take too long to grow.
     const level = Math.max(0.12, 1 - around * around) ** 0.35
 
-    density += (hazedensity - density) * (1 - (1 - SMOOTH) ** output[0].length)
+    density += (hazedensity - density) * block
     const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5))
     const blend = room * room * (3 - 2 * room)
     turn = (Math.PI / 4) * Math.min(1, density * 1.5) // from each for itself, to all into all
@@ -118,6 +141,9 @@ export function createHaze(rate: number, parts: Parts) {
       line.keep = around ** line.length
     }
 
+    const ring = 0.8 + 0.17 * q + 0.35 * q ** 8
+    const boosts = LINES.map(({ keep }) => Math.max(0, Math.min(6 * q, ring / (keep * kept || 1e-9) - 1)))
+
     for (let i = 0; i < output[0].length; i++) {
       amount += (p.haze - amount) * SMOOTH
       if (p.haze === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
@@ -127,10 +153,14 @@ export function createHaze(rate: number, parts: Parts) {
       const send = amount * (2 - amount)
       const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET
       still = isHeard ? 0 : still + 1
+      silent = isHeard ? 0 : silent + 1
       let [wetLeft, wetRight] = [0, 0]
       if (still <= SIZE) {
         time += Math.min(FASTEST, Math.max(-FASTEST, (wanted - time) * MOVE))
         sway += 0.7 / rate
+        // for as long as there is something to hide it, or it would never end
+        const hides = most === 1 && (isDrone || silent < rate / 2)
+        floor += ((hides ? 1 : 0) - floor) * (2 / rate)
         for (let n = 0; n < 4; n++) {
           const line = LINES[n]
           const whole = time * line.length
@@ -146,16 +176,33 @@ export function createHaze(rate: number, parts: Parts) {
             data[head & (data.length - 1)] = into
             x = before + smear * into
           }
+          line.out = x
           line.dull += (x - line.dull) * highs
           line.duller += (line.dull - line.duller) * highs
           line.low += (line.duller - line.low) * lows
           let y = line.duller - line.low
+          if (q > 1e-4) {
+            const { ring } = line
+            const v = settle * (ring[0] + tune * (y - ring[1]))
+            const w = ring[1] + tune * v
+            ring[0] = 2 * v - ring[0]
+            ring[1] = 2 * w - ring[1]
+            y += Math.tanh(boosts[n] * narrow * v * 32) / 32
+            line.out = x + Math.tanh(6 * q * narrow * v * 10) / 10
+          }
+          if (chip < 1) {
+            line.clock += chip * off
+            if (line.clock >= 1) {
+              line.clock -= 1
+              line.held = y
+            }
+            y = line.held
+          }
           if (grit > 0) {
             line.noise += (2 * Math.random() - 1 - line.noise) * 0.4
-            y += y * line.noise * grit * 4
+            y += (y * grit * 4 + hiss * floor) * line.noise
           }
           now[n] = y * line.keep
-          line.out = x
         }
         // turns them into each other, without making it any louder
         for (const [a, b] of [

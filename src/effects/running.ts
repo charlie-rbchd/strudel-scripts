@@ -62,7 +62,7 @@ export const RUNNING: RunningEffect[] = [
       HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }]),
     ),
     also: grainClock,
-    endless: ['hazedecay'],
+    endless: ['hazedecay', 'hazeq'],
     make: (context) => haze.create(context, STEREO),
     prepare: haze.prepare,
   },

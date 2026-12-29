@@ -663,6 +663,7 @@ try {
     // cycles
     hazedecay: [0.5, 0, 1],
     hazefilter: [0.4, 0, 1],
+    hazeq: [0, 0, 1],
     hazewear: [0.3, 0, 1]
   };
   var HAZE_CONTROLS = Object.keys(SETTINGS2);
@@ -693,7 +694,12 @@ try {
       duller: 0,
       low: 0,
       lower: 0,
-      noise: 0
+      noise: 0,
+      ring: [0, 0],
+      // of the resonance
+      clock: 0,
+      // from 0 to 1, until the next sample of the chip
+      held: 0
     }));
     const limit = parts.createLimiter(1 / (4 * rate), 0.9);
     let head = 0;
@@ -709,11 +715,14 @@ try {
     let [turn, smear, enter] = [0, 0, 0];
     let [sway, still] = [0, Infinity];
     let makeup = 1;
+    let [filter2, q] = [0, 0];
+    let silent = Infinity;
+    let floor = 0;
     const now = [0, 0, 0, 0];
     return function play(input, output, p) {
       const isNew = !last;
       if (!last || p.haze > 0) last = { ...p };
-      const { hazedensity, hazetime, hazefilter, hazewear } = last;
+      const { hazedensity, hazetime, hazewear } = last;
       let seconds = Math.max(4e-3, hazetime * p.cycle);
       while (seconds * 1.03 > LONGEST) seconds /= 2;
       const wanted = seconds * rate;
@@ -721,16 +730,28 @@ try {
       if (isNew || still > SIZE) {
         time = wanted;
         density = hazedensity;
+        [filter2, q] = [last.hazefilter, last.hazeq];
       }
       const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
       const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
+      const block = 1 - (1 - SMOOTH2) ** output[0].length;
+      filter2 += (last.hazefilter - filter2) * block;
+      q += ((most < 1 ? 0 : last.hazeq) - q) * block;
       const memory = Math.min(14e3, 1100 / (time / rate));
-      const highs = pole(18e3 * (350 / 18e3) ** Math.max(0, 1 - 2 * hazefilter) * (memory / 18e3) ** (0.8 * hazewear));
-      const lows = pole(35 * (2500 / 35) ** Math.max(0, 2 * hazefilter - 1));
+      const top = 18e3 * (350 / 18e3) ** Math.max(0, 1 - 2 * filter2) * (memory / 18e3) ** (0.8 * hazewear);
+      const bottom = 35 * (2500 / 35) ** Math.max(0, 2 * filter2 - 1);
+      const [highs, lows] = [pole(top), pole(bottom)];
+      const peak = Math.min(4e3, filter2 > 0.5 ? bottom : 0.7 * top);
+      const kept = 1 / (1 + (peak / top) ** 2) / Math.sqrt(1 + (bottom / peak) ** 2);
+      const [tune, narrow] = [Math.tan(Math.PI * peak / rate), 1 / (2 + 8 * q)];
+      const settle = 1 / (1 + tune * (tune + narrow));
+      const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** hazewear ** 1.2);
+      const hiss = 6e-3 * hazewear * hazewear;
+      const isDrone = around >= 1;
       const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate);
       const drive = 1 + 1.5 * hazewear;
       const level = Math.max(0.12, 1 - around * around) ** 0.35;
-      density += (hazedensity - density) * (1 - (1 - SMOOTH2) ** output[0].length);
+      density += (hazedensity - density) * block;
       const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
       const blend = room * room * (3 - 2 * room);
       turn = Math.PI / 4 * Math.min(1, density * 1.5);
@@ -744,6 +765,8 @@ try {
         line.length = line.echo + (line.room - line.echo) * blend;
         line.keep = around ** line.length;
       }
+      const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
+      const boosts = LINES.map(({ keep }) => Math.max(0, Math.min(6 * q, ring / (keep * kept || 1e-9) - 1)));
       for (let i = 0; i < output[0].length; i++) {
         amount += (p.haze - amount) * SMOOTH2;
         if (p.haze === 0 && amount < 1e-5) amount = 0;
@@ -752,10 +775,13 @@ try {
         const send = amount * (2 - amount);
         const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
         still = isHeard ? 0 : still + 1;
+        silent = isHeard ? 0 : silent + 1;
         let [wetLeft, wetRight] = [0, 0];
         if (still <= SIZE) {
           time += Math.min(FASTEST, Math.max(-FASTEST, (wanted - time) * MOVE));
           sway += 0.7 / rate;
+          const hides = most === 1 && (isDrone || silent < rate / 2);
+          floor += ((hides ? 1 : 0) - floor) * (2 / rate);
           for (let n = 0; n < 4; n++) {
             const line = LINES[n];
             const whole = time * line.length;
@@ -770,16 +796,33 @@ try {
               data[head & data.length - 1] = into;
               x = before + smear * into;
             }
+            line.out = x;
             line.dull += (x - line.dull) * highs;
             line.duller += (line.dull - line.duller) * highs;
             line.low += (line.duller - line.low) * lows;
             let y = line.duller - line.low;
+            if (q > 1e-4) {
+              const { ring: ring2 } = line;
+              const v = settle * (ring2[0] + tune * (y - ring2[1]));
+              const w = ring2[1] + tune * v;
+              ring2[0] = 2 * v - ring2[0];
+              ring2[1] = 2 * w - ring2[1];
+              y += Math.tanh(boosts[n] * narrow * v * 32) / 32;
+              line.out = x + Math.tanh(6 * q * narrow * v * 10) / 10;
+            }
+            if (chip < 1) {
+              line.clock += chip * off;
+              if (line.clock >= 1) {
+                line.clock -= 1;
+                line.held = y;
+              }
+              y = line.held;
+            }
             if (grit > 0) {
               line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
-              y += y * line.noise * grit * 4;
+              y += (y * grit * 4 + hiss * floor) * line.noise;
             }
             now[n] = y * line.keep;
-            line.out = x;
           }
           for (const [a, b] of [
             [0, 1],
@@ -1301,7 +1344,7 @@ try {
         HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }])
       ),
       also: grainClock,
-      endless: ["hazedecay"],
+      endless: ["hazedecay", "hazeq"],
       make: (context) => haze.create(context, STEREO),
       prepare: haze.prepare
     },

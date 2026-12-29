@@ -574,11 +574,13 @@ drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay
 | `hazetime` | 3/16 | The time between the echoes, or the size of the room, in cycles |
 | `hazedecay` | 0.5 | How much is left after each time around, from 0 to 1. From about 0.95, it goes on forever. |
 | `hazefilter` | 0.4 | What each time around takes away: the highs below 0.5, and the lows above it |
-| `hazewear` | 0.3 | How cheap the delay is. Up from 0, the echoes get duller, noisier and rougher, and longer times make that worse. |
+| `hazeq` | 0 | The resonance of that filter. It colors the echoes at first, then rings, and whistles from about 0.9. |
+| `hazewear` | 0.3 | How cheap the delay is. Up from 0, the echoes get duller, noisier and rougher, and longer times make that worse: its clock slows down, until you hear it. |
 
 - **Moving `hazetime`** bends the pitch of what is in it, as on a tape. It takes about a second to get there.
 - **It can't get out of hand.** What builds up saturates, so the drone finds a level of its own, and new notes push it aside.
-- **A drone ends** when a note comes without `haze`, or when you mute the track, stop, or take the track out. It then rings out. In `master`, it also ends when you stop.
+- **The whistle** follows `hazefilter`, and `hazetime` too when there is `hazewear`. It needs some sound to start.
+- **A drone ends,** and so does a whistle, when a note comes without `haze`, or when you mute the track, stop, or take the track out. It then rings out. In `master`, it also ends when you stop.
 - **Notes can send different amounts:** `haze("<0 0 0 .6>")` only puts every fourth into it. The other settings are for the whole track, and the latest note sets them.
 - **The longest time** is about 5 seconds. More than that is halved until it fits, so it stays in rhythm.
 - **It differs from `delay`,** where nothing happens to the echoes but that they get softer. And from [`shimmer`](#shimmer), a clean reverb that changes the pitch of its tail. Together, the haze comes first: `x.haze(.4).shimmer(.3)`.

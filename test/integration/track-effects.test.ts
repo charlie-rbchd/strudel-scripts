@@ -139,7 +139,7 @@ test('hisses while there is a sound, and a while after it', async ({ strudel }) 
 for (const [name, controls] of [
   ['a stutter', 'stutter(8)'],
   ['a tape that plays backwards', 'tapespeed(-1)'],
-  ['a haze that goes on forever', 'haze(1).hazedecay(1).hazetime(.05)'],
+  ['a haze that goes on forever', 'haze(1).hazedecay(1).hazetime(.05).hazeq(1)'],
   ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
 ])
   test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {
