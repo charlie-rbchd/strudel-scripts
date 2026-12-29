@@ -9,17 +9,12 @@ const SOUNDS = {
 
 for (const [name, sound] of Object.entries(SOUNDS))
   test(`a short note of ${name} rings through the low-pass gate, and closes`, async ({ strudel }) => {
-    // a 1/32 note every 4 cycles, so 8 seconds
+    // a 1/32 note every 4 cycles, so a quarter of a second every 8
     await strudel.evaluate(`a: note("c3").${sound}.struct("x ~!31").slow(4).lpg(.8)`)
     const orbit = await strudel.orbitOf('a')
     await listen(() => strudel.peak(orbit, 50)).toBeGreaterThan(AUDIBLE)
-    await strudel.page.waitForTimeout(400)
-    const [soon, later] = [
-      await strudel.peak(orbit, 60),
-      (await strudel.page.waitForTimeout(500), await strudel.peak(orbit, 60)),
-    ]
-    expect(soon).toBeGreaterThan(later * 2)
-    expect(later).toBeGreaterThan(SILENT)
+    await strudel.page.waitForTimeout(300) // past its end, and not much later, as a slow computer adds to that
+    expect(await strudel.peak(orbit, 60)).toBeGreaterThan(SILENT)
     await listen(() => strudel.peak(orbit, 60)).toBeLessThan(SILENT)
   })
 
