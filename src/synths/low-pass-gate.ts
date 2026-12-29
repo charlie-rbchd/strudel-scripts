@@ -90,7 +90,16 @@ export function createGate(
 
 export const gate = defineWorklet('low-pass-gate', [], { createGate }, 'createGate(sampleRate, options)')
 
-export function installLowPassGate(rt: FeatureContext, isReady: (context: BaseAudioContext) => boolean) {
+export function installLowPassGate(rt: FeatureContext) {
+  const loaded = new WeakSet<BaseAudioContext>()
+  const isReady = (context: BaseAudioContext) => {
+    if (!loaded.has(context))
+      gate.prepare(context).then(
+        () => loaded.add(context),
+        (err) => console.warn('synths:', err),
+      )
+    return loaded.has(context)
+  }
   globalThis.registerControl!('lpg')
   const { lpg: control } = Pattern.prototype
   // The gate can only close on a sound that is still there. So the note itself stays as it is until it is closed, unless
@@ -115,4 +124,5 @@ export function installLowPassGate(rt: FeatureContext, isReady: (context: BaseAu
     globalThis.registerChainEffect!('lpg', () => undefined)
     Reflect.deleteProperty(Pattern.prototype, 'lpg')
   })
+  return isReady
 }

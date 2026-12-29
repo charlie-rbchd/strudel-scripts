@@ -57,21 +57,20 @@ File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Effects
 
-More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, `shimmer` is a reverb that climbs an octave each time around, and `lpg` is a low-pass gate, which makes a woody pluck of each note:
+More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, and `shimmer` is a reverb that climbs an octave each time around:
 
 <!-- prettier-ignore -->
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(1).shimmer(.4)
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
-pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
 ```
 
 File: `effects.js`. More in the [manual](MANUAL.md#effects).
 
 ### Synths
 
-More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `complex` starts as a sine and gets brighter as you fold it, inspired by the synths of Buchla and Make Noise. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next:
+More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `complex` starts as a sine and gets brighter as you fold it, inspired by the synths of Buchla and Make Noise. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `lpg` is a low-pass gate, which makes a woody pluck of each note of any sound:
 
 <!-- prettier-ignore -->
 ```js

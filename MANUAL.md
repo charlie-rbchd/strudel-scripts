@@ -6,8 +6,8 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mute, solo, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
-| [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop, grains, a reverb that climbs and a low-pass gate |
-| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, and notes that slide |
+| [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop, grains, echoes that wear out and a reverb that climbs |
+| [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, one that folds a sine, strings and bells, notes that slide, and a low-pass gate |
 | [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, and chaotic movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
@@ -505,7 +505,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 
 ## Effects
 
-More effects, for any sound. All but `lpg` also work on the whole mix in [`master`](#master-effects):
+More effects, for any sound. They also work on the whole mix in [`master`](#master-effects):
 
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.2)
@@ -521,14 +521,13 @@ master(x => x.wow(.3).hiss(.3))
 | `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
 | [`haze`](#haze) | Echoes that blur into a room and wear out. From 0 to 1. |
 | [`shimmer`](#shimmer) | A reverb that climbs. From 0 to 1. |
-| [`lpg`](#low-pass-gate) | Makes a pluck of each note, from short at 0 to a long ring at 1. Not in `master`. |
 | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards. 1 is the sound as it is. |
 | `stutter` | Repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. At 0, the sound is back. |
 | `tapestop` | Slows down until it stands still, over a number of cycles, and is silent from then on. At 0, the sound is back. |
 
 - **The tape is never the same twice.** Its movements have no pattern to hear. It delays the sound by up to 5 ms, and by 2.5 ms on average with `wow(1)`.
 - **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
-- **They are on the whole track,** except for [`lpg`](#low-pass-gate), which is on each note. They come after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
+- **They are on the whole track.** They come after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes without `wear` turn it off and the ones with it turn it on again, so it flips all the time. The same goes for a `stack` with an effect on one of its patterns. Put the effect after the `off` or `stack`, so that every note has it, or make the layer a track of its own. Layers whose notes start together, as with `superimpose`, are fine: the effect is on.
 - **They have what came before to play,** also the first time. `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, and so does `x.lastOf(4, x => x.tapespeed(-1))`. They look 8 cycles ahead in the code, and see what a fill has in store, so an effect is there and records before it is used, at a value that does nothing. Only when you turn a knob that chooses between patterns, it starts to record at that moment.
 - **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
@@ -605,23 +604,6 @@ room: s("bd*2, hh*8").shimmer(.2).shimmerfeedback(0) // a plain reverb
 - **After [grains](#grains),** it puts them in a room: `x.grains(.5).shimmer(.4)`.
 - **It differs from `room`:** its size can change while it rings, so all of its settings follow knobs.
 
-### Low-pass gate
-
-`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
-
-```js
-pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
-drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
-drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
-```
-
-- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1. It closes quickly at first, and then slowly.
-- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner. It is what `lpg` sets to make them last, so other envelopes still work on top.
-- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
-- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer. After a rest, it starts over. Each track has its own memory, or each [orbit](#effects) without the mixer.
-- **It comes first,** before the filters and effects of the note.
-- **It is for notes,** so not for `master`. A [knob](#live-knobs) on it changes the next note.
-
 ### Grains
 
 `grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
@@ -691,11 +673,11 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
 
-**What it changes:** the controls above, through `registerControl` and `registerChainEffect`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs. `low-pass-gate.ts` is in the chain of each note instead, before Strudel's own effects.
+**What it changes:** the controls above, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
 
 ## Synths
 
-Sounds to play notes with, and `glide`, which works on all of them.
+Sounds to play notes with, `glide`, which works on all of them, and a [low-pass gate](#low-pass-gate) for any sound.
 
 ### DCO
 
@@ -809,7 +791,24 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **The envelopes start again,** as with every note in Strudel. For a smoother line, use a long `sustain` and no filter envelope on the notes that slide.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`. Tracks on the same orbit slide from each other's notes.
 
-**What the synths change:** the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `selfmod`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
+### Low-pass gate
+
+`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
+
+```js
+pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
+drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
+drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
+```
+
+- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1. It closes quickly at first, and then slowly.
+- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner. It is what `lpg` sets to make them last, so other envelopes still work on top.
+- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
+- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer. After a rest, it starts over. Each track has its own memory, or each [orbit](#effects) without the mixer.
+- **It comes first,** before the filters and effects of the note.
+- **It is for notes,** so not for `master`. A [knob](#live-knobs) on it changes the next note.
+
+**What the synths change:** the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `selfmod`, `structure`, `brightness`, `damping`, `position`, `glide` and `lpg`. `lpg` goes through `registerChainEffect`, before Strudel's own effects. They live in `src/synths/`.
 
 ## Patterns
 

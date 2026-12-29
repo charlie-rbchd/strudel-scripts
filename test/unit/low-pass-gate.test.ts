@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createGate, createMemory, openOf, ringOf, SPEED, type Opening } from '../../src/effects/low-pass-gate'
+import { createGate, createMemory, openOf, ringOf, SPEED, type Opening } from '../../src/synths/low-pass-gate'
 
 const RATE = 48000
 const saw = (n: number) => Float32Array.from({ length: n }, (_, i) => (((i * 110) / RATE) % 1) - 0.5)
