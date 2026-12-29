@@ -144,7 +144,7 @@ export function createHaze(rate: number, parts: Parts) {
     // Only a delay that is quite worn does, so that echoes can be clean.
     const dirt = Math.max(0, (hazewear - 0.3) / 0.7)
     const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt)
-    const hiss = 0.006 * dirt * dirt
+    const hiss = 0.006 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate))) // more for a longer time
     const isDrone = around >= 1
     const grit = 0.25 * hazewear * hazewear * Math.min(1, 0.3 + time / rate)
     const drive = 1 + 1.5 * hazewear

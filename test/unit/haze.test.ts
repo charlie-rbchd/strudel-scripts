@@ -164,6 +164,14 @@ describe('the haze', () => {
     expect(rms(between(ended, 10, 12))).toBeLessThan(0.0001)
   })
 
+  it('hisses more for longer times when it is worn, and not when it is clean', () => {
+    // what is there besides a click and its only echo
+    const hiss = (hazetime: number, hazewear: number) =>
+      rms(between(run(click(1), { haze: 1, hazedensity: 0, hazetime, hazewear, hazedecay: 0 }), 0.25, 0.45))
+    expect(hiss(0.9, 0.8)).toBeGreaterThan(3 * hiss(0.1, 0.8))
+    expect(hiss(0.9, 0.2)).toBeLessThan(0.00001)
+  })
+
   it('is about as loud as the sound, until near the top of the decay', () => {
     const input = sound(10, (t) => {
       const hz = 110 * 2 ** ([0, 3, 7, 10, 12, 5][Math.floor(t * 4) % 6] / 12)

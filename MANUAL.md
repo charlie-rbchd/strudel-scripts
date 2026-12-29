@@ -579,7 +579,7 @@ drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay
 | `hazedecay` | 0.5 | How much is left after each time around, from 0 to 1. From about 0.95, it goes on forever. |
 | `hazefilter` | 0.4 | The filter that the echoes go through each time around, from the first one on: it takes the highs below 0.5, and the lows above it |
 | `hazeq` | 0 | The resonance of that filter. It colors the echoes more each time around, then rings, and whistles from about 0.9. Loud notes push it down. |
-| `hazewear` | 0.2 | How cheap the delay is. Up from 0, the echoes get duller, noisier and rougher, and longer times make that worse. From about 0.4, its clock slows down until you hear it. |
+| `hazewear` | 0.2 | How cheap the delay is. Up from 0, the echoes get duller, noisier and rougher, and longer times make that worse. From about 0.4, its clock slows down until you hear it, and it hisses, more so for longer times. |
 
 - **Where to start:**
   - Clean echoes: `.haze(.4).hazedensity(0).hazewear(0).hazefilter(.5)`
