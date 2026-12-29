@@ -132,7 +132,7 @@ export class Strudel {
   }
 
   overlay = () => this.page.locator('#mixer-overlay')
-  cells = () => this.overlay().locator('> div:nth-child(3) > div > div')
+  cells = () => this.overlay().locator('[data-r=tracks] > div > div')
 }
 
 // Measure a sound until it is as expected. With short breaks: expect.poll() waits longer and longer, up to a second, so

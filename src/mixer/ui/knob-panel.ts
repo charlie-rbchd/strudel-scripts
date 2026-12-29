@@ -40,14 +40,15 @@ export function createKnobPanel({
 }): Component {
   const dials = createDials({ ui, M, mixer, knobs })
   // the overlay ignores the mouse, only the knobs take clicks
-  const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
+  const el = ui.box('display:flex; gap:4px; min-width:0; pointer-events:auto; user-select:none;')
   const strip = ui.box(`
     display:flex; gap:8px; position:relative; min-width:0;
     overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
   `)
   strip.dataset.r = 'groups'
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus, and with it its shortcuts
-  // On both sides, for what is out of sight: they stand out when a knob there has changed, and a click goes there.
+  // For what is out of sight on each side: they stand out when a knob there has changed, and a click goes there. Both are
+  // on the right, so that the first group stays in the corner.
   const createEdge = (text: string, direction: number) => {
     const edge = ui.box(`
       ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; cursor:pointer;
@@ -64,7 +65,9 @@ export function createKnobPanel({
     return { edge, show }
   }
   const [before, after] = [createEdge('‹', -1), createEdge('›', 1)]
-  el.append(before.edge, strip, after.edge)
+  const edges = ui.box('display:flex; flex-direction:column; justify-content:center; gap:12px; flex:none;')
+  edges.append(before.edge, after.edge)
+  el.append(strip, edges)
   const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
   const followerDials: ByKey<ReturnType<Dials['follower']>> = new Map()
   const knobGroups: Map<string | null, KnobGroup> = new Map() // by name, null = global
@@ -178,10 +181,9 @@ export function createKnobPanel({
     follow()
     const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth]
     const isNeeded = lastWidth > el.clientWidth
-    const middle = ({ left, right }: (typeof places)[number]) => (left + right) / 2
     const namesOf = (hidden: typeof places) => hidden.map(({ name }) => name)
-    before.show(isNeeded, namesOf(places.filter((place) => middle(place) < from)))
-    after.show(isNeeded, namesOf(places.filter((place) => middle(place) > to)))
+    before.show(isNeeded, namesOf(places.filter((place) => place.left < from - 1)))
+    after.show(isNeeded, namesOf(places.filter((place) => place.right > to + 1)))
   }
   return { el, render }
 }

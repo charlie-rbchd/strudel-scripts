@@ -13,10 +13,11 @@ interface TrackGrid extends Component {
 // Track grid
 export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mutes: Mutes; fills: Fills }): TrackGrid {
   const { esc, mix, STATUS } = ui
-  const COLS = 9
+  const COLS = 4 // narrow, so that the knobs next to it have room
   const CELL = 'box-sizing:border-box; border-radius:4px; text-align:center;'
   const CLIP = 'overflow:hidden; white-space:nowrap; text-overflow:ellipsis;'
   const el = ui.box('')
+  el.dataset.r = 'tracks'
   const setHtml = ui.htmlSetter(el)
 
   // the digit that addresses a track: 1-9, then T1-T9

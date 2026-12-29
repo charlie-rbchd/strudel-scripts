@@ -197,12 +197,12 @@ for (const [error, breakIt] of [
 
 test('the last row of tracks is completed, and lines up', async ({ strudel }) => {
   await strudel.evaluate(drones(...Array.from({ length: 10 }, (_, i) => 't' + (i + 1))))
-  await expect(strudel.cells()).toHaveCount(18)
+  await expect(strudel.cells()).toHaveCount(12)
   const boxes = await Promise.all((await strudel.cells().all()).map((cell) => cell.boundingBox()))
-  for (let i = 0; i < 9; i++) {
-    expect(boxes[i + 9]!.x).toBe(boxes[i]!.x)
-    expect(boxes[i + 9]!.width).toBe(boxes[i]!.width)
-    expect(boxes[i + 9]!.height).toBe(boxes[9]!.height)
+  for (let i = 0; i < 4; i++) {
+    expect(boxes[i + 8]!.x).toBe(boxes[i]!.x)
+    expect(boxes[i + 8]!.width).toBe(boxes[i]!.width)
+    expect(boxes[i + 8]!.height).toBe(boxes[8]!.height)
   }
 })
 
@@ -335,13 +335,27 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   const boxOf = async (locator: typeof strip) => (await locator.boundingBox())!
   const dial = (n: number) => strip.locator('[data-r=dial]').nth(n)
 
-  // they are next to each other, at the right, whatever their names
+  // they are next to each other, whatever their names
   await page.setViewportSize({ width: 1800, height: 1000 })
   await expect(strip.locator('[data-r=dial]')).toHaveCount(16)
   const groups = await Promise.all((await strip.locator('> div').all()).map(boxOf))
   expect(groups.map(({ width }) => width)).toEqual([368, 128, 68])
   expect(new Set(groups.map(({ y }) => y)).size).toBe(1)
   expect(groups[1].x).toBeGreaterThan(groups[0].x)
+
+  // in the left corner, with the scenes in the right one, and a hint doesn't move them
+  const all = await boxOf(strudel.overlay())
+  const scenes = await boxOf(strudel.overlay().getByText('scene', { exact: false }).last())
+  expect(groups[0].x).toBe(all.x)
+  expect(groups[0].y + groups[0].height).toBeCloseTo(all.y + all.height, 0)
+  expect(scenes.y + scenes.height).toBeCloseTo(all.y + all.height, 0)
+  expect(scenes.x + scenes.width).toBeCloseTo(all.x + all.width, 0)
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('KeyF')
+  await expect(strudel.overlay()).toContainText('FILL')
+  expect(await boxOf(strip.locator('> div').first())).toEqual(groups[0])
+  await page.keyboard.up('KeyF')
+  await page.keyboard.up('Alt')
   expect(new Set(await Promise.all([...Array(11).keys()].map(async (n) => (await boxOf(dial(n))).y))).size).toBe(2)
   await expect(after).toBeHidden()
 
@@ -367,8 +381,10 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   expect(await color()).not.toContain('changed')
   await strudel.mixer((m) => m.set('c.k0', 0.5))
   await expect.poll(color).toContain('changed')
-  await after.click()
-  await expect.poll(() => isInside(15)).toBe(true)
+  await expect(async () => {
+    await after.click({ timeout: 500 })
+    expect(await isInside(15)).toBe(true)
+  }).toPass()
   await page.waitForTimeout(200)
   expect(await isInside(15)).toBe(true) // it stays there, away from the selected knob
 })

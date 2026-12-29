@@ -237,7 +237,7 @@ test.describe('with permission for the microphone', () => {
       const { gain, source, gateNode } = globalThis.__liveInput!
       source!.disconnect(gateNode!)
       const g = globalThis as any
-      const line = document.querySelector('#mixer-overlay')!.lastElementChild!
+      const line = document.querySelector('#mixer-overlay [data-r=mode]')!
       g.seen = new Set()
       new MutationObserver(() => g.seen.add(/mic[^●-]*/.exec(line.textContent!)?.[0].trim())).observe(line, {
         childList: true,

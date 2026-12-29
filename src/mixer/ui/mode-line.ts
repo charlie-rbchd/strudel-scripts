@@ -28,6 +28,7 @@ export function createModeLine({
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
     height:22px; white-space:nowrap; color:var(--mx-dim); ${ui.ON_CODE} padding:0 6px;
   `)
+  el.dataset.r = 'mode'
   const setHtml = ui.htmlSetter(el)
 
   const launchText = (cycles: number) => String(cycles || 'off')

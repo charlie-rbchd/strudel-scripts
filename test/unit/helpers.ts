@@ -135,7 +135,9 @@ export const releaseAlt = () => key('keyup', 'AltLeft', { key: 'Alt', altKey: fa
 export function overlay() {
   wait(FRAME)
   const el = document.querySelector<HTMLElement>('#mixer-overlay')!
-  const [help, knobs, grid, scenes, mode] = [...el.children] as HTMLElement[]
+  const [help, mode, bottom] = [...el.children] as HTMLElement[]
+  const [knobs, corner] = [...bottom.children] as HTMLElement[]
+  const [grid, scenes] = [...corner.children] as HTMLElement[]
   return { el, help, knobs, scenes, mode, cells: [...(grid.firstElementChild?.children ?? [])] as HTMLElement[] }
 }
 

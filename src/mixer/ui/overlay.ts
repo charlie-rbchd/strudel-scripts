@@ -43,7 +43,6 @@ export function createOverlay({
 }) {
   const ui = createUi()
   const tracks = createTrackGrid({ ui, M, mutes, fills })
-  // top to bottom
   const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
     knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }), // group headers show track numbers
@@ -52,12 +51,20 @@ export function createOverlay({
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
   const overlay = ui.box(`
-    position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);
+    position:absolute; z-index:11; left:12px; right:12px; bottom:12px;
     display:flex; flex-direction:column; gap:6px; align-items:flex-end; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `)
   overlay.id = 'mixer-overlay'
-  overlay.append(...Object.values(components).map((c) => c.el))
+  // The knobs are in the left corner, and the tracks and scenes in the right one. The mode line has a row of its own above
+  // them, so that a long hint doesn't move the knobs.
+  const corner = ui.box('display:flex; flex-direction:column; gap:6px; align-items:flex-end; flex:none;')
+  corner.append(components.tracks.el, components.scenes.el)
+  const bottom = ui.box(
+    'display:flex; gap:12px; justify-content:space-between; align-items:flex-end; align-self:stretch;',
+  )
+  bottom.append(components.knobs.el, corner)
+  overlay.append(components.help.el, components.mode.el, bottom)
 
   // mounted inside the code pane, so it can never cover the settings panel
   const host = codePane() ?? document.body

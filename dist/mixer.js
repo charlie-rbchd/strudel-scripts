@@ -3470,10 +3470,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   // src/mixer/ui/track-grid.ts
   function createTrackGrid({ ui, M, mutes, fills }) {
     const { esc, mix, STATUS } = ui;
-    const COLS = 9;
+    const COLS = 4;
     const CELL = "box-sizing:border-box; border-radius:4px; text-align:center;";
     const CLIP = "overflow:hidden; white-space:nowrap; text-overflow:ellipsis;";
     const el = ui.box("");
+    el.dataset.r = "tracks";
     const setHtml = ui.htmlSetter(el);
     const trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
     const trackCell = (k, i) => {
@@ -3552,6 +3553,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     display:flex; justify-content:flex-end; align-items:center; gap:12px;
     height:22px; white-space:nowrap; color:var(--mx-dim); ${ui.ON_CODE} padding:0 6px;
   `);
+    el.dataset.r = "mode";
     const setHtml = ui.htmlSetter(el);
     const launchText = (cycles) => String(cycles || "off");
     const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
@@ -3767,7 +3769,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     trackLabel
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
-    const el = ui.box("display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;");
+    const el = ui.box("display:flex; gap:4px; min-width:0; pointer-events:auto; user-select:none;");
     const strip = ui.box(`
     display:flex; gap:8px; position:relative; min-width:0;
     overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
@@ -3790,7 +3792,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       return { edge, show };
     };
     const [before, after] = [createEdge("‹", -1), createEdge("›", 1)];
-    el.append(before.edge, strip, after.edge);
+    const edges = ui.box("display:flex; flex-direction:column; justify-content:center; gap:12px; flex:none;");
+    edges.append(before.edge, after.edge);
+    el.append(strip, edges);
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
@@ -3887,10 +3891,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       follow();
       const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth];
       const isNeeded = lastWidth > el.clientWidth;
-      const middle = ({ left, right }) => (left + right) / 2;
       const namesOf = (hidden) => hidden.map(({ name }) => name);
-      before.show(isNeeded, namesOf(places.filter((place) => middle(place) < from)));
-      after.show(isNeeded, namesOf(places.filter((place) => middle(place) > to)));
+      before.show(isNeeded, namesOf(places.filter((place) => place.left < from - 1)));
+      after.show(isNeeded, namesOf(places.filter((place) => place.right > to + 1)));
     };
     return { el, render };
   }
@@ -3919,12 +3922,18 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
     const overlay = ui.box(`
-    position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);
+    position:absolute; z-index:11; left:12px; right:12px; bottom:12px;
     display:flex; flex-direction:column; gap:6px; align-items:flex-end; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `);
     overlay.id = "mixer-overlay";
-    overlay.append(...Object.values(components).map((c) => c.el));
+    const corner = ui.box("display:flex; flex-direction:column; gap:6px; align-items:flex-end; flex:none;");
+    corner.append(components.tracks.el, components.scenes.el);
+    const bottom = ui.box(
+      "display:flex; gap:12px; justify-content:space-between; align-items:flex-end; align-self:stretch;"
+    );
+    bottom.append(components.knobs.el, corner);
+    overlay.append(components.help.el, components.mode.el, bottom);
     const host = codePane() ?? document.body;
     if (getComputedStyle(host).position === "static") {
       host.style.position = "relative";

@@ -337,11 +337,11 @@ pad: note("c3").s("sawtooth").lpf(800)
 
 ### 8. Overlay
 
-The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. From top to bottom:
+The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. The knobs are in its bottom left corner, the tracks and the scenes in the bottom right one, and the mode line and the help are above them:
 
 1. Help panel (only while `/` is held).
-2. Knob groups, next to each other and two rows high, so that the code keeps the rest of the height. When they don't fit, they scroll sideways, and follow the knob you select. An arrow at an edge shows that there are more, and lights up when one of those has changed or is about to. Click it to go there. A name that is too long is cut off: point at it to see all of it.
-3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
+2. Knob groups, next to each other and two rows high, so that the code keeps the rest of the height. When they don't fit, they scroll sideways, and follow the knob you select. The arrows on their right show on which side there are more, and light up when one of those has changed or is about to. Click one to go there. A name that is too long is cut off: point at it to see all of it.
+3. Track cells, four per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
 5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, the live input, a recording, a restore marker, launch quantization, the fill grid, and always the mode.
 
@@ -441,7 +441,7 @@ Features subscribe to evaluation events and reach each other through `mixer` at 
 
 Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them two things in return: `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
-A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, which lists them from top to bottom.
+A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, and its element to one of the boxes there.
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillCount`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
