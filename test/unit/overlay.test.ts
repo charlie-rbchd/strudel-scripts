@@ -57,7 +57,9 @@ describe('knob panel', () => {
       knobLink('a.x', 0, 10)
       tracks('a', 'b')()
     })
-    expect([...overlay().knobs.children].map((g) => g.firstChild!.textContent)).toEqual(['1 a', '2 b'])
+    expect(
+      [...overlay().knobs.querySelector('[data-r=groups]')!.children].map((g) => g.firstChild!.textContent),
+    ).toEqual(['1 a', '2 b'])
     expect(overlay().knobs.textContent).toContain('↳ a.x.1')
     expect(dials()).toHaveLength(2)
     evaluate(() => {

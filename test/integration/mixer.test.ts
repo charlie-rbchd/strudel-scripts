@@ -321,59 +321,54 @@ test('exports scenes to a file, and imports them again', async ({ strudel }) => 
   await strudel.expectAudible('b')
 })
 
-test('the brackets go through the knobs as they are on screen', async ({ strudel }) => {
+test('knobs are in two rows, and scroll sideways to the one you select', async ({ strudel }) => {
   const { page } = strudel
   const knobs = (track: string, count: number) =>
-    `${track}: s("sine")` + Array.from({ length: count }, (_, i) => `.gain(knob('${track}.k${i}', 1))`).join('')
-  // b and c fit next to each other, above a
-  await strudel.evaluate([knobs('a', 7), knobs('b', 2), knobs('c', 2)].join('\n'))
-  const panel = strudel.overlay().locator('> div:nth-child(2)')
-  await expect(panel.locator('[data-r=dial]')).toHaveCount(11)
-  const boxes = await Promise.all((await panel.locator('> div').all()).map(async (el) => (await el.boundingBox())!))
-  expect(boxes[1].y).toBe(boxes[2].y)
-  expect(boxes[0].y).toBeGreaterThan(boxes[1].y)
-  const order: (string | null)[] = []
-  for (let i = 0; i < 11; i++) {
-    await strudel.alt('BracketRight')
-    order.push(await page.evaluate(() => (globalThis as any).__mixerState.selected))
-  }
-  const names = (track: string, from: number, to: number) =>
-    Array.from({ length: to - from }, (_, i) => `${track}.k${from + i}`)
-  expect(order).toEqual([...names('a', 1, 7), ...names('b', 0, 2), ...names('c', 0, 2), 'a.k0'])
-  await strudel.alt('BracketLeft')
-  expect(await page.evaluate(() => (globalThis as any).__mixerState.selected)).toBe('c.k1')
-})
-
-test('knobs go up along the side, and only get wider when they do not fit', async ({ strudel }) => {
-  const { page } = strudel
-  const knobs = (track: string, count: number) =>
+    `${track}: s("sine")` +
     Array.from(
       { length: count },
       (_, i) => `.gain(knob('${track}.k${i}${i === 1 ? ' with a long name' : ''}', 1))`,
     ).join('')
-  await strudel.evaluate(`a: s("sine")${knobs('a', 11)}\nb: s("sine")${knobs('b', 4)}\nc: s("sine")${knobs('c', 4)}`)
-  const panel = strudel.overlay().locator('> div:nth-child(2)')
-  const pane = page.locator('.code-container')
-  const boxes = async () => [(await panel.boundingBox())!, (await pane.boundingBox())!]
-  // five next to each other in each group, whatever their names, and the first group at the bottom
+  await strudel.evaluate([knobs('a', 11), knobs('b', 4), knobs('c', 1)].join('\n'))
+  const strip = strudel.overlay().locator('[data-r=groups]')
+  const [before, after] = [strudel.overlay().getByText('‹'), strudel.overlay().getByText('›')]
+  const boxOf = async (locator: typeof strip) => (await locator.boundingBox())!
+  const dial = (n: number) => strip.locator('[data-r=dial]').nth(n)
+
+  // they are next to each other, at the right, whatever their names
   await page.setViewportSize({ width: 1800, height: 1000 })
-  await expect.poll(async () => (await boxes())[0].width).toBe(308)
-  const groups = await Promise.all((await panel.locator('> div').all()).map(async (el) => (await el.boundingBox())!))
-  expect(groups.map(({ width }) => width)).toEqual([308, 248, 248])
-  expect(groups[0].y).toBeGreaterThan(groups[1].y)
-  expect(groups[1].y).toBeGreaterThan(groups[2].y)
-  const tall = (await boxes())[0]
-  await page.setViewportSize({ width: 1800, height: 500 })
-  await expect.poll(async () => (await boxes())[0].width).toBeGreaterThan(tall.width + 50)
-  const [short, around] = await boxes()
-  expect(short.y).toBeGreaterThanOrEqual(around.y)
-  // in a narrow pane, no knob is cut off
-  await page.setViewportSize({ width: 800, height: 900 })
-  const right = async () => {
-    const dials = await panel.locator('[data-r=dial]').all()
-    const ends = await Promise.all(dials.map(async (dial) => (await dial.boundingBox())!))
-    const [, { x, width }] = await boxes()
-    return Math.max(...ends.map((b) => b.x + b.width)) - (x + width)
+  await expect(strip.locator('[data-r=dial]')).toHaveCount(16)
+  const groups = await Promise.all((await strip.locator('> div').all()).map(boxOf))
+  expect(groups.map(({ width }) => width)).toEqual([368, 128, 68])
+  expect(new Set(groups.map(({ y }) => y)).size).toBe(1)
+  expect(groups[1].x).toBeGreaterThan(groups[0].x)
+  expect(new Set(await Promise.all([...Array(11).keys()].map(async (n) => (await boxOf(dial(n))).y))).size).toBe(2)
+  await expect(after).toBeHidden()
+
+  // they stay as high in a narrow pane, where you scroll
+  const { height } = await boxOf(strip)
+  await page.setViewportSize({ width: 1000, height: 600 })
+  await expect(after).toBeVisible()
+  await expect(before).toBeHidden()
+  expect((await boxOf(strip)).height).toBe(height)
+  const isInside = async (n: number) => {
+    const [{ x, width }, around] = [await boxOf(dial(n)), await boxOf(strip)]
+    return x >= around.x && x + width <= around.x + around.width
   }
-  await expect.poll(right).toBeLessThan(0)
+  expect(await isInside(15)).toBe(false)
+  await strudel.alt('BracketLeft') // from the first to the last
+  await expect.poll(() => isInside(15)).toBe(true)
+  await expect(after).toBeHidden()
+  await strudel.alt('BracketRight')
+  await expect.poll(() => isInside(0)).toBe(true)
+
+  // the edge tells that a knob out of sight has changed
+  const color = () => after.evaluate((el) => el.style.color)
+  expect(await color()).not.toContain('changed')
+  await strudel.mixer((m) => m.set('c.k0', 0.5))
+  await expect.poll(color).toContain('changed')
+  await after.click()
+  await expect.poll(() => isInside(15)).toBe(true)
+  await page.waitForTimeout(200)
+  expect(await isInside(15)).toBe(true) // it stays there, away from the selected knob
 })

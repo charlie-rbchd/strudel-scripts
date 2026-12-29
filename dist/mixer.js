@@ -244,13 +244,6 @@
       return [...first2].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
     };
     const order = () => groups().flatMap((g) => g.names);
-    let shown = [];
-    const show = (names) => shown = names;
-    const onScreen = () => {
-      const names = order();
-      const isShown = shown.length === names.length && names.every((n) => shown.includes(n));
-      return isShown ? shown : groups().reverse().flatMap((g) => g.names);
-    };
     const selected = () => M.selected !== null && M.knobs[M.selected] ? M.selected : order()[0] ?? null;
     let seen = /* @__PURE__ */ new Set();
     const drop = (n) => {
@@ -328,13 +321,13 @@
         mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
       selectKnob(dir) {
-        const names = onScreen();
+        const names = order();
         if (!names.length) return;
         const i = Math.max(0, names.indexOf(selected()));
         M.selected = names[(i + dir + names.length) % names.length];
       }
     });
-    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, show, selected };
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
   }
 
   // src/mixer/morph.ts
@@ -3655,6 +3648,17 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       dial.addEventListener("pointercancel", end);
       dial.addEventListener("dblclick", () => mixer.set(name, saved(name)));
     };
+    const changeOf = (name) => {
+      const now = live(name);
+      const was = saved(name);
+      const next = M.staged?.params ?? morphOf(M)?.to.params;
+      const target = next ? next[name] ?? def(name) : now;
+      return { now, was, target, pending: target !== now, dirty: now !== was };
+    };
+    const isChanged = (name) => {
+      const { pending, dirty } = changeOf(name);
+      return pending || dirty;
+    };
     const knob = (name) => {
       const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`);
       el.innerHTML = `
@@ -3675,12 +3679,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
       const render = ({ index, selected }) => {
-        const now = live(name);
-        const was = saved(name);
-        const next = M.staged?.params ?? morphOf(M)?.to.params;
-        const target = next ? next[name] ?? def(name) : now;
-        const pending = target !== now;
-        const dirty = now !== was;
+        const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
         point(r.needle, toPos(name, now));
         point(r.ghost, toPos(name, pending ? target : was));
@@ -3712,10 +3711,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       };
       return { el, render };
     };
-    return { knob, follower };
+    return { knob, follower, isChanged };
   }
 
   // src/mixer/ui/knob-group.ts
+  var ROWS = 2;
   function createKnobGroup({
     ui,
     M,
@@ -3740,6 +3740,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const track = knobs.trackOf(group);
       const st = track ? mutes.status(track, M.live) : null;
       setText(head, group === null ? "global" : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group);
+      head.title = group ?? "";
       head.style.background = st ? STATUS[st].bg : "transparent";
       head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
       inner.style.setProperty("--mx-fg", st === "mute" || st === "off" ? "var(--mx-dim)" : "");
@@ -3747,17 +3748,15 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return {
       el,
       render,
-      place: (els) => els.forEach((n) => inner.appendChild(n)),
-      setColumns(most) {
-        const columns = Math.max(1, Math.min(most, inner.children.length));
-        inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`;
+      place(els) {
+        els.forEach((n) => inner.appendChild(n));
+        inner.style.gridTemplateColumns = `repeat(${Math.ceil(inner.children.length / ROWS)}, ${DIAL_WIDTH}px)`;
       }
     };
   }
 
   // src/mixer/ui/knob-panel.ts
-  var LEAST = 5;
-  var MARGIN = 24;
+  var EDGE = 5;
   function createKnobPanel({
     ui,
     M,
@@ -3767,11 +3766,30 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     trackLabel
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
-    const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
-    pointer-events:auto; user-select:none;
+    const el = ui.box("display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;");
+    const strip = ui.box(`
+    display:flex; gap:8px; position:relative; min-width:0;
+    overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
   `);
+    strip.dataset.r = "groups";
     el.addEventListener("mousedown", (e) => e.preventDefault());
+    const createEdge = (text, direction) => {
+      const edge = ui.box(`
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:16px; cursor:pointer;
+    `);
+      edge.textContent = text;
+      edge.addEventListener("click", () => strip.scrollLeft += direction * 0.8 * strip.clientWidth);
+      const show = (isNeeded, hidden) => {
+        const isChanged = hidden.some(dials.isChanged);
+        edge.style.display = isNeeded ? "flex" : "none";
+        edge.style.visibility = hidden.length ? "visible" : "hidden";
+        edge.style.color = isChanged ? ui.CHANGED : "var(--mx-dim)";
+        edge.style.fontWeight = isChanged ? "bold" : "";
+      };
+      return { edge, show };
+    };
+    const [before, after] = [createEdge("‹", -1), createEdge("›", 1)];
+    el.append(before.edge, strip, after.edge);
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
@@ -3824,16 +3842,26 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
       return layout;
     };
-    const fit = (width, height) => {
-      const frames = [...knobGroups.values()];
-      const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)));
-      for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
-        frames.forEach((frame) => frame.setColumns(columns));
-        el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`;
-        if (el.offsetHeight <= height) return;
-      }
+    let places = [];
+    let lastWidth = 0;
+    const measure = () => {
+      lastWidth = strip.scrollWidth;
+      places = knobs.order().flatMap((name) => {
+        const dial = knobDials.get(`k:${name}`)?.el;
+        return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : [];
+      });
     };
-    let lastSpace = "";
+    let lastSelected = null;
+    const follow = () => {
+      const selected = knobs.selected();
+      if (selected === lastSelected) return;
+      lastSelected = selected;
+      const place = places.find(({ name }) => name === selected);
+      if (!place) return;
+      if (place.left < strip.scrollLeft) strip.scrollLeft = place.left - EDGE;
+      else if (place.right > strip.scrollLeft + strip.clientWidth)
+        strip.scrollLeft = place.right + EDGE - strip.clientWidth;
+    };
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
@@ -3852,20 +3880,16 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (isNew)
         drawn.forEach(({ frame, els }) => {
           frame.place(els);
-          el.appendChild(frame.el);
+          strip.appendChild(frame.el);
         });
-      const overlay = el.parentElement;
-      const pane = overlay?.parentElement;
-      if (!overlay || !pane || !drawn.length) return;
-      const width = pane.clientWidth - MARGIN;
-      const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight);
-      const space = `${width} ${height}`;
-      if (!isNew && space === lastSpace) return;
-      lastSpace = space;
-      fit(width, height);
-      if (!el.offsetHeight) return;
-      const places = knobs.groups().map(({ group, names }) => ({ names, top: knobGroups.get(group).el.offsetTop }));
-      knobs.show(places.sort((a, b) => a.top - b.top).flatMap(({ names }) => names));
+      if (isNew || strip.scrollWidth !== lastWidth) measure();
+      follow();
+      const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth];
+      const isNeeded = lastWidth > el.clientWidth;
+      const middle = ({ left, right }) => (left + right) / 2;
+      const namesOf = (hidden) => hidden.map(({ name }) => name);
+      before.show(isNeeded, namesOf(places.filter((place) => middle(place) < from)));
+      after.show(isNeeded, namesOf(places.filter((place) => middle(place) > to)));
     };
     return { el, render };
   }

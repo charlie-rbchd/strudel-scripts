@@ -55,6 +55,19 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     dial.addEventListener('dblclick', () => mixer.set(name, saved(name))) // snap back to saved
   }
 
+  const changeOf = (name: string) => {
+    const now = live(name)
+    const was = saved(name)
+    const next = M.staged?.params ?? morphOf(M)?.to.params
+    const target = next ? (next[name] ?? def(name)) : now
+    return { now, was, target, pending: target !== now, dirty: now !== was }
+  }
+  // whether its dial shows a change, for when that can't be seen
+  const isChanged = (name: string) => {
+    const { pending, dirty } = changeOf(name)
+    return pending || dirty
+  }
+
   const knob = (name: string): Component<KnobProps> => {
     const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`)
     el.innerHTML = `
@@ -76,12 +89,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     makeDraggable(r.dial, name)
 
     const render = ({ index, selected }: KnobProps) => {
-      const now = live(name)
-      const was = saved(name)
-      const next = M.staged?.params ?? morphOf(M)?.to.params
-      const target = next ? (next[name] ?? def(name)) : now
-      const pending = target !== now
-      const dirty = now !== was
+      const { now, was, target, pending, dirty } = changeOf(name)
       el.style.outline = selected ? '1px solid var(--mx-fg)' : '1px solid transparent'
       point(r.needle, toPos(name, now))
       point(r.ghost, toPos(name, pending ? target : was))
@@ -117,7 +125,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     return { el, render }
   }
 
-  return { knob, follower }
+  return { knob, follower, isChanged }
 }
 
 export type Dials = ReturnType<typeof createDials>

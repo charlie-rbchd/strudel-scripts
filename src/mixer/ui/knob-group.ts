@@ -7,8 +7,9 @@ import { DIAL_WIDTH } from './dials'
 
 export interface KnobGroup extends Component {
   place(dials: HTMLElement[]): void // puts dials in the group, in order
-  setColumns(most: number): void // how many dials go next to each other
 }
+
+const ROWS = 2 // of dials, whatever their number, so that the code keeps the rest of the height
 
 // Knob group, a titled frame that takes the state of its track
 export function createKnobGroup({
@@ -43,6 +44,7 @@ export function createKnobGroup({
     const track = knobs.trackOf(group)
     const st = track ? mutes.status(track, M.live) : null
     setText(head, group === null ? 'global' : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group)
+    head.title = group ?? ''
     head.style.background = st ? STATUS[st].bg : 'transparent'
     head.style.color = st ? STATUS[st].fg : 'var(--mx-dim)'
     // the knobs of a silent track step back, but can still be read
@@ -51,10 +53,9 @@ export function createKnobGroup({
   return {
     el,
     render,
-    place: (els) => els.forEach((n) => inner.appendChild(n)),
-    setColumns(most) {
-      const columns = Math.max(1, Math.min(most, inner.children.length))
-      inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`
+    place(els) {
+      els.forEach((n) => inner.appendChild(n))
+      inner.style.gridTemplateColumns = `repeat(${Math.ceil(inner.children.length / ROWS)}, ${DIAL_WIDTH}px)`
     },
   }
 }

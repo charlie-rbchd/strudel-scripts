@@ -340,7 +340,7 @@ pad: note("c3").s("sawtooth").lpf(800)
 The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. From top to bottom:
 
 1. Help panel (only while `/` is held).
-2. Knob groups. The first ones are at the bottom, and the others go up along the right side, five knobs wide, to stay off the code. They only get wider when they don't fit in the height. A name that is too long is cut off: point at it to see all of it.
+2. Knob groups, next to each other and two rows high, so that the code keeps the rest of the height. When they don't fit, they scroll sideways, and follow the knob you select. An arrow at an edge shows that there are more, and lights up when one of those has changed or is about to. Click it to go there. A name that is too long is cut off: point at it to see all of it.
 3. Track cells, nine per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
 5. The mode line. The hint is on the left and changes with what you are doing (queued changes, an armed key, the undo message). The right side shows what applies: a take, the live input, a recording, a restore marker, launch quantization, the fill grid, and always the mode.

@@ -4,11 +4,10 @@ import type { Mixer } from '../types'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { TrackLabel } from './track-grid'
-import { createDials, DIAL_WIDTH, type Dials } from './dials'
+import { createDials, type Dials } from './dials'
 import { createKnobGroup, type KnobGroup } from './knob-group'
 
-const LEAST = 5 // dials next to each other, before they go below each other
-const MARGIN = 24 // pixels, of the overlay on both sides
+const EDGE = 5 // pixels, of a group around its dials
 
 type ByKey<C> = Map<string, C>
 
@@ -22,7 +21,8 @@ interface Group {
   items: Item[]
 }
 
-// Knob panel, keeps the groups and dials in step with the declared knobs
+// Knob panel, keeps the groups and dials in step with the declared knobs. The groups are next to each other, and scroll
+// sideways when they don't fit.
 export function createKnobPanel({
   ui,
   M,
@@ -40,11 +40,31 @@ export function createKnobPanel({
 }): Component {
   const dials = createDials({ ui, M, mixer, knobs })
   // the overlay ignores the mouse, only the knobs take clicks
-  const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
-    pointer-events:auto; user-select:none;
+  const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
+  const strip = ui.box(`
+    display:flex; gap:8px; position:relative; min-width:0;
+    overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
   `)
+  strip.dataset.r = 'groups'
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus, and with it its shortcuts
+  // On both sides, for what is out of sight: they stand out when a knob there has changed, and a click goes there.
+  const createEdge = (text: string, direction: number) => {
+    const edge = ui.box(`
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:16px; cursor:pointer;
+    `)
+    edge.textContent = text
+    edge.addEventListener('click', () => (strip.scrollLeft += direction * 0.8 * strip.clientWidth))
+    const show = (isNeeded: boolean, hidden: string[]) => {
+      const isChanged = hidden.some(dials.isChanged)
+      edge.style.display = isNeeded ? 'flex' : 'none'
+      edge.style.visibility = hidden.length ? 'visible' : 'hidden' // keeps its place, so that nothing moves
+      edge.style.color = isChanged ? ui.CHANGED : 'var(--mx-dim)'
+      edge.style.fontWeight = isChanged ? 'bold' : ''
+    }
+    return { edge, show }
+  }
+  const [before, after] = [createEdge('‹', -1), createEdge('›', 1)]
+  el.append(before.edge, strip, after.edge)
   const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
   const followerDials: ByKey<ReturnType<Dials['follower']>> = new Map()
   const knobGroups: Map<string | null, KnobGroup> = new Map() // by name, null = global
@@ -108,18 +128,29 @@ export function createKnobPanel({
     return layout
   }
 
-  // The code is on the left, so the knobs go up along the right side. They only get wider when they don't fit.
-  const fit = (width: number, height: number) => {
-    const frames = [...knobGroups.values()]
-    const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)))
-    for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
-      frames.forEach((frame) => frame.setColumns(columns))
-      el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`
-      if (el.offsetHeight <= height) return
-    }
+  // where each dial is on the strip. It only changes with the knobs, and reading it is slow.
+  let places: { name: string; left: number; right: number }[] = []
+  let lastWidth = 0
+  const measure = () => {
+    lastWidth = strip.scrollWidth
+    places = knobs.order().flatMap((name) => {
+      const dial = knobDials.get(`k:${name}`)?.el
+      return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : []
+    })
+  }
+  // follows the selection when it moves, and otherwise stays where you scrolled to
+  let lastSelected: string | null = null
+  const follow = () => {
+    const selected = knobs.selected()
+    if (selected === lastSelected) return
+    lastSelected = selected
+    const place = places.find(({ name }) => name === selected)
+    if (!place) return
+    if (place.left < strip.scrollLeft) strip.scrollLeft = place.left - EDGE
+    else if (place.right > strip.scrollLeft + strip.clientWidth)
+      strip.scrollLeft = place.right + EDGE - strip.clientWidth
   }
 
-  let lastSpace = ''
   let lastSig = ''
   const render = () => {
     const layout = layoutNow()
@@ -140,22 +171,17 @@ export function createKnobPanel({
     if (isNew)
       drawn.forEach(({ frame, els }) => {
         frame.place(els)
-        el.appendChild(frame.el)
+        strip.appendChild(frame.el)
       })
 
-    // what the rest of the overlay leaves
-    const overlay = el.parentElement
-    const pane = overlay?.parentElement
-    if (!overlay || !pane || !drawn.length) return
-    const width = pane.clientWidth - MARGIN
-    const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight)
-    const space = `${width} ${height}`
-    if (!isNew && space === lastSpace) return
-    lastSpace = space
-    fit(width, height)
-    if (!el.offsetHeight) return // hidden
-    const places = knobs.groups().map(({ group, names }) => ({ names, top: knobGroups.get(group)!.el.offsetTop }))
-    knobs.show(places.sort((a, b) => a.top - b.top).flatMap(({ names }) => names))
+    if (isNew || strip.scrollWidth !== lastWidth) measure()
+    follow()
+    const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth]
+    const isNeeded = lastWidth > el.clientWidth
+    const middle = ({ left, right }: (typeof places)[number]) => (left + right) / 2
+    const namesOf = (hidden: typeof places) => hidden.map(({ name }) => name)
+    before.show(isNeeded, namesOf(places.filter((place) => middle(place) < from)))
+    after.show(isNeeded, namesOf(places.filter((place) => middle(place) > to)))
   }
   return { el, render }
 }

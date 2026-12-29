@@ -197,12 +197,11 @@ describe('order and selection', () => {
 
   it('selects with the brackets, wrapping around', () => {
     declare()
-    // the first group is at the bottom, so what comes after it is at the top
     press('BracketRight')
-    expect(state().selected).toBe('volume')
-    press('BracketLeft')
-    press('BracketLeft')
     expect(state().selected).toBe('b.x')
+    press('BracketLeft')
+    press('BracketLeft')
+    expect(state().selected).toBe('volume')
   })
 
   it('snaps the selected knob back with backspace', () => {

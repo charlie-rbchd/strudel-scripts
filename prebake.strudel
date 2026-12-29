@@ -1974,13 +1974,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return [...first2].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
     };
     const order = () => groups().flatMap((g) => g.names);
-    let shown = [];
-    const show = (names) => shown = names;
-    const onScreen = () => {
-      const names = order();
-      const isShown = shown.length === names.length && names.every((n) => shown.includes(n));
-      return isShown ? shown : groups().reverse().flatMap((g) => g.names);
-    };
     const selected = () => M.selected !== null && M.knobs[M.selected] ? M.selected : order()[0] ?? null;
     let seen = /* @__PURE__ */ new Set();
     const drop = (n) => {
@@ -2058,13 +2051,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
       selectKnob(dir) {
-        const names = onScreen();
+        const names = order();
         if (!names.length) return;
         const i = Math.max(0, names.indexOf(selected()));
         M.selected = names[(i + dir + names.length) % names.length];
       }
     });
-    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, show, selected };
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
   }
 
   // src/mixer/morph.ts
@@ -5220,6 +5213,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       dial.addEventListener("pointercancel", end);
       dial.addEventListener("dblclick", () => mixer.set(name, saved(name)));
     };
+    const changeOf = (name) => {
+      const now = live(name);
+      const was = saved(name);
+      const next = M.staged?.params ?? morphOf(M)?.to.params;
+      const target = next ? next[name] ?? def(name) : now;
+      return { now, was, target, pending: target !== now, dirty: now !== was };
+    };
+    const isChanged = (name) => {
+      const { pending, dirty } = changeOf(name);
+      return pending || dirty;
+    };
     const knob = (name) => {
       const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`);
       el.innerHTML = `
@@ -5240,12 +5244,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
       const render = ({ index, selected }) => {
-        const now = live(name);
-        const was = saved(name);
-        const next = M.staged?.params ?? morphOf(M)?.to.params;
-        const target = next ? next[name] ?? def(name) : now;
-        const pending = target !== now;
-        const dirty = now !== was;
+        const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
         point(r.needle, toPos(name, now));
         point(r.ghost, toPos(name, pending ? target : was));
@@ -5277,10 +5276,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
       return { el, render };
     };
-    return { knob, follower };
+    return { knob, follower, isChanged };
   }
 
   // src/mixer/ui/knob-group.ts
+  var ROWS = 2;
   function createKnobGroup({
     ui,
     M,
@@ -5305,6 +5305,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const track = knobs.trackOf(group);
       const st = track ? mutes.status(track, M.live) : null;
       setText(head, group === null ? "global" : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group);
+      head.title = group ?? "";
       head.style.background = st ? STATUS[st].bg : "transparent";
       head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
       inner.style.setProperty("--mx-fg", st === "mute" || st === "off" ? "var(--mx-dim)" : "");
@@ -5312,17 +5313,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return {
       el,
       render,
-      place: (els) => els.forEach((n) => inner.appendChild(n)),
-      setColumns(most) {
-        const columns = Math.max(1, Math.min(most, inner.children.length));
-        inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`;
+      place(els) {
+        els.forEach((n) => inner.appendChild(n));
+        inner.style.gridTemplateColumns = `repeat(${Math.ceil(inner.children.length / ROWS)}, ${DIAL_WIDTH}px)`;
       }
     };
   }
 
   // src/mixer/ui/knob-panel.ts
-  var LEAST = 5;
-  var MARGIN = 24;
+  var EDGE = 5;
   function createKnobPanel({
     ui,
     M,
@@ -5332,11 +5331,30 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     trackLabel
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
-    const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
-    pointer-events:auto; user-select:none;
+    const el = ui.box("display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;");
+    const strip = ui.box(`
+    display:flex; gap:8px; position:relative; min-width:0;
+    overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
   `);
+    strip.dataset.r = "groups";
     el.addEventListener("mousedown", (e) => e.preventDefault());
+    const createEdge = (text, direction) => {
+      const edge = ui.box(`
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:16px; cursor:pointer;
+    `);
+      edge.textContent = text;
+      edge.addEventListener("click", () => strip.scrollLeft += direction * 0.8 * strip.clientWidth);
+      const show = (isNeeded, hidden) => {
+        const isChanged = hidden.some(dials.isChanged);
+        edge.style.display = isNeeded ? "flex" : "none";
+        edge.style.visibility = hidden.length ? "visible" : "hidden";
+        edge.style.color = isChanged ? ui.CHANGED : "var(--mx-dim)";
+        edge.style.fontWeight = isChanged ? "bold" : "";
+      };
+      return { edge, show };
+    };
+    const [before, after] = [createEdge("‹", -1), createEdge("›", 1)];
+    el.append(before.edge, strip, after.edge);
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
@@ -5389,16 +5407,26 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
       return layout;
     };
-    const fit = (width, height) => {
-      const frames = [...knobGroups.values()];
-      const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)));
-      for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
-        frames.forEach((frame) => frame.setColumns(columns));
-        el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`;
-        if (el.offsetHeight <= height) return;
-      }
+    let places = [];
+    let lastWidth = 0;
+    const measure = () => {
+      lastWidth = strip.scrollWidth;
+      places = knobs.order().flatMap((name) => {
+        const dial = knobDials.get(`k:${name}`)?.el;
+        return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : [];
+      });
     };
-    let lastSpace = "";
+    let lastSelected = null;
+    const follow = () => {
+      const selected = knobs.selected();
+      if (selected === lastSelected) return;
+      lastSelected = selected;
+      const place = places.find(({ name }) => name === selected);
+      if (!place) return;
+      if (place.left < strip.scrollLeft) strip.scrollLeft = place.left - EDGE;
+      else if (place.right > strip.scrollLeft + strip.clientWidth)
+        strip.scrollLeft = place.right + EDGE - strip.clientWidth;
+    };
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
@@ -5417,20 +5445,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (isNew)
         drawn.forEach(({ frame, els }) => {
           frame.place(els);
-          el.appendChild(frame.el);
+          strip.appendChild(frame.el);
         });
-      const overlay = el.parentElement;
-      const pane = overlay?.parentElement;
-      if (!overlay || !pane || !drawn.length) return;
-      const width = pane.clientWidth - MARGIN;
-      const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight);
-      const space = `${width} ${height}`;
-      if (!isNew && space === lastSpace) return;
-      lastSpace = space;
-      fit(width, height);
-      if (!el.offsetHeight) return;
-      const places = knobs.groups().map(({ group, names }) => ({ names, top: knobGroups.get(group).el.offsetTop }));
-      knobs.show(places.sort((a, b) => a.top - b.top).flatMap(({ names }) => names));
+      if (isNew || strip.scrollWidth !== lastWidth) measure();
+      follow();
+      const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth];
+      const isNeeded = lastWidth > el.clientWidth;
+      const middle = ({ left, right }) => (left + right) / 2;
+      const namesOf = (hidden) => hidden.map(({ name }) => name);
+      before.show(isNeeded, namesOf(places.filter((place) => middle(place) < from)));
+      after.show(isNeeded, namesOf(places.filter((place) => middle(place) > to)));
     };
     return { el, render };
   }
@@ -7049,8 +7073,8 @@ try {
     const MOST2 = 30;
     const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
-    const EDGE = 256;
-    const FARTHEST = SIZE - EDGE;
+    const EDGE2 = 256;
+    const FARTHEST = SIZE - EDGE2;
     const FADE4 = 1 / (5e-3 * rate);
     const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate));
     const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
@@ -7130,10 +7154,10 @@ try {
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
-      if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
-      let delay = EDGE + p.graintime * cycle;
+      if (closer) length = Math.min(length, (FARTHEST - EDGE2) / Math.abs(closer));
+      let delay = EDGE2 + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
-      delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      delay = Math.max(delay, EDGE2 + Math.max(0, length * closer));
       const same2 = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
       alike = same2.length / Math.max(1, playing2.length);
       grains2.push({
@@ -7182,7 +7206,7 @@ try {
       }
       const envelope = grain.envelope.next();
       let level = envelope * grain.gain;
-      const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
+      const near = Math.min(delay, SIZE - 4 - delay) / EDGE2;
       if (near < 1) level *= near * near * (3 - 2 * near);
       if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE4);
       const place = head - 1 - delay + SIZE;
@@ -7208,7 +7232,7 @@ try {
       const time = range(p, "graintime")[1] * cycle;
       const size = Math.min(LONGEST3, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
-      return Math.min(FARTHEST, EDGE + (shortest < 0 ? time + covers : Math.max(time, covers)));
+      return Math.min(FARTHEST, EDGE2 + (shortest < 0 ? time + covers : Math.max(time, covers)));
     };
     const freeze = (p, samples) => {
       if (p.playing < 0.5) silent = Infinity;
@@ -7899,7 +7923,7 @@ try {
     const [WOW, FLUTTER] = [70, 35];
     const LONGEST3 = 0.015;
     const MIDDLE = 2;
-    const LEAST2 = 2;
+    const LEAST = 2;
     const STEP3 = 8;
     const settle = 1 - Math.exp(-STEP3 / (0.5 * rate));
     const random = (n) => {
@@ -7937,7 +7961,7 @@ try {
     const lines = [line(Math.ceil(4 * MIDDLE * LONGEST3 * rate)), line(Math.ceil(4 * MIDDLE * LONGEST3 * rate))];
     let now;
     const turns = { wow: 0, flutter: 0 };
-    const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST2 + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
+    const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
     let [delay, slope] = [0, 0];
     return function play(input, output, wanted, frame) {
       const to = { ...wanted, wow: curve(wanted.wow), flutter: curve(wanted.flutter) };
@@ -7982,7 +8006,7 @@ try {
     const SIZE = 2 ** Math.ceil(Math.log2(20 * rate));
     const SLIDE = 0.05 * rate;
     const FADE4 = Math.round(5e-3 * rate);
-    const EDGE = 3;
+    const EDGE2 = 3;
     const FARTHEST = SIZE - 2 * FADE4 - 8;
     const SHORTEST2 = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
@@ -7998,7 +8022,7 @@ try {
     const jump = (to, live = false) => {
       old.push({ delay, speed, isLive, level: levelNow() });
       isLive = live;
-      delay = live ? 0 : Math.min(FARTHEST, Math.max(EDGE, to));
+      delay = live ? 0 : Math.min(FARTHEST, Math.max(EDGE2, to));
     };
     const at = (data, delay2) => {
       const place = head - delay2 + SIZE;
@@ -8036,14 +8060,14 @@ try {
           if (isOnTime || now !== piece && !isLive) {
             jump(target > 1 ? (target - 1) * (length - since) : (1 - target) * since);
             if (isOnTime) speed = target;
-          } else if (isLive) jump(EDGE);
+          } else if (isLive) jump(EDGE2);
           speed += (target - speed) / SLIDE;
           delay += 1 - speed;
-          if (delay < EDGE) {
+          if (delay < EDGE2) {
             if (target > 1 && speed > 1) jump((target - 1) * (length - since));
-            delay = Math.max(EDGE, delay);
+            delay = Math.max(EDGE2, delay);
           }
-          if (delay > FARTHEST) jump(EDGE);
+          if (delay > FARTHEST) jump(EDGE2);
         }
         piece = now;
         last = target;
@@ -8057,7 +8081,7 @@ try {
         if (old.length) {
           for (const head2 of old) {
             head2.level -= 1 / FADE4;
-            if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
+            if (!head2.isLive) head2.delay = Math.max(EDGE2, head2.delay + 1 - head2.speed);
           }
           old = old.filter(({ level: level2 }) => level2 > 1e-6);
         }
