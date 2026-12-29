@@ -610,7 +610,8 @@ try {
     hazedecay: [0.5, 0, 1],
     hazefilter: [0.4, 0, 1],
     hazeq: [0, 0, 1],
-    hazewear: [0.2, 0, 1]
+    hazewear: [0.2, 0, 1],
+    hazeself: [0, 0, 1]
   };
   var HAZE_CONTROLS = Object.keys(SETTINGS2);
   var hazeDefault = (control) => SETTINGS2[control][0];
@@ -670,6 +671,7 @@ try {
     const names = Object.keys(mix);
     const steps = { ...mix };
     let [sway, still] = [0, Infinity];
+    let [loud, usual, heard] = [0, 0, 0];
     let makeup = 1;
     let [filter, q] = [0, 0];
     let silent = Infinity;
@@ -684,11 +686,17 @@ try {
     return function play(input, output, p) {
       const isNew = !last;
       if (!last || p.haze > 0) last = { ...p };
-      const { hazedensity, hazetime, hazewear } = last;
+      const { hazedensity, hazetime, hazewear, hazeself } = last;
       let seconds = Math.max(4e-3, hazetime * p.cycle);
       while (seconds * 1.03 > LONGEST) seconds /= 2;
       const faster = 1 - last.hazewidth / 2;
-      const wanted = [seconds * rate * faster, seconds * rate];
+      const size = output[0].length;
+      const follow = (seconds2) => 1 - Math.exp(-size / (seconds2 * rate));
+      loud += (Math.sqrt(heard / size) - loud) * follow(0.04);
+      usual += (loud - usual) * follow(1.5);
+      heard = 0;
+      const push = hazeself > 0 ? hazeself * Math.tanh(2 * (loud - usual) / (usual + 2e-3)) : 0;
+      const wanted = [faster, 1].map((x) => seconds * rate * x * (1 + 0.1 * hazeself * push));
       if (isNew) amount = p.haze;
       if (isNew || still > SIZE) {
         wanted.forEach((x, i) => times[i] = x);
@@ -697,10 +705,11 @@ try {
       }
       const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
       const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
-      const size = output[0].length;
       const time = times[1];
       const block = 1 - (1 - SMOOTH) ** size;
-      filter += (last.hazefilter - filter) * (1 - (1 - FILTER) ** size);
+      const opened = last.hazefilter + (last.hazefilter > 0.5 ? -0.2 : 0.2) * push;
+      const target = last.hazefilter > 0.5 ? Math.min(1, Math.max(0.5, opened)) : Math.min(0.5, Math.max(0, opened));
+      filter += (target - filter) * (1 - (1 - FILTER) ** size);
       q += ((most < 1 ? 0 : last.hazeq) - q) * block;
       const memory = Math.min(14e3, 1100 / (time / rate));
       const top = 18e3 * (memory / 18e3) ** (0.8 * hazewear);
@@ -844,6 +853,7 @@ try {
           const down = limit(wetLeft, wetRight);
           wetLeft *= down;
           wetRight *= down;
+          heard += (wetLeft * wetLeft + wetRight * wetRight) / 2;
         }
         const dry = (1 - amount) * (1 + amount);
         output[0][i] = left * dry + wetLeft;

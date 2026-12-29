@@ -17,6 +17,7 @@ const SETTINGS = {
   hazefilter: [0.4, 0, 1],
   hazeq: [0, 0, 1],
   hazewear: [0.2, 0, 1],
+  hazeself: [0, 0, 1],
 } as const
 export type HazeControl = keyof typeof SETTINGS
 export const HAZE_CONTROLS = Object.keys(SETTINGS) as HazeControl[]
@@ -89,6 +90,8 @@ export function createHaze(rate: number, parts: Parts) {
   const names = Object.keys(mix) as (keyof typeof mix)[]
   const steps = { ...mix }
   let [sway, still] = [0, Infinity]
+  // How loud the echoes are, and have been lately, and what they made of that in the last block
+  let [loud, usual, heard] = [0, 0, 0]
   let makeup = 1
   let [filter, q] = [0, 0]
   let silent = Infinity // samples since something came in
@@ -105,12 +108,21 @@ export function createHaze(rate: number, parts: Parts) {
     const isNew = !last
     // what rings out keeps its settings, such as after a fill
     if (!last || p.haze > 0) last = { ...p }
-    const { hazedensity, hazetime, hazewear } = last
+    const { hazedensity, hazetime, hazewear, hazeself } = last
     let seconds = Math.max(0.004, hazetime * p.cycle)
     while (seconds * 1.03 > LONGEST) seconds /= 2 // stays in rhythm
     // the right stays on the beat, and the left gets up to twice as fast
     const faster = 1 - last.hazewidth / 2
-    const wanted = [seconds * rate * faster, seconds * rate]
+    // Echoes that get louder than usual make the time longer and open the filter, and softer ones the other way around.
+    // That changes how they add up, so it goes on by itself. It goes by what is usual, so that the time stays around
+    // where it is set.
+    const size = output[0].length
+    const follow = (seconds: number) => 1 - Math.exp(-size / (seconds * rate))
+    loud += (Math.sqrt(heard / size) - loud) * follow(0.04)
+    usual += (loud - usual) * follow(1.5)
+    heard = 0
+    const push = hazeself > 0 ? hazeself * Math.tanh((2 * (loud - usual)) / (usual + 0.002)) : 0
+    const wanted = [faster, 1].map((x) => seconds * rate * x * (1 + 0.1 * hazeself * push))
     if (isNew) amount = p.haze
     if (isNew || still > SIZE) {
       wanted.forEach((x, i) => (times[i] = x)) // nothing to bend
@@ -121,10 +133,12 @@ export function createHaze(rate: number, parts: Parts) {
     // It can go on forever, but not without the sound
     const most = p.haze > 0 && p.open > 0 ? 1 : 0.85
     const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8
-    const size = output[0].length
     const time = times[1]
     const block = 1 - (1 - SMOOTH) ** size
-    filter += (last.hazefilter - filter) * (1 - (1 - FILTER) ** size)
+    // open is in the middle, and it stays on its side of that
+    const opened = last.hazefilter + (last.hazefilter > 0.5 ? -0.2 : 0.2) * push
+    const target = last.hazefilter > 0.5 ? Math.min(1, Math.max(0.5, opened)) : Math.min(0.5, Math.max(0, opened))
+    filter += (target - filter) * (1 - (1 - FILTER) ** size)
     q += ((most < 1 ? 0 : last.hazeq) - q) * block // which could whistle forever as well
     // A cheap delay chip has a small memory, which it stretches to get to a longer time: that takes the highs, and adds
     // noise.
@@ -292,6 +306,7 @@ export function createHaze(rate: number, parts: Parts) {
         const down = limit(wetLeft, wetRight)
         wetLeft *= down
         wetRight *= down
+        heard += (wetLeft * wetLeft + wetRight * wetRight) / 2
       }
       const dry = (1 - amount) * (1 + amount)
       output[0][i] = left * dry + wetLeft

@@ -164,6 +164,24 @@ describe('the haze', () => {
     expect(rms(between(ended, 10, 12))).toBeLessThan(0.0001)
   })
 
+  it('keeps a held sound moving when it influences itself, around the time that is set', () => {
+    const held = sound(14, (t) =>
+      [1, 2, 3, 4, 5].reduce((sum, k) => sum + (0.15 / k) * Math.sin(2 * Math.PI * 65 * k * t), 0),
+    )
+    // how uneven the echoes are, once they have settled
+    const uneven = (hazeself: number) => {
+      const output = run(held, { haze: 1, hazedecay: 0.85, hazetime: 0.45, hazedensity: 0.1, hazeself })
+      const levels = Array.from({ length: 70 }, (_, i) => rms(between(output, 7 + i / 10, 7.1 + i / 10)))
+      return Math.max(...levels) / Math.min(...levels)
+    }
+    expect(uneven(0.4)).toBeGreaterThan(1.3 * uneven(0))
+    // clicks that are all the same come back on time
+    const clicks = sound(8, (t) => (t % 1 < 0.004 ? 0.5 * Math.sin(2 * Math.PI * 1000 * t) : 0))
+    const echoes = run(clicks, { haze: 1, hazedensity: 0, hazedecay: 0, hazetime: 0.4, hazeself: 0.3 })
+    const late = between(echoes, 7, 8).findIndex((v) => Math.abs(v) > 0.05) / RATE
+    expect(Math.abs(late - 0.4)).toBeLessThan(0.01)
+  })
+
   it('hisses more for longer times when it is worn, and not when it is clean', () => {
     // what is there besides a click and its only echo
     const hiss = (hazetime: number, hazewear: number) =>
@@ -265,6 +283,7 @@ describe('the haze', () => {
       hazedecay: 1,
       hazefilter: 0.5 + 0.5 * Math.sin(t),
       hazewear: 0.5 + 0.5 * Math.sin(7 * t),
+      hazeself: 0.5 + 0.5 * Math.sin(4 * t),
     }))
     expect(output.every((v) => Math.abs(v) < 2.5)).toBe(true) // also not NaN
   })
