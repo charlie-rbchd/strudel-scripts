@@ -16,7 +16,7 @@ for (const [name, sound] of Object.entries(SOUNDS))
     await strudel.page.waitForTimeout(400)
     const [soon, later] = [
       await strudel.peak(orbit, 60),
-      (await strudel.page.waitForTimeout(700), await strudel.peak(orbit, 60)),
+      (await strudel.page.waitForTimeout(500), await strudel.peak(orbit, 60)),
     ]
     expect(soon).toBeGreaterThan(later * 2)
     expect(later).toBeGreaterThan(SILENT)
