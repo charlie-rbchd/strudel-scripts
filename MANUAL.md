@@ -8,7 +8,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop and grains, for tracks and for the whole mix |
 | [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, strings and bells, and notes that slide |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, with any sound |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords and loops that change bit by bit, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -757,7 +757,26 @@ harp: chord("<Am7 F^7>").voicing().strum(.8).s("string").damping(.8)
 - **With [`glide`](#glide),** each note slides from the one before it in the strum, rather than from the last chord.
 - **It's for the notes before it.** Notes that you add after it, as with `superimpose`, aren't part of the chord.
 
-**What the patterns change:** the function `strum` of patterns. It lives in `src/patterns/`.
+### Mutate
+
+`mutate` repeats the first cycle of a pattern, and replaces some of its steps by those of later cycles. The melody stays recognizable, and now and then one of its notes is another, as on a Turing Machine:
+
+```js
+// every note is replaced about once in 8 cycles
+drift: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")
+// by hand: turn the knob until you like it
+hold: n(irand(8).segment(8)).mutate(knob('hold.drift', 0, 0, 16)).scale("C:minor").s("triangle")
+// away from the first loop for 16 cycles, and back to it
+back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s("triangle")
+```
+
+- **The number is how far the loop has changed.** At 0 it is the first one. At 1, every step has been replaced once, at 2 twice, and in between it is some of them, one after the other.
+- **The same number is always the same loop.** So a melody that you found with a knob stays, also in a scene and after a reload, and you can write its number in the code.
+- **It works on any pattern that differs from cycle to cycle,** not only on random ones: `s("bd*8").degradeBy(.4).mutate(...)` changes a rhythm. One that is the same every cycle stays as it is.
+- **Signals** such as `irand(8)` need `segment` before it, since it replaces steps.
+- **Longer loops:** squeeze them into one cycle, and stretch them again. `.fast(4).mutate(...).slow(4)` loops 4 cycles.
+
+**What the patterns change:** the functions `strum` and `mutate` of patterns. They live in `src/patterns/`.
 
 ## Live input
 

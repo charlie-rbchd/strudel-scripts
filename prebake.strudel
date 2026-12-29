@@ -6428,16 +6428,58 @@ try {
   // src/entries/synths.ts
   installFeature("synths", installSynths);
 
-  // src/patterns/strum.ts
+  // src/patterns/mutate.ts
   var number2 = (value) => Number(value) || 0;
+  var LOOKS = 16;
+  var pointOf = (step, round) => {
+    let h = Math.imul(Math.round(step * 1e4) + 1, 2654435761) ^ Math.imul(round + 1, 2246822507);
+    h = Math.imul(h ^ h >>> 15, 739982445);
+    h = Math.imul(h ^ h >>> 12, 695872825);
+    return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
+  };
+  var sourceOf = (step, amount) => {
+    const round = Math.floor(amount);
+    return round + (amount - round > pointOf(step, round) ? 1 : 0);
+  };
+  function installMutate(rt) {
+    Pattern.prototype.mutate = function(amount) {
+      const amounts = reify(amount);
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const { begin, end } = span;
+          const cycle = Math.floor(begin.valueOf());
+          const amountAt = (time) => Math.max(0, number2(amounts.queryArc(time, time, state.controls)[0]?.value));
+          const sources = /* @__PURE__ */ new Set();
+          const look = (time) => {
+            const round = Math.floor(amountAt(time));
+            sources.add(round).add(round + 1);
+          };
+          for (let time = begin; time.valueOf() < end.valueOf(); time = time.add(1 / LOOKS)) look(time);
+          look(end);
+          return [...sources].flatMap((source) => {
+            const by = cycle - source;
+            return this.query(state.setSpan(span.withTime((t) => t.sub(by)))).map((hap) => hap.withSpan((s) => s.withTime((t) => t.add(by)))).filter((hap) => {
+              const onset = (hap.whole ?? hap.part).begin;
+              const from = Math.floor(onset.valueOf());
+              return sourceOf(onset.valueOf() - from, amountAt(onset)) === from - by;
+            });
+          });
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "mutate"));
+  }
+
+  // src/patterns/strum.ts
+  var number3 = (value) => Number(value) || 0;
   function installStrum(rt) {
     Pattern.prototype.strum = function(seconds) {
       const strokes = reify(seconds);
       return new Pattern((state) => {
         const { begin, end } = state.span;
-        const cps2 = number2(state.controls?._cps) || 1;
+        const cps2 = number3(state.controls?._cps) || 1;
         const time = (cycles) => begin.sub(begin).add(Math.round(cycles * 1e6)).div(1e6);
-        const later = (value) => Math.min(1, Math.abs(number2(value)) * cps2);
+        const later = (value) => Math.min(1, Math.abs(number3(value)) * cps2);
         const recent = strokes.queryArc(begin.sub(1), end, state.controls).map((stroke) => later(stroke.value));
         const early = begin.sub(time(Math.max(0, ...recent)));
         const haps = this.query(state.withSpan((span) => span.withTime((t) => t === begin ? early : t)));
@@ -6452,7 +6494,7 @@ try {
           const stroke = at && strokes.queryArc(at, at, state.controls)[0]?.value;
           return chord.flatMap((hap, i) => {
             const place = chord.length > 1 ? i / (chord.length - 1) : 0;
-            const by = time(later(stroke) * (number2(stroke) < 0 ? 1 - place : place));
+            const by = time(later(stroke) * (number3(stroke) < 0 ? 1 - place : place));
             const moved = hap.withSpan((span) => span.withTime((t) => t.add(by)));
             moved.part = moved.part.withTime(within);
             return moved.part.begin.valueOf() < moved.part.end.valueOf() ? [moved] : [];
@@ -6466,6 +6508,7 @@ try {
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
+    installMutate(rt);
   }
 
   // src/entries/patterns.ts
@@ -6648,17 +6691,17 @@ try {
     let isAsked = false;
     let isAgain = false;
     const listOf = (name) => lists?.values[name];
-    const own = (p, name, number3) => {
+    const own = (p, name, number4) => {
       const list = listOf(name);
       if (!list) return p[name];
-      const i = (number3 - lists.from) % list.length;
+      const i = (number4 - lists.from) % list.length;
       return list[i < 0 ? i + list.length : i];
     };
     const receive = (message) => {
       if ("again" in message) isAgain = true;
       else coming.push(message);
     };
-    const update = (p, end, number3) => {
+    const update = (p, end, number4) => {
       for (const list of coming)
         if (list.at * rate < end) {
           lists = list;
@@ -6668,9 +6711,9 @@ try {
       if (!lists || isAsked || !(p.graindensity > 0)) return;
       const least = Math.min(...Object.values(lists.values).map((list) => list.length));
       if (least === Infinity) return;
-      const isLate = number3 < lists.from || number3 > lists.from + least / 2;
+      const isLate = number4 < lists.from || number4 > lists.from + least / 2;
       if (!isAgain && !isLate && lists.density === p.graindensity) return;
-      ask2({ grain: number3, density: p.graindensity });
+      ask2({ grain: number4, density: p.graindensity });
       isAsked = true;
       isAgain = false;
     };
@@ -6682,9 +6725,9 @@ try {
       const [low, high] = range(p, name);
       return high - low;
     };
-    const start = (settings, number3) => {
+    const start = (settings, number4) => {
       const p = { ...settings };
-      for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number3);
+      for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number4);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
       if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
@@ -6833,7 +6876,7 @@ try {
           slot = now;
         }
         if (waiting2.length) {
-          for (const { left: left2, number: number3 } of waiting2) if (left2 < 1) start(p, number3);
+          for (const { left: left2, number: number4 } of waiting2) if (left2 < 1) start(p, number4);
           waiting2 = waiting2.filter(({ left: left2 }) => left2 >= 1);
           for (const one of waiting2) one.left--;
         }
@@ -7694,15 +7737,15 @@ try {
       });
       if (!isDone || !isSearching) return;
       isSearching = false;
-      for (const [number3, orbit] of Object.entries(nodesOf())) {
+      for (const [number4, orbit] of Object.entries(nodesOf())) {
         const insert = inserts.get(orbit);
-        if (insert && isEndless(insert) && !coming.has(number3)) rest(insert);
+        if (insert && isEndless(insert) && !coming.has(number4)) rest(insert);
       }
     };
     const prepare = () => {
       const inFills = extensions().find((x) => x.inFills)?.inFills;
-      for (const [number3, orbit] of Object.entries(nodesOf())) {
-        const names = /* @__PURE__ */ new Set([...coming.get(number3) ?? [], ...inFills?.(+number3) ?? []]);
+      for (const [number4, orbit] of Object.entries(nodesOf())) {
+        const names = /* @__PURE__ */ new Set([...coming.get(number4) ?? [], ...inFills?.(+number4) ?? []]);
         if (!RUNNING.some((effect) => turnsOn(effect, names))) continue;
         const { context } = orbit.summingNode;
         if (!isReady(context)) return;
