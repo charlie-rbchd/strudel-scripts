@@ -89,7 +89,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
 | K, then 1-9 | Select a knob |
-| \[ and \] | Previous and next knob on screen: \] goes right, and then down |
+| \[ and \] | Previous and next knob on screen: \] goes right, and then down. Hold it to keep going. |
 | - and = | Nudge the selected knob down and up. Holding accelerates. Ctrl makes the steps fine. |
 | Backspace | Snap the selected knob back to its saved value |
 | R | Revert to the active scene. With Shift, restore what you had before the last recall, revert or morph, and the scene that was active. |

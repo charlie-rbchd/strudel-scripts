@@ -3,7 +3,7 @@ import { createKnobs } from '../../src/mixer/knobs'
 import { createMixStore } from '../../src/mixer/mix-store'
 import { createMixes } from '../../src/mixer/mixes'
 import type { Quantize } from '../../src/mixer/quantize'
-import { evaluate, evaluateWithError, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
+import { evaluate, evaluateWithError, key, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -201,6 +201,14 @@ describe('order and selection', () => {
     expect(state().selected).toBe('b.x')
     press('BracketLeft')
     press('BracketLeft')
+    expect(state().selected).toBe('volume')
+  })
+
+  it('goes on to the next knobs while a bracket is held', () => {
+    declare()
+    key('keydown', 'BracketRight')
+    key('keydown', 'BracketRight', { repeat: true })
+    key('keydown', 'BracketRight', { repeat: true })
     expect(state().selected).toBe('volume')
   })
 

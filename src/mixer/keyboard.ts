@@ -239,6 +239,7 @@ export function createKeyboard({
   const bracketKey: KeyBinding = {
     label: '[ ]',
     doc: 'previous / next knob',
+    repeat: true,
     run: (e) => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1),
   }
   KEYS.BracketLeft = KEYS.BracketRight = bracketKey
