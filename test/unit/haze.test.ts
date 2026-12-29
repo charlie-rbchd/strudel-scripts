@@ -137,7 +137,7 @@ describe('the haze', () => {
       }
   })
 
-  it('keeps short notes as loud when it gets denser', () => {
+  it('keeps short notes about as loud when it gets denser', () => {
     const notes = sound(6, (t) => 0.3 * Math.sin(2 * Math.PI * 196 * t) * Math.exp(-(t % 0.25) * 48))
     // the loudest tenth, in pieces of 50 ms
     const loudness = (x: Float32Array) => {
@@ -148,7 +148,7 @@ describe('the haze', () => {
     const [few, blur, room] = [0, 0.6, 1].map((hazedensity) =>
       loudness(run(notes, { haze: 1, hazedensity, hazetime: 0.375 })),
     )
-    for (const level of [blur, room]) expect(Math.abs(level - few)).toBeLessThan(4)
+    for (const level of [blur, room]) expect(Math.abs(level - few)).toBeLessThan(5)
   })
 
   it('has a drone that is there at once, and stays', () => {
@@ -181,6 +181,22 @@ describe('the haze', () => {
     expect(crossings(between(output, 1, 2))).toBeCloseTo(220, -1)
     expect(crossings(between(output, 2.05, 2.2))).toBeLessThan(180)
     expect(crossings(between(output, 3.6, 4))).toBeCloseTo(220, -1)
+  })
+
+  it('does not scratch or bend the pitch while the density moves', () => {
+    const input = sine(4, 150)
+    const output = run(input, (t) => ({
+      haze: 1,
+      hazewear: 0,
+      hazedecay: 0.8,
+      hazedensity: Math.min(1, Math.max(0, t - 2)),
+    }))
+    const tail = between(output, 2, 3)
+    // what changes from one sample to the next, twice, is where a scratch would be
+    const bends = tail.map((v, i) => (i > 1 ? v - 2 * tail[i - 1] + tail[i - 2] : 0))
+    const plain = ((2 * Math.PI * 150) / RATE) ** 2
+    expect(peak(bends)).toBeLessThan(3 * plain * peak(tail))
+    expect(crossings(tail)).toBeCloseTo(150, -0.5)
   })
 
   it('stays within bounds, whatever moves it', () => {
