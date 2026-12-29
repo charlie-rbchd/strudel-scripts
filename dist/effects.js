@@ -22,6 +22,9 @@
     return s?.checkpoint && (cycle - s.checkpoint.cycles) / s.cps + s.checkpoint.seconds + s.latency;
   };
 
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
   // src/shared/worklet.ts
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
@@ -73,6 +76,91 @@ try {
       return ready.get(context);
     };
     return { create, prepare };
+  }
+
+  // src/effects/low-pass-gate.ts
+  var FAST = 0.5;
+  var FILLED = 0.35;
+  var SPEED = 4;
+  var ringOf = (lpg) => 0.1 * 2 ** (5.5 * Math.min(1, Math.max(0, lpg || 0)));
+  var openOf = ({ fast, slow }) => FAST * fast + (1 - FAST) * slow;
+  function createMemory() {
+    const REMEMBERED = 8;
+    const orbits = /* @__PURE__ */ new Map();
+    return (orbit, start, lpg, velocity) => {
+      let hits = orbits.get(orbit) ?? [];
+      if ((hits.at(-1)?.start ?? 0) > start + 10) hits = [];
+      orbits.set(orbit, hits);
+      const last = hits.filter((hit2) => hit2.start < start - 1e-3).at(-1);
+      const fade = (speed) => last ? Math.exp(-(start - last.start) * speed / last.seconds) : 0;
+      const left = { fast: (last?.fast ?? 0) * fade(SPEED), slow: (last?.slow ?? 0) * fade(1) };
+      const hit = Math.min(1, Math.max(0, velocity));
+      const opening = {
+        start,
+        rest: openOf(left),
+        fast: Math.max(left.fast, hit),
+        slow: left.slow + Math.max(0, hit - left.slow) * FILLED,
+        seconds: ringOf(lpg) / 3.8 * (0.5 + 0.5 * hit)
+        // soft ones are shorter
+      };
+      hits.push(opening);
+      hits.sort((a, b) => a.start - b.start);
+      if (hits.length > REMEMBERED) hits.shift();
+      return opening;
+    };
+  }
+  function createGate(rate, { start, rest, fast, slow, seconds, share, speed }) {
+    const RISE = 15e-4;
+    const STEP2 = 16;
+    const peak = share * fast + (1 - share) * slow || 1;
+    const [fade, fadeFast] = [Math.exp(-1 / (seconds * rate)), Math.exp(-speed / (seconds * rate))];
+    const rise = 1 - Math.exp(-1 / (RISE * rate));
+    const first = Math.round(start * rate);
+    let open = rest;
+    let smooth = 0;
+    const a = [0, 0];
+    const b = [0, 0];
+    return (input, output, _, frame) => {
+      for (let i = 0; i < output[0].length; i++) {
+        if (frame + i >= first) {
+          const target = share * fast + (1 - share) * slow;
+          fast *= fadeFast;
+          slow *= fade;
+          open = target > open ? open + (target - open) * rise : target;
+        }
+        if (i % STEP2 === 0) {
+          smooth = 1 - Math.exp(-2 * Math.PI * Math.min(0.45 * rate, 80 * 2 ** (8 * open ** 0.5)) / rate);
+        }
+        const level = Math.min(1, open / peak) ** 1.2;
+        for (let c = 0; c < output.length; c++) {
+          const x = input[c]?.[i] ?? input[0]?.[i] ?? 0;
+          a[c] += (x - a[c]) * smooth;
+          b[c] += (a[c] - b[c]) * smooth;
+          output[c][i] = b[c] * level;
+        }
+      }
+    };
+  }
+  var gate = defineWorklet("low-pass-gate", [], { createGate }, "createGate(sampleRate, options)");
+  function installLowPassGate(rt, isReady) {
+    globalThis.registerControl("lpg");
+    const { lpg: control } = Pattern.prototype;
+    Pattern.prototype.lpg = function(ring) {
+      return control.call(this, ring).withValue(
+        (v) => isControls(v) && v.lpg !== void 0 ? { ...v, sustain: v.sustain ?? 1, release: v.release ?? ringOf(Number(v.lpg)) } : v
+      );
+    };
+    const open = createMemory();
+    globalThis.registerChainEffect("lpg", ({ value, audioContext, start }) => {
+      if (!isReady(audioContext)) return new GainNode(audioContext, { gain: 0 });
+      const v = value;
+      const opening = open(v.orbit, start, Number(v.lpg), Number(v.velocity ?? 1));
+      return gate.create(audioContext, { processorOptions: { ...opening, share: FAST, speed: SPEED } });
+    });
+    rt.onCleanup(() => {
+      globalThis.registerChainEffect("lpg", () => void 0);
+      Reflect.deleteProperty(Pattern.prototype, "lpg");
+    });
   }
 
   // src/effects/grain-parts.ts
@@ -978,7 +1066,7 @@ try {
     let [since, length, depth] = [0, 0, 0];
     const next = (dropout) => -Math.log(1 - Math.random()) * 4 * 0.05 ** dropout * rate;
     let silent = Infinity;
-    let gate = 0;
+    let gate2 = 0;
     const channels = [0, 1].map(() => ({ low: 0, dull: 0, duller: 0, gone: 0, noise: 0 }));
     return function play(input, output, wanted) {
       const size = output[0].length;
@@ -1016,7 +1104,7 @@ try {
         const near = gone > 0 ? pole(BRIGHT * (800 / BRIGHT) ** gone) : 1;
         const left = input[0]?.[i] ?? 0;
         silent = Math.abs(left) > HEARD || Math.abs(input[1]?.[i] ?? 0) > HEARD ? 0 : silent + 1;
-        gate = Math.min(1, Math.max(0, gate + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE2)));
+        gate2 = Math.min(1, Math.max(0, gate2 + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE2)));
         for (let c = 0; c < output.length; c++) {
           const s = channels[c];
           const x = (input[c] ?? input[0])?.[i] ?? 0;
@@ -1027,10 +1115,10 @@ try {
             s.duller += (s.dull - s.duller) * highs;
             y += (s.duller * loudness - y) * isWorn;
           }
-          if (amounts.hiss > 0 && gate > 0) {
+          if (amounts.hiss > 0 && gate2 > 0) {
             const white = 2 * Math.random() - 1;
             s.noise += (white - s.noise) * 0.1;
-            y += (white - s.noise) * HISS * amounts.hiss * amounts.hiss * gate;
+            y += (white - s.noise) * HISS * amounts.hiss * amounts.hiss * gate2;
           }
           s.gone += (y - s.gone) * near;
           output[c][i] = gone > 0 ? s.gone * (1 - 0.95 * gone) : y;
@@ -1161,9 +1249,6 @@ try {
       remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
     };
   }
-
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
 
   // src/effects/look-ahead.ts
   var AHEAD = 8;
@@ -1395,15 +1480,17 @@ try {
     const prepare = (context) => {
       if (loaded.has(context)) return;
       loaded.set(context, "loading");
-      Promise.all(RUNNING.map((effect) => effect.prepare(context))).then(
+      Promise.all([...RUNNING, gate].map((effect) => effect.prepare(context))).then(
         () => loaded.set(context, "ready"),
         (err) => console.warn("effects:", err)
       );
     };
-    installTrackEffects(rt, (context) => {
+    const isReady = (context) => {
       prepare(context);
       return loaded.get(context) === "ready";
-    });
+    };
+    installTrackEffects(rt, isReady);
+    installLowPassGate(rt, isReady);
     const timer = setTimeout(() => {
       const context = audioController()?.audioContext;
       if (context?.audioWorklet) prepare(context);

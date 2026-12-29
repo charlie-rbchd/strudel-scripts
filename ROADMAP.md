@@ -11,12 +11,11 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | #   | Feature                                               | For     | Size   | Builds on |
 | --- | ----------------------------------------------------- | ------- | ------ | --------- |
 | 1   | [MIDI controllers](#1-midi-controllers)               | Mixer   | Large  |           |
-| 2   | [Low-pass gate](#2-low-pass-gate)                     | Synths  | Small  |           |
-| 3   | [Complex oscillator](#3-complex-oscillator)           | Synths  | Medium |           |
-| 4   | [Bowed strings](#4-bowed-strings)                     | Synths  | Medium |           |
-| 5   | [Resonators as an effect](#5-resonators-as-an-effect) | Effects | Medium |           |
-| 6   | [Filtered echoes](#6-filtered-echoes)                 | Effects | Medium |           |
-| 7   | [Sound on sound](#7-sound-on-sound)                   | Effects | Medium |           |
+| 2   | [Complex oscillator](#2-complex-oscillator)           | Synths  | Medium |           |
+| 3   | [Bowed strings](#3-bowed-strings)                     | Synths  | Medium |           |
+| 4   | [Resonators as an effect](#4-resonators-as-an-effect) | Effects | Medium |           |
+| 5   | [Filtered echoes](#5-filtered-echoes)                 | Effects | Medium |           |
+| 6   | [Sound on sound](#6-sound-on-sound)                   | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -32,20 +31,9 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Low-pass gate
+## 2. Complex oscillator
 
-Closes the level and the brightness of a note together, for the woody, plucked sounds of Buchla's 292 and the modules after it. It works on any sound, on a track with or without a filter.
-
-- It opens at once and closes slowly, first quickly and then with a long tail, as the light-sensitive part in the real ones does.
-- Loud notes are brighter and ring longer than quiet ones.
-- It remembers: when notes come fast, it doesn't close fully in between, so they blend into each other. An envelope on `lpf` can't do that, because a note in Strudel doesn't know about the one before it. `glide` solves the same problem (`src/synths/glide.ts`).
-- A control sets how slowly it closes, from tight to a long ring, as the slow and fast response of Make Noise's QXG.
-
-**To decide:** its name and that of the control, and whether it is part of the synths or of the effects.
-
-## 3. Complex oscillator
-
-A sound for the other half of synth history, after Buchla's 259 and Make Noise's DPO: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](#2-low-pass-gate), it makes a whole West Coast voice.
+A sound for the other half of synth history, after Buchla's 259 and Make Noise's DPO: it starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. With the [low-pass gate](MANUAL.md#low-pass-gate), it makes a whole West Coast voice.
 
 - Two oscillators in one sound. The second one modulates the first, at a ratio of its pitch, and the first can modulate the second back, as on the DPO.
 - Feedback: an oscillator that modulates itself, from a sine to a ramp to noise. The FM of Strudel can't do this, because browsers silence such a loop between two audio nodes.
@@ -56,7 +44,7 @@ A sound for the other half of synth history, after Buchla's 259 and Make Noise's
 
 **To decide:** its name, and whether it uses the names that Strudel has for FM (`fm` for the amount, `fmh` for the ratio) or its own. Also whether the struck one is a way to play this sound, or one of its own next to [`modal`](MANUAL.md#strings-and-bells), with the same four controls.
 
-## 4. Bowed strings
+## 3. Bowed strings
 
 A sound that lasts for as long as its note, from a cello to a string that is kept ringing by feedback. The [plucked and struck ones](MANUAL.md#strings-and-bells) can only fade.
 
@@ -69,7 +57,7 @@ A sound that lasts for as long as its note, from a cello to a string that is kep
 
 **To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
 
-## 5. Resonators as an effect
+## 4. Resonators as an effect
 
 Drums that ring in tune: the resonators of [strings and bells](MANUAL.md#strings-and-bells), struck by whatever plays on a track, as Rings does with the sound that goes into it.
 
@@ -80,7 +68,7 @@ Drums that ring in tune: the resonators of [strings and bells](MANUAL.md#strings
 
 **To decide:** where its notes come from, since those of a drum pattern choose the drum, and the names of its controls. Which of the three are worth keeping is best heard on the same drum loop.
 
-## 6. Filtered echoes
+## 5. Filtered echoes
 
 One effect that goes from separate echoes to a dense space, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: the delay and filter of Bruxa and Strega, and Plexiphon, which is between an echo and a reverb. In Strudel's delay, nothing happens inside the loop, so its echoes only get quieter, and the size of its reverb can't change while it rings. The [shimmer](MANUAL.md#shimmer) can do that, but it only gets softer and higher, and has no echoes.
 
@@ -99,7 +87,7 @@ Make Noise doesn't publish how these work, so this can only go for their charact
 
 **To decide:** its name and those of its controls, and whether the time is in cycles, in seconds, or both.
 
-## 7. Sound on sound
+## 6. Sound on sound
 
 A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
 

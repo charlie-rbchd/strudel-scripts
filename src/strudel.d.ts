@@ -141,6 +141,7 @@ declare class Pattern {
   fillSet(locks: unknown): Pattern
   perFill(): Pattern
   perGrain(): Pattern
+  lpg(ring: unknown): Pattern
   strum(seconds: unknown): Pattern
   mutate(amount: unknown): Pattern
 }

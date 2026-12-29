@@ -1,5 +1,6 @@
 import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
+import { gate, installLowPassGate } from './low-pass-gate'
 import { installPerGrain } from './per-grain'
 import { RUNNING_CONTROLS, RUNNING } from './running'
 import { installTrackEffects } from './track'
@@ -15,15 +16,17 @@ export function installEffects(rt: FeatureContext) {
   const prepare = (context: BaseAudioContext) => {
     if (loaded.has(context)) return
     loaded.set(context, 'loading')
-    Promise.all(RUNNING.map((effect) => effect.prepare(context))).then(
+    Promise.all([...RUNNING, gate].map((effect) => effect.prepare(context))).then(
       () => loaded.set(context, 'ready'),
       (err) => console.warn('effects:', err),
     )
   }
-  installTrackEffects(rt, (context) => {
+  const isReady = (context: BaseAudioContext) => {
     prepare(context)
     return loaded.get(context) === 'ready'
-  })
+  }
+  installTrackEffects(rt, isReady)
+  installLowPassGate(rt, isReady)
   // ahead of the first note, which may be a long one. Once the prebake has run, since it can have settings for the audio.
   const timer = setTimeout(() => {
     const context = strudel.audioController()?.audioContext
