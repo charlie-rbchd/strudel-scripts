@@ -3706,7 +3706,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const setHead = htmlSetter(head);
     const inner = box("gap:2px; margin-top:2px; justify-content:center;");
     el.append(head, inner);
-    const render = () => {
+    const render = ({ isFull }) => {
       const track = knobs.trackOf(group);
       const status = track === null ? null : trackStatus(M, mutes, track);
       const name = track === null ? group ?? "global" : `${trackLabel(M.tracks.indexOf(track))} ${track}`;
@@ -3719,7 +3719,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       head.style.background = status ? STATUS[status.heard].bg : "transparent";
       head.style.color = status ? STATUS[status.heard].fg : "var(--mx-dim)";
       head.style.outline = status?.pending ? "2px dashed var(--mx-fg)" : "none";
-      const isFull = M.view === "full";
       el.style.display = isFull || track !== null ? "" : "none";
       el.style.padding = isFull ? "4px" : "0";
       el.style.minWidth = isFull ? "80px" : "0";
@@ -3742,7 +3741,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/knob-panel.ts
-  var COLS = 9;
+  var AWAY = 4;
   var EDGE = 5;
   function createKnobPanel({
     ui,
@@ -3762,7 +3761,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     el.addEventListener("mousedown", (e) => e.preventDefault());
     const createEdge = (text, direction) => {
       const edge = ui.box(`
-      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; cursor:pointer;
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; line-height:1; cursor:pointer;
     `);
       edge.textContent = text;
       edge.addEventListener("click", () => strip.scrollLeft += direction * 0.8 * strip.clientWidth);
@@ -3776,23 +3775,25 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       return { edge, show };
     };
     const [before, after] = [createEdge("‹", -1), createEdge("›", 1)];
-    const arrows = ui.box("display:flex; flex-direction:column; justify-content:center; gap:12px; flex:none;");
-    arrows.append(before.edge, after.edge);
     const away = ui.box(`
-    display:none; grid-template-rows:repeat(${COLS}, auto); grid-auto-flow:column; gap:4px; align-content:center;
-    flex:none; font-size:10px; font-weight:bold; text-align:center;
+    display:none; grid-auto-flow:column; gap:2px; min-width:20px;
+    font-size:10px; font-weight:bold; text-align:center;
   `);
     away.dataset.r = "away";
     const setAway = ui.htmlSetter(away);
-    const awayTrack = (track, i) => {
+    const awayTrack = (track) => {
       const { heard, pending } = trackStatus(M, mutes, track);
       const { bg, fg } = ui.STATUS[heard];
       return `<div style="
-      width:20px; padding:2px 0; border-radius:3px; background:${bg}; color:${fg}; outline-offset:-1px;
-      outline:${pending ? "1px dashed var(--mx-fg)" : "none"}; visibility:${isAway(track) ? "visible" : "hidden"};
-    ">${trackLabel(i)}</div>`;
+      width:20px; padding:2px 0; border-radius:3px; background:${bg}; color:${fg};
+      outline:${pending ? "1px dashed var(--mx-fg)" : "none"}; outline-offset:-1px;
+    ">${trackLabel(M.tracks.indexOf(track))}</div>`;
     };
-    el.append(strip, away, arrows);
+    const edges = ui.box(
+      "display:flex; flex-direction:column; justify-content:center; align-items:center; gap:2px; flex:none;"
+    );
+    edges.append(before.edge, away, after.edge);
+    el.append(strip, edges);
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
@@ -3877,13 +3878,15 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
+      const isFull = M.view === "full" && layout.some(({ items }) => items.length);
+      const rows = layout.some(({ items }) => items.length > 1) ? 2 : 1;
       const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)));
       prune(knobDials, keys);
       prune(followerDials, keys);
       prune(knobGroups, new Set(layout.map((x) => x.group)));
       const drawn = layout.map(({ group, items }) => {
         const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }));
-        frame.render();
+        frame.render({ isFull });
         return { frame, els: items.map((it) => it.draw()) };
       });
       const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]));
@@ -3894,10 +3897,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           frame.place(els);
           strip.appendChild(frame.el);
         });
-      const isFull = M.view === "full";
       strip.style.display = isFull ? "flex" : "grid";
       strip.style.gap = isFull ? "8px" : "6px";
-      strip.style.gridTemplateColumns = `repeat(${Math.min(COLS, M.tracks.length)}, minmax(0, 72px))`;
+      strip.style.gridTemplateColumns = `repeat(${M.tracks.length}, minmax(0, 72px))`;
       if (!isFull) {
         lastWidth = 0;
         lastSelected = null;
@@ -3911,7 +3913,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth];
       const isNeeded = lastWidth > el.clientWidth;
       away.style.display = isNeeded ? "grid" : "none";
-      if (isNeeded) setAway(M.tracks.map(awayTrack).join(""));
+      if (isNeeded) {
+        const tracks = M.tracks.filter(isAway);
+        away.style.gridTemplateRows = `repeat(${Math.min(AWAY * rows, tracks.length)}, auto)`;
+        setAway(tracks.map(awayTrack).join(""));
+      }
       const namesOf = (hidden) => hidden.map(({ name }) => name);
       before.show(isNeeded, namesOf(places.filter((place) => place.left < from - 1)));
       after.show(isNeeded, namesOf(places.filter((place) => place.right > to + 1)));

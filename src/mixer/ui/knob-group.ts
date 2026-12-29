@@ -6,7 +6,7 @@ import type { Fills } from '../fills'
 import { trackLabel, trackStatus } from './track-status'
 import { DIAL_WIDTH } from './dials'
 
-export interface KnobGroup extends Component {
+export interface KnobGroup extends Component<{ isFull: boolean }> {
   place(dials: HTMLElement[]): void // puts dials in the group, in order
 }
 
@@ -39,7 +39,7 @@ export function createKnobGroup({
   const inner = box('gap:2px; margin-top:2px; justify-content:center;')
   el.append(head, inner)
 
-  const render = () => {
+  const render = ({ isFull }: { isFull: boolean }) => {
     const track = knobs.trackOf(group)
     const status = track === null ? null : trackStatus(M, mutes, track)
     const name = track === null ? (group ?? 'global') : `${trackLabel(M.tracks.indexOf(track))} ${track}`
@@ -59,7 +59,6 @@ export function createKnobGroup({
     head.style.outline = status?.pending ? '2px dashed var(--mx-fg)' : 'none'
 
     // only the tracks: nothing but their headers
-    const isFull = M.view === 'full'
     el.style.display = isFull || track !== null ? '' : 'none'
     el.style.padding = isFull ? '4px' : '0'
     el.style.minWidth = isFull ? '80px' : '0' // room for a name above a single dial

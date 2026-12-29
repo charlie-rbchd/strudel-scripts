@@ -342,13 +342,13 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 1. Help panel (only while `/` is held).
 2. Tracks with their knobs, next to each other. The header of a group is the track, which is also there when it has no knobs. Its color is the state of the track, a dot marks a difference with the active scene, a dashed outline a queued change, and the second line says what will change, or that the track has a fill. The knobs are two rows high, so that the code keeps the rest of the height. Those of a silent track look disabled, but still turn. Other groups, and the knobs without one (`global`), come after the tracks. A name that is too long is cut off: point at it to see all of it.
 
-   When the groups don't fit, they scroll sideways, and follow the knob you select. At their right are the numbers of the tracks that are out of sight, in the color of their state. The arrows show on which side there are more knobs, and light up when one of those has changed or is about to. Click one to go there.
+   When the groups don't fit, they scroll sideways, and follow the knob you select. At their right, between two arrows, are the numbers of the tracks that are out of sight, in the color of their state. The arrows show on which side there are more knobs, and light up when one of those has changed or is about to. Click one to go there.
 3. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
 4. The mode line, next to the scenes. First comes what applies: always the mode, then the fill grid, launch quantization, a restore marker, a take, the live input and a recording. After it is the hint, which changes with what you are doing (queued changes, an armed key, the undo message). It is cut off when it doesn't fit.
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second.
 
-Alt+H goes from all of it to only the tracks, nine per row like the digits on the keyboard, then hides it, and then shows all of it again. This is saved across page reloads. Shortcuts keep working whatever it shows, also those of knobs you don't see.
+Alt+H goes from all of it to only the tracks, on a single line, then hides it, and then shows all of it again. This is saved across page reloads. Shortcuts keep working whatever it shows, also those of knobs you don't see.
 
 ### 9. Recording
 

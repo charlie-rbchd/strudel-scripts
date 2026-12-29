@@ -8,7 +8,7 @@ import { trackLabel, trackStatus } from './track-status'
 import { createDials, type Dials } from './dials'
 import { createKnobGroup, type KnobGroup } from './knob-group'
 
-const COLS = 9 // of tracks without their knobs, like the digits on the keyboard
+const AWAY = 4 // numbers of tracks that fit between the arrows, for each row of dials
 const EDGE = 5 // pixels, of a group around its dials
 
 type ByKey<C> = Map<string, C>
@@ -24,7 +24,7 @@ interface Group {
 }
 
 // Knob panel, keeps the groups and dials in step with the tracks and the declared knobs. The groups are next to each
-// other, and scroll sideways when they don't fit. Without the knobs, the tracks are in a grid.
+// other, and scroll sideways when they don't fit. Without the knobs, the tracks get narrower instead.
 export function createKnobPanel({
   ui,
   M,
@@ -53,7 +53,7 @@ export function createKnobPanel({
   // on the right, so that the first group stays in line with the tracks.
   const createEdge = (text: string, direction: number) => {
     const edge = ui.box(`
-      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; cursor:pointer;
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; line-height:1; cursor:pointer;
     `)
     edge.textContent = text
     edge.addEventListener('click', () => (strip.scrollLeft += direction * 0.8 * strip.clientWidth))
@@ -67,24 +67,26 @@ export function createKnobPanel({
     return { edge, show }
   }
   const [before, after] = [createEdge('‹', -1), createEdge('›', 1)]
-  const arrows = ui.box('display:flex; flex-direction:column; justify-content:center; gap:12px; flex:none;')
-  arrows.append(before.edge, after.edge)
-  // the tracks that are out of sight, each at a place of its own
+  // in between, the numbers of the tracks that are out of sight, in a single column unless there are too many
   const away = ui.box(`
-    display:none; grid-template-rows:repeat(${COLS}, auto); grid-auto-flow:column; gap:4px; align-content:center;
-    flex:none; font-size:10px; font-weight:bold; text-align:center;
+    display:none; grid-auto-flow:column; gap:2px; min-width:20px;
+    font-size:10px; font-weight:bold; text-align:center;
   `)
   away.dataset.r = 'away'
   const setAway = ui.htmlSetter(away)
-  const awayTrack = (track: string, i: number) => {
+  const awayTrack = (track: string) => {
     const { heard, pending } = trackStatus(M, mutes, track)
     const { bg, fg } = ui.STATUS[heard]
     return `<div style="
-      width:20px; padding:2px 0; border-radius:3px; background:${bg}; color:${fg}; outline-offset:-1px;
-      outline:${pending ? '1px dashed var(--mx-fg)' : 'none'}; visibility:${isAway(track) ? 'visible' : 'hidden'};
-    ">${trackLabel(i)}</div>`
+      width:20px; padding:2px 0; border-radius:3px; background:${bg}; color:${fg};
+      outline:${pending ? '1px dashed var(--mx-fg)' : 'none'}; outline-offset:-1px;
+    ">${trackLabel(M.tracks.indexOf(track))}</div>`
   }
-  el.append(strip, away, arrows)
+  const edges = ui.box(
+    'display:flex; flex-direction:column; justify-content:center; align-items:center; gap:2px; flex:none;',
+  )
+  edges.append(before.edge, away, after.edge)
+  el.append(strip, edges)
   const knobDials: ByKey<ReturnType<Dials['knob']>> = new Map()
   const followerDials: ByKey<ReturnType<Dials['follower']>> = new Map()
   const knobGroups: Map<string | null, KnobGroup> = new Map() // by name, null = global
@@ -184,13 +186,15 @@ export function createKnobPanel({
   let lastSig = ''
   const render = () => {
     const layout = layoutNow()
+    const isFull = M.view === 'full' && layout.some(({ items }) => items.length)
+    const rows = layout.some(({ items }) => items.length > 1) ? 2 : 1
     const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)))
     prune(knobDials, keys)
     prune(followerDials, keys)
     prune(knobGroups, new Set(layout.map((x) => x.group)))
     const drawn = layout.map(({ group, items }) => {
       const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }))
-      frame.render()
+      frame.render({ isFull })
       return { frame, els: items.map((it) => it.draw()) }
     })
 
@@ -204,10 +208,9 @@ export function createKnobPanel({
         strip.appendChild(frame.el)
       })
 
-    const isFull = M.view === 'full'
     strip.style.display = isFull ? 'flex' : 'grid'
     strip.style.gap = isFull ? '8px' : '6px'
-    strip.style.gridTemplateColumns = `repeat(${Math.min(COLS, M.tracks.length)}, minmax(0, 72px))`
+    strip.style.gridTemplateColumns = `repeat(${M.tracks.length}, minmax(0, 72px))`
     if (!isFull) {
       lastWidth = 0 // measures again when the knobs are back
       lastSelected = null // and goes to the selected one
@@ -222,7 +225,11 @@ export function createKnobPanel({
     const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth]
     const isNeeded = lastWidth > el.clientWidth
     away.style.display = isNeeded ? 'grid' : 'none'
-    if (isNeeded) setAway(M.tracks.map(awayTrack).join(''))
+    if (isNeeded) {
+      const tracks = M.tracks.filter(isAway)
+      away.style.gridTemplateRows = `repeat(${Math.min(AWAY * rows, tracks.length)}, auto)`
+      setAway(tracks.map(awayTrack).join(''))
+    }
     const namesOf = (hidden: typeof places) => hidden.map(({ name }) => name)
     before.show(isNeeded, namesOf(places.filter((place) => place.left < from - 1)))
     after.show(isNeeded, namesOf(places.filter((place) => place.right > to + 1)))

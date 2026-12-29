@@ -195,17 +195,39 @@ for (const [error, breakIt] of [
     await expect(strudel.overlay().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
   })
 
-test('without the knobs, the tracks line up in rows of nine', async ({ strudel }) => {
-  await strudel.evaluate(drones(...Array.from({ length: 11 }, (_, i) => 't' + (i + 1))) + "\nknob('t2.x', 1)")
+test('without the knobs, the tracks stay on one line', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate(drones(...Array.from({ length: 18 }, (_, i) => 't' + (i + 1))) + "\nknob('t2.x', 1)")
   await strudel.alt('KeyH')
   await expect(strudel.overlay().locator('[data-r=dial]')).toBeHidden()
-  const boxes = await Promise.all((await strudel.cells().all()).map((cell) => cell.boundingBox()))
-  expect(boxes).toHaveLength(11)
-  expect(new Set(boxes.map((box) => box!.y)).size).toBe(2)
-  for (const i of [0, 1]) {
-    expect(boxes[i + 9]!.x).toBe(boxes[i]!.x)
-    expect(boxes[i + 9]!.width).toBe(boxes[i]!.width)
+  for (const width of [2200, 1200]) {
+    await page.setViewportSize({ width, height: 800 })
+    const pane = (await page.locator('.code-container').boundingBox())!
+    const boxes = await Promise.all((await strudel.cells().all()).map((cell) => cell.boundingBox()))
+    expect(new Set(boxes.map((box) => box!.y)).size).toBe(1)
+    expect(boxes[17]!.x + boxes[17]!.width).toBeLessThanOrEqual(pane.x + pane.width - 12)
   }
+})
+
+test('the numbers of tracks out of sight are in line with the arrows', async ({ strudel }) => {
+  await strudel.evaluate(
+    Array.from({ length: 12 }, (_, i) => drone('t' + (i + 1), `.gain(knob('t${i + 1}.x', 1))`)).join('\n'),
+  )
+  const away = strudel.overlay().locator('[data-r=away] > div')
+  const middles = async () => {
+    const boxes = await Promise.all(
+      [strudel.overlay().getByText('›'), ...(await away.all())].map((locator) => locator.boundingBox()),
+    )
+    return new Set(boxes.map((box) => Math.round(box!.x + box!.width / 2))).size
+  }
+  await strudel.page.setViewportSize({ width: 1400, height: 800 }) // from the ninth on
+  await expect(away).toHaveText(['T1', 'T2', 'T3'])
+  expect(await middles()).toBe(1)
+  const { height } = (await strudel.overlay().boundingBox())!
+  await strudel.page.setViewportSize({ width: 850, height: 800 }) // more than fit in a column
+  await expect.poll(() => away.count()).toBeGreaterThan(4)
+  expect(await middles()).toBe(2 + 1) // the arrow is between two columns
+  expect((await strudel.overlay().boundingBox())!.height).toBe(height)
 })
 
 test('scenes survive a page reload', async ({ strudel }) => {
@@ -373,12 +395,11 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   }
   expect(await isInside(15)).toBe(false)
   const away = strudel.overlay().locator('[data-r=away] > div')
-  const seen = () => away.evaluateAll((all) => all.map((el) => getComputedStyle(el).visibility === 'visible'))
-  expect(await seen()).toEqual([false, true, true]) // the tracks that are out of sight
+  await expect(away).toHaveText(['2', '3']) // the tracks that are out of sight
   await strudel.alt('BracketLeft') // from the first to the last
   await expect.poll(() => isInside(15)).toBe(true)
   await expect(after).toBeHidden()
-  await expect.poll(seen).toEqual([true, false, false])
+  await expect(away).toHaveText(['1'])
   await strudel.alt('BracketRight')
   await expect.poll(() => isInside(0)).toBe(true)
 
