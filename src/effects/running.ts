@@ -5,7 +5,7 @@ import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
 import { feedGrains, stopFeeding } from './per-grain'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
-import { tape } from './tape'
+import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
 import { tapeSpeed } from './tape-speed'
 import { tapeStop } from './tape-stop'
 import { wear, WEAR_CONTROLS } from './wear'
@@ -76,7 +76,9 @@ export const RUNNING: RunningEffect[] = [
   },
   {
     on: ['wow', 'flutter'],
-    controls: { wow: { param: 'wow', def: 0 }, flutter: { param: 'flutter', def: 0 } },
+    controls: Object.fromEntries(
+      TAPE_CONTROLS.map((name) => [name, { param: name, def: tapeDefault(name), jumps: true }]),
+    ),
     make: (context) => tape.create(context, STEREO),
     prepare: tape.prepare,
   },

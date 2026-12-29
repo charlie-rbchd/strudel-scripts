@@ -286,7 +286,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
 | Orbit | `djf`, `delaytime`, `delaysync`, `delayfeedback` | the last note on the orbit took it from the knob |
-| | [`grains`](#grains), [`haze`](#haze), [`shimmer`](#shimmer) and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
+| | [`grains`](#grains), [`haze`](#haze), [`shimmer`](#shimmer) and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` | the last note on the orbit took it from the knob |
 | [Live input](#pitch-and-formants) | all of its controls but `tunescale` and `note` | the knob gives every note of a chord the same value |
 
 These can't be live. They change at the next note:
@@ -480,7 +480,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 | Grains | [`grains`](#grains) and its settings |
 | Haze | [`haze`](#haze) and its settings |
 | Shimmer | [`shimmer`](#shimmer) and its settings |
-| Worn tape | [`wow`, `flutter`](#effects) |
+| Worn tape | [`wow`, `flutter`](#effects) and their rates |
 | Tape speed | [`tapespeed`, `tapelength`](#tape-speed) |
 | Wear | [`wear`, `dropout`, `hiss`](#effects) |
 | Repeat | [`stutter`](#effects) |
@@ -501,7 +501,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 - **The compressor makes quiet parts louder.** Browsers add gain to make up for what it takes away. Turn it down with `postgain`. It also delays everything by 6 ms, which you may notice with live input.
 - **More than two outputs.** The effects are on the first two.
 
-**What it changes:** the global `master` and the controls `grains`, `haze`, `shimmer` and their settings, `wow`, `flutter`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+**What it changes:** the global `master` and the controls `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
@@ -514,8 +514,10 @@ master(x => x.wow(.3).hiss(.3))
 
 | Control | What it does |
 | --- | --- |
-| `wow` | Bends the pitch slowly, as a tape that doesn't run evenly. From 0 to 1, where it is mostly less than 10 cents off, and now and then more than half a semitone. The upper half of the range does most of it. |
-| `flutter` | Makes the pitch and the level tremble, faster than `wow`. From 0 to 1, where the pitch is up to about half a semitone off. |
+| `wow` | Bends the pitch slowly, as a tape machine that doesn't turn evenly. From 0 to 1, where it goes about half a semitone up and down, and at times up to a whole one. |
+| `flutter` | Makes the pitch tremble, faster than `wow`. From 0 to 1, where it goes about a third of a semitone up and down, and at times twice that. |
+| `wowrate` | How many times a second `wow` turns, from 0.1 to 10. 1 unless you change it. |
+| `flutterrate` | The same for `flutter`, from 10 to 100. 12 unless you change it. Up from about 30, it makes the sound rough rather than tremble. |
 | `wear` | Makes the sound of the tape old: the highs fade, loud parts saturate, and the tone and level are uneven. From 0 to 1. |
 | `dropout` | Loses the sound for a moment, at random: from a long dip every few seconds, close to 0, to short ones several times a second, at 1. |
 | `hiss` | Adds the noise of a tape, from 0 to 1. It fades about a second after the sound ends. |
@@ -525,7 +527,8 @@ master(x => x.wow(.3).hiss(.3))
 | `stutter` | Repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. At 0, the sound is back. |
 | `tapestop` | Slows down until it stands still, over a number of cycles, and is silent from then on. At 0, the sound is back. |
 
-- **The tape is never the same twice.** It runs nearly right for a while, and then it doesn't. It delays the sound by up to 25 ms, and by 12 ms on average with `wow(1)`, but by 2 ms on average with `wow(.3)`.
+- **The tape turns.** `wow` and `flutter` come back with every turn, but no two turns are the same: their speed and depth wander, and some drift comes on top. Tracks with the same settings move together.
+- **`wow` delays the sound,** by about 13 ms on average at 1 and 2 ms at 0.3. A slower `wowrate` needs a longer delay to bend as far. It stops at 30 ms on average, so below about 0.4, `wow` bends less.
 - **Order.** They go in the order of the [table for `master`](#master-effects), whatever the order in the code.
 - **They are on the whole track.** They come after everything else on it, `delay` and `room` included. They change when a note starts, and go on until a note without them: `drums.fill(x => x.stutter("8 16"))` gets faster at the first note of the second half. Knobs move them at once. In `master`, they don't wait for a note.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes without `wear` turn it off and the ones with it turn it on again, so it flips all the time. The same goes for a `stack` with an effect on one of its patterns. Put the effect after the `off` or `stack`, so that every note has it, or make the layer a track of its own. Layers whose notes start together, as with `superimpose`, are fine: the effect is on.

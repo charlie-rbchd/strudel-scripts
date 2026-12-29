@@ -1092,77 +1092,94 @@ try {
   }
 
   // src/effects/tape.ts
+  var SETTINGS4 = {
+    wow: [0, 0, 1],
+    // default, from, to
+    wowrate: [1, 0.1, 10],
+    // Hz
+    flutter: [0, 0, 1],
+    flutterrate: [12, 10, 100]
+  };
+  var TAPE_CONTROLS = Object.keys(SETTINGS4);
+  var tapeDefault = (control) => SETTINGS4[control][0];
   function createTape(rate, line) {
-    const [WOW_DEPTH, FLUTTER_DEPTH] = [0.024, 16e-4];
-    const DIP = 0.3;
+    const [WOW, FLUTTER] = [70, 35];
+    const LONGEST = 0.015;
+    const MIDDLE = 2;
     const LEAST = 2;
-    const STEP3 = 32;
-    const settle = 1 - Math.exp(-1 / (0.5 * rate));
-    const curve = (amount, low) => amount * (low + (1 - low) * amount * amount);
+    const STEP3 = 8;
+    const settle = 1 - Math.exp(-STEP3 / (0.5 * rate));
     const random = (n) => {
       const x = Math.sin(n * 12.9898) * 43758.5453;
       return x - Math.floor(x);
     };
     let shift = 0;
-    const createWander = (hz) => {
+    const createWander = () => {
       const from = shift += 1e3;
       let [n, a, b, c, d] = [NaN, 0, 0, 0, 0];
-      return (time) => {
-        const whole = Math.floor(time * hz);
+      return (at) => {
+        const whole = Math.floor(at);
         if (whole !== n) {
           n = whole;
           [a, b, c, d] = [0, 1, 2, 3].map((i) => 2 * random(n + i + from) - 1);
         }
-        const t = time * hz - n;
+        const t = at - n;
         const u = 1 - t;
         return (u * u * u * a + (4 - 6 * t * t + 3 * t * t * t) * b + (4 - 6 * u * u + 3 * u * u * u) * c + t * t * t * d) / 6;
       };
     };
-    const createDrift = (swell, least, ...parts) => {
-      const wanders = parts.map(([hz, part]) => ({ part, wander: createWander(hz) }));
-      const strength = createWander(swell);
-      return (time) => {
-        const s = 0.5 + 0.5 * Math.tanh(3 * strength(time));
-        let sum = 0;
-        for (const { part, wander } of wanders) sum += part * wander(time);
-        return 0.5 + 0.5 * Math.tanh(sum * (least + (1 - least) * s));
-      };
+    const [speed, depth, drift] = [createWander(), createWander(), createWander()];
+    const wowing = (turns2) => {
+      const angle = 2 * Math.PI * (turns2 + 0.6 * speed(turns2 * 0.5));
+      return Math.sin(angle) * (0.7 + 0.5 * depth(turns2 * 0.4)) + 0.1 * Math.sin(2 * angle + 1) + 0.7 * drift(turns2 * 0.9);
     };
-    const wowing = createDrift(0.35, 0.25, [0.7, 2.2], [1.7, 1.1], [3.9, 0.45]);
-    const fluttering = createDrift(1.3, 0.15, [11, 1.3], [17, 0.8], [29, 0.5]);
-    const dipping = createDrift(1.1, 0.15, [7, 1.5], [15, 1]);
-    const look = (time) => [wowing(time), fluttering(time), dipping(time)];
-    let [at, next, steps] = [look(0), look(0), look(0)];
-    let seen = NaN;
-    const size = Math.ceil((WOW_DEPTH + FLUTTER_DEPTH) * rate) + 8;
-    const lines = [line(size), line(size)];
-    let [wow, flutter, dip] = [-1, -1, -1];
+    const [hurry, strength, shiver] = [createWander(), createWander(), createWander()];
+    const fluttering = (turns2) => {
+      const angle = 2 * Math.PI * (turns2 + 0.4 * hurry(turns2 * 0.35));
+      const shape = Math.sin(angle) + 0.25 * Math.sin(2 * angle + 2) + 0.12 * Math.sin(3 * angle + 4);
+      return shape * (0.8 + 0.4 * strength(turns2 * 0.11)) + 0.35 * shiver(turns2 * 1.3);
+    };
+    const reach = (cents, hz) => Math.min(LONGEST, Math.LN2 / 1200 * cents / (2 * Math.PI * hz)) * rate;
+    const curve = (amount) => amount * (0.4 + 0.6 * amount * amount);
+    const lines = [line(Math.ceil(4 * MIDDLE * LONGEST * rate)), line(Math.ceil(4 * MIDDLE * LONGEST * rate))];
+    let now;
+    const turns = { wow: 0, flutter: 0 };
+    const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
+    let [delay, slope] = [0, 0];
     return function play(input, output, wanted, frame) {
-      const [toWow, toFlutter] = [curve(wanted.wow, 0.4), curve(wanted.flutter, 0.5)];
-      if (wow < 0) [wow, flutter, dip] = [toWow, toFlutter, wanted.flutter];
+      const to = { ...wanted, wow: curve(wanted.wow), flutter: curve(wanted.flutter) };
+      if (!now) {
+        now = { ...to };
+        turns.wow = frame / rate * now.wowrate;
+        turns.flutter = frame / rate * now.flutterrate;
+        delay = look(now);
+      }
       for (let i = 0; i < output[0].length; i++) {
-        wow += (toWow - wow) * settle;
-        flutter += (toFlutter - flutter) * settle;
-        dip += (wanted.flutter - dip) * settle;
         if (i % STEP3 === 0) {
-          at = [...seen === frame + i ? next : look((frame + i) / rate)];
-          seen = frame + i + STEP3;
-          next = look(seen / rate);
-          steps = next.map((x, k) => (x - at[k]) / STEP3);
+          now.wowrate *= (to.wowrate / now.wowrate) ** settle;
+          now.flutterrate *= (to.flutterrate / now.flutterrate) ** settle;
+          for (const name of ["wow", "flutter"]) {
+            now[name] += (to[name] - now[name]) * settle;
+            if (to[name] === 0 && now[name] < 1e-5) now[name] = 0;
+          }
+          turns.wow += now.wowrate * STEP3 / rate;
+          turns.flutter += now.flutterrate * STEP3 / rate;
+          slope = (look(now) - delay) / STEP3;
         }
-        const delay = wow * WOW_DEPTH * at[0] + flutter * FLUTTER_DEPTH * at[1];
-        const level = 1 - dip * DIP * at[2];
-        for (let k = 0; k < 3; k++) at[k] += steps[k];
+        delay += slope;
         for (let c = 0; c < 2; c++) {
           lines[c].write((input[c] ?? input[0])?.[i] ?? 0);
-          if (output[c]) output[c][i] = lines[c].read(LEAST + delay * rate) * level;
+          if (output[c]) output[c][i] = lines[c].read(delay);
         }
       }
     };
   }
   var tape = defineWorklet(
     "tape",
-    ["wow", "flutter"].map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
+    TAPE_CONTROLS.map((name) => {
+      const [defaultValue, minValue, maxValue] = SETTINGS4[name];
+      return { name, defaultValue, minValue, maxValue };
+    }),
     { createLine, createTape },
     `createTape(sampleRate, createLine)`
   );
@@ -1440,7 +1457,9 @@ try {
     },
     {
       on: ["wow", "flutter"],
-      controls: { wow: { param: "wow", def: 0 }, flutter: { param: "flutter", def: 0 } },
+      controls: Object.fromEntries(
+        TAPE_CONTROLS.map((name) => [name, { param: name, def: tapeDefault(name), jumps: true }])
+      ),
       make: (context) => tape.create(context, STEREO),
       prepare: tape.prepare
     },

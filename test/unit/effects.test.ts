@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { createLine } from '../../src/effects/line'
-import { createTape } from '../../src/effects/tape'
+import { createTape, type TapeControl, tapeDefault } from '../../src/effects/tape'
 import { RATE } from './voice'
 
 const BLOCK = 128
@@ -30,10 +30,12 @@ describe('the delay line', () => {
 })
 
 describe('the tape', () => {
-  const play = (input: Float32Array[], amounts: { wow?: number; flutter?: number }, until = Infinity) => {
+  const play = (input: Float32Array[], amounts: Partial<Record<TapeControl, number>>, until = Infinity) => {
     const tape = createTape(RATE, createLine)
-    const set: Play = (from, to, on, frame) => tape(from, to, on ? { wow: 0, flutter: 0, ...amounts } : off, frame)
+    const set: Play = (from, to, on, frame) =>
+      tape(from, to, { ...rates, ...(on ? { ...off, ...amounts } : off) }, frame)
     const off = { wow: 0, flutter: 0 }
+    const rates = { wowrate: tapeDefault('wowrate'), flutterrate: tapeDefault('flutterrate') }
     return run(set, input, (time) => (time < until ? 1 : 0))
   }
   // the pitch of each period of a sine, in cents from what it was
@@ -50,29 +52,63 @@ describe('the tape', () => {
     output.subarray(2).forEach((x, i) => expect(x).toBeCloseTo(input[i], 6))
   })
 
-  it('bends the pitch both ways, slowly with wow and fast with flutter', () => {
-    const [wow, flutter] = [{ wow: 1 }, { flutter: 1 }].map((amounts) => cents(play([sine(8, 1000)], amounts)[0], 1000))
-    for (const [[low, high], least, most] of [
-      [range(wow), 30, 100],
-      [range(flutter), 20, 70],
+  const bends = (amounts: Partial<Record<TapeControl, number>>, seconds = 8) =>
+    cents(play([sine(seconds, 1000)], amounts)[0], 1000)
+  // how many times a second it goes around
+  const speed = (x: number[], seconds = 8) => turns(x) / 2 / seconds
+
+  it('bends the pitch both ways, more so with a higher setting', () => {
+    for (const [name, least, most] of [
+      ['wow', 50, 130],
+      ['flutter', 30, 80],
     ] as const) {
+      const [low, high] = range(bends({ [name]: 1 }))
       expect(low).toBeGreaterThan(-most)
       expect(low).toBeLessThan(-least)
       expect(high).toBeGreaterThan(least)
       expect(high).toBeLessThan(most)
+      const [lower, higher] = range(bends({ [name]: 0.3 }))
+      expect(higher - lower).toBeLessThan((high - low) / 3)
     }
-    expect(turns(wow) / 8).toBeLessThan(5)
-    expect(turns(flutter) / 8).toBeGreaterThan(8)
-    const [low, high] = range(cents(play([sine(8, 1000)], { wow: 0.2 })[0], 1000))
-    expect(high - low).toBeLessThan((range(wow)[1] - range(wow)[0]) / 4)
   })
 
-  it('mostly runs nearly right, and further off at some times than at others', () => {
-    const off = cents(play([sine(30, 1000)], { wow: 1 })[0], 1000).map(Math.abs)
-    const typical = [...off].sort((a, b) => a - b)[off.length >> 1]
-    expect(typical).toBeLessThan(Math.max(...off) / 5)
-    const furthest = Array.from({ length: 10 }, (_, i) => Math.max(...off.slice(3000 * i, 3000 * (i + 1))))
-    expect(Math.max(...furthest)).toBeGreaterThan(2 * Math.min(...furthest))
+  it('turns as often as its rate, and bends as far', () => {
+    for (const [settings, hz] of [
+      [{ wow: 1 }, 1],
+      [{ wow: 1, wowrate: 5 }, 5],
+      [{ flutter: 1 }, 12],
+      [{ flutter: 1, flutterrate: 40 }, 40],
+    ] as const) {
+      const x = bends(settings)
+      expect(speed(x)).toBeGreaterThan(0.8 * hz)
+      expect(speed(x)).toBeLessThan(1.7 * hz) // some turns have a bump of their own
+      expect(Math.max(...x)).toBeGreaterThan(30)
+    }
+  })
+
+  it('is never still, and never twice the same', () => {
+    const x = bends({ wow: 1 }, 30)
+    const second = (i: number) => x.slice(1000 * i, 1000 * (i + 1))
+    const furthest = Array.from({ length: 29 }, (_, i) => Math.max(...second(i).map(Math.abs)))
+    expect(Math.min(...furthest)).toBeGreaterThan(15)
+    expect(Math.max(...furthest)).toBeGreaterThan(1.5 * Math.min(...furthest))
+  })
+
+  it('leaves the level as it is', () => {
+    const [output] = play([sine(4, 1000)], { wow: 1, flutter: 1 })
+    for (let i = 1; i < 39; i++) {
+      const loudest = Math.max(...output.subarray((i * RATE) / 10, ((i + 1) * RATE) / 10))
+      expect(loudest).toBeCloseTo(0.5, 1)
+    }
+  })
+
+  it('does not jump when a rate moves', () => {
+    const tape = createTape(RATE, createLine)
+    const input = sine(4, 300)
+    const set: Play = (from, to, wowrate, frame) =>
+      tape(from, to, { wow: 1, flutter: 1, wowrate, flutterrate: 10 * wowrate }, frame)
+    const output = run(set, [input], (time) => (time < 1 ? 1 : time < 2 ? 10 : 1))[0]
+    expect(steepest(output)).toBeLessThan(steepest(input) * 1.2)
   })
 
   it('is the same for all the notes of a chord, and for both sides', () => {

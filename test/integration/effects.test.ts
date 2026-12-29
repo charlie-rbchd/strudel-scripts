@@ -25,7 +25,7 @@ test('bends the pitch of the mix as a worn tape', async ({ strudel }) => {
   expect(await bend(strudel)).toBeLessThan(1)
   await strudel.evaluate(`${RINGS}\nmaster(x => x.wow(1))`)
   await strudel.page.waitForTimeout(300)
-  expect(await bend(strudel)).toBeGreaterThan(2) // also when the tape is calm
+  expect(await bend(strudel)).toBeGreaterThan(10)
 })
 
 test('bends the pitch of a track as a worn tape, and a knob moves it while a note rings', async ({ strudel }) => {
@@ -33,5 +33,5 @@ test('bends the pitch of a track as a worn tape, and a knob moves it while a not
   expect(await bend(strudel)).toBeLessThan(1)
   await strudel.mixer((m) => m.set('a.wow', 1))
   await strudel.page.waitForTimeout(1000)
-  expect(await bend(strudel)).toBeGreaterThan(2) // also when the tape is calm
+  expect(await bend(strudel)).toBeGreaterThan(10)
 })
