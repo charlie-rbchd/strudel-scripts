@@ -1020,6 +1020,7 @@ Makes Strudel's Vim mode use the system clipboard, as `set clipboard=unnamedplus
 Fixes for clear bugs in Strudel, until it has them itself. They don't change how a pattern sounds that already plays as it should. The other features don't need this one.
 
 - **Missing notes.** A note of `pulse`, `bytebeat` or `goabd`, an LFO or an envelope could stay silent when the browser was busy as it was made. Strudel makes these first and then tells them when to play, and until then they took it that they had already ended. Now they wait.
+- **Silent notes with a filter.** Strudel uses the filter of a note that ended again for a new one, and now and then such a note was silent from start to end. You hear it most in fast notes, such as 16ths with `lpf`. Now each note has a filter of its own.
 - **Hydra in a window that changes size.** Strudel gave the canvas its new size but didn't tell hydra, so the picture was cropped or stretched until you reloaded the page. Now it follows the window, a quarter of a second after you stop resizing. A picture that builds on itself, such as with `src(o0)`, may start over.
 
-**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. It is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.
+**What it changes:** `AudioWorkletNode` is wrapped, so that these start out with a `begin` and `end` far in the future. `createBiquadFilter` is wrapped until the first note with a filter, and then `BiquadFilterNode.prototype` gets a property that keeps Strudel from using filters again. All of it is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.
