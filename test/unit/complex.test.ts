@@ -15,6 +15,8 @@ const DEFAULTS = {
   ratio: 1,
   back: 0,
   self: 0,
+  across: 0,
+  sub: 0,
 }
 type Settings = Partial<typeof DEFAULTS>
 // one second of it, left and right
@@ -98,6 +100,31 @@ describe('the complex oscillator', () => {
     both.subarray(24000, 28000).forEach((v, i) => expect(v).toBeCloseTo(both[24000 + i + 367], 2))
   })
 
+  it('moves the folds with the second oscillator, and stays as loud', () => {
+    const still = play({ warp: 0.4 })[0]
+    let last = brightness(still)
+    for (const across of [0.5, 1]) {
+      const x = play({ warp: 0.4, across })[0]
+      expect(brightness(x)).toBeGreaterThan(last + 0.3)
+      last = brightness(x)
+      expect(Math.abs(20 * Math.log10(rms(x) / rms(still)))).toBeLessThan(2)
+    }
+    // also of a plain sine, and with partials of its own pitch
+    const x = play({ across: 0.5, ratio: 1.4 })[0]
+    expect(at(x, 2.4 * HZ)).toBeGreaterThan(0.01)
+    expect(at(x, 0.4 * HZ)).toBeGreaterThan(0.01)
+  })
+
+  it('has a sub that nothing else changes', () => {
+    const wild = { warp: 0.6, width: 1, cross: 0.5, back: 0.3, self: 0.3, across: 0.4 }
+    for (const settings of [{}, wild])
+      for (const [i, side] of play({ ...settings, sub: 1 }).entries()) {
+        expect(at(side, HZ / 2)).toBeCloseTo(0.24, 2)
+        const without = play(settings)[i]
+        expect(Math.abs(at(side, HZ) - at(without, HZ))).toBeLessThan(0.001)
+      }
+  })
+
   it('goes from a sine to a ramp to noise as it moves itself', () => {
     const ramp = harmonics(play({ self: 0.6 })[0])
     ramp.slice(1).forEach((level, i) => expect(level).toBeLessThan(ramp[i])) // each softer than the last
@@ -109,7 +136,12 @@ describe('the complex oscillator', () => {
 
   it('adds nearly nothing that is not in the sound, also in high notes', () => {
     const hz = 1571.3
-    for (const settings of [{ warp: 1 }, { warp: 1, width: 1 }, { warp: 0.5, cross: 0.5, ratio: 2 }]) {
+    for (const settings of [
+      { warp: 1 },
+      { warp: 1, width: 1 },
+      { warp: 0.5, cross: 0.5, ratio: 2 },
+      { warp: 0.4, across: 0.5 },
+    ]) {
       const x = play({ ...settings, frequency: hz })[0]
       let worst = 0
       for (let f = 100; f < 14000; f += 25) {
@@ -126,6 +158,12 @@ describe('the complex oscillator', () => {
     expect(late.subarray(1000)).toEqual(x.subarray(0, x.length - 1000))
   })
 
+  it('goes on when a phase is a tiny bit below 0', () => {
+    for (const ratio of [0.5, 1.4, 2, 3])
+      for (const settings of [{ across: 0.5 }, { across: 0.5, cross: 0.3 }, { warp: 0.01, back: 0.5, cross: 0.5 }])
+        for (const side of play({ ...settings, ratio })) expect(side.every(Number.isFinite)).toBe(true)
+  })
+
   it('stays within bounds, whatever moves it', () => {
     const all = play((t) => ({
       frequency: 3000 * Math.sin(50 * t),
@@ -137,6 +175,7 @@ describe('the complex oscillator', () => {
       ratio: 8 * Math.sin(2 * t),
       back: 2 * Math.sin(11 * t),
       self: 2 * Math.sin(6 * t),
+      across: 2 * Math.sin(8 * t),
     }))
     all.forEach((side) => side.forEach((v) => expect(Math.abs(v)).toBeLessThan(1))) // also not NaN
   })

@@ -281,7 +281,7 @@ A note that is already ringing follows its knobs, wherever Strudel's audio engin
 | Synths | `detune`, `spread` | on `supersaw` and wavetables |
 | | `pw`, `pwrate`, `pwsweep` | on `pulse` and [`dco`](#dco) |
 | | `dcoramp`, `dcopulse`, `dcosub`, and `warp` with its LFO | on `dco` |
-| | `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `selfmod`, and `warp` with its LFO | on [`complex`](#complex-oscillator) |
+| | `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, and `warp` with its LFO | on [`complex`](#complex-oscillator) |
 | | `structure`, `brightness`, `damping`, `position` | on [`modal`, `string` and `sympathetic`](#strings-and-bells) |
 | | `wt`, `warp`, and `rate`, `sync` and `skew` of both, such as `wtrate`, `wtdepth` and `wtdc` | on wavetables |
 | | `fm`, `fm2` to `fm8`, matrices such as `fm21`, and `fmh`, `fmh2` to `fmh8` | on synths and wavetables. The amounts can't start at 0 when a knob is on the pitch envelope. |
@@ -712,6 +712,7 @@ pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
 bass: note("c2 c2 eb2 g1").s("complex").warp(.2).warpenv(.5).warpdecay(.15).selfmod(.15)
 wide: note("<c3 ab2>").s("complex").warp(sine.range(.2, .6).slow(8)).foldwidth(.8).attack(.3).release(.5)
 bell: note("c4 g4 eb5 bb4").s("complex").cross(.6).crossratio(3.5).decay(1.5).sustain(0)
+snarl: note("c2 c2 eb2 g1").s("complex").warp(.3).crossfold("<.2 .5>").crossratio(2).complexsub(.6)
 growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
 ```
 
@@ -723,11 +724,15 @@ growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
 | `cross` | How much the second oscillator modulates the first, from 0 to 1 |
 | `crossratio` | The pitch of the second, as a multiple of the note. 1 unless you set it. Whole numbers are in harmony, and others sound like metal. |
 | `crossback` | How much the first modulates the second back, from 0 to 1. It gets rougher, and wild near the top. It needs some `cross`. |
+| `crossfold` | How much the second moves the folds of the first, from 0 to 1: from a growl to a snarl. It works without `warp` too, and follows `crossratio` and `crossback`. |
 | `selfmod` | How much the first modulates itself, from 0 to 1: from a sine to a ramp around `.6`, and to noise above `.9` |
+| `complexsub` | Level of a sine an octave lower. 0 unless you set it, and as loud as the note at 1. |
 
 - **`warp` is the main knob,** as it is on `dco`, with another way to get there: folds here, hard sync there.
 - **Struck sounds** are bright at first, and then go back to a sine. Give the `warp` an envelope, or use the [low-pass gate](#low-pass-gate). For an electric piano, add Strudel's `fm` with an envelope of its own: `note("c4 eb4 g4").s("complex").warp(.1).fm(1).fmh(14).fmdecay(.1).fmsustain(0).decay(1.5).sustain(0)`.
 - **`cross` or `fm`?** Strudel's `fm` works on it as well, comes on top, and has envelopes. But browsers don't let two of its oscillators modulate each other, or one modulate itself, which is what `crossback` and `selfmod` are for.
+- **The sub skips everything else,** so a bass stays solid while `cross` and `selfmod` take the note apart. It is in the middle, and doesn't follow your gain curve.
+- **With `foldwidth` and `crossfold`** together, the sound can lean to one side.
 - **High notes get less** of the second oscillator when you turn everything up, as they would sound false otherwise.
 - **The rest is as on Strudel's synths:** `attack` to `release`, `penv`, `vib`, `fm`, and `lfo({ c: 'warp' })` or `lfo({ c: 's' })`.
 - **With the mixer,** all of its controls follow [live knobs](#live-knobs).
@@ -808,7 +813,7 @@ drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
 - **It comes first,** before the filters and effects of the note.
 - **It is for notes,** so not for `master`. A [knob](#live-knobs) on it changes the next note.
 
-**What the synths change:** the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `selfmod`, `structure`, `brightness`, `damping`, `position`, `glide` and `lpg`. `lpg` goes through `registerChainEffect`, before Strudel's own effects. They live in `src/synths/`.
+**What the synths change:** the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, `structure`, `brightness`, `damping`, `position`, `glide` and `lpg`. `lpg` goes through `registerChainEffect`, before Strudel's own effects. They live in `src/synths/`.
 
 ## Patterns
 

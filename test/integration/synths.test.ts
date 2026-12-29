@@ -56,7 +56,7 @@ test('a complex oscillator is a sine as loud as that of Strudel, and everything 
   await strudel.reload() // those notes go on for a long time
   await watch(strudel.page)
   await strudel.evaluate(
-    'a: note("c3*8").s("complex").warp(.3).foldbias(.5).foldwidth(1).cross(.5).crossratio(2).crossback(.4).selfmod(.2)' +
+    'a: note("c3*8").s("complex").warp(.3).foldbias(.5).foldwidth(1).cross(.5).crossratio(2).crossback(.4).selfmod(.2).crossfold(.3).complexsub(.3)' +
       '.warpenv(.5).warpdecay(.1).warprate(2).vib(5).fm(2).penv(12).pattack(.1).release(.1).glide(.1)' +
       '.lfo({ c: "warp", r: 3, da: .2 })',
   )

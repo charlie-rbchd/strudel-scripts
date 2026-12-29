@@ -275,7 +275,7 @@ try {
     const MOST = 12;
     const TURN = 2 * Math.PI;
     const SIZE = 2048;
-    const table = Float32Array.from({ length: SIZE + 1 }, (_, i) => Math.sin(TURN * i / SIZE));
+    const table = Float32Array.from({ length: SIZE + 2 }, (_, i) => Math.sin(TURN * i / SIZE));
     const sine = (turns) => {
       const at = (turns - Math.floor(turns)) * SIZE;
       const i = at | 0;
@@ -283,8 +283,9 @@ try {
     };
     const CORNERS = -1 / 9;
     const FINE = 16;
+    const TOP = MOST * 1.5;
     const bessel = [0, 1].map(
-      (n) => Float32Array.from({ length: 6 * MOST * 1.5 * FINE + 2 }, (_, i) => {
+      (n) => Float32Array.from({ length: 6 * TOP * FINE + 2 }, (_, i) => {
         const x = i / FINE;
         if (x > 8) {
           const [p, q] = n ? [1 + 15 / 128 / x ** 2, 3 / 8 / x] : [1 - 9 / 128 / x ** 2, -1 / 8 / x];
@@ -335,17 +336,26 @@ try {
     let [first, second] = [0, 0];
     let [last, before] = [0, 0];
     let [level, offset] = [0, 0];
-    let [fold, uneven, wide] = [NaN, NaN, NaN];
-    const setFold = () => {
+    let [fold, uneven, wide, moved] = [NaN, NaN, NaN, NaN];
+    let half = 0;
+    const gainOf = (side) => MOST * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
+    let [levelled, wait] = [true, 0];
+    const setLevels = () => {
       offset = (Math.min(1, Math.max(0, uneven)) || 0) / 4;
       const cos = (n) => sine(n * offset + 0.25);
-      const gain = MOST * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5;
-      const powers = sides.map((side, i) => {
-        const x = side.gain = gain * (1 + (i ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
-        side.note = 2 * (j(1, x) * cos(1) + CORNERS * j(1, 3 * x) * cos(3));
-        side.middle = j(0, x) * sine(offset) + CORNERS * j(0, 3 * x) * sine(3 * offset);
-        const [two, four, six] = [2, 4, 6].map((n) => j(0, n * x) * cos(n));
-        const all = (1 - two) / 2 + CORNERS ** 2 * (1 - six) / 2 + CORNERS * (two - four);
+      const powers = sides.map((side) => {
+        const x = side.gain;
+        const places = moved > 0 ? [-0.98, -0.83, -0.56, -0.2, 0.2, 0.56, 0.83, 0.98] : [0];
+        side.note = side.middle = 0;
+        let all = 0;
+        for (const place2 of places) {
+          const y = Math.min(TOP, Math.abs(x + place2 * moved));
+          const sign = x + place2 * moved < 0 ? -1 : 1;
+          side.note += 2 * sign * (j(1, y) * cos(1) + CORNERS * j(1, 3 * y) * cos(3)) / places.length;
+          side.middle += (j(0, y) * sine(offset) + CORNERS * j(0, 3 * y) * sine(3 * offset)) / places.length;
+          const [two, four, six] = [2, 4, 6].map((n) => j(0, n * y) * cos(n));
+          all += ((1 - two) / 2 + CORNERS ** 2 * (1 - six) / 2 + CORNERS * (two - four)) / places.length;
+        }
         return Math.max(1e-9, all - side.middle ** 2 - side.note ** 2 / 2);
       });
       const power = (powers[0] + powers[1]) / 2;
@@ -354,10 +364,10 @@ try {
     };
     const FOLDS = 1.4;
     return function play(_, output, params, frame) {
-      const { frequency, detune, glide, warp, bias, width, cross, ratio, back, self } = params;
+      const { frequency, detune, glide, warp, bias, width, cross, ratio, back, self, across, sub } = params;
       const each = (values) => values.length > 1 ? 1 : 0;
       const [f, d, g, w, b, s] = [frequency, detune, glide, warp, bias, width].map(each);
-      const [c, r, k, m] = [cross, ratio, back, self].map(each);
+      const [c, r, k, m, a, o] = [cross, ratio, back, self, across, sub].map(each);
       const amount = (x, most) => (Math.min(1, Math.max(0, x)) || 0) * most / TURN;
       let [cents, bend] = [NaN, 1];
       for (let i = 0; i < output[0].length; i++) {
@@ -367,14 +377,22 @@ try {
         }
         const off = detune[i * d] + glide[i * g];
         if (off !== cents) bend = 2 ** ((cents = off) / 1200);
-        if (warp[i * w] !== fold || bias[i * b] !== uneven || width[i * s] !== wide) {
+        const move = 7 * (Math.min(1, Math.max(0, across[i * a])) || 0) ** 1.5;
+        if (warp[i * w] !== fold || bias[i * b] !== uneven || width[i * s] !== wide || move !== moved) {
           ;
-          [fold, uneven, wide] = [warp[i * w], bias[i * b], width[i * s]];
-          setFold();
+          [fold, uneven, wide, moved] = [warp[i * w], bias[i * b], width[i * s], move];
+          sides.forEach((side, n) => side.gain = gainOf(n));
+          levelled = false;
+        }
+        if (wait > 0) wait--;
+        if (!levelled && wait === 0) {
+          setLevels();
+          [levelled, wait] = [true, 8];
         }
         const step = Math.min(0.45, Math.max(-0.45, frequency[i * f] * bend / rate || 0)) / TIMES;
         const other = Math.min(0.45, Math.max(-0.45, step * ratio[i * r] || 0));
-        const room = (0.45 / (1 + sides[1].gain) - Math.abs(step)) / Math.abs(other || 1e-9);
+        const swing = Math.min(move, 0.12 / Math.abs(other || 1e-9));
+        const room = (0.45 / (1 + sides[1].gain + swing) - Math.abs(step)) / Math.abs(other || 1e-9);
         const to = Math.min(amount(cross[i * c] * Math.abs(cross[i * c]), 6), Math.max(0, room) / TURN);
         const from = amount(back[i * k] * Math.abs(back[i * k]), 4);
         const x = Math.min(1, Math.max(0, self[i * m])) || 0;
@@ -386,13 +404,14 @@ try {
           second += other;
           second -= Math.floor(second);
           const mean = (last + before) / 2;
-          const now = sine(first + to * sine(second + from * mean) + own * mean);
+          const mover = sine(second + from * mean);
+          const now = sine(first + to * mover + own * mean);
           before = last;
           last = now;
           place = (place + 1) % TAPS;
           for (let x2 = 0; x2 < (isWide ? 2 : 1); x2++) {
             const side = sides[x2];
-            const plain = sine(side.gain * now / TURN + offset);
+            const plain = sine((side.gain + swing * mover) * now / TURN + offset);
             const folded = plain + CORNERS * plain * (3 - 4 * plain * plain);
             const rest = folded - side.note * now - side.middle;
             side.heard[place] = side.heard[place + TAPS] = level * (now + side.folds * rest);
@@ -404,8 +423,11 @@ try {
         if (!isWide) sides[1].low = sides[0].low;
         const right = isWide ? down(sides[1]) : left;
         place = (place + TAPS - 1) % TAPS;
-        output[0][i] = left;
-        if (output[1]) output[1][i] = right;
+        half += step * TIMES / 2;
+        half -= Math.floor(half);
+        const low = LEVEL * Math.SQRT2 * (sub[i * o] || 0) * sine(half);
+        output[0][i] = left + low;
+        if (output[1]) output[1][i] = right + low;
       }
     };
   }
@@ -429,7 +451,9 @@ try {
       param("cross", 0, -10, 10),
       param("ratio", 1, 0, 1e3),
       param("back", 0, -10, 10),
-      param("self", 0, -10, 10)
+      param("self", 0, -10, 10),
+      param("across", 0, -10, 10),
+      param("sub", 0, 0, 4)
     ],
     { createComplex },
     `createComplex(sampleRate, options.start * sampleRate)`
@@ -701,7 +725,9 @@ try {
         cross: ["cross", 0],
         crossratio: ["ratio", 1],
         crossback: ["back", 0],
-        selfmod: ["self", 0]
+        selfmod: ["self", 0],
+        crossfold: ["across", 0],
+        complexsub: ["sub", 0]
       }
     }
   };

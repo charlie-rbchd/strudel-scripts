@@ -111,6 +111,8 @@ const CASES: [string, number, number, string?][] = [
   ['cross', 0, 0.6, 'note("c3").s("complex").k'],
   ['crossratio', 1, 3.5, 'note("c3").s("complex").cross(.5).k'],
   ['crossback', 0, 0.6, 'note("c3").s("complex").cross(.5).k'],
+  ['crossfold', 0, 0.6, 'note("c3").s("complex").warp(.3).k'],
+  ['complexsub', 0, 0.6, 'note("c3").s("complex").k'],
   ['selfmod', 0, 0.6, 'note("c3").s("complex").k'],
   ['fmi', 0, 4, 'note("c3").s("complex").k'],
   ['structure', 0.2, 0.9, 'note("c3").s("modal").k'],

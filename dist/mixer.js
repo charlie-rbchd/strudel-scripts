@@ -1537,7 +1537,7 @@
     ...Object.fromEntries(
       Object.entries({
         dco: ["dcoramp", "dcopulse", "dcosub"],
-        complex: ["foldbias", "foldwidth", "cross", "crossratio", "crossback", "selfmod"]
+        complex: ["foldbias", "foldwidth", "cross", "crossratio", "crossback", "crossfold", "selfmod", "complexsub"]
       }).flatMap(
         ([sound, controls]) => controls.map((control) => [
           control,

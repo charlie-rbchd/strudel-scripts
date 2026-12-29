@@ -31,6 +31,8 @@ const OSCILLATORS: Record<string, Oscillator> = {
       crossratio: ['ratio', 1],
       crossback: ['back', 0],
       selfmod: ['self', 0],
+      crossfold: ['across', 0],
+      complexsub: ['sub', 0],
     },
   },
 }
