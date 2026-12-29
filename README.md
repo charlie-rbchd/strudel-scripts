@@ -9,15 +9,15 @@ Features for [Strudel](https://strudel.cc) that you can pick from to build your 
 In Strudel, open the settings, go to the prebake tab, and paste the lines of the features you want. Click **save**, and reload the page.
 
 ```js
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/mixer.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/master.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/effects.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/live-input.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/synths.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/patterns.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/vim-clipboard.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/theme.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.1.0/dist/strudel-fixes.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/master.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/effects.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/live-input.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/synths.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/patterns.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/vim-clipboard.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/theme.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/strudel-fixes.js')
 ```
 
 Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.

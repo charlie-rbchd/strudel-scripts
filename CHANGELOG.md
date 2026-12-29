@@ -2,6 +2,21 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 3.2.0 (2026-12-28)
+
+An oscillator that folds, a gate that plucks, and echoes that fall apart.
+
+**Synths**
+
+- **Complex oscillator:** the sound `complex` starts as a sine and gets brighter as you fold it with `warp`, inspired by the synths of Buchla and Make Noise. A second oscillator bends the first (`cross`) and moves its folds (`crossfold`), and `selfmod` takes it from an edge to noise. See [Complex oscillator](MANUAL.md#complex-oscillator).
+- `lpg` is a low-pass gate, which turns any sound into a pluck: the level and the brightness of each note close together. See [Low-pass gate](MANUAL.md#low-pass-gate).
+
+**Effects**
+
+- **Haze:** `haze` goes from a few echoes to a dense room, and wears out each time around, up to a drone. It is inspired by the delays of Make Noise, and works on tracks and on the whole mix. `hazedegrade` takes it from clean to warm to noisy, and `hazeself` lets the echoes influence themselves, so that a drone keeps moving. See [Haze](MANUAL.md#haze).
+- **`wow` and `flutter` sound different.** They now turn as a tape machine does, never twice the same, and `flutter` no longer changes the level. `wow` goes much further at the same setting, so you may want to turn it down.
+- `wowrate` and `flutterrate` set how fast they turn. See [Effects](MANUAL.md#effects).
+
 ## 3.1.0 (2026-12-28)
 
 Patterns come back as you left them, loops that change bit by bit, and chaotic movement.
