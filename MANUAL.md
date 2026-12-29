@@ -572,6 +572,7 @@ drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay
 | `haze` | | How much of it you hear, from 0 (only the sound) to 1 (only the echoes). At 0.5, both are about as loud. |
 | `hazedensity` | 0.3 | How many echoes there are and how much they feed each other. At 0, there is one on each side. Then more come in between, in rhythm. From about 0.4, they blur, and at 1 they are a room. |
 | `hazetime` | 3/16 | The time between the echoes, or the size of the room, in cycles |
+| `hazewidth` | 0 | Makes the echoes on the left faster than those on the right, which stay on the beat: at 0.5 they take 3/4 of the time, and at 1 half of it |
 | `hazedecay` | 0.5 | How much is left after each time around, from 0 to 1. From about 0.95, it goes on forever. |
 | `hazefilter` | 0.4 | What each time around takes away: the highs below 0.5, and the lows above it |
 | `hazeq` | 0 | The resonance of that filter. It colors the echoes at first, then rings, and whistles from about 0.9. |

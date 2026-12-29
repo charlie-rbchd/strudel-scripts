@@ -7440,6 +7440,7 @@ try {
     hazedensity: [0.3, 0, 1],
     hazetime: [0.1875, 0, 8],
     // cycles
+    hazewidth: [0, 0, 1],
     hazedecay: [0.5, 0, 1],
     hazefilter: [0.4, 0, 1],
     hazeq: [0, 0, 1],
@@ -7459,7 +7460,12 @@ try {
       { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
       { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
       { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
-      { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] }
+      { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] },
+      // only in a room, which needs many for it not to sound like metal
+      { echo: 0.93, room: 0.93, smear: [0.149, 0.061], first: [0, 0] },
+      { echo: 0.79, room: 0.79, smear: [0.181, 0.079], first: [0, 0] },
+      { echo: 0.65, room: 0.65, smear: [0.211, 0.089], first: [0, 0] },
+      { echo: 0.49, room: 0.49, smear: [0.241, 0.103], first: [0, 0] }
     ].map((line) => ({
       ...line,
       data: new Float32Array(SIZE),
@@ -7468,6 +7474,9 @@ try {
       // what is left of it after each time around
       step: 0,
       // of that, for each sample
+      sway: 0,
+      // samples, how far its length is off
+      swayStep: 0,
       out: 0,
       dull: 0,
       duller: 0,
@@ -7490,8 +7499,9 @@ try {
       return a + (b - a) * (place - whole);
     };
     let last;
-    let [amount, density, time] = [0, 0, 0];
-    const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0 };
+    let [amount, density] = [0, 0];
+    const times = [0, 0];
+    const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
     const names = Object.keys(mix);
     const steps = { ...mix };
     let [sway, still] = [0, Infinity];
@@ -7499,23 +7509,32 @@ try {
     let [filter3, q] = [0, 0];
     let silent = Infinity;
     let floor = 0;
-    const now = [0, 0, 0, 0];
+    let empty = 0;
+    const now = LINES.map(() => 0);
+    const turnPair = (a, b, cos, sin) => {
+      const x = now[a];
+      now[a] = cos * x - sin * now[b];
+      now[b] = sin * x + cos * now[b];
+    };
     return function play(input, output, p) {
       const isNew = !last;
       if (!last || p.haze > 0) last = { ...p };
       const { hazedensity, hazetime, hazewear } = last;
       let seconds = Math.max(4e-3, hazetime * p.cycle);
       while (seconds * 1.03 > LONGEST3) seconds /= 2;
-      const wanted = seconds * rate;
+      const faster = 1 - last.hazewidth / 2;
+      const wanted = [seconds * rate * faster, seconds * rate];
       if (isNew) amount = p.haze;
       if (isNew || still > SIZE) {
-        time = wanted;
+        wanted.forEach((x, i) => times[i] = x);
         density = hazedensity;
         [filter3, q] = [last.hazefilter, last.hazeq];
       }
       const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
       const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
-      const block = 1 - (1 - SMOOTH2) ** output[0].length;
+      const size = output[0].length;
+      const time = times[1];
+      const block = 1 - (1 - SMOOTH2) ** size;
       filter3 += (last.hazefilter - filter3) * block;
       q += ((most < 1 ? 0 : last.hazeq) - q) * block;
       const memory = Math.min(14e3, 1100 / (time / rate));
@@ -7543,18 +7562,24 @@ try {
         sin: Math.sin(turn),
         smear: 0.65 * blend2,
         enter: more,
-        fresh: level / Math.sqrt(1 + more * more),
-        blend: blend2
+        fresh: level / Math.sqrt(1 + more * more + 2 * blend2 * blend2),
+        blend: blend2,
+        wideCos: Math.cos(Math.PI / 4 * blend2),
+        wideSin: Math.sin(Math.PI / 4 * blend2)
       };
       if (isNew) Object.assign(mix, next);
-      for (const name of names) steps[name] = (next[name] - mix[name]) / output[0].length;
-      const fuller = (1 + 0.5 * blend2 * time / (time + 0.04 * rate)) * Math.sqrt(drive);
+      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
+      const fuller = (1 + 0.6 * blend2 * time / (time + 0.04 * rate)) * Math.sqrt(drive);
       if (isNew) makeup = fuller;
-      for (const line of LINES) {
-        const keep = around ** (line.echo + (line.room - line.echo) * blend2);
+      sway += 0.7 * size / rate;
+      const count = blend2 > 0 || mix.blend > 1e-9 ? 8 : 4;
+      LINES.forEach((line, n) => {
+        const keep = around ** ((line.echo + (line.room - line.echo) * blend2) * (n % 2 ? 1 : faster));
         if (isNew) line.keep = keep;
-        line.step = (keep - line.keep) / output[0].length;
-      }
+        line.step = (keep - line.keep) / size;
+        const off = (12e-4 * hazewear * times[n % 2] + 7 * blend2) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
+        line.swayStep = (off - line.sway) / size;
+      });
       const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
       const boosts = LINES.map(({ keep }) => Math.max(0, Math.min(6 * q, ring / (keep * kept || 1e-9) - 1)));
       for (let i = 0; i < output[0].length; i++) {
@@ -7568,20 +7593,23 @@ try {
         silent = isHeard ? 0 : silent + 1;
         let [wetLeft, wetRight] = [0, 0];
         for (const name of names) mix[name] += steps[name];
-        for (const line of LINES) line.keep += line.step;
+        for (const line of LINES) {
+          line.keep += line.step;
+          line.sway += line.swayStep;
+        }
         if (still <= SIZE) {
-          const { cos, sin, smear, enter, fresh, blend: blend3 } = mix;
-          time += Math.min(FASTEST, Math.max(-FASTEST, (wanted - time) * MOVE));
-          sway += 0.7 / rate;
+          const { cos, sin, smear, enter, fresh, blend: blend3, wideCos, wideSin } = mix;
+          for (let side = 0; side < 2; side++)
+            times[side] += Math.min(FASTEST, Math.max(-FASTEST, (wanted[side] - times[side]) * MOVE));
           const hides = most === 1 && (isDrone || silent < rate / 2);
           floor += ((hides ? 1 : 0) - floor) * (2 / rate);
-          for (let n = 0; n < 4; n++) {
+          for (let n = 0; n < count; n++) {
             const line = LINES[n];
-            const whole = time * line.echo;
-            const off = 1 + 12e-4 * hazewear * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
+            const time2 = times[n % 2];
+            const whole = time2 * line.echo;
             const part = whole * (line.smear[0] + line.smear[1]);
-            let x = blend3 < 1 ? read2(line.data, Math.max(1, whole * off - part)) : 0;
-            if (blend3 > 0) x += (read2(line.data, Math.max(1, time * line.room * off - part)) - x) * blend3;
+            let x = blend3 < 1 ? read2(line.data, Math.max(1, whole + line.sway - part)) : 0;
+            if (blend3 > 0) x += (read2(line.data, Math.max(1, time2 * line.room + line.sway - part)) - x) * blend3;
             for (let k = 0; k < 2; k++) {
               const data = line.smears[k];
               const before = read2(data, Math.max(1, whole * line.smear[k]));
@@ -7604,7 +7632,7 @@ try {
               line.out = x + Math.tanh(6 * q * narrow * v * 10) / 10;
             }
             if (chip < 1) {
-              line.clock += chip * off;
+              line.clock += chip;
               if (line.clock >= 1) {
                 line.clock -= 1;
                 line.held = y;
@@ -7617,29 +7645,34 @@ try {
             }
             now[n] = y * line.keep;
           }
-          for (const [a, b] of [
-            [0, 1],
-            [2, 3],
-            [0, 2],
-            [1, 3]
-          ]) {
-            const x = now[a];
-            now[a] = cos * x - sin * now[b];
-            now[b] = sin * x + cos * now[b];
+          for (let n = 0; n < count; n += 4) {
+            turnPair(n, n + 1, cos, sin);
+            turnPair(n + 2, n + 3, cos, sin);
+            turnPair(n, n + 2, cos, sin);
+            turnPair(n + 1, n + 3, cos, sin);
           }
+          if (count > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin);
           let loudest = 0;
-          for (let n = 0; n < 4; n++) {
-            const { first: first2, data } = LINES[n];
+          empty = count > 4 ? 0 : empty + 1;
+          for (let n = 0; n < (empty > SIZE ? 4 : 8); n++) {
+            const line = LINES[n];
+            const { first: first2, data, smears } = line;
+            if (n >= count) {
+              line.dull = line.duller = line.low = line.held = line.ring[0] = line.ring[1] = 0;
+              data[head & SIZE - 1] = 0;
+              for (const old of smears) old[head & old.length - 1] = 0;
+              continue;
+            }
             const side = n % 2 ? right : left;
-            const x = now[n] + (first2[n % 2] ? side : side * enter) * send * fresh;
+            const x = now[n] + side * (n > 3 ? blend3 : first2[n % 2] || enter) * send * fresh;
             data[head & SIZE - 1] = Math.tanh(x * drive) / drive;
             loudest = Math.max(loudest, Math.abs(now[n]));
           }
           if (loudest > QUIET) still = 0;
           head = head + 1 & SIZE - 1;
           makeup += (fuller - makeup) * SMOOTH2;
-          wetLeft = (LINES[0].out + LINES[2].out * enter) * makeup;
-          wetRight = (LINES[1].out + LINES[3].out * enter) * makeup;
+          wetLeft = (LINES[0].out + LINES[2].out * enter + (LINES[4].out + LINES[6].out) * blend3) * makeup;
+          wetRight = (LINES[1].out + LINES[3].out * enter + (LINES[5].out + LINES[7].out) * blend3) * makeup;
           const down = limit(wetLeft, wetRight);
           wetLeft *= down;
           wetRight *= down;

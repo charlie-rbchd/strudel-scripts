@@ -10,7 +10,7 @@ const DEFAULTS = {
   cycle: 1,
   open: 1,
 } as HazeParams
-const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
+const run = (input: Float32Array, settings: Settings | ((time: number) => Settings), side = 0) => {
   const play = createHaze(RATE, parts)
   const output = [0, 1].map(() => new Float32Array(input.length))
   for (let i = 0; i < input.length; i += BLOCK) {
@@ -18,7 +18,7 @@ const run = (input: Float32Array, settings: Settings | ((time: number) => Settin
     const part = (x: Float32Array) => x.subarray(i, i + BLOCK)
     play([part(input)], output.map(part), { ...DEFAULTS, ...now })
   }
-  return output[0]
+  return output[side]
 }
 const sound = (seconds: number, fn: (time: number) => number) =>
   Float32Array.from({ length: Math.floor((seconds * RATE) / BLOCK) * BLOCK }, (_, i) => fn(i / RATE))
@@ -56,6 +56,46 @@ describe('the haze', () => {
     echoes.forEach((level, i) => expect(level).toBeLessThan(i ? echoes[i - 1] : 1))
     expect(echoes[3]).toBeGreaterThan(0.01)
     for (const n of [0, 1, 2, 3]) expect(peak(between(output, n / 4 + 0.05, n / 4 + 0.23))).toBeLessThan(0.001)
+  })
+
+  it('makes the left faster with its width, and leaves the right on the beat', () => {
+    const echoes = (hazewidth: number, side: number) => {
+      const output = run(click(2), { haze: 1, hazedensity: 0, hazetime: 0.4, hazewidth }, side)
+      return output.findIndex((v) => Math.abs(v) > 0.02) / RATE
+    }
+    for (const [width, left] of [
+      [0, 0.4],
+      [0.5, 0.3],
+      [1, 0.2],
+    ]) {
+      expect(echoes(width, 0)).toBeCloseTo(left, 2)
+      expect(echoes(width, 1)).toBeCloseTo(0.4, 2)
+    }
+  })
+
+  it('has a small room that does not ring like metal', () => {
+    const noise = sound(1.5, (t) => (t < 0.002 ? 0.7 * (2 * Math.random() - 1) : 0))
+    const settings = { haze: 1, hazedensity: 1, hazetime: 0.05, hazedecay: 0.75, hazewear: 0, hazefilter: 0.5 }
+    const tail = between(run(noise, settings), 0.1, 0.35)
+    // how even its spectrum is: a noise is around -2.5 dB here, and a few tones are far lower
+    const bands = Array.from({ length: 150 }, (_, i) => {
+      const hz = 300 + 18 * i
+      let [re, im] = [0, 0]
+      tail.forEach((v, n) => {
+        const w = 1 - Math.cos((2 * Math.PI * n) / tail.length)
+        re += w * v * Math.cos((2 * Math.PI * hz * n) / RATE)
+        im += w * v * Math.sin((2 * Math.PI * hz * n) / RATE)
+      })
+      return re * re + im * im
+    })
+    const mean = bands.reduce((sum, v) => sum + v, 0) / bands.length
+    const flat = Math.exp(bands.reduce((sum, v) => sum + Math.log(v), 0) / bands.length)
+    expect(10 * Math.log10(flat / mean)).toBeGreaterThan(-8)
+  })
+
+  it('leaves nothing old for the next time it is a room', () => {
+    const output = run(sine(9, 220, 1), (t) => ({ haze: 1, hazedecay: 0.2, hazedensity: t < 1 || t > 6 ? 1 : 0 }))
+    expect(peak(between(output, 6, 9))).toBeLessThan(0.0001)
   })
 
   it('goes from echoes to a room as it gets denser', () => {
