@@ -130,7 +130,7 @@ export function createHaze(rate: number, parts: Parts) {
     // noise.
     const memory = Math.min(14000, 1100 / (time / rate)) // Hz
     const top = 18000 * (memory / 18000) ** (0.8 * hazewear)
-    const [highs, lows] = [pole(top), pole(35)]
+    const [highs, lows] = [pole(top), pole(10)] // low enough to leave the bass, which loses this each time around
     // After the chip comes the filter, and what you hear comes out of that. From dark to thin, with everything in the
     // middle: a low-pass that closes below it, and a high-pass above it. The low-pass starts from what the chip leaves,
     // or a part of its way would do nothing.

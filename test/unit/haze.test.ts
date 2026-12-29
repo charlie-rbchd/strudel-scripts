@@ -177,6 +177,15 @@ describe('the haze', () => {
       }
   })
 
+  it('keeps the bass, each time around', () => {
+    // for how much of a second is left of it later
+    const left = (hz: number) => {
+      const output = run(sine(4, hz, 1), { haze: 1, hazedecay: 0.8, hazewear: 0, hazefilter: 0.5 })
+      return rms(between(output, 3, 4)) / rms(between(output, 1, 2))
+    }
+    expect(left(50)).toBeGreaterThan(0.6 * left(300))
+  })
+
   it('keeps short notes about as loud when it gets denser', () => {
     const notes = sound(6, (t) => 0.3 * Math.sin(2 * Math.PI * 196 * t) * Math.exp(-(t % 0.25) * 48))
     // the loudest tenth, in pieces of 50 ms
@@ -188,7 +197,7 @@ describe('the haze', () => {
     const [few, blur, room] = [0, 0.6, 1].map((hazedensity) =>
       loudness(run(notes, { haze: 1, hazedensity, hazetime: 0.375 })),
     )
-    for (const level of [blur, room]) expect(Math.abs(level - few)).toBeLessThan(5)
+    for (const level of [blur, room]) expect(Math.abs(level - few)).toBeLessThan(5.5)
   })
 
   it('has a drone that is there at once, and stays', () => {

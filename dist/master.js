@@ -759,7 +759,7 @@ try {
       q += ((most < 1 ? 0 : last.hazeq) - q) * block;
       const memory = Math.min(14e3, 1100 / (time / rate));
       const top = 18e3 * (memory / 18e3) ** (0.8 * hazewear);
-      const [highs, lows] = [pole(top), pole(35)];
+      const [highs, lows] = [pole(top), pole(10)];
       const isHigh = filter2 > 0.5;
       const open = Math.min(12e3, 1.2 * top);
       const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open * (250 / open) ** (1 - 2 * filter2);
