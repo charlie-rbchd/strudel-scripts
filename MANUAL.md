@@ -337,11 +337,11 @@ pad: note("c3").s("sawtooth").lpf(800)
 
 ### 8. Overlay
 
-The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. A bar along the bottom has the scenes and the mode line. Above it are the tracks, and then the knobs, which take the rest of the width. All of it starts at the left, like the code:
+The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. A bar along the bottom has the scenes and the mode line. Above it are the tracks, and above those the knobs. All of it starts at the left, like the code:
 
 1. Help panel (only while `/` is held).
-2. Track cells, four per row. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
-3. Knob groups, next to each other and two rows high, so that the code keeps the rest of the height. When they don't fit, they scroll sideways, and follow the knob you select. The arrows on their right show on which side there are more, and light up when one of those has changed or is about to. Click one to go there. The group of a muted track, or one that a solo silences, looks disabled, but its knobs still turn. A name that is too long is cut off: point at it to see all of it.
+2. Knob groups, next to each other and two rows high, so that the code keeps the rest of the height. When they don't fit, they scroll sideways, and follow the knob you select. The arrows on their right show on which side there are more, and light up when one of those has changed or is about to. Click one to go there. The group of a muted track, or one that a solo silences, looks disabled, but its knobs still turn. A name that is too long is cut off: point at it to see all of it.
+3. Track cells, nine per row, like the digits on the keyboard. From the second row on, empty cells complete the last row, showing the numbers the next tracks would get.
 4. Scene slots (filled slots are solid, the active one is outlined, a queued recall or the end of a morph is dashed, and one you hold is inverted).
 5. The mode line, next to the scenes. First comes what applies: always the mode, then the fill grid, launch quantization, a restore marker, a take, the live input and a recording. After it is the hint, which changes with what you are doing (queued changes, an armed key, the undo message). It is cut off when it doesn't fit.
 

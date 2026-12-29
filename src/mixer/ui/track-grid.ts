@@ -13,10 +13,10 @@ interface TrackGrid extends Component {
 // Track grid
 export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mutes: Mutes; fills: Fills }): TrackGrid {
   const { esc, mix, STATUS } = ui
-  const COLS = 4 // narrow, so that the knobs next to it have room
+  const COLS = 9 // like the digits on the keyboard
   const CELL = 'box-sizing:border-box; border-radius:4px; text-align:center;'
   const CLIP = 'overflow:hidden; white-space:nowrap; text-overflow:ellipsis;'
-  const el = ui.box('flex:none;')
+  const el = ui.box('max-width:100%;')
   el.dataset.r = 'tracks'
   const setHtml = ui.htmlSetter(el)
 
@@ -54,7 +54,7 @@ export function createTrackGrid({ ui, M, mutes, fills }: { ui: Ui; M: State; mut
     const cols = Math.max(1, Math.min(COLS, n))
     const empty = (cols - (n % cols)) % cols // completes the last row, always 0 while there is only one
     setHtml(`
-      <div style="display:grid; grid-template-columns:repeat(${cols},72px); gap:6px">
+      <div style="display:grid; grid-template-columns:repeat(${cols},minmax(0,72px)); gap:6px">
         ${M.tracks.map(trackCell).join('')}
         ${Array.from({ length: empty }, (_, j) => emptyCell(n + j)).join('')}
       </div>`)

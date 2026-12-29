@@ -10,10 +10,10 @@ const many = (n: number) => tracks(...Array.from({ length: n }, (_, i) => 't' + 
 describe('track grid', () => {
   it.each([
     [3, 3],
-    [4, 4],
-    [5, 8],
-    [8, 8],
-    [18, 20],
+    [9, 9],
+    [10, 18],
+    [18, 18],
+    [20, 27],
   ])('%d tracks take %d cells', (n, cells) => {
     evaluate(many(n))
     expect(overlay().cells).toHaveLength(cells)

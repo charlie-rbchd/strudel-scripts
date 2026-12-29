@@ -40,7 +40,7 @@ export function createKnobPanel({
 }): Component {
   const dials = createDials({ ui, M, mixer, knobs })
   // the overlay ignores the mouse, only the knobs take clicks
-  const el = ui.box('display:flex; gap:4px; min-width:0; pointer-events:auto; user-select:none;')
+  const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
   const strip = ui.box(`
     display:flex; gap:8px; position:relative; min-width:0;
     overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
@@ -48,7 +48,7 @@ export function createKnobPanel({
   strip.dataset.r = 'groups'
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus, and with it its shortcuts
   // For what is out of sight on each side: they stand out when a knob there has changed, and a click goes there. Both are
-  // on the right, so that the first group stays next to the tracks.
+  // on the right, so that the first group stays in line with the tracks.
   const createEdge = (text: string, direction: number) => {
     const edge = ui.box(`
       ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; cursor:pointer;

@@ -57,18 +57,17 @@ export function createOverlay({
   `)
   overlay.id = 'mixer-overlay'
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
-  // tracks and then the knobs, which take the rest of the width
+  // tracks and then the knobs
   const panels = ui.box(`
-    display:flex; gap:12px; align-items:flex-end; align-self:stretch; padding:0 12px;
+    display:flex; flex-direction:column; gap:8px; align-items:flex-start; align-self:stretch; padding:0 12px;
   `)
-  panels.append(components.tracks.el, components.knobs.el)
+  panels.append(components.help.el, components.knobs.el, components.tracks.el)
   const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix('var(--mx-fg)', 12)}; border-top:1px solid ${ui.mix('var(--mx-fg)', 22)};
   `)
   bar.append(components.scenes.el, components.mode.el)
-  components.help.el.style.marginLeft = '12px'
-  overlay.append(components.help.el, panels, bar)
+  overlay.append(panels, bar)
 
   // mounted inside the code pane, so it can never cover the settings panel
   const host = codePane() ?? document.body
