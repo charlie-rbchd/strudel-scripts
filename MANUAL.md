@@ -567,7 +567,7 @@ A live sound can't be played faster than it comes in, or backwards before it was
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7) // echoes
 blur: note("c4 eb4 g4 bb4").s("triangle").haze(.5).hazedensity(.6).hazefilter(.6)
 room: s("bd*2, hh*8").haze(.3).hazedensity(1).hazetime(1/64) // small, as the time is short
-drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay(.97).hazewear(.7)
+drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay(.97).hazedegrade(.7)
 ```
 
 | Control | Default | What it does |
@@ -579,16 +579,16 @@ drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay
 | `hazedecay` | 0.5 | How much is left after each time around, from 0 to 1. From about 0.95, it goes on forever. |
 | `hazefilter` | 0.4 | The filter that the echoes go through each time around, from the first one on: it takes the highs below 0.5, and the lows above it |
 | `hazeq` | 0 | The resonance of that filter. It colors the echoes more each time around, then rings, and whistles from about 0.9. Loud notes push it down. |
-| `hazewear` | 0.2 | How cheap the delay is. At 0, it is clean. Then the echoes get warmer and thicker, as they saturate, and duller. From about 0.4, its clock slows down until you hear it, and it hisses. Longer times make all but the warmth worse. |
+| `hazedegrade` | 0.2 | How cheap the delay is. At 0, it is clean. Then the echoes get warmer and thicker, as they saturate, and duller. From about 0.4, its clock slows down until you hear it, and it hisses. Longer times make all but the warmth worse. |
 | `hazeself` | 0 | How much the echoes influence themselves: as they get louder, the time gets longer and the filter opens, and the other way around. From about 0.2, a drone keeps moving by itself. From about 0.6, the pitch goes all over the place. |
 
 - **Where to start:**
-  - Clean echoes: `.haze(.4).hazedensity(0).hazewear(0).hazefilter(.5)`
-  - A room: `.haze(.3).hazedensity(1).hazetime(1/32).hazedecay(.7).hazewear(0)`. For a larger one, turn up the time and the decay.
-  - A drone: `.haze(.7).hazedensity(.2).hazedecay(.96).hazewear(.8).hazeq(.6).hazeself(.3)`
+  - Clean echoes: `.haze(.4).hazedensity(0).hazedegrade(0).hazefilter(.5)`
+  - A room: `.haze(.3).hazedensity(1).hazetime(1/32).hazedecay(.7).hazedegrade(0)`. For a larger one, turn up the time and the decay.
+  - A drone: `.haze(.7).hazedensity(.2).hazedecay(.96).hazedegrade(.8).hazeq(.6).hazeself(.3)`
 - **Moving `hazetime`** bends the pitch of what is in it, as on a tape. It takes about a second to get there.
 - **It can't get out of hand.** What builds up saturates, so the drone finds a level of its own, and new notes push it aside.
-- **The whistle** follows `hazefilter`, and `hazetime` too when there is `hazewear`. It needs some sound to start.
+- **The whistle** follows `hazefilter`, and `hazetime` too when there is `hazedegrade`. It needs some sound to start.
 - **A drone ends,** and so does a whistle, when a note comes without `haze`, or when you mute the track, stop, or take the track out. It then rings out. In `master`, it also ends when you stop.
 - **Notes can send different amounts:** `haze("<0 0 0 .6>")` only puts every fourth into it. The other settings are for the whole track, and the latest note sets them.
 - **The longest time** is about 5 seconds. More than that is halved until it fits, so it stays in rhythm.

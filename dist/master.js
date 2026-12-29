@@ -665,7 +665,7 @@ try {
     hazedecay: [0.5, 0, 1],
     hazefilter: [0.4, 0, 1],
     hazeq: [0, 0, 1],
-    hazewear: [0.2, 0, 1],
+    hazedegrade: [0.2, 0, 1],
     hazeself: [0, 0, 1]
   };
   var HAZE_CONTROLS = Object.keys(SETTINGS2);
@@ -741,7 +741,7 @@ try {
     return function play(input, output, p) {
       const isNew = !last;
       if (!last || p.haze > 0) last = { ...p };
-      const { hazedensity, hazetime, hazewear, hazeself } = last;
+      const { hazedensity, hazetime, hazedegrade, hazeself } = last;
       let seconds = Math.max(4e-3, hazetime * p.cycle);
       while (seconds * 1.03 > LONGEST) seconds /= 2;
       const faster = 1 - last.hazewidth / 2;
@@ -767,7 +767,7 @@ try {
       filter2 += (target - filter2) * (1 - (1 - FILTER) ** size);
       q += ((most < 1 ? 0 : last.hazeq) - q) * block;
       const memory = Math.min(14e3, 1100 / (time / rate));
-      const top = 18e3 * (memory / 18e3) ** (0.8 * hazewear);
+      const top = 18e3 * (memory / 18e3) ** (0.8 * hazedegrade);
       const [highs, lows] = [pole(top), pole(10)];
       const isHigh = filter2 > 0.5;
       const open = Math.min(12e3, 1.2 * top);
@@ -775,15 +775,15 @@ try {
       const depth = Math.min(1, Math.abs(filter2 - 0.5) / 0.03);
       const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
       const kept = 1 / (1 + (cutoff / top) ** 2);
-      const dirt = Math.max(0, (hazewear - 0.35) / 0.65);
+      const dirt = Math.max(0, (hazedegrade - 0.35) / 0.65);
       const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt);
       const hiss = 6e-3 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate)));
       const isDrone = around >= 1;
       const grit = 0.2 * dirt * dirt * Math.min(1, 0.3 + time / rate);
-      const drive = 1 + 4 * hazewear;
-      const lean = 0.5 * Math.min(1, 1.6 * hazewear);
+      const drive = 1 + 4 * hazedegrade;
+      const lean = 0.5 * Math.min(1, 1.6 * hazedegrade);
       const [leans, steep] = [Math.tanh(lean), 1 / (drive * (1 - Math.tanh(lean) ** 2))];
-      const press = 1 + 3 * hazewear;
+      const press = 1 + 3 * hazedegrade;
       const level = Math.max(0.12, 1 - around * around) ** 0.35;
       density += (hazedensity - density) * block;
       const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
@@ -810,7 +810,7 @@ try {
         const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster));
         if (isNew) line.keep = keep;
         line.step = (keep - line.keep) / size;
-        const off = (12e-4 * hazewear * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
+        const off = (12e-4 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
         line.swayStep = (off - line.sway) / size;
       });
       const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
@@ -870,7 +870,7 @@ try {
               line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
               y += (y * grit * 4 + hiss * floor) * line.noise;
             }
-            if (hazewear > 0) y = Math.tanh(y * press) / press;
+            if (hazedegrade > 0) y = Math.tanh(y * press) / press;
             const { filter: filter3 } = line;
             const damp = Math.min(2, damps[n] + tame * filter3[0] * filter3[0]);
             const band = (filter3[0] + tune * (y - filter3[1])) / (1 + tune * (tune + damp));

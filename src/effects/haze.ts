@@ -16,7 +16,7 @@ const SETTINGS = {
   hazedecay: [0.5, 0, 1],
   hazefilter: [0.4, 0, 1],
   hazeq: [0, 0, 1],
-  hazewear: [0.2, 0, 1],
+  hazedegrade: [0.2, 0, 1],
   hazeself: [0, 0, 1],
 } as const
 export type HazeControl = keyof typeof SETTINGS
@@ -108,7 +108,7 @@ export function createHaze(rate: number, parts: Parts) {
     const isNew = !last
     // what rings out keeps its settings, such as after a fill
     if (!last || p.haze > 0) last = { ...p }
-    const { hazedensity, hazetime, hazewear, hazeself } = last
+    const { hazedensity, hazetime, hazedegrade, hazeself } = last
     let seconds = Math.max(0.004, hazetime * p.cycle)
     while (seconds * 1.03 > LONGEST) seconds /= 2 // stays in rhythm
     // the right stays on the beat, and the left gets up to twice as fast
@@ -143,7 +143,7 @@ export function createHaze(rate: number, parts: Parts) {
     // A cheap delay chip has a small memory, which it stretches to get to a longer time: that takes the highs, and adds
     // noise.
     const memory = Math.min(14000, 1100 / (time / rate)) // Hz
-    const top = 18000 * (memory / 18000) ** (0.8 * hazewear)
+    const top = 18000 * (memory / 18000) ** (0.8 * hazedegrade)
     const [highs, lows] = [pole(top), pole(10)] // low enough to leave the bass, which loses this each time around
     // After the chip comes the filter, and what you hear comes out of that. From dark to thin, with everything in the
     // middle: a low-pass that closes below it, and a high-pass above it. The low-pass starts from what the chip leaves,
@@ -156,17 +156,17 @@ export function createHaze(rate: number, parts: Parts) {
     const kept = 1 / (1 + (cutoff / top) ** 2) // of the cutoff, by the chip
     // The chip takes a sample this often, and holds it until the next. That adds tones that aren't in the sound.
     // Only a delay that is quite worn does. Before that, it gets warmer.
-    const dirt = Math.max(0, (hazewear - 0.35) / 0.65)
+    const dirt = Math.max(0, (hazedegrade - 0.35) / 0.65)
     const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt)
     const hiss = 0.006 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate))) // more for a longer time
     const isDrone = around >= 1
     const grit = 0.2 * dirt * dirt * Math.min(1, 0.3 + time / rate)
     // It saturates twice, and what is soft as it was before: on the way into the chip, where one side of the wave gives in
     // sooner, which is warmer, and after the noise, so that this sticks to the sound.
-    const drive = 1 + 4 * hazewear
-    const lean = 0.5 * Math.min(1, 1.6 * hazewear)
+    const drive = 1 + 4 * hazedegrade
+    const lean = 0.5 * Math.min(1, 1.6 * hazedegrade)
     const [leans, steep] = [Math.tanh(lean), 1 / (drive * (1 - Math.tanh(lean) ** 2))]
-    const press = 1 + 3 * hazewear
+    const press = 1 + 3 * hazedegrade
     // The longer it goes on, the more adds up. This makes up for a part of that: with all of it, short notes would get
     // too soft, and a drone would take too long to grow.
     const level = Math.max(0.12, 1 - around * around) ** 0.35
@@ -201,7 +201,7 @@ export function createHaze(rate: number, parts: Parts) {
       line.step = (keep - line.keep) / size
       // the clock of a cheap delay isn't quite even, and a room that stands still would ring
       const off =
-        (0.0012 * hazewear * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4))
+        (0.0012 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4))
       line.swayStep = (off - line.sway) / size
     })
 
@@ -268,7 +268,7 @@ export function createHaze(rate: number, parts: Parts) {
             line.noise += (2 * Math.random() - 1 - line.noise) * 0.4
             y += (y * grit * 4 + hiss * floor) * line.noise
           }
-          if (hazewear > 0) y = Math.tanh(y * press) / press
+          if (hazedegrade > 0) y = Math.tanh(y * press) / press
           const { filter } = line
           const damp = Math.min(2, damps[n] + tame * filter[0] * filter[0])
           const band = (filter[0] + tune * (y - filter[1])) / (1 + tune * (tune + damp))

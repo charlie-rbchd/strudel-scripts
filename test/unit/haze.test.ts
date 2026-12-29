@@ -75,7 +75,7 @@ describe('the haze', () => {
 
   it('has a small room that does not ring like metal', () => {
     const noise = sound(1.5, (t) => (t < 0.002 ? 0.7 * (2 * Math.random() - 1) : 0))
-    const settings = { haze: 1, hazedensity: 1, hazetime: 0.05, hazedecay: 0.75, hazewear: 0, hazefilter: 0.5 }
+    const settings = { haze: 1, hazedensity: 1, hazetime: 0.05, hazedecay: 0.75, hazedegrade: 0, hazefilter: 0.5 }
     const tail = between(run(noise, settings), 0.1, 0.35)
     // how even its spectrum is: a noise is around -2.5 dB here, and a few tones are far lower
     const bands = Array.from({ length: 150 }, (_, i) => {
@@ -116,10 +116,10 @@ describe('the haze', () => {
     const noise = sound(4, (t) => (t < 0.5 ? 0.3 * (2 * Math.random() - 1) : 0))
     const colour = (settings: Settings) =>
       crossings(between(run(noise, { haze: 1, hazedecay: 0.8, ...settings }), 2, 3.5))
-    const [dark, middle, thin] = [0.15, 0.5, 0.85].map((hazefilter) => colour({ hazefilter, hazewear: 0 }))
+    const [dark, middle, thin] = [0.15, 0.5, 0.85].map((hazefilter) => colour({ hazefilter, hazedegrade: 0 }))
     expect(dark).toBeLessThan(middle / 3)
     expect(thin).toBeGreaterThan(middle)
-    expect(colour({ hazefilter: 0.5, hazewear: 1, hazetime: 0.4 })).toBeLessThan(middle / 1.5) // also with the tones of its clock
+    expect(colour({ hazefilter: 0.5, hazedegrade: 1, hazetime: 0.4 })).toBeLessThan(middle / 1.5) // also with the tones of its clock
   })
 
   // how much there is of a frequency
@@ -135,7 +135,7 @@ describe('the haze', () => {
 
   it('rings where the filter closes, and whistles at the top of hazeq until it is off', () => {
     const noise = sound(20, (t) => (t < 1 ? 0.2 * (2 * Math.random() - 1) : 0))
-    const settings = { haze: 1, hazefilter: 0.15, hazewear: 0, hazetime: 0.375 }
+    const settings = { haze: 1, hazefilter: 0.15, hazedegrade: 0, hazetime: 0.375 }
     // the strongest it gets around where the filter is, about 800 Hz
     const around = (x: Float32Array) => Math.max(...Array.from({ length: 40 }, (_, i) => level(x, 550 + 15 * i)))
     const [none, some, whistle] = [0, 0.6, 1].map((hazeq) => run(noise, { ...settings, hazeq }))
@@ -154,13 +154,15 @@ describe('the haze', () => {
       const tail = between(run(input, { haze: 1, hazedensity: 0, ...settings }), 3, 4)
       return 1 - level(tail, 441) ** 2 / 2 / rms(tail) ** 2
     }
-    const [clean, worn, long] = [{ hazewear: 0 }, { hazewear: 1, hazetime: 0.05 }, { hazewear: 1, hazetime: 0.6 }].map(
-      grit,
-    )
+    const [clean, worn, long] = [
+      { hazedegrade: 0 },
+      { hazedegrade: 1, hazetime: 0.05 },
+      { hazedegrade: 1, hazetime: 0.6 },
+    ].map(grit)
     expect(clean).toBeLessThan(0.001)
     expect(worn).toBeGreaterThan(0.003)
     expect(long).toBeGreaterThan(2 * worn)
-    const ended = run(sine(12, 220, 1), { haze: 1, hazewear: 1, hazedecay: 0.5 })
+    const ended = run(sine(12, 220, 1), { haze: 1, hazedegrade: 1, hazedecay: 0.5 })
     expect(rms(between(ended, 10, 12))).toBeLessThan(0.0001)
   })
 
@@ -184,8 +186,8 @@ describe('the haze', () => {
 
   it('gets warmer before it gets noisy, also for soft sounds', () => {
     // the second harmonic, what is not a harmonic, and the offset, next to the note
-    const parts = (hazewear: number) => {
-      const settings = { haze: 1, hazedensity: 0, hazedecay: 0.7, hazetime: 0.4, hazefilter: 0.5, hazewear }
+    const parts = (hazedegrade: number) => {
+      const settings = { haze: 1, hazedensity: 0, hazedecay: 0.7, hazetime: 0.4, hazefilter: 0.5, hazedegrade }
       const input = sound(4, (t) => 0.05 * Math.sin(2 * Math.PI * 200 * t))
       const tail = between(run(input, settings), 2.9, 3.9)
       const note = level(tail, 200)
@@ -201,8 +203,8 @@ describe('the haze', () => {
 
   it('hisses more for longer times when it is worn, and not when it is clean', () => {
     // what is there besides a click and its only echo
-    const hiss = (hazetime: number, hazewear: number) =>
-      rms(between(run(click(1), { haze: 1, hazedensity: 0, hazetime, hazewear, hazedecay: 0 }), 0.25, 0.45))
+    const hiss = (hazetime: number, hazedegrade: number) =>
+      rms(between(run(click(1), { haze: 1, hazedensity: 0, hazetime, hazedegrade, hazedecay: 0 }), 0.25, 0.45))
     expect(hiss(0.9, 0.8)).toBeGreaterThan(3 * hiss(0.1, 0.8))
     expect(hiss(0.9, 0.2)).toBeLessThan(0.00001)
   })
@@ -223,7 +225,7 @@ describe('the haze', () => {
   it('keeps the bass, each time around', () => {
     // for how much of a second is left of it later
     const left = (hz: number) => {
-      const output = run(sine(4, hz, 1), { haze: 1, hazedecay: 0.8, hazewear: 0, hazefilter: 0.5 })
+      const output = run(sine(4, hz, 1), { haze: 1, hazedecay: 0.8, hazedegrade: 0, hazefilter: 0.5 })
       return rms(between(output, 3, 4)) / rms(between(output, 1, 2))
     }
     expect(left(50)).toBeGreaterThan(0.6 * left(300))
@@ -245,7 +247,7 @@ describe('the haze', () => {
 
   it('has a drone that is there at once, and stays', () => {
     const notes = sound(12, (t) => (t % 2 < 0.4 ? 0.2 * Math.sin(2 * Math.PI * 65.4 * t) : 0))
-    const output = run(notes, { haze: 0.8, hazedensity: 0.8, hazedecay: 0.97, hazewear: 0.7, hazetime: 0.375 })
+    const output = run(notes, { haze: 0.8, hazedensity: 0.8, hazedecay: 0.97, hazedegrade: 0.7, hazetime: 0.375 })
     // between the notes, which are at 0.14
     for (const from of [1, 5, 9, 11]) expect(rms(between(output, from, from + 1))).toBeGreaterThan(0.065)
   })
@@ -279,7 +281,7 @@ describe('the haze', () => {
     const input = sine(4, 150)
     const output = run(input, (t) => ({
       haze: 1,
-      hazewear: 0,
+      hazedegrade: 0,
       hazedecay: 0.8,
       hazedensity: Math.min(1, Math.max(0, t - 2)),
     }))
@@ -299,7 +301,7 @@ describe('the haze', () => {
       hazetime: 4 + 4 * Math.sin(2 * t),
       hazedecay: 1,
       hazefilter: 0.5 + 0.5 * Math.sin(t),
-      hazewear: 0.5 + 0.5 * Math.sin(7 * t),
+      hazedegrade: 0.5 + 0.5 * Math.sin(7 * t),
       hazeself: 0.5 + 0.5 * Math.sin(4 * t),
     }))
     expect(output.every((v) => Math.abs(v) < 2.5)).toBe(true) // also not NaN
