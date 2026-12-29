@@ -4,8 +4,8 @@ import { createLimiter } from './grain-parts'
 // Echoes that feed each other through a filter, from a few of them to a room, and wear out each time around. After
 // the delays of Make Noise's Bruxa and Strega, and Plexiphon, by ear: how those work isn't published.
 //
-// Four delays go around. They only repeat themselves at first, and go into each other as it gets denser. Then
-// the echoes are smeared as well, until none can be told apart.
+// Four delays go around. They only repeat themselves at first, and go into each other as it gets denser. Then four
+// more join them, and the echoes are smeared as well, until none can be told apart.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 const SETTINGS = {
@@ -47,6 +47,11 @@ export function createHaze(rate: number, parts: Parts) {
     { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
     { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
     { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] },
+    // only in a room, which needs many for it not to sound like metal
+    { echo: 0.93, room: 0.93, smear: [0.149, 0.061], first: [0, 0] },
+    { echo: 0.79, room: 0.79, smear: [0.181, 0.079], first: [0, 0] },
+    { echo: 0.65, room: 0.65, smear: [0.211, 0.089], first: [0, 0] },
+    { echo: 0.49, room: 0.49, smear: [0.241, 0.103], first: [0, 0] },
   ].map((line) => ({
     ...line,
     data: new Float32Array(SIZE),
@@ -81,7 +86,7 @@ export function createHaze(rate: number, parts: Parts) {
   // What the density sets, which moves in a straight line over each block, or it would scratch: how far the echoes turn
   // into each other, how much they are smeared, how much of the other two there is, how much goes in, and how far it is
   // from echoes to a room.
-  const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0 }
+  const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 }
   const names = Object.keys(mix) as (keyof typeof mix)[]
   const steps = { ...mix }
   let [sway, still] = [0, Infinity]
@@ -91,6 +96,7 @@ export function createHaze(rate: number, parts: Parts) {
   let [filter, q] = [0, 0]
   let silent = Infinity // samples since something came in
   let floor = 0 // whether there is noise, from 0 to 1
+  let empty = 0 // samples since the four others were last there
   const now = LINES.map(() => 0)
   const turnPair = (a: number, b: number, cos: number, sin: number) => {
     const x = now[a]
@@ -179,8 +185,10 @@ export function createHaze(rate: number, parts: Parts) {
       sin: Math.sin(turn),
       smear: 0.65 * blend,
       enter: more,
-      fresh: level / Math.sqrt(1 + more * more),
+      fresh: level / Math.sqrt(1 + more * more + 2 * blend * blend),
       blend,
+      wideCos: Math.cos((Math.PI / 4) * blend),
+      wideSin: Math.sin((Math.PI / 4) * blend),
     }
     if (isNew) Object.assign(mix, next)
     for (const name of names) steps[name] = (next[name] - mix[name]) / size
@@ -189,6 +197,8 @@ export function createHaze(rate: number, parts: Parts) {
     const fuller = (1 + (0.6 * blend * time) / (time + 0.04 * rate)) * drive ** 0.25
     if (isNew) makeup = fuller
     sway += (0.7 * size) / rate
+    // the four others are there when it is a room, or was at the start of this block
+    const count = blend > 0 || mix.blend > 1e-9 ? 8 : 4
     LINES.forEach((line, n) => {
       const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster))
       if (isNew) line.keep = keep
@@ -225,13 +235,13 @@ export function createHaze(rate: number, parts: Parts) {
         line.sway += line.swayStep
       }
       if (still <= SIZE) {
-        const { cos, sin, smear, enter, fresh, blend } = mix
+        const { cos, sin, smear, enter, fresh, blend, wideCos, wideSin } = mix
         for (let side = 0; side < 2; side++)
           times[side] += Math.min(FASTEST, Math.max(-FASTEST, (wanted[side] - times[side]) * MOVE))
         // for as long as there is something to hide it, or it would never end
         const hides = most === 1 && (isDrone || silent < rate / 2)
         floor += ((hides ? 1 : 0) - floor) * (2 / rate)
-        for (let n = 0; n < LINES.length; n++) {
+        for (let n = 0; n < count; n++) {
           const line = LINES[n]
           const time = times[n % 2]
           const whole = time * line.echo
@@ -274,23 +284,35 @@ export function createHaze(rate: number, parts: Parts) {
           now[n] = y * line.keep
         }
         // turns them into each other, without making it any louder
-        turnPair(0, 1, cos, sin)
-        turnPair(2, 3, cos, sin)
-        turnPair(0, 2, cos, sin)
-        turnPair(1, 3, cos, sin)
+        for (let n = 0; n < count; n += 4) {
+          turnPair(n, n + 1, cos, sin)
+          turnPair(n + 2, n + 3, cos, sin)
+          turnPair(n, n + 2, cos, sin)
+          turnPair(n + 1, n + 3, cos, sin)
+        }
+        if (count > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin)
         let loudest = 0
-        for (let n = 0; n < LINES.length; n++) {
-          const { first, data } = LINES[n]
+        empty = count > 4 ? 0 : empty + 1
+        for (let n = 0; n < (empty > SIZE ? 4 : 8); n++) {
+          const line = LINES[n]
+          const { first, data, smears } = line
+          if (n >= count) {
+            // nothing old may be left for when they come back
+            line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0
+            data[head & (SIZE - 1)] = 0
+            for (const old of smears) old[head & (old.length - 1)] = 0
+            continue
+          }
           const side = n % 2 ? right : left
-          const x = now[n] + side * (first[n % 2] || enter) * send * fresh
+          const x = now[n] + side * (n > 3 ? blend : first[n % 2] || enter) * send * fresh
           data[head & (SIZE - 1)] = (Math.tanh(x * drive + lean) - leans) * steep
           loudest = Math.max(loudest, Math.abs(now[n]))
         }
         if (loudest > QUIET) still = 0
         head = (head + 1) & (SIZE - 1)
         makeup += (fuller - makeup) * SMOOTH
-        wetLeft = (LINES[0].out + LINES[2].out * enter) * makeup
-        wetRight = (LINES[1].out + LINES[3].out * enter) * makeup
+        wetLeft = (LINES[0].out + LINES[2].out * enter + (LINES[4].out + LINES[6].out) * blend) * makeup
+        wetRight = (LINES[1].out + LINES[3].out * enter + (LINES[5].out + LINES[7].out) * blend) * makeup
         const down = limit(wetLeft, wetRight)
         wetLeft *= down
         wetRight *= down
