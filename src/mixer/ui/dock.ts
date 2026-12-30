@@ -3,6 +3,8 @@ import type { State } from '../state'
 import { followingView, type Mixer, VIEWS } from '../types'
 import type { Prefs } from '../prefs'
 import type { Mutes } from '../mutes'
+import type { Buttons } from '../buttons'
+import type { Actions } from '../actions'
 import type { Knobs } from '../knobs'
 import type { KnobKeys } from '../knob-keys'
 import type { Keyboard } from '../keyboard'
@@ -24,8 +26,10 @@ export function createDock({
   mixer,
   prefs,
   mutes,
+  buttons,
   knobs,
   knobKeys,
+  actions,
   keyboard,
   fills,
   audio,
@@ -36,8 +40,10 @@ export function createDock({
   mixer: Mixer
   prefs: Prefs
   mutes: Mutes
+  buttons: Buttons
   knobs: Knobs
   knobKeys: KnobKeys
+  actions: Actions
   keyboard: Keyboard
   fills: Fills
   audio: Gating
@@ -46,7 +52,7 @@ export function createDock({
   const ui = createUi()
   const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
-    knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, knobKeys, fills }),
+    knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, fills }),
     scenes: createSceneSlots({ ui, M }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }

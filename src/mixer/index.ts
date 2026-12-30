@@ -8,6 +8,7 @@ import { createPrefs } from './prefs'
 import { createEvaluation } from './evaluation'
 import { createQuantize } from './quantize'
 import { createMutes } from './mutes'
+import { createButtons } from './buttons'
 import { createMorph } from './morph'
 import { createSession } from './session'
 import { createKeep } from './keep'
@@ -38,10 +39,11 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const evaluation = createEvaluation({ rt })
   const quantize = createQuantize({ rt, M, mixer, store, prefs })
   const mutes = createMutes({ M, mixer, store, evaluation })
+  const buttons = createButtons({ M })
   const keep = createKeep({ rt, M, mixes, store })
   const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep })
   const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize })
-  const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize })
+  const session = createSession({ M, mixer, store, mutes, buttons, scenes, morph, prefs, quantize })
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio })
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
@@ -61,10 +63,23 @@ export function installPerformanceMixer(rt: FeatureContext) {
   )
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
   evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))))
-  const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, knobKeys, fills, quantize })
+  const actions = createActions({
+    M,
+    mixer,
+    store,
+    mutes,
+    buttons,
+    scenes,
+    morph,
+    session,
+    knobs,
+    knobKeys,
+    fills,
+    quantize,
+  })
   const recorder = createRecorder({ rt, mixer })
-  const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder })
-  createDock({ rt, M, mixer, prefs, mutes, knobs, knobKeys, keyboard, fills, audio, recorder })
+  const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, recorder })
+  createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, fills, audio, recorder })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
 }

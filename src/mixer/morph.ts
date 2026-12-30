@@ -79,8 +79,8 @@ export function createMorph({
   }
   // the scene that was queued to morph to, with what was changed since
   const launch = () => {
-    const { scene, restore, muted, soloed, params, over } = M.staged!
-    const to = { muted, soloed, params: params! }
+    const { scene, restore, muted, soloed, params, presses, over } = M.staged!
+    const to = { muted, soloed, params: { ...params, ...presses } }
     if (scheduler()) start(restore?.scene ?? scene ?? M.scene, to, over!, restore)
     else store.apply() // nothing plays: go there at once
   }

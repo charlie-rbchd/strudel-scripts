@@ -70,8 +70,8 @@ export function createQuantize({
   rt.onCleanup(() => clearInterval(timer))
 
   const upcoming = (): Mix => {
-    const { muted, soloed, params } = M.staged!
-    return { muted, soloed, params: params ?? M.live.params }
+    const { muted, soloed, params, presses } = M.staged!
+    return { muted, soloed, params: { ...(params ?? M.live.params), ...presses } }
   }
   const read = <T>(mix: Mix, fn: () => T): T => {
     const before = reading
@@ -89,7 +89,8 @@ export function createQuantize({
     const mix = isUpcoming ? upcoming() : M.live
     const morph = morphOf(M)
     if (!morph || (isUpcoming && M.staged!.params)) return mix
-    return glideAt(morph, M.knobs, mix, cycle)
+    const gliding = glideAt(morph, M.knobs, mix, cycle)
+    return isUpcoming ? { ...gliding, params: { ...gliding.params, ...M.staged!.presses } } : gliding
   }
   // The mix an event should use. Outside of a track, such as in all(), only its own time can tell. What follows the
   // sound instead of being planned ahead, such as the effects of master(), asks for the mix that is heard.

@@ -44,6 +44,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |
 | `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, and the scenes. |
+| `createButtons` | Knobs with only two values: what a press does, momentary holds |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createKnobKeys` | The numbers that you give to knobs, for each pattern |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |

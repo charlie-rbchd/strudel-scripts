@@ -2,6 +2,8 @@ import type { Component, Ui } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Knobs } from '../knobs'
+import type { Buttons } from '../buttons'
+import type { Actions } from '../actions'
 import { morphOf } from '../morph'
 
 export const DIAL_WIDTH = 58 // pixels, whatever its name, so that groups with as many knobs are as wide
@@ -16,7 +18,21 @@ interface FollowerProps {
 
 // Dials, one per knob or knobLink
 // Built once and updated in place, so a drag survives redraws.
-export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: Mixer; knobs: Knobs }) {
+export function createDials({
+  ui,
+  M,
+  mixer,
+  buttons,
+  actions,
+  knobs,
+}: {
+  ui: Ui
+  M: State
+  mixer: Mixer
+  buttons: Buttons
+  actions: Actions
+  knobs: Knobs
+}) {
   const { short, def, live, saved, toPos, fromPos, valIn, clamp01 } = knobs
   const { box, refs, setText, esc, mix, CHANGED } = ui
   const CELL = `
@@ -61,7 +77,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     const now = live(name)
     const was = saved(name)
     const next = M.staged?.params ?? morphOf(M)?.to.params
-    const target = next ? (next[name] ?? def(name)) : now
+    const target = M.staged?.presses[name] ?? (next ? (next[name] ?? def(name)) : now)
     return { now, was, target, pending: target !== now, dirty: now !== was }
   }
   // whether its dial shows a change, for when that can't be seen
@@ -70,37 +86,83 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     return pending || dirty
   }
 
-  const knob = (name: string): Component<KnobProps> => {
+  // the name of a knob, what it is drawn with, its value, and what that was or will be
+  const cell = (name: string, control: string) => {
     const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`)
     el.innerHTML = `
       <div data-r="label" title="${esc(name)}" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
-      <div data-r="dial" style="
-        ${DIAL} background:${mix('var(--mx-fg)', 8)}; border:2px solid var(--mx-dim);
-        cursor:ns-resize; touch-action:none;
-      ">
-        <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
-        <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
-      </div>
+      ${control}
       <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
         width:100%; text-align:center;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`
-    const r = refs(el, 'label', 'dial', 'ghost', 'needle', 'val', 'was')
-    makeDraggable(r.dial, name)
-
-    const render = ({ number, selected }: KnobProps) => {
+    const r = refs(el, 'label', 'val', 'was')
+    const render = (control: HTMLElement, { number, selected }: KnobProps, text: (value: number) => string) => {
       const { now, was, target, pending, dirty } = changeOf(name)
       el.style.outline = selected ? '1px solid var(--mx-fg)' : '1px solid transparent'
+      control.style.borderColor = dirty || pending ? CHANGED : 'var(--mx-dim)'
+      control.style.borderStyle = pending ? 'dashed' : 'solid'
+      setText(r.label, number ? `${number} ${short(name)}` : short(name))
+      setText(r.val, text(now))
+      setText(r.was, pending ? `→ ${text(target)}` : dirty ? `was ${text(was)}` : '')
+    }
+    return { el, render }
+  }
+
+  const knob = (name: string): Component<KnobProps> => {
+    const { el, render: renderCell } = cell(
+      name,
+      `
+      <div data-r="dial" style="
+        ${DIAL} background:${mix('var(--mx-fg)', 8)}; border:2px solid var(--mx-dim);
+        cursor:ns-resize; touch-action:none;
+      ">
+        <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
+        <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
+      </div>`,
+    )
+    const r = refs(el, 'dial', 'ghost', 'needle')
+    makeDraggable(r.dial, name)
+
+    const render = (props: KnobProps) => {
+      const { now, was, target, pending, dirty } = changeOf(name)
+      renderCell(r.dial, props, fmt)
       point(r.needle, toPos(name, now))
       point(r.ghost, toPos(name, pending ? target : was))
       r.ghost.style.opacity = dirty || pending ? '0.9' : '0'
-      r.dial.style.borderColor = dirty || pending ? CHANGED : 'var(--mx-dim)'
-      r.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-      setText(r.label, number ? `${number} ${short(name)}` : short(name))
-      setText(r.val, fmt(now))
-      setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : '')
+    }
+    return { el, render }
+  }
+
+  // for a knob with only two values. It lights up when it is on.
+  const button = (name: string): Component<KnobProps> => {
+    const { el, render: renderCell } = cell(
+      name,
+      `<div data-r="button" style="
+        width:36px; height:36px; border-radius:6px; box-sizing:border-box; opacity:var(--mx-dial, 1);
+        border:2px solid var(--mx-dim); cursor:pointer; touch-action:none;
+      "></div>`,
+    )
+    const { button } = refs(el, 'button')
+    const end = () => actions.release(name)
+    button.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || !M.knobs[name]) return
+      button.setPointerCapture(e.pointerId)
+      M.selected = name
+      actions.press(name, name)
+    })
+    button.addEventListener('pointermove', (e) => !(e.buttons & 1) && end()) // see above
+    button.addEventListener('pointerup', end)
+    button.addEventListener('pointercancel', end)
+
+    const render = (props: KnobProps) => {
+      const { min, max } = M.knobs[name]
+      renderCell(button, props, (value) =>
+        min === 0 && max === 1 ? (buttons.isOn(name, value) ? 'on' : 'off') : fmt(value),
+      )
+      button.style.background = buttons.isOn(name, live(name)) ? 'var(--mx-fg)' : mix('var(--mx-fg)', 8)
     }
     return { el, render }
   }
@@ -127,7 +189,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     return { el, render }
   }
 
-  return { knob, follower, isChanged }
+  return { knob, button, follower, isChanged }
 }
 
 export type Dials = ReturnType<typeof createDials>

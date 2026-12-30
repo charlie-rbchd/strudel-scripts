@@ -24,6 +24,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const setParam = (name: string, value: number) => {
     M.live.params[name] = value
     if (M.staged?.params) M.staged.params[name] = value // a drag during a queued revert wins
+    delete M.staged?.presses[name]
     const morph = morphOf(M)
     if (!morph) return
     delete morph.from[name] // and so does one during a morph
@@ -33,6 +34,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const morphs = [M.morph, M.held?.morph]
     for (const s of [M.live, lasting(), M.saved, M.staged, ...morphs.map((g) => g?.to)]) delete s?.params?.[name]
     morphs.forEach((g) => delete g?.from[name])
+    delete M.staged?.presses[name]
   }
 
   // --- a scene that lasts while its key is down. What changes in the meantime goes with it.
@@ -53,12 +55,12 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   // --- the queue
 
   const queue = (change: (s: Staged) => void) => {
-    M.staged ??= { ...clone(M.live), params: null, restore: null, scene: null, over: null, at: null }
+    M.staged ??= { ...clone(M.live), params: null, presses: {}, restore: null, scene: null, over: null, at: null }
     if (M.preparing) M.staged.at = null // more changes: they all wait for alt again
     change(M.staged)
   }
   const queueMix = (mix: Mix, from: Partial<Pick<Staged, 'scene' | 'restore' | 'over'>> = {}) =>
-    queue((s) => Object.assign(s, clone(mix), { scene: null, restore: null, over: null }, from))
+    queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from))
   // these do nothing when there is nothing to go to
   const queueRevert = (over: number | null = null) => queueMix(M.saved, { over })
   const queueRestore = (over: number | null = null) => {
@@ -71,6 +73,8 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((k) => b.has(k))
   const queueChangesNothing = () => {
     const s = M.staged
+    const isPressed = ([name, value]: [string, number]) => (M.live.params[name] ?? M.knobs[name]?.def) !== value
+    if (s && Object.entries(s.presses).some(isPressed)) return false
     return !s || (!s.params && !s.scene && same(s.muted, M.live.muted) && same(s.soloed, M.live.soloed))
   }
   // the cycle on which the queue lands
@@ -106,7 +110,8 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
       keepPrevious()
       M.morph = null
     } else if (M.morph) carry(M.live, s, M.morph.to)
-    M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params }
+    M.live = { muted: s.muted, soloed: s.soloed, params: { ...(s.params ?? M.live.params) } }
+    Object.entries(s.presses).forEach(([name, value]) => setParam(name, value))
     const scene = s.restore?.scene ?? s.scene
     if (scene) settle(scene, s.restore)
   }

@@ -21,6 +21,7 @@ export interface Staged {
   muted: Set<string>
   soloed: Set<string>
   params: Record<string, number> | null // set when a revert, restore or scene recall is queued
+  presses: Record<string, number> // of buttons, on top of those
   restore: Active | null // set when a restore is queued
   scene: number | null // set when a scene recall is queued
   over: number | null // set when a morph is queued: how many cycles it takes
@@ -57,6 +58,7 @@ export interface State {
   links: KnobLink[] // declared by the last evaluation
   marks: Record<string, Mark> // by track key: the marker the code declared last evaluation
   hold: Record<string, Hold> // by track key: momentary override while a key is held
+  pressed: Record<string, number> // the same for buttons, by name
   orbitOf: Record<string, number> // by track key
   nextOrbit: number // first auto-assigned orbit
   freeOrbits: number[] // auto orbits released by deleted tracks, reused before allocating new ones
@@ -93,6 +95,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     links: [],
     marks: {},
     hold: {},
+    pressed: {},
     orbitOf: {},
     nextOrbit: 20,
     freeOrbits: [],

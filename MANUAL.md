@@ -52,7 +52,7 @@ Every `$:` or `name:` in your code is a track, numbered in order of appearance.
 
 | Function | What it does |
 | --- | --- |
-| `knob(name, def, min, max, curve)` | A knob, for any control. `min` is 0 unless you set it, and `max` twice `def`. `curve` is `'lin'` or `'log'`, or the size of its steps: `knob('pitch', 0, -12, 12, 1)`. |
+| `knob(name, def, min, max, curve)` | A knob, for any control. `min` is 0 unless you set it, and `max` twice `def`. `curve` is `'lin'` or `'log'`, or the size of its steps: `knob('pitch', 0, -12, 12, 1)`. With only two values, it is a [button](#buttons): `knob('hold', 0, 0, 1, 1)`. |
 | `knobLink(leader, min, max, curve, label)` | Follows the knob `leader`, in a range of its own. With `min` above `max`, it goes the other way. |
 | `.fill(alt)` | Plays `alt` instead of the track during a [fill](#fills). It is a pattern, or a function of the track: `.fill(x => x.ply(2))`. |
 | `.fillAdd(extra)` | Plays `extra` on top during a fill: `.fillAdd(x => x.add(note(12)))` |
@@ -78,7 +78,7 @@ Hold Alt for all of them.
 | F | Tap for one [fill](#fills), hold for as long as you hold it |
 | G | Choose the fill grid |
 | \[ and \] | Select the previous or next knob |
-| K, then 1-9 | Select the knob with that number. With Shift, give the number to the selected knob. |
+| K, then 1-9 | Select the knob with that number, or press it if it is a [button](#buttons). With Shift, give the number to the selected knob. |
 | - and = | Turn the selected knob. Ctrl makes the steps fine. |
 | Backspace | Put the selected knob back to its saved value |
 | P | [Prepare](#preparing-changes) several changes, which land when you release Alt |
@@ -98,17 +98,17 @@ Hold Alt for all of them.
 #### Modes
 
 - **Immediate.** What you press stays.
-- **Momentary.** A mute, a solo or a scene lasts for as long as you hold its key. With several tracks, the first one decides whether they are muted or opened.
+- **Momentary.** A mute, a solo, a scene or a [button](#buttons) lasts for as long as you hold its key. With several tracks, the first one decides whether they are muted or opened.
 
 #### Preparing changes
 
-To change several things at the same moment, hold Alt, press P, and then the changes: P, 1, 3, T, 2 changes tracks 1, 3 and 11 when you release Alt. It works for mutes, solos, scenes, morphs, revert and restore, in both modes. Esc cancels them.
+To change several things at the same moment, hold Alt, press P, and then the changes: P, 1, 3, T, 2 changes tracks 1, 3 and 11 when you release Alt. It works for mutes, solos, buttons, scenes, morphs, revert and restore, in both modes. Esc cancels them.
 
 #### Launch quantization
 
 With Alt+B, changes wait for the next multiple of 1, 2, 4 or 8 cycles. Hold Alt and press B until you are at the one you want.
 
-- **What waits.** Mutes, solos, scenes, revert and restore, with the knobs that they bring. They show a dashed outline, and the mode line counts down. Pressing a track again takes its change back.
+- **What waits.** Mutes, solos, [buttons](#buttons), scenes, revert and restore, with the knobs that they bring. They show a dashed outline, and the mode line counts down. Pressing a track again takes its change back.
 - **What doesn't.** Turning a knob, saving, storing, fills, the console, and everything in momentary mode.
 - **Press a bit early.** Strudel plans notes up to 0.3 seconds ahead, so a change just before the boundary waits for the next one.
 
@@ -140,7 +140,7 @@ bass: pick([note("c2*4"), note("c2*8")], knob('part', 0, 0, 1, 1)).s("sawtooth")
 lead: pick([silence, note("c4 eb4 g4 bb4")], knob('part', 0, 0, 1, 1)).s("square")
 ```
 
-Store a scene with `part` at 0 and another at 1. The last `1` makes the knob move in whole steps.
+Store a scene with `part` at 0 and another at 1. The last `1` makes the knob move in whole steps, so here it is a [button](#buttons).
 
 #### Morphing
 
@@ -181,6 +181,15 @@ It only covers the pattern that it is on, and starts over when playback stops.
 - **With the mouse,** drag up or down. Shift makes it fine, and a double click goes back to the saved value.
 - **With the keyboard,** give the knobs that you play most a number: select one, and press Alt+K, Shift and a digit. The numbers belong to the pattern, and stay when the code changes.
 
+#### Buttons
+
+A knob with only two values is a button, such as `knob('layers.hold', 0, 0, 1, 1)`: from 0 to 1, in steps of 1. It suits what is on or off, such as `grainfreeze`.
+
+- **To press it,** click it, or press Alt+K and its number.
+- **It lands on the beat** with [launch quantization](#launch-quantization), and until then its outline is dashed. Pressing it again takes that back.
+- **In momentary mode,** it changes for as long as you hold it.
+- **In the code, it is a knob** like any other. Scenes keep it, and in a morph it changes halfway.
+
 #### Live knobs
 
 Notes that ring follow their knobs, wherever Strudel allows it. What counts is the control that the knob is on. The others change with the next note.
@@ -218,7 +227,7 @@ pad: note("c3").s("sawtooth").lpf(800)
 The dock is under the code, in the colors of your theme. Alt+H shows only the tracks, hides it, or shows all of it.
 
 - **Tracks** are green when they play, red when they are muted, yellow when they are soloed, and grey when the solo of another one silences them. A dot marks a difference with the active scene, and a dashed outline a change that is waiting.
-- **Knobs** are under their track. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
+- **Knobs** are under their track, and [buttons](#buttons) light up when they are on. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
 - **Scenes** are solid when they hold something, and the active one has an outline.
 - **The mode line** shows the mode, the fill grid, launch quantization, and what is going on.
 
@@ -475,7 +484,7 @@ The controls of the grains work on the loop:
 To play it:
 
 - **Put a knob on it:** `overdub(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around. Turn it back up halfway, and only that part is gone.
-- **Empty it at once** with `overdubclear(knob('layers.clear', 0, 0, 1, 1))`, or start over every 8 cycles with `overdubclear("<1 0!7>")`. A frozen loop then records something new. Undo brings back what was there.
+- **Empty it at once** with a [button](#buttons), `overdubclear(knob('layers.clear', 0, 0, 1, 1))`, or start over every 8 cycles with `overdubclear("<1 0!7>")`. A frozen loop then records something new. Undo brings back what was there.
 - **Alt+O and the number of a track undo its last layer,** also `loops.undo('layers')` in the console: all that was added the last time around that something was. It works once, until you add something new. A long loop can only do it for a while, as the tape goes back about 40 seconds, and that has to hold the loop and what was there before.
 - **Your voice loops in time.** `s("liveinput").overdub(1)` corrects the delay of the microphone, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.

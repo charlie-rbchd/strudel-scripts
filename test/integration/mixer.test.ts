@@ -152,6 +152,26 @@ test('the editor keeps its shortcuts after a click on a knob', async ({ strudel 
   await expect.poll(started).toBe(true)
 })
 
+test('a button waits for the beat, and only lasts while you hold it in momentary mode', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)\na: s("sine*8").gain(knob('a.on', 0, 0, 1, 1))`)
+  await strudel.expectSilent('a')
+  await strudel.mixer((m) => m.setLaunchQuant(2))
+  const button = strudel.dock().locator('[data-r=button]')
+  const value = strudel.dock().locator('[data-r=val]')
+  await button.click()
+  await expect(strudel.dock().locator('[data-r=was]')).toHaveText('→ on')
+  await expect(value).toHaveText('on')
+  await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.setMode('momentary'))
+  await button.hover()
+  await strudel.page.mouse.down()
+  await expect(value).toHaveText('off')
+  await strudel.expectSilent('a')
+  await strudel.page.mouse.up()
+  await expect(value).toHaveText('on')
+  await strudel.expectAudible('a')
+})
+
 test('a knob lets go when its dial moved while you dragged it', async ({ strudel }) => {
   const code = (...names: string[]) => names.map((n) => `${n}: s("sine").gain(knob('${n}.gain', 0.5, 0, 1))`).join('\n')
   const { mouse } = strudel.page
