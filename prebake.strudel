@@ -5860,7 +5860,7 @@ try {
   // src/synths/complex.ts
   function createComplex(rate, start) {
     const LEVEL = 0.17;
-    const MOST3 = 12;
+    const MOST4 = 12;
     const TURN = 2 * Math.PI;
     const SIZE = 2048;
     const table = Float32Array.from({ length: SIZE + 2 }, (_, i) => Math.sin(TURN * i / SIZE));
@@ -5871,7 +5871,7 @@ try {
     };
     const CORNERS = -1 / 9;
     const FINE = 16;
-    const TOP = MOST3 * 1.5;
+    const TOP = MOST4 * 1.5;
     const bessel = [0, 1].map(
       (n) => Float32Array.from({ length: 6 * TOP * FINE + 2 }, (_, i) => {
         const x = i / FINE;
@@ -5926,7 +5926,7 @@ try {
     let [level, offset] = [0, 0];
     let [fold, uneven, wide, moved] = [NaN, NaN, NaN, NaN];
     let half = 0;
-    const gainOf = (side) => MOST3 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
+    const gainOf = (side) => MOST4 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
     let [levelled, wait] = [true, 0];
     const setLevels = () => {
       offset = (Math.min(1, Math.max(0, uneven)) || 0) / 4;
@@ -7162,7 +7162,7 @@ try {
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf3 = (note) => {
+        const startOf4 = (note) => {
           let first2 = note;
           while (!startsPhrase(first2.begin)) {
             const before = notesIn(Math.floor(first2.begin.valueOf() - SMALL)).find(
@@ -7189,7 +7189,7 @@ try {
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first2 = goesOn ? step : startOf3(step);
+          const first2 = goesOn ? step : startOf4(step);
           const isThere = notes.some(
             ({ key, begin, end }) => key === first2.key && !isBefore(first2.begin, begin) && isBefore(first2.begin, end)
           );
@@ -7206,12 +7206,77 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "tie"));
   }
 
+  // src/patterns/trail.ts
+  var MOST2 = 8;
+  var LOOK_BACK = 32;
+  var SMALL2 = 1e-6;
+  var startOf3 = (hap) => hap.whole.begin.valueOf();
+  var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
+  function installTrail(rt) {
+    Pattern.prototype.trail = function(count, change = (pattern) => pattern) {
+      const counts2 = reify(count);
+      const countAt = (time, controls) => Math.round(Number(counts2.queryArc(time, time, controls)[0]?.value) || 0);
+      let known = /* @__PURE__ */ new Map();
+      const stepsIn2 = (cycle, controls) => {
+        if (!known.has(cycle)) {
+          const steps = [];
+          const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
+          for (const note of notes.sort((a, b) => startOf3(b) - startOf3(a))) {
+            const step = steps.at(-1);
+            if (step && startOf3(step[0]) - startOf3(note) < SMALL2) step.push(note);
+            else steps.push([note]);
+          }
+          known.set(cycle, steps);
+        }
+        return known.get(cycle);
+      };
+      const notesBefore = (time, steps, controls) => {
+        const last = Math.ceil(time - SMALL2) - 1;
+        const first2 = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
+        for (let cycle = last; cycle >= first2; cycle--) {
+          const before = stepsIn2(cycle, controls).filter(([note]) => startOf3(note) < time - SMALL2);
+          if (before.length >= steps) return before[steps - 1];
+          steps -= before.length;
+        }
+        return [];
+      };
+      const delayed = (index) => new Pattern((state) => {
+        const haps = this.query(state).filter(
+          (hap) => countAt(hap.whole?.begin ?? hap.part.begin, state.controls) > index
+        );
+        if (index === 0) return haps;
+        const steps = /* @__PURE__ */ new Map();
+        for (const hap of haps) {
+          if (!hap.whole) continue;
+          const longest = steps.get(startOf3(hap));
+          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf3(hap), hap);
+        }
+        return [...steps].flatMap(
+          ([start, { whole, part }]) => notesBefore(start, index, state.controls).map(
+            (note) => Object.assign(
+              note.withValue((value) => value),
+              { whole, part }
+            )
+          )
+        );
+      });
+      const length = typeof count === "number" ? Math.round(count) : MOST2;
+      const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change(delayed(index), index));
+      return new Pattern((state) => {
+        known = /* @__PURE__ */ new Map();
+        return voices.flatMap((voice) => voice.query(state));
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "trail"));
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
     installOpen(rt);
     installTie(rt);
+    installTrail(rt);
     installChaos(rt);
   }
 
@@ -7355,7 +7420,7 @@ try {
   };
   function createGrains(rate, parts, ask2 = (_) => {
   }) {
-    const MOST3 = 30;
+    const MOST4 = 30;
     const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
     const EDGE2 = 256;
@@ -7434,8 +7499,8 @@ try {
       for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number4);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST3) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
-      const count = Math.min(MOST3, playing2.length + 1);
+      if (playing2.length >= MOST4) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
+      const count = Math.min(MOST4, playing2.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -8641,7 +8706,7 @@ try {
   // src/effects/look-ahead.ts
   var AHEAD = 8;
   var STEP = 1 / 4;
-  var MOST2 = 4;
+  var MOST3 = 4;
   function createLookAhead() {
     let pattern;
     let next = 0;
@@ -8650,7 +8715,7 @@ try {
       if (pat !== pattern) isDone = false;
       if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
       pattern = pat;
-      for (const end = performance.now() + MOST2; next < now + AHEAD && performance.now() < end; ) {
+      for (const end = performance.now() + MOST3; next < now + AHEAD && performance.now() < end; ) {
         const from = next;
         next += STEP;
         for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);

@@ -279,7 +279,7 @@
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf = (note) => {
+        const startOf2 = (note) => {
           let first = note;
           while (!startsPhrase(first.begin)) {
             const before = notesIn(Math.floor(first.begin.valueOf() - SMALL)).find(
@@ -306,7 +306,7 @@
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first = goesOn ? step : startOf(step);
+          const first = goesOn ? step : startOf2(step);
           const isThere = notes.some(
             ({ key, begin, end }) => key === first.key && !isBefore(first.begin, begin) && isBefore(first.begin, end)
           );
@@ -323,12 +323,77 @@
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "tie"));
   }
 
+  // src/patterns/trail.ts
+  var MOST2 = 8;
+  var LOOK_BACK = 32;
+  var SMALL2 = 1e-6;
+  var startOf = (hap) => hap.whole.begin.valueOf();
+  var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
+  function installTrail(rt) {
+    Pattern.prototype.trail = function(count, change = (pattern) => pattern) {
+      const counts = reify(count);
+      const countAt = (time, controls) => Math.round(Number(counts.queryArc(time, time, controls)[0]?.value) || 0);
+      let known = /* @__PURE__ */ new Map();
+      const stepsIn = (cycle, controls) => {
+        if (!known.has(cycle)) {
+          const steps = [];
+          const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
+          for (const note of notes.sort((a, b) => startOf(b) - startOf(a))) {
+            const step = steps.at(-1);
+            if (step && startOf(step[0]) - startOf(note) < SMALL2) step.push(note);
+            else steps.push([note]);
+          }
+          known.set(cycle, steps);
+        }
+        return known.get(cycle);
+      };
+      const notesBefore = (time, steps, controls) => {
+        const last = Math.ceil(time - SMALL2) - 1;
+        const first = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
+        for (let cycle = last; cycle >= first; cycle--) {
+          const before = stepsIn(cycle, controls).filter(([note]) => startOf(note) < time - SMALL2);
+          if (before.length >= steps) return before[steps - 1];
+          steps -= before.length;
+        }
+        return [];
+      };
+      const delayed = (index) => new Pattern((state) => {
+        const haps = this.query(state).filter(
+          (hap) => countAt(hap.whole?.begin ?? hap.part.begin, state.controls) > index
+        );
+        if (index === 0) return haps;
+        const steps = /* @__PURE__ */ new Map();
+        for (const hap of haps) {
+          if (!hap.whole) continue;
+          const longest = steps.get(startOf(hap));
+          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf(hap), hap);
+        }
+        return [...steps].flatMap(
+          ([start, { whole, part }]) => notesBefore(start, index, state.controls).map(
+            (note) => Object.assign(
+              note.withValue((value) => value),
+              { whole, part }
+            )
+          )
+        );
+      });
+      const length = typeof count === "number" ? Math.round(count) : MOST2;
+      const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change(delayed(index), index));
+      return new Pattern((state) => {
+        known = /* @__PURE__ */ new Map();
+        return voices.flatMap((voice) => voice.query(state));
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "trail"));
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
     installOpen(rt);
     installTie(rt);
+    installTrail(rt);
     installChaos(rt);
   }
 

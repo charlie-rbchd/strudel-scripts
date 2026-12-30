@@ -85,7 +85,7 @@ File: `synths.js`. More in the [manual](MANUAL.md#synths).
 
 ### Patterns
 
-Functions and signals for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, `open` opens a scale from its root to all of its notes, `tie` joins equal notes into long ones, and `lorenz` and `rossler` are LFOs that never go around the same way twice:
+Functions and signals for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, `open` opens a scale from its root to all of its notes, `tie` joins equal notes into long ones, `trail` makes chords of the last notes of a melody, and `lorenz` and `rossler` are LFOs that never go around the same way twice:
 
 <!-- prettier-ignore -->
 ```js

@@ -26,6 +26,7 @@ declare namespace Strudel {
     value: unknown
     whole?: TimeSpan
     part: TimeSpan
+    hasOnset(): boolean
     duration: Time // with clip applied
     context?: {
       processParts?: boolean // set for outputs that play every part of a note
@@ -155,6 +156,7 @@ declare class Pattern {
   mutate(amount: unknown): Pattern
   open(count: unknown): Pattern
   tie(): Pattern
+  trail(count: unknown, change?: (pattern: Pattern, index: number) => Pattern): Pattern
 }
 declare function signal(fn: (time: Strudel.Time, controls?: Strudel.QueryState['controls']) => unknown): Pattern
 declare function stack(...patterns: Pattern[]): Pattern

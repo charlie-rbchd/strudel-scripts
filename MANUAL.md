@@ -8,7 +8,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop, grains, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, one that folds a sine, strings and bells, notes that slide, and a low-pass gate |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, scales that open, notes that go on, and chaotic movement, with any sound |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, scales that open, notes that go on, chords from the last notes of a melody, and chaotic movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -910,6 +910,28 @@ pad: chord("<C Am F Fm>").voicing().tie().s("sawtooth").lpf(800).attack(.1).rele
 - **With a knob before it,** a note that plays already lasts as long as it was going to, and the new ones come on top.
 - **When you evaluate in the middle of a long note,** it is heard from its next beginning on, as with any long note in Strudel.
 
+### Trail
+
+`trail` plays each note together with those that came just before it. So a melody makes its own chords, and runs through them one step behind the other, like a canon. In modular terms, it is an analog shift register, of which each output has an oscillator:
+
+```js
+// the last three notes, as a chord that changes one note at a time
+choir: n(irand(10).segment(4)).scale("D:dorian").trail(3).tie().s("sawtooth").lpf(700).attack(.2).release(.5)
+// a synth and a place for each of them, where 0 is the newest
+canon: n("0 4 2 7 5 ~ 9 6").scale("D:dorian")
+  .trail(3, (x, i) => x.s(["triangle", "sawtooth", "sine"][i]).pan([.5, .2, .8][i]).gain([1, .4, .7][i])).lpf(1500)
+// by hand: from the melody alone to five notes
+thick: n(irand(12).segment(8)).mutate(time.slow(8)).scale("D:dorian").trail(knob('thick.trail', 2, 1, 5)).s("triangle").decay(.2).sustain(0)
+```
+
+- **It counts notes, not time.** Rests and uneven rhythms don't matter, and notes that start together, as in a chord, count as one.
+- **All of them play in the rhythm of the newest,** and last as long as it does. With [`tie`](#tie) after it, each note rings for as long as it is among the last ones instead.
+- **The function changes one of them,** by its number. With `tie`, use it for the sound: a tied note keeps the other settings that it started with, as those of the newest.
+- **The same note twice** is louder, as with two oscillators. `tie` makes one of them.
+- **It starts empty** at the first cycle, and fills up from there. It looks back 32 cycles at most.
+- **With a knob before it,** the earlier notes change too, as if the knob had always been where it is now.
+- **With a knob or a pattern for the number,** the most is 8.
+
 ### Chaos
 
 `lorenz` and `rossler` are signals between an LFO and randomness. They go around about once per cycle, but never the same way twice. Each has three, `x`, `y` and `z`, which belong together: settings that follow them move as one.
@@ -926,7 +948,7 @@ master(x => x.lpf(lorenz.x.slow(8).rangex(2000, 16000)))
 - **The same cycle always plays the same.** They start over after more than 500 cycles.
 - **A note takes its value when it starts,** so long notes don't move. In [`master`](#master-effects), they move the effects all the time.
 
-**What the patterns change:** the functions `strum`, `mutate`, `open` and `tie` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
+**What the patterns change:** the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
 
 ## Live input
 

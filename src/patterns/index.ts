@@ -4,6 +4,7 @@ import { installMutate } from './mutate'
 import { installOpen } from './open'
 import { installStrum } from './strum'
 import { installTie } from './tie'
+import { installTrail } from './trail'
 
 // Functions and signals for patterns, which work with any sound
 export function installPatterns(rt: FeatureContext) {
@@ -11,5 +12,6 @@ export function installPatterns(rt: FeatureContext) {
   installMutate(rt)
   installOpen(rt)
   installTie(rt)
+  installTrail(rt)
   installChaos(rt)
 }

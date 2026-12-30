@@ -67,11 +67,37 @@ test('tie plays a note until the next one comes, and follows a knob', async ({ s
   expect(strudel.problems).toEqual([])
 })
 
+test('trail plays the notes before each one, as many as a knob says', async ({ strudel }) => {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.notes = []
+    g.registerSound('spy', (time: number, value: any) => void g.notes.push([time, value.note, value.pan]))
+  })
+  await strudel.evaluate(
+    `setcps(1)\na: note("c e g b").trail(knob('a.trail', 1, 1, 4), (x, i) => x.pan(i / 10)).s("spy")`,
+  )
+  // the notes that started last together, the newest first
+  const last = () =>
+    strudel.page.evaluate(() => {
+      const notes = (globalThis as any).notes as [number, string, number][]
+      const time = notes.at(-1)?.[0]
+      return notes
+        .filter(([start]) => start === time)
+        .sort((a, b) => a[2] - b[2])
+        .map(([, note]) => note)
+        .join(' ')
+    })
+  await expect.poll(last).toMatch(/^[cegb]$/)
+  await strudel.mixer((m) => m.set('a.trail', 3))
+  await expect.poll(last).toMatch(/^(c b g|e c b|g e c|b g e)$/)
+  expect(strudel.problems).toEqual([])
+})
+
 test('the examples of the manual play', async ({ strudel }) => {
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
   const [, part] = /\n## Patterns\n([^]*?)\n## /.exec(manual)!
   const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
-  expect(examples).toHaveLength(5)
+  expect(examples).toHaveLength(6)
   await strudel.evaluate(examples.join('\n'))
   for (const track of [
     'guitar',
@@ -84,6 +110,9 @@ test('the examples of the manual play', async ({ strudel }) => {
     'steps',
     'ebb',
     'pad',
+    'choir',
+    'canon',
+    'thick',
     'swarm',
     'accents',
   ])
