@@ -136,7 +136,7 @@ export function overlay() {
   wait(FRAME)
   const el = document.querySelector<HTMLElement>('#mixer-overlay')!
   const [panels, bar] = [...el.children] as HTMLElement[]
-  const [help, knobs] = [...panels.children] as HTMLElement[]
+  const [knobs, help] = [...panels.children] as HTMLElement[]
   const [scenes, mode] = [...bar.children] as HTMLElement[]
   return { el, help, knobs, scenes, mode, cells: [...knobs.querySelectorAll<HTMLElement>('[data-r=track]')] }
 }

@@ -196,7 +196,7 @@ describe('the rest of the overlay', () => {
     press('Escape')
     releaseAlt()
     expect(state().view).toBe('full')
-    expect((overlay().knobs.parentElement as HTMLElement).style.display).toBe('flex')
+    expect((overlay().knobs.parentElement as HTMLElement).style.display).toBe('')
   })
 })
 

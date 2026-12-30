@@ -199,6 +199,19 @@ export const userPatternIds = (): string[] => {
 // the element around the editor
 export const codePane = () => document.querySelector<HTMLElement>('.code-container')
 
+// Changes the size of the editor. When that would hide the cursor, the code scrolls along with it.
+export function keepCursorInView(resize: () => void) {
+  const editor = globalThis.strudelMirror?.editor
+  const isInView = () => {
+    const cursor = editor?.coordsAtPos(editor.state.selection.main.head)
+    const pane = editor?.scrollDOM.getBoundingClientRect()
+    return !!cursor && !!pane && cursor.top >= pane.top && cursor.bottom <= pane.bottom
+  }
+  const wasInView = isInView()
+  resize()
+  if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true })
+}
+
 // what of the above is there, by name
 export const dependencies = (): Record<string, boolean> => ({
   'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',

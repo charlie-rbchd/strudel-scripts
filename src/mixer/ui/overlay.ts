@@ -8,7 +8,7 @@ import type { Keyboard } from '../keyboard'
 import type { Fills } from '../fills'
 import type { Gating } from '../audio'
 import type { Recorder } from '../recorder'
-import { codePane } from '../../shared/strudel'
+import { codePane, keepCursorInView } from '../../shared/strudel'
 import { type Component, createUi, viewOf } from './shared'
 import { createThemeSync } from './theme-sync'
 import { createSceneSlots } from './scene-slots'
@@ -55,10 +55,9 @@ export function createOverlay({
   overlay.id = 'mixer-overlay'
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
   // tracks with their knobs
-  const panels = ui.box(`
-    display:flex; flex-direction:column; gap:8px; align-items:flex-start; align-self:stretch; padding:0 12px;
-  `)
-  panels.append(components.help.el, components.knobs.el)
+  const panels = ui.box('position:relative; align-self:stretch; padding:8px 12px 0;')
+  Object.assign(components.help.el.style, { position: 'absolute', left: '12px', bottom: '0' }) // on top of the rest
+  panels.append(components.knobs.el, components.help.el)
   const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix('var(--mx-fg)', 12)}; border-top:1px solid ${ui.mix('var(--mx-fg)', 22)};
@@ -74,6 +73,15 @@ export function createOverlay({
   }
   host.appendChild(overlay)
   rt.onCleanup(() => overlay.remove())
+
+  // the editor ends where the overlay starts
+  let room = 0
+  const makeRoom = (height: number) => {
+    if (height === room || host === document.body) return
+    room = height
+    keepCursorInView(() => (host.style.paddingBottom = height ? `${height}px` : ''))
+  }
+  rt.onCleanup(() => makeRoom(0))
 
   mixer.setView = (view) => {
     if (!VIEWS.includes(view)) return
@@ -99,11 +107,12 @@ export function createOverlay({
   const draw = () => {
     raf = requestAnimationFrame(draw)
     const isHidden = viewOf(M) === 'hidden'
-    panels.style.display = isHidden ? 'none' : 'flex' // the bar stays while you pick, as it shows what you pick
+    panels.style.display = isHidden ? 'none' : '' // the bar stays while you pick, as it shows what you pick
     overlay.style.display = isHidden && !M.picked.view ? 'none' : 'flex'
-    if (overlay.style.display === 'none') return
+    if (overlay.style.display === 'none') return makeRoom(0)
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
     for (const name in components) attempt(name, components[name].render)
+    makeRoom(overlay.offsetHeight)
   }
   rt.onCleanup(() => cancelAnimationFrame(raf))
   draw()

@@ -337,9 +337,9 @@ pad: note("c3").s("sawtooth").lpf(800)
 
 ### 8. Overlay
 
-The overlay is mounted inside `.code-container`, so it cannot cover the settings panel. A bar along the bottom has the scenes and the mode line. Above it are the tracks and their knobs. All of it starts at the left, like the code:
+The overlay is mounted inside `.code-container`, under the code, so it covers neither the code nor the settings panel. The editor gets shorter by its height, and scrolls when that would hide the cursor. A bar along the bottom has the scenes and the mode line. Above it are the tracks and their knobs. All of it starts at the left, like the code:
 
-1. Help panel (only while `/` is held).
+1. Help panel (only while `/` is held), on top of the knobs and the code.
 2. Tracks with their knobs, next to each other. The header of a group is the track, which is also there when it has no knobs. Its color is the state of the track, a dot marks a difference with the active scene, a dashed outline a queued change, and the second line says what will change, or that the track has a fill. The knobs are two rows high, so that the code keeps the rest of the height. Those of a silent track look disabled, but still turn. Other groups, and the knobs without one (`global`), come after the tracks. A name that is too long is cut off: point at it to see all of it.
 
    When the groups don't fit, they scroll sideways, and follow the knob you select. At their right, between two arrows, are the numbers of the tracks that are out of sight, in the color of their state. The arrows show on which side there are more knobs, and light up when one of those has changed or is about to. Click one to go there.
@@ -392,7 +392,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | Globals | `mixer`, `knob`, `knobLink` |
-| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none) |
+| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none, and a `padding-bottom` of its height) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |

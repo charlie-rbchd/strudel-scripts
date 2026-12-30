@@ -230,6 +230,38 @@ test('the numbers of tracks out of sight are in line with the arrows', async ({ 
   expect((await strudel.overlay().boundingBox())!.height).toBe(height)
 })
 
+test('the code ends above the mixer, and scrolls to keep the cursor in view', async ({ strudel }) => {
+  const { page } = strudel
+  const lines = Array.from({ length: 50 }, (_, i) => `// ${i}`).join('\n')
+  await strudel.evaluate(lines + '\n' + drones('a', 'b'))
+  const bottomOf = (selector: string) =>
+    page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
+  const top = () => strudel.overlay().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  const editor = () => bottomOf('.cm-editor')
+  const cursor = () => bottomOf('.cm-cursor-primary')
+  await expect.poll(async () => (await editor()) - (await top())).toBe(0)
+  await page.locator('.cm-content').focus()
+  await page.keyboard.press('ControlOrMeta+End')
+  await page.keyboard.press('ControlOrMeta+ArrowDown')
+  await expect.poll(async () => (await cursor()) <= (await top())).toBe(true)
+
+  // knobs take more room
+  const before = await top()
+  await strudel.evaluate(lines + `\n${drone('a', ".gain(knob('a.x', 1)).lpf(knob('a.y', 500))")}\n${drone('b')}`)
+  await expect.poll(top).toBeLessThan(before - 100)
+  await expect.poll(async () => (await editor()) - (await top())).toBe(0)
+
+  // and when hidden, Strudel looks as it did
+  const pane = await bottomOf('.code-container')
+  await strudel.alt('KeyH')
+  await strudel.alt('KeyH')
+  await expect.poll(editor).toBe(pane)
+  await page.keyboard.press('ControlOrMeta+ArrowDown')
+  await strudel.alt('KeyH')
+  await expect.poll(async () => (await editor()) - (await top())).toBe(0)
+  await expect.poll(async () => (await cursor()) <= (await top())).toBe(true)
+})
+
 test('scenes survive a page reload', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.alt('Digit2')

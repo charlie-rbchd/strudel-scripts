@@ -185,6 +185,17 @@
     }
   };
   var codePane = () => document.querySelector(".code-container");
+  function keepCursorInView(resize) {
+    const editor = globalThis.strudelMirror?.editor;
+    const isInView = () => {
+      const cursor = editor?.coordsAtPos(editor.state.selection.main.head);
+      const pane = editor?.scrollDOM.getBoundingClientRect();
+      return !!cursor && !!pane && cursor.top >= pane.top && cursor.bottom <= pane.bottom;
+    };
+    const wasInView = isInView();
+    resize();
+    if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true });
+  }
   var dependencies = () => ({
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
     getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",
@@ -3959,10 +3970,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `);
     overlay.id = "mixer-overlay";
-    const panels = ui.box(`
-    display:flex; flex-direction:column; gap:8px; align-items:flex-start; align-self:stretch; padding:0 12px;
-  `);
-    panels.append(components.help.el, components.knobs.el);
+    const panels = ui.box("position:relative; align-self:stretch; padding:8px 12px 0;");
+    Object.assign(components.help.el.style, { position: "absolute", left: "12px", bottom: "0" });
+    panels.append(components.knobs.el, components.help.el);
     const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix("var(--mx-fg)", 12)}; border-top:1px solid ${ui.mix("var(--mx-fg)", 22)};
@@ -3976,6 +3986,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     host.appendChild(overlay);
     rt.onCleanup(() => overlay.remove());
+    let room = 0;
+    const makeRoom = (height) => {
+      if (height === room || host === document.body) return;
+      room = height;
+      keepCursorInView(() => host.style.paddingBottom = height ? `${height}px` : "");
+    };
+    rt.onCleanup(() => makeRoom(0));
     mixer.setView = (view) => {
       if (!VIEWS.includes(view)) return;
       M.view = view;
@@ -3997,11 +4014,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const isHidden = viewOf(M) === "hidden";
-      panels.style.display = isHidden ? "none" : "flex";
+      panels.style.display = isHidden ? "none" : "";
       overlay.style.display = isHidden && !M.picked.view ? "none" : "flex";
-      if (overlay.style.display === "none") return;
+      if (overlay.style.display === "none") return makeRoom(0);
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
       for (const name in components) attempt(name, components[name].render);
+      makeRoom(overlay.offsetHeight);
     };
     rt.onCleanup(() => cancelAnimationFrame(raf));
     draw();
