@@ -1,5 +1,6 @@
 import type { FeatureContext } from '../feature'
 import { preload } from '../shared/worklet'
+import { installLoops } from './loops'
 import { installPerGrain } from './per-grain'
 import { RUNNING_CONTROLS, RUNNING } from './running'
 import { installTrackEffects } from './track'
@@ -11,7 +12,8 @@ export function installEffects(rt: FeatureContext) {
   RUNNING_CONTROLS.forEach((name) => globalThis.registerControl!(name))
   installPerGrain(rt)
 
-  installTrackEffects(rt, preload(rt, 'effects', RUNNING))
+  const nodeOn = installTrackEffects(rt, preload(rt, 'effects', RUNNING))
+  installLoops(rt, (orbit) => nodeOn(orbit, 'overdub'))
   rt.onCleanup(() => {
     RUNNING_CONTROLS.forEach((name) => {
       Reflect.deleteProperty(Pattern.prototype, name)

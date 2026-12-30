@@ -85,7 +85,7 @@ Adds the global `master` and the controls `overdub`, `overdubtime`, `overdubleve
 
 ## Effects
 
-Adds its controls, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs. `loop.ts` makes the tape of the grains a loop, for `overdub`, so the two are one effect.
+Adds its controls, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs. `loop.ts` makes the tape of the grains a loop, for `overdub`, so the two are one effect. `loops.ts` has its keys and the global `loops`.
 
 ## Synths
 

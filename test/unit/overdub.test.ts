@@ -16,11 +16,19 @@ const DEFAULTS = {
   playing: 1,
   latency: 0,
 } as GrainSettings
-const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
-  const play = createGrains(RATE, { ...parts, createLoop })
+const answers: object[] = []
+// `undoes` has the times at which the last layer is undone
+const run = (input: Float32Array, settings: Settings | ((time: number) => Settings), undoes: number[] = []) => {
+  answers.length = 0
+  const waiting = [...undoes]
+  const play = createGrains(RATE, { ...parts, createLoop }, (message) => answers.push(message))
   const output = [0, 1].map(() => new Float32Array(input.length))
   for (let i = 0; i < input.length; i += BLOCK) {
     const now = typeof settings === 'function' ? settings(i / RATE) : settings
+    if (i / RATE >= waiting[0]) {
+      waiting.shift()
+      play.receive({ undo: true })
+    }
     const part = (x: Float32Array) => x.subarray(i, i + BLOCK)
     play([part(input)], output.map(part), { ...DEFAULTS, ...now }, i)
   }
@@ -174,6 +182,85 @@ describe('sound on sound', () => {
     const grains = run(input, { ...GRAINS, latency: 0.06 })
     expect(start(grains, 0.3)).toBeCloseTo(0.57, 1)
     expect(peak(grains.subarray(0.55 * RATE, 0.7 * RATE))).toBeGreaterThan(0.1)
+  })
+
+  describe('undo', () => {
+    it('takes out the last layer, however long ago it was added', () => {
+      for (const time of [2.4, 3.1, 3.24, 5.6]) {
+        const output = run(notes(10, [0, 0.6, 2.25]), { overdub: 1 }, [time])
+        expect(answers).toEqual([{ undone: true }])
+        for (const n of [6, 7, 8]) {
+          expect(at(output, n)).toBeCloseTo(1, 1)
+          expect(at(output, n + 0.6)).toBeCloseTo(1, 1)
+          expect(at(output, n + 0.25)).toBeLessThan(0.001)
+        }
+      }
+    })
+
+    it('takes out a layer that crosses the end of the loop, but not those before it', () => {
+      const output = run(notes(9, [0.3, 1.5, 3.8, 4.1]), { overdub: 1 }, [5.45])
+      for (const n of [6, 7]) {
+        for (const time of [0.3, 0.5]) expect(at(output, n + time)).toBeCloseTo(1, 1)
+        for (const time of [0.1, 0.8]) expect(at(output, n + time)).toBeLessThan(0.001)
+      }
+    })
+
+    it('empties the loop when it was the first', () => {
+      const output = run(notes(6, [0.2]), { overdub: 1 }, [2.7])
+      expect(peak(output.subarray(2.8 * RATE))).toBeLessThan(0.001)
+    })
+
+    it('does it once, until there is something new, and only when the tape still has it', () => {
+      run(notes(8, [0, 1.3, 5.2]), { overdub: 1 }, [3, 3.5, 6])
+      expect(answers).toEqual([{ undone: true }, { undone: false }, { undone: true }])
+      run(notes(4, [0]), { overdub: 0 }, [1])
+      expect(answers).toEqual([{ undone: false }])
+      run(notes(4, [0]), { overdub: 1, overdubtime: 32 }, [1])
+      expect(answers).toEqual([{ undone: false }])
+    })
+
+    it('works on a frozen loop, and with an older layer that fades', () => {
+      const frozen = run(notes(9, [0, 1.3]), (t) => ({ overdub: 1, grainfreeze: t > 2.6 && t < 6.7 ? 1 : 0 }), [4.4])
+      for (const n of [5, 6, 7, 8]) {
+        expect(at(frozen, n)).toBeCloseTo(1, 1)
+        expect(at(frozen, n - 0.7 + 1)).toBeLessThan(0.001)
+      }
+      const fading = run(notes(5, [0, 1.3]), { overdub: 0.8 }, [2.5])
+      expect(at(fading, 3)).toBeGreaterThan(0.5)
+      expect(at(fading, 3.3)).toBeLessThan(0.001)
+    })
+
+    it('leaves the loop as if the layer was never there, at any moment', () => {
+      const tone = (from: number, to: number, hz: number) => (t: number) =>
+        t > from && t < to ? 0.2 * Math.sin(2 * Math.PI * hz * t) * Math.min(1, (t - from) * 50, (to - t) * 50) : 0
+      const [first, layer] = [tone(0.1, 0.9, 200), tone(1.7, 2.4, 330)]
+      const frozen = (t: number): Settings => ({ overdub: 1, grainfreeze: t > 2.65 && t < 5.2 ? 1 : 0 })
+      for (const settings of [{ overdub: 1 }, frozen]) {
+        const without = run(sound(8, first), settings)
+        for (const time of [2.41, 2.7, 2.99, 3, 3.41, 3.695, 4.1, 4.38, 4.65, 5.7]) {
+          const output = run(
+            sound(8, (t) => first(t) + layer(t)),
+            settings,
+            [time],
+          )
+          const from = Math.ceil((time + 0.02) * RATE)
+          expect(peak(output.map((x, i) => (i < from ? 0 : x - without[i]))), `at ${time}`).toBeLessThan(0.002)
+        }
+      }
+    })
+
+    it('does not click', () => {
+      const input = sound(8, (t) =>
+        t < 1
+          ? 0.2 * Math.sin(2 * Math.PI * 100 * t)
+          : t > 2.0525 && t < 3.6
+            ? 0.2 * Math.sin(2 * Math.PI * 130 * (t - 2.0525)) * Math.min(1, (3.6 - t) * 20)
+            : 0,
+      )
+      const output = run(input, { overdub: 1 }, [4.333])
+      const steps = output.subarray(4.2 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
+      expect(peak(steps)).toBeLessThan(0.02)
+    })
   })
 
   const GRAINS = { overdub: 1, grains: 1, graindensity: 8, grainsize: 1 / 8, grainshape: 0 }

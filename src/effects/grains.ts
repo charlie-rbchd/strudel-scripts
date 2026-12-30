@@ -2,6 +2,7 @@ import * as strudel from '../shared/strudel'
 import { defineWorklet, type Param } from '../shared/worklet'
 import { createEnvelope, createLimiter, randomPan } from './grain-parts'
 import { createLoop } from './loop'
+import type { LoopAnswer } from './loops'
 
 // Grains: records what comes in, and plays many short pieces of it at once. After Beads, a module by Mutable
 // Instruments. Where it says so in grain-parts.ts, the code is from there too. Its tape can also be a loop that everything
@@ -73,7 +74,11 @@ interface Grain {
   worn: number // the last sample that it wore out
 }
 
-export function createGrains(rate: number, parts: Parts, ask = (_: { grain: number; density: number }) => {}) {
+export function createGrains(
+  rate: number,
+  parts: Parts,
+  ask = (_: { grain: number; density: number } | LoopAnswer) => {},
+) {
   const MOST = 30 // grains at once
   const LONGEST = 4 * rate // samples of a grain
   const SIZE = 2 ** Math.ceil(Math.log2(40 * rate)) // samples that are recorded, at least 40 seconds
@@ -111,6 +116,8 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   let loud = 0 // compared to what they are made of, on average
   const loop = parts.createLoop(rate, tape)
   let keep = 0 // how much of the loop stays
+  let isAdded = false // whether there is something in it that can be undone
+  let quiet = 0 // samples that were recorded since then
   let volume = 1 // and how loud it is heard
   let whole = 0 // how much more of it is recorded, after a time in which nothing faded
   const old = [0, 0] // what comes back of it
@@ -141,9 +148,14 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     const i = (number - lists!.from) % list.length
     return list[i < 0 ? i + list.length : i]
   }
-  const receive = (message: GrainValues | { again: true }) => {
+  const receive = (message: GrainValues | { again: true } | { undo: true }) => {
     if ('again' in message) isAgain = true
-    else coming.push(message)
+    else if ('undo' in message) {
+      const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency)
+      if (undone) isAdded = false
+      if (undone) enter = 0 // a note that goes on is added again, from here
+      ask({ undone })
+    } else coming.push(message)
   }
   // `end` is the last sample of a block, and `number` the grain it is at
   const update = (p: GrainSettings, end: number, number: number) => {
@@ -346,6 +358,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
         if (moved) whole = 1 - keep
         head = (head + moved) & (SIZE - 1)
         there = Math.min(SIZE, there + moved)
+        quiet += moved
         for (const grain of grains) grain.delay += moved
       }
       recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE : FADE)))
@@ -372,6 +385,10 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
         if (isHeard && silent >= empty) age = 0
         silent = isHeard ? 0 : silent + 1
         age++
+        const isAdding =
+          Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3
+        quiet = isAdding ? 0 : quiet + 1
+        isAdded ||= isAdding
         if (latency > 0) {
           record(head, l, r, limitInput)
           const at = (head - latency) & (SIZE - 1)
@@ -422,7 +439,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       let wet = 2 * amount * (2 - amount) * open
       wet *= limitGrains(both[0] * wet, both[1] * wet) // as loud as they are heard, or they would still get too loud
       let dry = (1 - amount) * (1 + amount)
-      const [loopLeft, loopRight] = [old[0] * keep * volume, old[1] * keep * volume]
+      const [loopLeft, loopRight] = [0, 1].map((c) => (old[c] + loop.rest[c]) * keep * volume)
       // as for what is recorded, or it would get too loud
       if (keep > 0) dry *= 1 + (limitLoop(left + loopLeft, right + loopRight) - 1) * Math.min(1, 20 * keep)
       output[0][i] = (left + loopLeft * open) * dry + both[0] * wet

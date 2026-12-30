@@ -268,7 +268,11 @@ describe('the grains', () => {
     // a sine through the grains, with messages that they get at a time in seconds
     const play = (seconds: number, messages: [at: number, message: GrainValues | { again: true }][]) => {
       const asked: { grain: number; density: number }[] = []
-      const grains = createGrains(RATE, { ...parts, createLoop }, (message) => asked.push(message))
+      const grains = createGrains(
+        RATE,
+        { ...parts, createLoop },
+        (message) => 'grain' in message && asked.push(message),
+      )
       const input = sine(seconds, 440)
       const output = new Float32Array(input.length)
       for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {

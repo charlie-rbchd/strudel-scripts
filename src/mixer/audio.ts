@@ -216,6 +216,7 @@ export function createAudio({
     trackOf,
     uses,
     tracksOn,
+    orbitsFor: (key: string) => [...(orbitsOf.get(key) ?? [])],
     covered,
     forget,
   }

@@ -12,6 +12,10 @@ export function createLoop(rate: number, tape: Float32Array[]) {
   let ran = 0 // samples that it went on by itself, while nothing is recorded
   let joined = 0 // the length for which its end leads to its start
   const now = [0, 0]
+  // what was heard before an undo, which fades out, but isn't recorded
+  const gone = tape.map(() => new Float32Array(FADE))
+  let left = 0 // samples of that
+  const rest = [0, 0]
 
   const read = (data: Float32Array, length: number, head: number, there: number) => {
     const delay = length - (ran % length)
@@ -38,6 +42,7 @@ export function createLoop(rate: number, tape: Float32Array[]) {
       fading = FADE
     },
     length: () => length,
+    rest,
     // What comes back now. `there` is how many samples there are to play.
     next(head: number, there: number) {
       for (let c = 0; c < 2; c++) {
@@ -45,7 +50,44 @@ export function createLoop(rate: number, tape: Float32Array[]) {
         if (fading > 0) now[c] += ((read(tape[c], before, head, there) - now[c]) * fading) / FADE
       }
       if (fading > 0) fading--
+      for (let c = 0; c < 2; c++) rest[c] = left > 0 ? (gone[c][FADE - left] * left) / FADE : 0
+      if (left > 0) left--
       return now
+    },
+    // Puts back what there was before the last layer: the last time around in which something was added, which ended
+    // `quiet` samples ago. The tape still has it. Returns whether it does.
+    undo(head: number, there: number, quiet: number) {
+      const since = Math.max(quiet, FADE) + length // when the layer began
+      const times = Math.ceil(since / length) - 1
+      const split = since - times * length // later than this, it takes yet another time around to get to before that
+      if (since + length > SIZE) return false
+      const place = length - (ran % length) // what is heard now
+      const at = (delay: number) => (head - delay) & (SIZE - 1)
+      const next = (i: number) => at(((place - i - 1 + length) % length) + 1)
+      const heard = tape.map((data) => Float32Array.from({ length: FADE }, (_, i) => data[next(i)]))
+      // from one delay to a shorter one
+      const copy = (from: number, to: number, times: number) => {
+        for (let delay = from; delay > to;) {
+          const before = delay + times * length
+          const isGone = before > there // from before the loop began
+          const most = isGone ? Math.min(delay - to, before - there) : delay - to
+          const size = Math.min(Math.ceil(most), SIZE - at(before), SIZE - at(delay))
+          for (const data of tape)
+            if (isGone) data.fill(0, at(delay), at(delay) + size)
+            else data.copyWithin(at(delay), at(before), at(before) + size)
+          delay -= size
+        }
+      }
+      copy(length, split, times)
+      copy(split, 0, times + 1)
+      tape.forEach((data, c) => {
+        for (let i = 0; i < Math.min(FADE, split); i++)
+          data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE)
+        for (let i = 0; i < FADE; i++) gone[c][i] = heard[c][i] - data[next(i)]
+      })
+      left = FADE
+      joined = 0
+      return true
     },
     // goes on while nothing is recorded
     hold(head: number) {

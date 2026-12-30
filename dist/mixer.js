@@ -2553,6 +2553,7 @@
       trackOf,
       uses,
       tracksOn,
+      orbitsFor: (key) => [...orbitsOf.get(key) ?? []],
       covered,
       forget
     };
@@ -4222,6 +4223,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       extend("mixer", {
         follow: liveKnobs.mark,
         fills: fills.applyOther,
+        orbitsOf(track) {
+          const name = mutes.resolve(track);
+          return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] };
+        },
         soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })

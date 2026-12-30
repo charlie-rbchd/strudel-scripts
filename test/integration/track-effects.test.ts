@@ -181,6 +181,24 @@ test('loops one track, which a knob erases, and the grains play from it', async 
   expect(await loudest('a')).toBeLessThan(0.001)
 })
 
+test('takes the last layer out of a loop with a key', async ({ strudel }) => {
+  // each has a single note, in the first cycle
+  await strudel.evaluate(
+    `setcps(1)\nb: silence\na: note("<a4 ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1)\n` +
+      `c: note("<[~ a4] ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1)`,
+  )
+  const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
+  await strudel.waitForCycle(3, 3.5, 64)
+  expect(await loudest('a')).toBeGreaterThan(0.05)
+  const mode = strudel.dock().locator('> div').last()
+  await strudel.alt('KeyO', 'Digit2')
+  await expect(mode).toContainText('a: last layer undone')
+  expect(await loudest('a')).toBeLessThan(0.001)
+  expect(await loudest('c')).toBeGreaterThan(0.05)
+  await strudel.page.evaluate(() => (globalThis as any).loops.undo('a'))
+  await expect(mode).toContainText('a: no layer to undo')
+})
+
 test('shimmers on one track, rings out after a fill, and leaves the other tracks alone', async ({ strudel }) => {
   const { keyboard } = strudel.page
   await strudel.evaluate(`setcps(1)\na: ${BEAT}.fill(x => x.shimmer(.7))\nb: ${BEAT}`)

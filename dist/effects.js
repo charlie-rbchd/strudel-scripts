@@ -94,6 +94,59 @@ try {
     return isReady;
   }
 
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
+
+  // src/effects/loops.ts
+  var ask = (node, message) => new Promise((resolve) => {
+    const hear = ({ data }) => {
+      if (!("undone" in data)) return;
+      node.port.removeEventListener("message", hear);
+      resolve(data);
+    };
+    node.port.addEventListener("message", hear);
+    node.port.start();
+    node.port.postMessage(message);
+  });
+  function installLoops(rt, nodeOn) {
+    let said = { text: "", until: 0 };
+    const say = (text) => {
+      said = { text, until: performance.now() + 4e3 };
+    };
+    const find = (track) => {
+      const { name, orbits } = extensions().find((x) => x.orbitsOf)?.orbitsOf(track) ?? {
+        name: String(track),
+        orbits: [Number(track)]
+      };
+      return { name, nodes: orbits.map(nodeOn).filter((node) => !!node) };
+    };
+    const undo = async (track) => {
+      const { name, nodes } = find(track);
+      const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true })));
+      const isUndone = answers.some(({ undone }) => undone);
+      say(isUndone ? `${name}: last layer undone` : `${name}: no layer to undo`);
+    };
+    const arm = {
+      code: "KeyO",
+      label: "O",
+      doc: "loops of overdub()",
+      more: [["+1-9", "undo the last layer of a track"]],
+      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track",
+      digit: (n) => n > 0 ? undo(n) : void 0,
+      toast: () => performance.now() < said.until ? said.text : null
+    };
+    globalThis.loops = { undo };
+    rt.onCleanup(extend("loops", { arms: [arm] }));
+    rt.onCleanup(() => Reflect.deleteProperty(globalThis, "loops"));
+  }
+
   // src/effects/grain-parts.ts
   function createEnvelope(rate, length, shape) {
     const sustain = Math.max(1 - 3 * shape, 0);
@@ -210,6 +263,9 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
+    const gone = tape2.map(() => new Float32Array(FADE2));
+    let left = 0;
+    const rest = [0, 0];
     const read = (data, length2, head, there) => {
       const delay = length2 - ran % length2;
       return delay > there ? 0 : data[head - delay & SIZE - 1] * Math.min(1, (there - delay) / EDGE);
@@ -233,6 +289,7 @@ try {
         fading = FADE2;
       },
       length: () => length,
+      rest,
       // What comes back now. `there` is how many samples there are to play.
       next(head, there) {
         for (let c = 0; c < 2; c++) {
@@ -240,7 +297,43 @@ try {
           if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE2;
         }
         if (fading > 0) fading--;
+        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE2 - left] * left / FADE2 : 0;
+        if (left > 0) left--;
         return now;
+      },
+      // Puts back what there was before the last layer: the last time around in which something was added, which ended
+      // `quiet` samples ago. The tape still has it. Returns whether it does.
+      undo(head, there, quiet) {
+        const since = Math.max(quiet, FADE2) + length;
+        const times = Math.ceil(since / length) - 1;
+        const split = since - times * length;
+        if (since + length > SIZE) return false;
+        const place = length - ran % length;
+        const at = (delay) => head - delay & SIZE - 1;
+        const next = (i) => at((place - i - 1 + length) % length + 1);
+        const heard = tape2.map((data) => Float32Array.from({ length: FADE2 }, (_, i) => data[next(i)]));
+        const copy = (from, to, times2) => {
+          for (let delay = from; delay > to; ) {
+            const before2 = delay + times2 * length;
+            const isGone = before2 > there;
+            const most = isGone ? Math.min(delay - to, before2 - there) : delay - to;
+            const size = Math.min(Math.ceil(most), SIZE - at(before2), SIZE - at(delay));
+            for (const data of tape2)
+              if (isGone) data.fill(0, at(delay), at(delay) + size);
+              else data.copyWithin(at(delay), at(before2), at(before2) + size);
+            delay -= size;
+          }
+        };
+        copy(length, split, times);
+        copy(split, 0, times + 1);
+        tape2.forEach((data, c) => {
+          for (let i = 0; i < Math.min(FADE2, split); i++)
+            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE2);
+          for (let i = 0; i < FADE2; i++) gone[c][i] = heard[c][i] - data[next(i)];
+        });
+        left = FADE2;
+        joined = 0;
+        return true;
       },
       // goes on while nothing is recorded
       hold(head) {
@@ -299,7 +392,7 @@ try {
     const many = 192 * cycle;
     return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
   };
-  function createGrains(rate, parts, ask2 = (_) => {
+  function createGrains(rate, parts, ask3 = (_) => {
   }) {
     const MOST2 = 30;
     const LONGEST = 4 * rate;
@@ -337,6 +430,8 @@ try {
     let loud = 0;
     const loop = parts.createLoop(rate, tape2);
     let keep = 0;
+    let isAdded = false;
+    let quiet = 0;
     let volume = 1;
     let whole = 0;
     const old = [0, 0];
@@ -365,7 +460,12 @@ try {
     };
     const receive = (message) => {
       if ("again" in message) isAgain = true;
-      else coming.push(message);
+      else if ("undo" in message) {
+        const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency);
+        if (undone) isAdded = false;
+        if (undone) enter = 0;
+        ask3({ undone });
+      } else coming.push(message);
     };
     const update = (p, end, number) => {
       for (const list of coming)
@@ -379,7 +479,7 @@ try {
       if (least === Infinity) return;
       const isLate = number < lists.from || number > lists.from + least / 2;
       if (!isAgain && !isLate && lists.density === p.graindensity) return;
-      ask2({ grain: number, density: p.graindensity });
+      ask3({ grain: number, density: p.graindensity });
       isAsked = true;
       isAgain = false;
     };
@@ -548,6 +648,7 @@ try {
           if (moved) whole = 1 - keep;
           head = head + moved & SIZE - 1;
           there = Math.min(SIZE, there + moved);
+          quiet += moved;
           for (const grain of grains2) grain.delay += moved;
         }
         recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
@@ -574,6 +675,9 @@ try {
           if (isHeard && silent >= empty) age = 0;
           silent = isHeard ? 0 : silent + 1;
           age++;
+          const isAdding = Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3;
+          quiet = isAdding ? 0 : quiet + 1;
+          isAdded ||= isAdding;
           if (latency > 0) {
             record(head, l, r, limitInput);
             const at = head - latency & SIZE - 1;
@@ -618,7 +722,7 @@ try {
         let wet = 2 * amount * (2 - amount) * open;
         wet *= limitGrains(both[0] * wet, both[1] * wet);
         let dry = (1 - amount) * (1 + amount);
-        const [loopLeft, loopRight] = [old[0] * keep * volume, old[1] * keep * volume];
+        const [loopLeft, loopRight] = [0, 1].map((c) => (old[c] + loop.rest[c]) * keep * volume);
         if (keep > 0) dry *= 1 + (limitLoop(left + loopLeft, right + loopRight) - 1) * Math.min(1, 20 * keep);
         output[0][i] = (left + loopLeft * open) * dry + both[0] * wet;
         if (output[1]) output[1][i] = (right + loopRight * open) * dry + both[1] * wet;
@@ -661,12 +765,12 @@ try {
     };
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "perGrain"));
   }
-  var ask = (pat, begin, end) => pat.queryArc(begin, end, { heard: true });
-  var stepsIn = (pat, cycle) => ask(pat, cycle, cycle + 1).filter(({ whole, part }) => whole && whole.begin.valueOf() === part.begin.valueOf()).sort((a, b) => a.part.begin.valueOf() - b.part.begin.valueOf()).map(({ value }) => Number(value));
+  var ask2 = (pat, begin, end) => pat.queryArc(begin, end, { heard: true });
+  var stepsIn = (pat, cycle) => ask2(pat, cycle, cycle + 1).filter(({ whole, part }) => whole && whole.begin.valueOf() === part.begin.valueOf()).sort((a, b) => a.part.begin.valueOf() - b.part.begin.valueOf()).map(({ value }) => Number(value));
   var counts = /* @__PURE__ */ new WeakMap();
   var countsOf = (pat) => {
     if (!counts.has(pat)) {
-      const moves = ask(pat, 0, 1).some(({ whole }) => !whole);
+      const moves = ask2(pat, 0, 1).some(({ whole }) => !whole);
       counts.set(pat, moves ? null : Array.from({ length: COUNTED }, (_, cycle) => stepsIn(pat, cycle).length));
     }
     return counts.get(pat);
@@ -676,7 +780,7 @@ try {
     if (!steps)
       return Array.from({ length: many }, (_, i) => {
         const at = (from + i) * apart + later;
-        return Number(ask(pat, at, at)[0]?.value);
+        return Number(ask2(pat, at, at)[0]?.value);
       });
     const all2 = steps.reduce((sum, count) => sum + count, 0);
     if (!all2) return [];
@@ -725,6 +829,7 @@ try {
       }
     };
     node.port.onmessage = ({ data }) => {
+      if (!("grain" in data)) return;
       density = data.density;
       send(data.grain);
     };
@@ -757,16 +862,6 @@ try {
     node.perGrain?.stop();
     delete node.perGrain;
   };
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
-  function extend(name, extension) {
-    all().set(name, extension);
-    return () => {
-      if (all().get(name) === extension) all().delete(name);
-    };
-  }
 
   // src/effects/haze.ts
   var SETTINGS2 = {
@@ -1888,6 +1983,7 @@ try {
       inserts.forEach((insert, orbit) => remove(orbit, insert));
       Reflect.deleteProperty(globalThis, "__trackEffects");
     });
+    return (orbit, on) => inserts.get(nodesOf()[orbit])?.slots[RUNNING.findIndex((effect) => [effect.on].flat().includes(on))]?.node;
   }
 
   // src/effects/index.ts
@@ -1895,7 +1991,8 @@ try {
     if (!globalThis.registerControl) return;
     RUNNING_CONTROLS.forEach((name) => globalThis.registerControl(name));
     installPerGrain(rt);
-    installTrackEffects(rt, preload(rt, "effects", RUNNING));
+    const nodeOn = installTrackEffects(rt, preload(rt, "effects", RUNNING));
+    installLoops(rt, (orbit) => nodeOn(orbit, "overdub"));
     rt.onCleanup(() => {
       RUNNING_CONTROLS.forEach((name) => {
         Reflect.deleteProperty(Pattern.prototype, name);

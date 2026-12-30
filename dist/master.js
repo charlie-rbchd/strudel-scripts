@@ -221,6 +221,9 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
+    const gone = tape2.map(() => new Float32Array(FADE2));
+    let left = 0;
+    const rest = [0, 0];
     const read = (data, length2, head, there) => {
       const delay = length2 - ran % length2;
       return delay > there ? 0 : data[head - delay & SIZE - 1] * Math.min(1, (there - delay) / EDGE);
@@ -244,6 +247,7 @@ try {
         fading = FADE2;
       },
       length: () => length,
+      rest,
       // What comes back now. `there` is how many samples there are to play.
       next(head, there) {
         for (let c = 0; c < 2; c++) {
@@ -251,7 +255,43 @@ try {
           if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE2;
         }
         if (fading > 0) fading--;
+        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE2 - left] * left / FADE2 : 0;
+        if (left > 0) left--;
         return now;
+      },
+      // Puts back what there was before the last layer: the last time around in which something was added, which ended
+      // `quiet` samples ago. The tape still has it. Returns whether it does.
+      undo(head, there, quiet) {
+        const since = Math.max(quiet, FADE2) + length;
+        const times = Math.ceil(since / length) - 1;
+        const split = since - times * length;
+        if (since + length > SIZE) return false;
+        const place = length - ran % length;
+        const at = (delay) => head - delay & SIZE - 1;
+        const next = (i) => at((place - i - 1 + length) % length + 1);
+        const heard = tape2.map((data) => Float32Array.from({ length: FADE2 }, (_, i) => data[next(i)]));
+        const copy = (from, to, times2) => {
+          for (let delay = from; delay > to; ) {
+            const before2 = delay + times2 * length;
+            const isGone = before2 > there;
+            const most = isGone ? Math.min(delay - to, before2 - there) : delay - to;
+            const size = Math.min(Math.ceil(most), SIZE - at(before2), SIZE - at(delay));
+            for (const data of tape2)
+              if (isGone) data.fill(0, at(delay), at(delay) + size);
+              else data.copyWithin(at(delay), at(before2), at(before2) + size);
+            delay -= size;
+          }
+        };
+        copy(length, split, times);
+        copy(split, 0, times + 1);
+        tape2.forEach((data, c) => {
+          for (let i = 0; i < Math.min(FADE2, split); i++)
+            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE2);
+          for (let i = 0; i < FADE2; i++) gone[c][i] = heard[c][i] - data[next(i)];
+        });
+        left = FADE2;
+        joined = 0;
+        return true;
       },
       // goes on while nothing is recorded
       hold(head) {
@@ -348,6 +388,8 @@ try {
     let loud = 0;
     const loop = parts.createLoop(rate, tape2);
     let keep = 0;
+    let isAdded = false;
+    let quiet = 0;
     let volume = 1;
     let whole = 0;
     const old = [0, 0];
@@ -376,7 +418,12 @@ try {
     };
     const receive = (message) => {
       if ("again" in message) isAgain = true;
-      else coming.push(message);
+      else if ("undo" in message) {
+        const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency);
+        if (undone) isAdded = false;
+        if (undone) enter = 0;
+        ask2({ undone });
+      } else coming.push(message);
     };
     const update = (p, end, number) => {
       for (const list of coming)
@@ -559,6 +606,7 @@ try {
           if (moved) whole = 1 - keep;
           head = head + moved & SIZE - 1;
           there = Math.min(SIZE, there + moved);
+          quiet += moved;
           for (const grain of grains2) grain.delay += moved;
         }
         recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
@@ -585,6 +633,9 @@ try {
           if (isHeard && silent >= empty) age = 0;
           silent = isHeard ? 0 : silent + 1;
           age++;
+          const isAdding = Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3;
+          quiet = isAdding ? 0 : quiet + 1;
+          isAdded ||= isAdding;
           if (latency > 0) {
             record(head, l, r, limitInput);
             const at = head - latency & SIZE - 1;
@@ -629,7 +680,7 @@ try {
         let wet = 2 * amount * (2 - amount) * open;
         wet *= limitGrains(both[0] * wet, both[1] * wet);
         let dry = (1 - amount) * (1 + amount);
-        const [loopLeft, loopRight] = [old[0] * keep * volume, old[1] * keep * volume];
+        const [loopLeft, loopRight] = [0, 1].map((c) => (old[c] + loop.rest[c]) * keep * volume);
         if (keep > 0) dry *= 1 + (limitLoop(left + loopLeft, right + loopRight) - 1) * Math.min(1, 20 * keep);
         output[0][i] = (left + loopLeft * open) * dry + both[0] * wet;
         if (output[1]) output[1][i] = (right + loopRight * open) * dry + both[1] * wet;
@@ -736,6 +787,7 @@ try {
       }
     };
     node.port.onmessage = ({ data }) => {
+      if (!("grain" in data)) return;
       density = data.density;
       send(data.grain);
     };

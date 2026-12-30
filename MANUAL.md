@@ -90,6 +90,7 @@ Hold Alt for all of them.
 | H | Show only the tracks, hide the [dock](#dock), or show all of it |
 | L | Turn the [live input](#live-input) on or off |
 | V, then 1-9 | Record a [take](#takes) |
+| O, then 1-9 | Undo the last layer of a track's [loop](#sound-on-sound) |
 | / | Show all shortcuts for as long as you hold it |
 
 **To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and V for takes. Delete twice clears all of them.
@@ -472,6 +473,7 @@ The controls of the grains work on the loop:
 To play it:
 
 - **Put a knob on it:** `overdub(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around. Turn it back up halfway, and only that part is gone.
+- **Alt+O and the number of a track undo its last layer,** also `loops.undo('layers')` in the console: all that was added the last time around that something was. It works once, until you add something new. A long loop can only do it for a while, as the tape goes back about 40 seconds, and that has to hold the loop and what was there before.
 - **Your voice loops in time.** `s("liveinput").overdub(1)` corrects the delay of the microphone, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
 - **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `overdub`, as 0 does.

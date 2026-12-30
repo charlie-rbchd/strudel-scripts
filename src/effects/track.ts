@@ -251,6 +251,9 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     inserts.forEach((insert, orbit) => remove(orbit, insert))
     Reflect.deleteProperty(globalThis, '__trackEffects')
   })
+  // the node of an effect on an orbit, while it is there
+  return (orbit: number, on: string) =>
+    inserts.get(nodesOf()[orbit])?.slots[RUNNING.findIndex((effect) => [effect.on].flat().includes(on))]?.node
 }
 
 declare global {
