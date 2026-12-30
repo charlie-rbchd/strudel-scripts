@@ -12,7 +12,7 @@ A new place for the mixer, and melodies that open, hold and follow themselves.
 
 - **The dock:** the mixer is now in a bar under your code, instead of on top of it. The knobs are under their track, and the scenes and the mode line are along the bottom. See [Dock](MANUAL.md#dock).
 - Alt+H goes through three views: all of it, only the tracks, or nothing.
-- The numbers of knobs belong to the pattern, and stay when the code changes. Alt+K and Delete clears them. See [Knobs](MANUAL.md#knobs).
+- The numbers of knobs belong to the pattern, and stay when the code changes. Alt+K, Delete and a digit clears one, and Delete twice clears all. See [Knobs](MANUAL.md#knobs).
 - Hold Alt+\[ or Alt+\] to go on through the knobs.
 
 **Patterns**
