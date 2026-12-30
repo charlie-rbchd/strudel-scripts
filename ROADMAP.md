@@ -8,12 +8,12 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For     | Size   | Builds on |
-| --- | ----------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer   | Large  |           |
-| 2   | [Bowed strings](#2-bowed-strings)                     | Synths  | Medium |           |
-| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects | Medium |           |
-| 4   | [Sound on sound](#4-sound-on-sound)                   | Effects | Medium |           |
+| #   | Feature                                               | For        | Size   | Builds on |
+| --- | ----------------------------------------------------- | ---------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer      | Large  |           |
+| 2   | [Bowed strings](#2-bowed-strings)                     | Synths     | Medium |           |
+| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects    | Medium |           |
+| 4   | [Takes of a track](#4-takes-of-a-track)               | Live input | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -53,16 +53,15 @@ Drums that ring in tune: the resonators of [strings and bells](MANUAL.md#strings
 
 **To decide:** where its notes come from, since those of a drum pattern choose the drum, and the names of its controls. Which of the three are worth keeping is best heard on the same drum loop.
 
-## 4. Sound on sound
+## 4. Takes of a track
 
-A loop that new sound is added to, for building up a track out of its own past, after Make Noise's Morphagene. The [grains](MANUAL.md#grains) do most of what it does already, but they only have the last 10 seconds, or a recording that stands still while it is frozen.
+Record a track, or the whole mix, as a [take](MANUAL.md#takes), and play it as a new sound. Takes only have the live input now.
 
-- The loop lasts a number of cycles and stays on the beat.
-- A control sets how much of the old sound stays each time around: at 1 everything piles up, below that the oldest layers fade.
-- The grains play from the loop, so their size, pitch, place and wear work on it.
-- It needs more memory than the grains have now, for loops of 4 or 8 cycles.
+- A texture out of [`overdub`](MANUAL.md#sound-on-sound) and grains can be captured, and cut into pieces: `s("take1").slice(8, "0 3 5 2")` plays them in any order, as the splices of Make Noise's Morphagene.
+- It has the effects that you hear, and is in time with the pattern, as the other takes are.
+- Its length, undo, export and import are the same.
 
-**To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
+**To decide:** how to choose what is recorded with the keys, since Alt+V and a digit records the live input, and whether a take of a track lets its reverb ring on into the start.
 
 ## To propose to Strudel
 

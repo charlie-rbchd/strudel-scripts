@@ -199,6 +199,70 @@ try {
     };
   }
 
+  // src/effects/loop.ts
+  function createLoop(rate, tape2) {
+    const SIZE = tape2[0].length;
+    const FADE2 = Math.round(0.01 * rate);
+    const EDGE = 5e-3 * rate;
+    let length = 0;
+    let before = 0;
+    let fading = 0;
+    let ran = 0;
+    let joined = 0;
+    const now = [0, 0];
+    const read = (data, length2, head, there) => {
+      const delay = length2 - ran % length2;
+      return delay > there ? 0 : data[head - delay & SIZE - 1] * Math.min(1, (there - delay) / EDGE);
+    };
+    const join = (head) => {
+      joined = length;
+      for (const data of tape2)
+        for (let i = 1; i < FADE2; i++) {
+          const at = head - i & SIZE - 1;
+          data[at] += (data[at - length & SIZE - 1] - data[at]) * (1 - i / FADE2);
+        }
+    };
+    return {
+      set(wanted) {
+        let to = Math.max(2 * FADE2, Math.round(wanted));
+        while (to > SIZE - 2 * FADE2) to = Math.round(to / 2);
+        if (!length) length = to;
+        if (to === length || fading > 0) return;
+        before = length;
+        length = to;
+        fading = FADE2;
+      },
+      length: () => length,
+      // What comes back now. `there` is how many samples there are to play.
+      next(head, there) {
+        for (let c = 0; c < 2; c++) {
+          now[c] = read(tape2[c], length, head, there);
+          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE2;
+        }
+        if (fading > 0) fading--;
+        return now;
+      },
+      // goes on while nothing is recorded
+      hold(head) {
+        if (joined !== length) join(head);
+        ran++;
+      },
+      // Puts what it played since then on the tape, so that recording goes on in time. Returns how far that is.
+      resume(head, isOn) {
+        const count = isOn ? ran % length : 0;
+        ran = joined = 0;
+        for (let done = 0; done < count; ) {
+          const from = head - length + done & SIZE - 1;
+          const to = head + done & SIZE - 1;
+          const size = Math.min(count - done, SIZE - from, SIZE - to);
+          for (const data of tape2) data.copyWithin(to, from, from + size);
+          done += size;
+        }
+        return count;
+      }
+    };
+  }
+
   // src/effects/grains.ts
   var SETTINGS = {
     grains: [0, 0, 1],
@@ -215,7 +279,10 @@ try {
     grainshape: [0.5, 0, 1],
     grainfeedback: [0, 0, 1],
     grainfreeze: [0, 0, 1],
-    grainwear: [0, 0, 1]
+    grainwear: [0, 0, 1],
+    overdub: [0, 0, 1],
+    overdubtime: [4, 0, 1e3]
+    // cycles
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
   var grainDefault = (control) => SETTINGS[control][0];
@@ -233,7 +300,7 @@ try {
   }) {
     const MOST2 = 30;
     const LONGEST = 4 * rate;
-    const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
+    const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE = 256;
     const FARTHEST = SIZE - EDGE;
     const FADE2 = 1 / (5e-3 * rate);
@@ -241,8 +308,12 @@ try {
     const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
     const JUST = 0.05 * rate;
+    const OFFSET = 1 - Math.exp(-2 * Math.PI * 5 / rate);
+    const EARLY = 5e-3 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let head = 0;
+    let there = SIZE;
+    let stopped = 0;
     let isFrozen = false;
     let silent = Infinity;
     let age = 0;
@@ -260,6 +331,13 @@ try {
     const dull = [0, 0];
     const both = [0, 0];
     let loud = 0;
+    const loop = parts.createLoop(rate, tape2);
+    let keep = 0;
+    let whole = 0;
+    const old = [0, 0];
+    const oldDull = [0, 0];
+    const offset = [0, 0];
+    const limitLoop = parts.createLimiter(1 / rate, 0.95);
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
     let wearing = 0;
@@ -319,6 +397,7 @@ try {
       let delay = EDGE + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
       delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      if (delay - Math.max(0, length * speed) > there) return;
       const same = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
       alike = same.length / Math.max(1, playing2.length);
       grains2.push({
@@ -371,20 +450,20 @@ try {
       if (near < 1) level *= near * near * (3 - 2 * near);
       if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE2);
       const place = head - 1 - delay + SIZE;
-      const whole = Math.floor(place);
-      const part = place - whole;
+      const whole2 = Math.floor(place);
+      const part = place - whole2;
       const read = (data) => {
-        const a = data[whole - 1 & SIZE - 1];
-        const b = data[whole & SIZE - 1];
-        const c = data[whole + 1 & SIZE - 1];
-        const d = data[whole + 2 & SIZE - 1];
+        const a = data[whole2 - 1 & SIZE - 1];
+        const b = data[whole2 & SIZE - 1];
+        const c = data[whole2 + 1 & SIZE - 1];
+        const d = data[whole2 + 2 & SIZE - 1];
         return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
       };
       const left = read(tape2[0]) * level;
       const right = read(tape2[1]) * level;
       both[0] += left * pan[0] + right * pan[1];
       both[1] += left * pan[2] + right * pan[3];
-      if (wearing > 0) wearOut(grain, whole, wearing * envelope);
+      if (wearing > 0) wearOut(grain, whole2, wearing * envelope);
       return level;
     };
     const reach = (p) => {
@@ -393,7 +472,8 @@ try {
       const time = range(p, "graintime")[1] * cycle;
       const size = Math.min(LONGEST, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
-      return Math.min(FARTHEST, EDGE + (shortest < 0 ? time + covers : Math.max(time, covers)));
+      const played = EDGE + (shortest < 0 ? time + covers : Math.max(time, covers));
+      return Math.min(FARTHEST, Math.max(played, p.overdub > 0 ? loop.length() : 0));
     };
     const freeze = (p, samples) => {
       if (p.playing < 0.5) silent = Infinity;
@@ -413,10 +493,13 @@ try {
       update(p, frame + output[0].length, numberAt(frame));
       spread = p.grainjitter + varies(p, "graintime") + varies(p, "grainsize");
       spread += varies(p, "grainpitch") / 24 + varies(p, "grainshape");
+      loop.set(p.overdubtime * cycle);
       freeze(p, output[0].length);
+      stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
+      if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
       const empty = reach(p);
-      const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0;
-      if (isNew) [amount, feedback] = [p.grains, p.grainfeedback];
+      const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0;
+      if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub];
       isNew = false;
       const isOn = p.grains > 0 && p.graindensity > 0;
       const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
@@ -433,18 +516,40 @@ try {
         open += Math.min(FADE2, Math.max(-FADE2, isOpen - open));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
+        keep += (p.overdub - keep) * SMOOTH;
+        if (Math.abs(p.overdub - keep) < 1e-5) keep = p.overdub;
+        if (recording === 0 && !isFrozen) {
+          const moved = loop.resume(head, keep > 0);
+          if (moved) whole = 1 - keep;
+          head = head + moved & SIZE - 1;
+          there = Math.min(SIZE, there + moved);
+          for (const grain of grains2) grain.delay += moved;
+        }
         recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
+        if (keep > 0) {
+          const next = loop.next(head, there);
+          for (let c = 0; c < 2; c++) {
+            oldDull[c] += (Math.tanh(next[c] * drive) / drive - oldDull[c]) * highs;
+            old[c] = next[c] + (oldDull[c] - next[c]) * worn;
+          }
+          whole -= whole * SMOOTH;
+          if (recording === 0) loop.hold(head);
+        } else old[0] = old[1] = 0;
+        offset[0] += (left - offset[0]) * OFFSET;
+        offset[1] += (right - offset[1]) * OFFSET;
         if (recording > 0) {
           const gain = feedback * feedback * 3;
-          const [l, r] = [left + back[0] * gain, right + back[1] * gain];
+          const l = (left - offset[0] + back[0] * gain) * recording + old[0] * (keep + whole);
+          const r = (right - offset[1] + back[1] * gain) * recording + old[1] * (keep + whole);
           const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4;
           if (isHeard && silent >= empty) age = 0;
           silent = isHeard ? 0 : silent + 1;
           age++;
-          const level = limitInput(l, r) * recording;
+          const level = limitInput(l, r);
           tape2[0][head] = l * level;
           tape2[1][head] = r * level;
           head = head + 1 & SIZE - 1;
+          there = Math.min(SIZE, there + 1);
         }
         since++;
         if (isOn) {
@@ -480,9 +585,10 @@ try {
         }
         let wet = 2 * amount * (2 - amount) * open;
         wet *= limitGrains(both[0] * wet, both[1] * wet);
-        const dry = (1 - amount) * (1 + amount);
-        output[0][i] = left * dry + both[0] * wet;
-        if (output[1]) output[1][i] = right * dry + both[1] * wet;
+        let dry = (1 - amount) * (1 + amount);
+        if (keep > 0) dry *= 1 + (limitLoop(left + old[0] * keep, right + old[1] * keep) - 1) * Math.min(1, 20 * keep);
+        output[0][i] = (left + old[0] * keep * open) * dry + both[0] * wet;
+        if (output[1]) output[1][i] = (right + old[1] * keep * open) * dry + both[1] * wet;
       }
     };
     return Object.assign(play, { receive });
@@ -502,8 +608,8 @@ try {
       param("open", [1, 0, 1]),
       param("playing", [1, 0, 1])
     ],
-    { createEnvelope, createLimiter, randomPan, createGrains },
-    `createGrains(sampleRate, { createEnvelope, createLimiter, randomPan }, (m) => this.port.postMessage(m))`
+    { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`
   );
 
   // src/effects/per-grain.ts
@@ -1164,7 +1270,7 @@ try {
 
   // src/effects/tape-speed.ts
   function createTapeSpeed(rate) {
-    const SIZE = 2 ** Math.ceil(Math.log2(20 * rate));
+    const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const SLIDE = 0.05 * rate;
     const FADE2 = Math.round(5e-3 * rate);
     const EDGE = 3;
@@ -1408,12 +1514,12 @@ try {
   };
   var RUNNING = [
     {
-      on: "grains",
+      on: ["overdub", "grains"],
       controls: Object.fromEntries(
         GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
       ),
       also: grainClock,
-      endless: ["grainfreeze", "grainfeedback"],
+      endless: ["grainfreeze", "grainfeedback", "overdub"],
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare,
       follow: feedGrains,

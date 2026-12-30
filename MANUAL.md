@@ -274,7 +274,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `overdub`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -306,6 +306,7 @@ master(x => x.wow(.3).hiss(.3))
 | [`haze`](#haze) | Echoes that blur into a room and wear out |
 | [`shimmer`](#shimmer) | A reverb that climbs |
 | [`grains`](#grains) | A cloud of small pieces of the sound |
+| [`overdub`](#sound-on-sound) | A loop that everything new is added to |
 | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
 
@@ -398,7 +399,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grains` | | How much of it you hear, from 0 (only the sound) to 1 (only the grains) |
 | `graindensity` | 16 | How many there are in a cycle, up to 256 |
 | `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
-| `graintime` | 0 | How long ago they play from, in cycles, up to 10 seconds |
+| `graintime` | 0 | How long ago they play from, in cycles, up to 40 seconds |
 | `grainsize` | 0.25 | How long they are, in cycles, up to 4 seconds. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
@@ -436,6 +437,41 @@ Frozen, they loop a piece of the sound, or play its parts in any order:
 loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
   .graintime(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
 ```
+
+### Sound on sound
+
+`overdub` turns the tape of the [grains](#grains) into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Morphagene by Make Noise. It also works without grains:
+
+```js
+// a few random notes at a time become a texture
+layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).overdub(.85)
+// a cloud out of all of the loop
+cloud: n(irand(8).segment(2)).scale("C:minor").s("sawtooth").lpf(900).gain(.4).overdub(.8)
+  .grains(.6).graintime(rand.range(0, 4).perGrain()).grainpitch("0 12".perGrain())
+// the grains are added to the loop too, an octave higher each time around
+climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).overdub(.6).overdubtime(2)
+  .grains(.5).graintime(2).grainpitch(12).grainfeedback(.5)
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `overdub` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
+| `overdubtime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
+
+The controls of the grains work on the loop:
+
+- **`graintime`** goes through it. It counts back from now, so it moves along with the loop. To stay at one place, let it count along: `graintime(saw.slow(4).range(0, 4).perGrain())` always plays the start of a loop of 4 cycles, and `range(1, 5)` its last cycle.
+- **`grainfeedback`** records the grains into it.
+- **`grainfreeze`** stops recording. The loop plays on as it is, without fading, and goes on in time when you turn that off.
+- **`grainwear`** makes it duller each time around.
+- **`tapespeed`** plays all of it at another speed or backwards, when a piece is as long as the loop: `tapespeed(-1).tapelength(4)`. As with haze and the other effects, that isn't recorded in it.
+
+To play it:
+
+- **Put a knob on it:** `overdub(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around. Turn it back up halfway, and only that part is gone.
+- **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
+- **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `overdub`, as 0 does.
+- **At another tempo,** what is in it is no longer on the beat.
 
 ## Synths
 

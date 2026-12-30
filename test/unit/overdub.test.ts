@@ -1,0 +1,200 @@
+import { describe, expect, it } from 'vitest'
+import * as parts from '../../src/effects/grain-parts'
+import { createGrains, GRAIN_CONTROLS, grainDefault, type GrainSettings } from '../../src/effects/grains'
+import { createLoop } from '../../src/effects/loop'
+import { RATE } from './voice'
+
+const BLOCK = 128
+type Settings = Partial<GrainSettings>
+// a loop of a second, unless the test says otherwise
+const DEFAULTS = {
+  ...Object.fromEntries(GRAIN_CONTROLS.map((name) => [name, grainDefault(name)])),
+  overdubtime: 1,
+  cycle: 1,
+  origin: 0,
+  open: 1,
+  playing: 1,
+} as GrainSettings
+const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
+  const play = createGrains(RATE, { ...parts, createLoop })
+  const output = [0, 1].map(() => new Float32Array(input.length))
+  for (let i = 0; i < input.length; i += BLOCK) {
+    const now = typeof settings === 'function' ? settings(i / RATE) : settings
+    const part = (x: Float32Array) => x.subarray(i, i + BLOCK)
+    play([part(input)], output.map(part), { ...DEFAULTS, ...now }, i)
+  }
+  return output[0]
+}
+const sound = (seconds: number, fn: (time: number) => number) =>
+  Float32Array.from({ length: Math.ceil((seconds * RATE) / BLOCK) * BLOCK }, (_, i) => fn(i / RATE))
+// short notes that start at these times
+const notes = (seconds: number, times: number[], level = 0.2) =>
+  sound(seconds, (t) =>
+    times.some((from) => t >= from && t < from + 0.1) ? level * Math.sin(2 * Math.PI * 500 * t) : 0,
+  )
+const rms = (x: Float32Array) => Math.sqrt(x.reduce((sum, v) => sum + v * v, 0) / x.length)
+const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+// how loud the note that starts at a time is, compared to a new one
+const at = (x: Float32Array, time: number) =>
+  rms(x.subarray((time + 0.01) * RATE, (time + 0.09) * RATE)) / (0.2 * Math.SQRT1_2)
+
+describe('sound on sound', () => {
+  it('passes the sound as it is at 0, also when it is loud', () => {
+    const input = notes(2, [0, 0.5, 1], 1.5)
+    expect(run(input, { overdub: 0 })).toEqual(input)
+  })
+
+  it('keeps all of it at 1, and adds what is new', () => {
+    const output = run(notes(9, [0, 1.25, 2.5]), { overdub: 1 })
+    expect(at(output, 1)).toBeCloseTo(1, 1)
+    for (const time of [8, 8.25, 8.5]) expect(at(output, time)).toBeCloseTo(1, 1)
+    expect(at(output, 8.75)).toBeLessThan(0.001)
+    expect(at(output, 0.25)).toBeLessThan(0.001)
+  })
+
+  it('loses a part of the old sound each time around', () => {
+    const output = run(notes(5, [0]), { overdub: 0.5 })
+    for (const n of [1, 2, 3]) expect(at(output, n)).toBeCloseTo(0.5 ** n, 1)
+  })
+
+  it('stays on the beat, to the sample', () => {
+    const input = new Float32Array(8 * BLOCK * Math.ceil(RATE / BLOCK))
+    input[100] = 0.5
+    const output = run(input, { overdub: 1, cycle: 0.4, overdubtime: 2 })
+    const loudest = (from: number) => {
+      const part = Array.from(output.subarray(from, from + RATE / 2), Math.abs)
+      return from + part.indexOf(Math.max(...part))
+    }
+    expect(loudest(5 * 0.8 * RATE)).toBe(100 + 5 * 0.8 * RATE)
+  })
+
+  it('plays what came before it was turned up', () => {
+    const output = run(notes(2, [0.5]), (t) => ({ overdub: t < 1.2 ? 0 : 1 }))
+    expect(at(output, 1.5)).toBeCloseTo(1, 1)
+  })
+
+  it('is empty after one time around at 0', () => {
+    const output = run(notes(5, [0.5]), (t) => ({ overdub: t > 2 && t < 3.1 ? 0 : 1 }))
+    expect(at(output, 1.5)).toBeCloseTo(1, 1)
+    expect(peak(output.subarray(2.1 * RATE))).toBeLessThan(0.001)
+  })
+
+  it('does not get too loud when the same thing piles up', () => {
+    const input = sound(20, (t) => 0.5 * Math.sin(2 * Math.PI * 100 * t))
+    const output = run(input, { overdub: 1 })
+    expect(peak(output)).toBeLessThan(1.05)
+    expect(peak(output.subarray(19 * RATE))).toBeGreaterThan(0.8)
+  })
+
+  it('does not pile up an offset', () => {
+    const input = sound(20, (t) => 0.2 + 0.01 * Math.sin(2 * Math.PI * 500 * t))
+    const output = run(input, { overdub: 1 }).subarray(19 * RATE)
+    expect(output.reduce((sum, x) => sum + x, 0) / output.length).toBeLessThan(0.3)
+  })
+
+  it('goes to another length without a click', () => {
+    const input = sound(3, (t) => (t < 1.5 ? 0.3 * Math.sin(2 * Math.PI * 100 * t) : 0))
+    const output = run(input, (t) => ({ overdub: 1, overdubtime: t < 2.2025 ? 1 : 0.755 }))
+    const steps = output.subarray(2.1 * RATE, 2.4 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
+    expect(peak(steps)).toBeLessThan(0.05)
+  })
+
+  it('goes on in silence on a muted track', () => {
+    const output = run(notes(5, [0]), (t) => ({ overdub: 1, open: t > 1.5 && t < 3.5 ? 0 : 1 }))
+    expect(peak(output.subarray(1.6 * RATE, 3.4 * RATE))).toBeLessThan(0.001)
+    expect(at(output, 4)).toBeCloseTo(1, 1)
+  })
+
+  it('starts over after a stop, and hears what plays before it is needed', () => {
+    const output = run(notes(8, [0, 2.05, 5.5]), (t) => {
+      const playing = t < 2 || t > 5.9 ? 1 : 0
+      return { overdub: t > 2 && t < 5.9 ? 0 : 1, playing }
+    })
+    expect(at(output, 6.5)).toBeCloseTo(1, 1)
+    expect(peak(output.subarray(5.7 * RATE, 6.4 * RATE))).toBeLessThan(0.001)
+    const quick = run(notes(5, [0.5]), (t) => ({
+      overdub: t > 1 && t < 1.2 ? 0 : 1,
+      playing: t > 1 && t < 1.2 ? 0 : 1,
+    }))
+    expect(peak(quick.subarray(1.1 * RATE))).toBeLessThan(0.001)
+  })
+
+  it('halves a loop that is too long, so that it stays in rhythm', () => {
+    const output = run(notes(33, [0]), { overdub: 1, overdubtime: 32, cycle: 2 })
+    expect(at(output, 32)).toBeCloseTo(1, 1)
+  })
+
+  describe('while frozen', () => {
+    const frozen = (t: number): Settings => ({ overdub: 0.8, grainfreeze: t > 1.3 && t < 4.6 ? 1 : 0 })
+    it('plays on without fading, takes nothing new, and stays on the beat after it', () => {
+      const output = run(notes(7, [0.5, 1.05, 2.25]), frozen)
+      const [first, second] = [at(output, 1.5), at(output, 2.05)]
+      expect(first).toBeCloseTo(0.8, 1)
+      for (const n of [1, 2, 3]) expect(at(output, n + 1.5)).toBeCloseTo(first, 1)
+      for (const n of [1, 2]) expect(at(output, n + 2.05)).toBeCloseTo(second, 1)
+      expect(at(output, 3.25)).toBeLessThan(0.01)
+      expect(at(output, 5.5) / first).toBeCloseTo(1, 1)
+      expect(at(output, 6.5) / first).toBeCloseTo(0.8, 1)
+      expect(at(output, 6.8)).toBeLessThan(0.01)
+    })
+
+    it('does not click where the loop starts again', () => {
+      // doesn't fit in the loop, so its end and start differ
+      const input = sound(7, (t) => (t < 1.34 ? 0.3 * Math.sin(2 * Math.PI * 100.4 * t) : 0))
+      const output = run(input, frozen)
+      const steps = output.subarray(1.36 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
+      expect(peak(steps)).toBeLessThan(0.02)
+    })
+  })
+
+  const GRAINS = { overdub: 1, grains: 1, graindensity: 8, grainsize: 1 / 8, grainshape: 0 }
+  it('lets grains play from anywhere in a long loop', () => {
+    const settings = { ...GRAINS, overdubtime: 16, cycle: 2, graintime: 12 }
+    const output = run(notes(26, [1]), settings)
+    expect(peak(output.subarray(2 * RATE, 24.9 * RATE))).toBeLessThan(0.01)
+    expect(peak(output.subarray(25 * RATE, 25.1 * RATE))).toBeGreaterThan(0.1)
+  })
+
+  // how much there is of a frequency
+  const level = (x: Float32Array, hz: number) => {
+    let [re, im] = [0, 0]
+    x.forEach((v, i) => {
+      re += v * Math.cos((2 * Math.PI * hz * i) / RATE)
+      im += v * Math.sin((2 * Math.PI * hz * i) / RATE)
+    })
+    return (2 * Math.hypot(re, im)) / x.length
+  }
+  it('records the grains, so that they climb each time around', () => {
+    const input = sound(4, (t) => (t < 1 ? 0.2 * Math.sin(2 * Math.PI * 200 * t) : 0))
+    const climb = { ...GRAINS, overdub: 0.5, grainpitch: 12, graintime: 1, grainfeedback: 0.6 }
+    const output = run(input, climb)
+    const part = (n: number) => output.subarray((n + 0.3) * RATE, (n + 0.7) * RATE)
+    expect(level(part(1), 400)).toBeGreaterThan(5 * level(part(1), 800))
+    expect(level(part(2), 800)).toBeGreaterThan(
+      5 * level(run(input, { ...climb, grainfeedback: 0 }).subarray(2.3 * RATE, 2.7 * RATE), 800),
+    )
+  })
+
+  it('stays within full scale with all of it at 1', () => {
+    const input = sound(12, (t) => 0.8 * Math.sin(2 * Math.PI * 100 * t))
+    for (const grains of [0, 0.5, 1])
+      expect(peak(run(input, { ...GRAINS, grains, grainfeedback: 1, graintime: 1 }))).toBeLessThan(1.2)
+  })
+
+  it('gets duller each time around with wear', () => {
+    const input = sound(6, (t) => (t < 0.5 ? 0.2 * Math.sin(2 * Math.PI * 5000 * t) : 0))
+    const loud = (grainwear: number) => rms(run(input, { overdub: 1, grainwear }).subarray(5.1 * RATE, 5.4 * RATE))
+    expect(loud(0.5)).toBeLessThan(0.3 * loud(0))
+    expect(loud(0)).toBeCloseTo(0.2 * Math.SQRT1_2, 1)
+  })
+
+  it('has silent grains on a muted track, and none of the old sound after a stop', () => {
+    const muted = run(notes(5, [0]), (t) => ({ ...GRAINS, open: t > 1.5 ? 0 : 1 }))
+    expect(peak(muted.subarray(1.6 * RATE))).toBe(0)
+    const stopped = run(notes(5, [0.5]), (t) => {
+      const isStopped = t > 1 && t < 2.2
+      return { ...GRAINS, graintime: 2, overdubtime: 2, overdub: isStopped ? 0 : 1, playing: isStopped ? 0 : 1 }
+    })
+    expect(peak(stopped.subarray(1.1 * RATE))).toBeLessThan(0.001)
+  })
+})

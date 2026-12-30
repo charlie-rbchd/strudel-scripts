@@ -45,12 +45,12 @@ export const STEREO: AudioWorkletNodeOptions = {
 }
 export const RUNNING: RunningEffect[] = [
   {
-    on: 'grains',
+    on: ['overdub', 'grains'],
     controls: Object.fromEntries(
       GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
     ),
     also: grainClock,
-    endless: ['grainfreeze', 'grainfeedback'],
+    endless: ['grainfreeze', 'grainfeedback', 'overdub'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
     follow: feedGrains,

@@ -15,7 +15,7 @@ export interface TapeSpeedSettings {
   open: number // 0 while the track is muted
 }
 export function createTapeSpeed(rate: number) {
-  const SIZE = 2 ** Math.ceil(Math.log2(20 * rate)) // samples that are recorded
+  const SIZE = 2 ** Math.ceil(Math.log2(40 * rate)) // samples that are recorded, enough to turn a long loop around
   const SLIDE = 0.05 * rate // samples, time constant from one speed to another, within a piece
   const FADE = Math.round(0.005 * rate) // from one place to another
   const EDGE = 3 // samples behind the newest one, for reading between them

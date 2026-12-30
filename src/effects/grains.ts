@@ -1,9 +1,11 @@
 import * as strudel from '../shared/strudel'
 import { defineWorklet, type Param } from '../shared/worklet'
 import { createEnvelope, createLimiter, randomPan } from './grain-parts'
+import { createLoop } from './loop'
 
 // Grains: records what comes in, and plays many short pieces of it at once. After Beads, a module by Mutable
-// Instruments. Where it says so in grain-parts.ts, the code is from there too.
+// Instruments. Where it says so in grain-parts.ts, the code is from there too. Its tape can also be a loop that everything
+// new is added to, see loop.ts.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 const SETTINGS = {
@@ -17,6 +19,8 @@ const SETTINGS = {
   grainfeedback: [0, 0, 1],
   grainfreeze: [0, 0, 1],
   grainwear: [0, 0, 1],
+  overdub: [0, 0, 1],
+  overdubtime: [4, 0, 1000], // cycles
 } as const
 export type GrainControl = keyof typeof SETTINGS
 export type GrainSettings = Record<GrainControl, number> & {
@@ -52,6 +56,7 @@ export const grainClock = () => {
 interface Parts {
   createEnvelope: typeof createEnvelope
   createLimiter: typeof createLimiter
+  createLoop: typeof createLoop
   randomPan: typeof randomPan
 }
 interface Grain {
@@ -68,7 +73,7 @@ interface Grain {
 export function createGrains(rate: number, parts: Parts, ask = (_: { grain: number; density: number }) => {}) {
   const MOST = 30 // grains at once
   const LONGEST = 4 * rate // samples of a grain
-  const SIZE = 2 ** Math.ceil(Math.log2(10 * rate)) // samples that are recorded, at least 10 seconds
+  const SIZE = 2 ** Math.ceil(Math.log2(40 * rate)) // samples that are recorded, at least 40 seconds
   const EDGE = 256 // samples: grains fade when they get this close to either end of the recording
   const FARTHEST = SIZE - EDGE
   const FADE = 1 / (0.005 * rate)
@@ -76,9 +81,13 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate))
   const LOWS = 1 - Math.exp((-2 * Math.PI * 40) / rate) // feedback would pile up what is below 40 Hz
   const JUST = 0.05 * rate // samples: a sound that began with the note that freezes it
+  const OFFSET = 1 - Math.exp((-2 * Math.PI * 5) / rate) // which `pulse` can have, and would pile up too
+  const EARLY = 0.005 * rate // samples: the first note may start this much before it hears that Strudel plays
 
   const tape = [new Float32Array(SIZE), new Float32Array(SIZE)]
   let head = 0 // where it records next
+  let there = SIZE // samples behind it that can be played
+  let stopped = 0 // samples since Strudel was
   let isFrozen = false
   let silent = Infinity // samples since there was something to record
   let age = 0 // samples since that began, after a silence
@@ -96,6 +105,13 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   const dull = [0, 0] // what goes around, without its highs
   const both = [0, 0]
   let loud = 0 // compared to what they are made of, on average
+  const loop = parts.createLoop(rate, tape)
+  let keep = 0 // how much of the loop stays
+  let whole = 0 // how much more of it is recorded, after a time in which nothing faded
+  const old = [0, 0] // what comes back of it
+  const oldDull = [0, 0]
+  const offset = [0, 0]
+  const limitLoop = parts.createLimiter(1 / rate, 0.95)
   const limitInput = parts.createLimiter(1 / rate, 0.95)
   const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9)
   // Playing a frozen piece wears it out, as it does a tape: it loses its highs, and then its sound falls off bit by bit
@@ -162,6 +178,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     let delay = EDGE + p.graintime * cycle
     delay = Math.min(delay, FARTHEST + Math.min(0, length * closer))
     delay = Math.max(delay, EDGE + Math.max(0, length * closer))
+    if (delay - Math.max(0, length * speed) > there) return // from before Strudel stopped
     const same = playing.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 0.002 * rate)
     alike = same.length / Math.max(1, playing.length)
     grains.push({
@@ -242,7 +259,8 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     const time = range(p, 'graintime')[1] * cycle
     const size = Math.min(LONGEST, Math.max(-shortest, longest) * cycle)
     const covers = size * 2 ** (range(p, 'grainpitch')[1] / 12)
-    return Math.min(FARTHEST, EDGE + (shortest < 0 ? time + covers : Math.max(time, covers)))
+    const played = EDGE + (shortest < 0 ? time + covers : Math.max(time, covers))
+    return Math.min(FARTHEST, Math.max(played, p.overdub > 0 ? loop.length() : 0))
   }
   // It doesn't freeze silence, such as when it is on from the start. Then it waits for a sound, and records it first.
   const freeze = (p: GrainSettings, samples: number) => {
@@ -265,10 +283,15 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     // grains go to the sides once something about them differs
     spread = p.grainjitter + varies(p, 'graintime') + varies(p, 'grainsize')
     spread += varies(p, 'grainpitch') / 24 + varies(p, 'grainshape')
+    loop.set(p.overdubtime * cycle)
     freeze(p, output[0].length)
+    // The loop starts over after a stop, without what rings then. What comes later counts, as a fill may be the first
+    // to need it.
+    stopped = p.playing > 0.5 ? 0 : stopped + output[0].length
+    if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY)
     const empty = reach(p)
-    const isOpen = !isFrozen || p.open > 0.5 ? 1 : 0
-    if (isNew) [amount, feedback] = [p.grains, p.grainfeedback]
+    const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0
+    if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub]
     isNew = false
     const isOn = p.grains > 0 && p.graindensity > 0
     const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0
@@ -288,18 +311,40 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
 
       const left = input[0]?.[i] ?? 0
       const right = (input[1] ?? input[0])?.[i] ?? 0
+      keep += (p.overdub - keep) * SMOOTH
+      if (Math.abs(p.overdub - keep) < 1e-5) keep = p.overdub // so that nothing fades at 1
+      if (recording === 0 && !isFrozen) {
+        const moved = loop.resume(head, keep > 0)
+        if (moved) whole = 1 - keep
+        head = (head + moved) & (SIZE - 1)
+        there = Math.min(SIZE, there + moved)
+        for (const grain of grains) grain.delay += moved
+      }
       recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE : FADE)))
+      if (keep > 0) {
+        const next = loop.next(head, there)
+        for (let c = 0; c < 2; c++) {
+          oldDull[c] += (Math.tanh(next[c] * drive) / drive - oldDull[c]) * highs
+          old[c] = next[c] + (oldDull[c] - next[c]) * worn
+        }
+        whole -= whole * SMOOTH
+        if (recording === 0) loop.hold(head)
+      } else old[0] = old[1] = 0
+      offset[0] += (left - offset[0]) * OFFSET
+      offset[1] += (right - offset[1]) * OFFSET
       if (recording > 0) {
         const gain = feedback * feedback * 3
-        const [l, r] = [left + back[0] * gain, right + back[1] * gain]
+        const l = (left - offset[0] + back[0] * gain) * recording + old[0] * (keep + whole)
+        const r = (right - offset[1] + back[1] * gain) * recording + old[1] * (keep + whole)
         const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4
         if (isHeard && silent >= empty) age = 0
         silent = isHeard ? 0 : silent + 1
         age++
-        const level = limitInput(l, r) * recording
+        const level = limitInput(l, r)
         tape[0][head] = l * level
         tape[1][head] = r * level
         head = (head + 1) & (SIZE - 1)
+        there = Math.min(SIZE, there + 1)
       }
 
       since++
@@ -341,9 +386,11 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
 
       let wet = 2 * amount * (2 - amount) * open
       wet *= limitGrains(both[0] * wet, both[1] * wet) // as loud as they are heard, or they would still get too loud
-      const dry = (1 - amount) * (1 + amount)
-      output[0][i] = left * dry + both[0] * wet
-      if (output[1]) output[1][i] = right * dry + both[1] * wet
+      let dry = (1 - amount) * (1 + amount)
+      // as it is recorded, or it would get too loud
+      if (keep > 0) dry *= 1 + (limitLoop(left + old[0] * keep, right + old[1] * keep) - 1) * Math.min(1, 20 * keep)
+      output[0][i] = (left + old[0] * keep * open) * dry + both[0] * wet
+      if (output[1]) output[1][i] = (right + old[1] * keep * open) * dry + both[1] * wet
     }
   }
   return Object.assign(play, { receive })
@@ -364,6 +411,6 @@ export const grains = defineWorklet(
     param('open', [1, 0, 1]),
     param('playing', [1, 0, 1]),
   ],
-  { createEnvelope, createLimiter, randomPan, createGrains },
-  `createGrains(sampleRate, { createEnvelope, createLimiter, randomPan }, (m) => this.port.postMessage(m))`,
+  { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
+  `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`,
 )

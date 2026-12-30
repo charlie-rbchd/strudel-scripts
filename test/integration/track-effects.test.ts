@@ -140,6 +140,7 @@ for (const [name, controls] of [
   ['a stutter', 'stutter(8)'],
   ['a tape that plays backwards', 'tapespeed(-1)'],
   ['a haze that goes on forever', 'haze(1).hazedecay(1).hazetime(.05).hazeq(1)'],
+  ['a loop that keeps everything', 'overdub(1).overdubtime(1)'],
   ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
 ])
   test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {
@@ -155,6 +156,30 @@ for (const [name, controls] of [
       await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
     }
   })
+
+test('loops one track, which a knob erases, and the grains play from it', async ({ strudel }) => {
+  // a single short note, and then nothing for a long time
+  const NOTE = 'note("<a4 ~!63>").s("sine").clip(.3)'
+  const grains = `.grains(knob('a.grains', 0, 0, 1)).graindensity(8).grainsize(1/2).graintime(rand.perGrain())`
+  await strudel.evaluate(`setcps(1)\na: ${NOTE}.overdub(knob('a.keep', 1, 0, 1)).overdubtime(1)${grains}\nb: ${NOTE}`)
+  const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
+  await strudel.waitForCycle(3, 3.5, 64)
+  const loop = await loudest('a')
+  expect(loop).toBeGreaterThan(0.05)
+  expect(await loudest('b')).toBeLessThan(0.0001)
+  expect(await quietest(strudel, 'a')).toBeLessThan(0.001)
+  await strudel.waitForCycle(8, 8.5, 64)
+  expect((await loudest('a')) / loop).toBeCloseTo(1, 1)
+  // they fill the silence after the note
+  await strudel.mixer((m) => m.set('a.grains', 1))
+  await listen(() => quietest(strudel, 'a'), TIME).toBeGreaterThan(0.005)
+  await strudel.mixer((m) => m.set('a.grains', 0))
+  await strudel.mixer((m) => m.set('a.keep', 0))
+  await strudel.page.waitForTimeout(1500)
+  await strudel.mixer((m) => m.set('a.keep', 1))
+  await strudel.page.waitForTimeout(300)
+  expect(await loudest('a')).toBeLessThan(0.001)
+})
 
 test('shimmers on one track, rings out after a fill, and leaves the other tracks alone', async ({ strudel }) => {
   const { keyboard } = strudel.page
