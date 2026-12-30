@@ -58,6 +58,14 @@ describe('sound on sound', () => {
     for (const n of [1, 2, 3]) expect(at(output, n)).toBeCloseTo(0.5 ** n, 1)
   })
 
+  it('can be softer than what is new, without fading any faster', () => {
+    const output = run(notes(6, [0, 3.5]), (t) => ({ overdub: 1, overdublevel: t < 4.2 ? 0.5 : 1 }))
+    for (const n of [1, 2, 3, 4]) expect(at(output, n)).toBeCloseTo(0.5, 1)
+    expect(at(output, 3.5)).toBeCloseTo(1, 1)
+    expect(at(output, 5)).toBeCloseTo(1, 1)
+    expect(peak(run(notes(4, [0]), { overdub: 1, overdublevel: 0 }).subarray(0.5 * RATE))).toBe(0)
+  })
+
   it('stays on the beat, to the sample', () => {
     const input = new Float32Array(8 * BLOCK * Math.ceil(RATE / BLOCK))
     input[100] = 0.5

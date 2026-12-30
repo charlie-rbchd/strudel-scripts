@@ -458,6 +458,7 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).overdub(.6
 | --- | --- | --- |
 | `overdub` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
 | `overdubtime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
+| `overdublevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
 
 The controls of the grains work on the loop:
 

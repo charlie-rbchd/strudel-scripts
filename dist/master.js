@@ -294,8 +294,9 @@ try {
     grainfreeze: [0, 0, 1],
     grainwear: [0, 0, 1],
     overdub: [0, 0, 1],
-    overdubtime: [4, 0, 1e3]
+    overdubtime: [4, 0, 1e3],
     // cycles
+    overdublevel: [1, 0, 2]
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
   var grainDefault = (control) => SETTINGS[control][0];
@@ -347,6 +348,7 @@ try {
     let loud = 0;
     const loop = parts.createLoop(rate, tape2);
     let keep = 0;
+    let volume = 1;
     let whole = 0;
     const old = [0, 0];
     const oldDull = [0, 0];
@@ -529,7 +531,7 @@ try {
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
       const empty = reach(p);
       const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0;
-      if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub];
+      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, p.overdub, p.overdublevel];
       const wantedLatency = Math.round(p.latency * rate);
       if (isNew) latency = wantedLatency;
       const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 3e-3 * rate : 0);
@@ -551,6 +553,7 @@ try {
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         keep += (p.overdub - keep) * SMOOTH2;
         if (Math.abs(p.overdub - keep) < 1e-5) keep = p.overdub;
+        volume += (p.overdublevel - volume) * SMOOTH2;
         if (recording === 0 && !isFrozen) {
           const moved = loop.resume(head, keep > 0);
           if (moved) whole = 1 - keep;
@@ -626,9 +629,10 @@ try {
         let wet = 2 * amount * (2 - amount) * open;
         wet *= limitGrains(both[0] * wet, both[1] * wet);
         let dry = (1 - amount) * (1 + amount);
-        if (keep > 0) dry *= 1 + (limitLoop(left + old[0] * keep, right + old[1] * keep) - 1) * Math.min(1, 20 * keep);
-        output[0][i] = (left + old[0] * keep * open) * dry + both[0] * wet;
-        if (output[1]) output[1][i] = (right + old[1] * keep * open) * dry + both[1] * wet;
+        const [loopLeft, loopRight] = [old[0] * keep * volume, old[1] * keep * volume];
+        if (keep > 0) dry *= 1 + (limitLoop(left + loopLeft, right + loopRight) - 1) * Math.min(1, 20 * keep);
+        output[0][i] = (left + loopLeft * open) * dry + both[0] * wet;
+        if (output[1]) output[1][i] = (right + loopRight * open) * dry + both[1] * wet;
       }
     };
     return Object.assign(play, { receive });

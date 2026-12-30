@@ -22,6 +22,7 @@ const SETTINGS = {
   grainwear: [0, 0, 1],
   overdub: [0, 0, 1],
   overdubtime: [4, 0, 1000], // cycles
+  overdublevel: [1, 0, 2],
 } as const
 export type GrainControl = keyof typeof SETTINGS
 export type GrainSettings = Record<GrainControl, number> & {
@@ -110,6 +111,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   let loud = 0 // compared to what they are made of, on average
   const loop = parts.createLoop(rate, tape)
   let keep = 0 // how much of the loop stays
+  let volume = 1 // and how loud it is heard
   let whole = 0 // how much more of it is recorded, after a time in which nothing faded
   const old = [0, 0] // what comes back of it
   const oldDull = [0, 0]
@@ -312,7 +314,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY)
     const empty = reach(p)
     const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0
-    if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub]
+    if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, p.overdub, p.overdublevel]
     const wantedLatency = Math.round(p.latency * rate)
     if (isNew) latency = wantedLatency
     // it isn't measured the same each time
@@ -338,6 +340,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       const right = (input[1] ?? input[0])?.[i] ?? 0
       keep += (p.overdub - keep) * SMOOTH
       if (Math.abs(p.overdub - keep) < 1e-5) keep = p.overdub // so that nothing fades at 1
+      volume += (p.overdublevel - volume) * SMOOTH
       if (recording === 0 && !isFrozen) {
         const moved = loop.resume(head, keep > 0)
         if (moved) whole = 1 - keep
@@ -419,10 +422,11 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       let wet = 2 * amount * (2 - amount) * open
       wet *= limitGrains(both[0] * wet, both[1] * wet) // as loud as they are heard, or they would still get too loud
       let dry = (1 - amount) * (1 + amount)
-      // as it is recorded, or it would get too loud
-      if (keep > 0) dry *= 1 + (limitLoop(left + old[0] * keep, right + old[1] * keep) - 1) * Math.min(1, 20 * keep)
-      output[0][i] = (left + old[0] * keep * open) * dry + both[0] * wet
-      if (output[1]) output[1][i] = (right + old[1] * keep * open) * dry + both[1] * wet
+      const [loopLeft, loopRight] = [old[0] * keep * volume, old[1] * keep * volume]
+      // as for what is recorded, or it would get too loud
+      if (keep > 0) dry *= 1 + (limitLoop(left + loopLeft, right + loopRight) - 1) * Math.min(1, 20 * keep)
+      output[0][i] = (left + loopLeft * open) * dry + both[0] * wet
+      if (output[1]) output[1][i] = (right + loopRight * open) * dry + both[1] * wet
     }
   }
   return Object.assign(play, { receive })
