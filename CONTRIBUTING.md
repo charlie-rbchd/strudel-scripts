@@ -35,7 +35,7 @@ GitHub's machines are slow, so a test that depends on timing can fail there and 
 
 1. Write a function that sets the feature up, and give it to `installFeature(name, setup)`. Evaluating the prebake again first undoes the previous run, so the setup has to clean up after itself: see `src/feature.ts`, and `src/theme.ts` for a short example.
 2. Install it from a new file in `src/entries/`. The build makes a file of the same name in `dist/`.
-3. Describe it in the README, with its line under Install, and give it its own part in the manual.
+3. Describe it in the README, with its line under Install, and give it its own part in the manual. What it changes in Strudel and the browser goes in [docs/internals.md](docs/internals.md).
 
 A feature should work on its own, and not change what people didn't ask for. Settings that are a matter of taste belong in your own prebake, like `src/prebake.ts`.
 

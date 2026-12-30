@@ -4,3 +4,4 @@ dist/
 pnpm-lock.yaml
 # hand-formatted tables
 MANUAL.md
+docs/internals.md

@@ -135,7 +135,7 @@ New sounds that are plucked and struck, notes that slide, and a reverb that clim
 
 **Mixer**
 
-- **Recording.** Alt+C records everything you hear to a WAV file, for up to almost 3 hours at 48 kHz. A crash or a reload only loses the last few seconds. Alt+C then Delete stops without saving. See [Recording](MANUAL.md#9-recording).
+- **Recording.** Alt+C records everything you hear to a WAV file, for up to almost 3 hours at 48 kHz. A crash or a reload only loses the last few seconds. Alt+C then Delete stops without saving. See [Recording](MANUAL.md#recording).
 - **Undo.** Alt+Z undoes your very last change, whether to a scene or a take, or a recording you deleted. Pressing it again does nothing.
 - Removed: the keys Alt+I, Alt+P and Alt+M for the modes. Alt+Tab goes through them.
 - Removed: `mixer.setShotLen`. A one-shot fill always lasts one slot of the fill grid.
