@@ -8679,6 +8679,7 @@ try {
 
   // src/effects/random-lfo.ts
   var SHAPES = ["steps", "drift"];
+  var CONTROLS4 = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
   function createRandomLfo(rate, shape) {
     const SOON = 5e-3;
     const SMOOTH2 = 1 - Math.exp(-1 / (1e-3 * rate));
@@ -8763,11 +8764,24 @@ try {
       }
     });
     const shapes = new Map(SHAPES.map((name) => [name, make(name)]));
+    const withShapes = (value) => reify(value).withValue((name) => shapes.get(name) ?? name);
+    const controls = Pattern.prototype;
+    for (const name of CONTROLS4) {
+      const original = controls[name];
+      if (!original) continue;
+      const control = function(value) {
+        return original.call(this, value === void 0 ? value : withShapes(value));
+      };
+      controls[name] = control;
+      rt.onCleanup(() => {
+        if (controls[name] === control) controls[name] = original;
+      });
+    }
     const { modulate } = Pattern.prototype;
     if (!modulate) return;
     const withRandom = function(type, config, id) {
       const entries = Object.entries(config ?? {}).map(
-        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, reify(value).withValue((name) => shapes.get(name) ?? name)] : [key, value]
+        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, withShapes(value)] : [key, value]
       );
       return modulate.call(this, type, Object.fromEntries(entries), id);
     };

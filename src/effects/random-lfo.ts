@@ -2,10 +2,12 @@ import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
 import { defineWorklet, type Param } from '../shared/worklet'
 
-// Two more shapes for lfo(), which get to a new random value each time that it goes around: `steps` jumps there, as
+// Two more shapes for the LFOs of Strudel, which get to a new random value each time that it goes around: `steps` jumps there, as
 // sample and hold, and `drift` glides. Their worklet has the parameters of Strudel's LFO, so all that works on those
 // works on these, such as knobs and other LFOs.
 const SHAPES = ['steps', 'drift'] as const
+// the controls of Strudel that take a shape, besides lfo()
+const CONTROLS = ['lpshape', 'hpshape', 'bpshape', 'tremoloshape', 'tremshape', 'warpshape', 'wtshape']
 export type RandomShape = (typeof SHAPES)[number]
 type Values = ArrayLike<number> // one for each sample, or a single one for all of them
 export interface RandomParams {
@@ -114,13 +116,25 @@ export function installRandomLfo(rt: FeatureContext, isReady: (context: BaseAudi
     },
   })
   const shapes = new Map<unknown, unknown>(SHAPES.map((name) => [name, make(name)]))
+  const withShapes = (value: unknown) => reify(value).withValue((name) => shapes.get(name) ?? name)
+
+  const controls = Pattern.prototype as unknown as Record<string, ((value?: unknown) => Pattern) | undefined>
+  for (const name of CONTROLS) {
+    const original = controls[name]
+    if (!original) continue
+    const control = function (this: Pattern, value?: unknown) {
+      return original.call(this, value === undefined ? value : withShapes(value))
+    }
+    controls[name] = control
+    rt.onCleanup(() => {
+      if (controls[name] === control) controls[name] = original
+    })
+  }
   const { modulate } = Pattern.prototype
   if (!modulate) return
   const withRandom: typeof modulate = function (this: Pattern, type, config, id) {
     const entries = Object.entries(config ?? {}).map(([key, value]) =>
-      type === 'lfo' && ['shape', 'sh'].includes(key.toLowerCase())
-        ? [key, reify(value).withValue((name) => shapes.get(name) ?? name)]
-        : [key, value],
+      type === 'lfo' && ['shape', 'sh'].includes(key.toLowerCase()) ? [key, withShapes(value)] : [key, value],
     )
     return modulate.call(this, type, Object.fromEntries(entries), id)
   }

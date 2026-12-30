@@ -1,3 +1,4 @@
+import { prepare } from './sounds'
 import { expect, listen, type Strudel, test } from './strudel'
 
 // What the LFOs of ringing notes put out, over 0.7 s: from, to, and how often each second
@@ -106,4 +107,36 @@ test('the random LFOs hold a value or glide, follow a knob, and leave the others
   const drift = await hear('drift')
   expect(drift.held).toBe(0)
   expect(drift.to - drift.from).toBeGreaterThan(2)
+})
+
+test('all controls that take a shape have the random ones too', async ({ strudel }) => {
+  await prepare(strudel)
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.shapes = []
+    g.AudioWorkletNode = class extends AudioWorkletNode {
+      constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+        super(...args)
+        if (args[1] === 'lfo-processor') g.shapes.push('other')
+        if (args[1].startsWith('random-lfo-') && args[2]?.processorOptions.shape) {
+          g.shapes.push(args[2].processorOptions.shape)
+        }
+      }
+    }
+  })
+  for (const code of [
+    's("sawtooth").lpf(800).lprate(5).lpshape(SHAPE)',
+    's("sawtooth").hpf(300).hprate(5).hpshape(SHAPE)',
+    's("sawtooth").bpf(800).bprate(5).bpshape(SHAPE)',
+    's("sawtooth").tremolo(5).tremoloshape(SHAPE)',
+    's("sawtooth").tremolo(5).tremshape(SHAPE)',
+    's("dco").warprate(5).warpshape(SHAPE)',
+    's("wt_test").wtrate(5).wtshape(SHAPE)',
+  ]) {
+    await strudel.evaluate(`setcps(4)\na: note("c3").${code.replace('SHAPE', '"<steps drift sine>"')}`)
+    await strudel.page.evaluate(() => void ((globalThis as any).shapes = []))
+    const made = () => strudel.page.evaluate(() => [...new Set((globalThis as any).shapes as string[])].sort())
+    await expect.poll(made, { message: code }).toEqual(['drift', 'other', 'steps'])
+    await strudel.expectAudible('a')
+  }
 })
