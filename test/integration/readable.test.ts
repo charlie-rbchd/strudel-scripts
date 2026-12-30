@@ -1,7 +1,7 @@
 import type { Page } from '@playwright/test'
 import { expect, type Strudel, test } from './strudel'
 
-// The text of the overlay that can't be read in some theme of Strudel, with its contrast
+// The text of the dock that can't be read in some theme of Strudel, with its contrast
 const unreadable = (page: Page) =>
   page.evaluate(async () => {
     const g = globalThis as any
@@ -20,11 +20,11 @@ const unreadable = (page: Page) =>
       const [r, g, b] = color.map((x) => (x / 255 <= 0.04045 ? x / 255 / 12.92 : ((x / 255 + 0.055) / 1.055) ** 2.4))
       return 0.2126 * r + 0.7152 * g + 0.0722 * b
     }
-    const overlay = document.querySelector('#mixer-overlay')!
+    const dock = document.querySelector('#mixer-dock')!
     // what a text and its background look like in the end, with every color and opacity it is in
     const seen = (el: Element, pane: Color) => {
       const chain = [el]
-      while (chain[0] !== overlay) chain.unshift(chain[0].parentElement!)
+      while (chain[0] !== dock) chain.unshift(chain[0].parentElement!)
       const paint = (i: number, under: Color): Color[] => {
         if (i === chain.length) return [over(parse(getComputedStyle(el).color), under), under]
         const { backgroundColor, opacity } = getComputedStyle(chain[i])
@@ -32,7 +32,7 @@ const unreadable = (page: Page) =>
       }
       return paint(0, pane)
     }
-    // the overlay follows the theme every 30 frames, which takes shorter with short frames
+    // the dock follows the theme every 30 frames, which takes shorter with short frames
     globalThis.requestAnimationFrame = (draw) => window.setTimeout(() => draw(performance.now()), 0)
 
     const found = new Set<string>()
@@ -43,10 +43,10 @@ const unreadable = (page: Page) =>
       const pane = over(parse(background), [0, 0, 0])
       const css = `rgb(${pane.slice(0, 3).map(Math.round).join(' ')})`
       const start = performance.now()
-      const texts = document.createTreeWalker(overlay, NodeFilter.SHOW_TEXT)
+      const texts = document.createTreeWalker(dock, NodeFilter.SHOW_TEXT)
       for (let frame = 0; frame < 40; frame++) await new Promise((resolve) => setTimeout(resolve, 0))
-      while ((overlay as HTMLElement).style.getPropertyValue('--mx-bg') !== css) {
-        if (performance.now() > start + 3000) throw new Error(`the overlay doesn't follow ${theme}`)
+      while ((dock as HTMLElement).style.getPropertyValue('--mx-bg') !== css) {
+        if (performance.now() > start + 3000) throw new Error(`the dock doesn't follow ${theme}`)
         await new Promise((resolve) => setTimeout(resolve, 10))
       }
       while (texts.nextNode()) {
@@ -71,13 +71,13 @@ const STATES: Record<string, (strudel: Strudel) => Promise<unknown>> = {
     await strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
     await strudel.page.keyboard.down('Alt')
     await strudel.page.keyboard.down('KeyF')
-    await expect(strudel.overlay()).toContainText('… fill')
+    await expect(strudel.dock()).toContainText('… fill')
   },
   'the help and the settings of a key': async (strudel) => {
     await strudel.page.keyboard.down('Alt')
     await strudel.page.keyboard.press('KeyB')
     await strudel.page.keyboard.down('Slash')
-    await expect(strudel.overlay()).toContainText('hold to show this help')
+    await expect(strudel.dock()).toContainText('hold to show this help')
   },
 }
 for (const [state, prepare] of Object.entries(STATES)) {

@@ -44,7 +44,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 | `_bass:` or `bass_:` | `bass` | Starts muted |
 | `S$bass:` | `$bass` | Starts soloed |
 
-- **Numbering.** Alt+1..9 address tracks in order of appearance. The overlay shows the numbers.
+- **Numbering.** Alt+1..9 address tracks in order of appearance. The dock shows the numbers.
 - **Names.** Mutes, solos and scenes belong to the name of a track, not to its code. This is on purpose:
   - `$:` blocks are numbered in order. Adding, removing or moving one shifts the numbers of those below it, and what is stored for a number then applies to another block. Give a track a name to keep its mutes and scenes.
   - A renamed track is a new track, and starts without those of its old name. They apply again if you change the name back.
@@ -53,7 +53,7 @@ Every `$:` or `name:` block is a track. The mixer wraps each one when it is eval
 - **Deleted tracks.** The solo of a deleted track is ignored, so the other tracks are heard again. It is remembered, and applies again if the track comes back.
 - **Orbits.** Each track gets its own orbit, starting at 20 and reused after a track is deleted, unless the pattern sets `.orbit(n)`. Numbers that your code uses itself are skipped: a track that already had one moves to another from its next note. A separate orbit means a separate reverb and delay. Muting a track that shares its orbit silences its next notes, see section 12.
 - **Ducking.** A muted track keeps playing into closed gates but loses its `duckorbit`, `duckattack` and `duckdepth` controls, so a muted kick does not pump the pad.
-- **Track headers.** On the [overlay](#8-overlay), green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
+- **Track headers.** In the [dock](#8-dock), green is playing, red is muted, yellow is soloed, grey is silenced by someone else’s solo. A dot marks a state that differs from the active scene, and a dashed outline marks a queued change.
 
 ### 3. What the mixer adds to Strudel
 
@@ -101,7 +101,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | Z | Undo the last change, whether to the [scenes](#5-scenes) or the [takes](#takes): store, save, record, clear or import. Also saves a [recording](#9-recording) that you just deleted. Only the very last one: pressing it again does nothing. |
 | Esc | Cancel queued changes, and stop a morph |
 | C | Start or stop [recording](#9-recording). With Delete, stop without saving it. |
-| H | Show only the tracks, hide the overlay, or show all of it |
+| H | Show only the tracks, hide the dock, or show all of it |
 | L | Toggle the [live input](#live-input), when that feature is installed |
 | V, then 1-9 | Record a [take](#takes) of the live input, or cancel it. With - and =, set how many cycles it lasts. Delete then a digit clears that take, and Delete twice clears all of them. E downloads the takes as files, and I imports audio files as takes. |
 | / (hold) | Show the help panel |
@@ -125,14 +125,14 @@ To change several things at the same moment, hold Alt, press P, and then what yo
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
-Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then, the mode line shows all of them, with that one inverted. Alt+G does the same for the [fill grid](#6-fills), and Alt+H for what the [overlay](#8-overlay) shows. What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
+Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then, the mode line shows all of them, with that one inverted. Alt+G does the same for the [fill grid](#6-fills), and Alt+H for what the [dock](#8-dock) shows. What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Momentary.** Not affected.
 - **[Prepared](#preparing-changes) changes** wait for the boundary once you release Alt, in both modes. Preparing more while they wait holds them all until you release Alt again.
 - **What waits.** Mutes, solos, scene recall, revert and restore, including the knob values they bring. Turning a knob, saving, storing a scene and the console API apply at once, and fills have their own grid.
 - **While waiting.** The mode line counts down the cycles, and changes show dashed outlines. Esc cancels them. When playback stops, they apply at once.
-- **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the overlay shows a change as landed slightly before you hear it.
+- **Late presses.** Strudel plans notes up to about 0.3 seconds ahead. A press after the notes of a boundary are planned waits for the next one. For the same reason, the dock shows a change as landed slightly before you hear it.
 
 #### Which change wins
 
@@ -166,9 +166,9 @@ During a morph:
 
 ### 5. Scenes
 
-A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the overlay compares against, that Alt+R reverts to, and that Alt+S writes to.
+A scene is a snapshot of mutes, solos and knob values. The active scene is the baseline that the dock compares against, that Alt+R reverts to, and that Alt+S writes to.
 
-- **Slots 1-9.** The overlay shows four slots, and more once higher ones are used.
+- **Slots 1-9.** The dock shows four slots, and more once higher ones are used.
 - **Banks.** Scenes are stored per pattern, keyed by the id the REPL gives it. A pattern without an id uses a `default` bank. Banks of patterns that no longer exist in your saved patterns are removed.
 - **Persistence.** Banks live in `localStorage` under `mixer-scenes`, and every store or clear writes immediately.
 - **Picking up where you left off.** What you hear is kept too, without storing it: after a page reload, mutes, solos, the knobs you moved and the active scene are as you left them. See [below](#picking-up-where-you-left-off).
@@ -335,9 +335,9 @@ pad: note("c3").s("sawtooth").lpf(800)
 
 `depth` is relative to the value of the control when the note starts, and `depthabs` is in the unit of the control. A `depth` is live for `s`, `note` and `freq` on synths and wavetables, and for controls that are set on the note. Use `depthabs` for the rest.
 
-### 8. Overlay
+### 8. Dock
 
-The overlay is mounted inside `.code-container`, under the code, so it covers neither the code nor the settings panel. The editor gets shorter by its height, and scrolls when that would hide the cursor. A bar along the bottom has the scenes and the mode line. Above it are the tracks and their knobs. All of it starts at the left, like the code:
+The dock is mounted inside `.code-container`, under the code, so it covers neither the code nor the settings panel. The editor gets shorter by its height, and scrolls when that would hide the cursor. A bar along the bottom has the scenes and the mode line. Above it are the tracks and their knobs. All of it starts at the left, like the code:
 
 1. Help panel (only while `/` is held), on top of the knobs and the code.
 2. Tracks with their knobs, next to each other. The header of a group is the track, which is also there when it has no knobs. Its color is the state of the track, a dot marks a difference with the active scene, a dashed outline a queued change, and the second line says what will change, or that the track has a fill. The knobs are two rows high, so that the code keeps the rest of the height. Those of a silent track look disabled, but still turn. Other groups, and the knobs without one (`global`), come after the tracks. A name that is too long is cut off: point at it to see all of it.
@@ -374,7 +374,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid` |
-| Overlay | `setView(view)` (`'full'`, `'tracks'` or `'hidden'`), `toggleOverlay` for the next one |
+| Dock | `setView(view)` (`'full'`, `'tracks'` or `'hidden'`), `cycleView` for the next one |
 | Recording | `toggleRecording`, `deleteRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 
@@ -392,11 +392,11 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Events | Those with a live knob get an entry in `bmod`, Strudel’s bus modulation, next to the ones in your code |
 | `AudioWorkletNode.prototype.rate`, `sync`, `Q` | Added where missing: the names by which Strudel looks for the speed of filter LFOs and the resonance of the ladder filter. Without them it can’t modulate those. Removed on teardown. |
 | Globals | `mixer`, `knob`, `knobLink` |
-| DOM | `#mixer-overlay` inside `.code-container` (which gets `position: relative` if it has none, and a `padding-bottom` of its height) |
+| DOM | `#mixer-dock` inside `.code-container` (which gets `position: relative` if it has none, and a `padding-bottom` of its height) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, overlay hidden). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -428,15 +428,15 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, `files.ts` makes the WAV file, and `recording-store.ts` keeps it on disk until then. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
-| `createThemeSync` | Makes the overlay’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |
-| `trackStatus` | What the overlay shows of a track: its state, the one that is queued, and whether it differs from the scene |
+| `createThemeSync` | Makes the dock’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |
+| `trackStatus` | What the dock shows of a track: its state, the one that is queued, and whether it differs from the scene |
 | `createSceneSlots` | Scene slots |
 | `createModeLine` | The mode line |
 | `createHelpPanel` | The help panel |
 | `createDials` | Knob and follower dials, including dragging |
 | `createKnobGroup` | One group of dials, with the track as its header |
 | `createKnobPanel` | Which groups and dials exist, and their order |
-| `createOverlay` | Mounts the UI components and redraws them every frame |
+| `createDock` | Mounts the UI components and redraws them every frame |
 | `createOutputWatch` | Notices when the audio runs at the wrong speed, and opens its output again |
 | `createDiagnostics` | `diag`, `check`, `hardReset` |
 
@@ -444,7 +444,7 @@ Features subscribe to evaluation events and reach each other through `mixer` at 
 
 Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them two things in return: `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
-A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the overlay, add it to `components` in `createOverlay`, and its element to one of the boxes there.
+A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the dock, add it to `components` in `createDock`, and its element to one of the boxes there.
 
 Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillCount`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
@@ -457,7 +457,7 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 - **Re-evaluating the prebake** while playing keeps mutes and fills working, because the state is shared. A change to the wrapped pattern code only takes effect once the pattern itself is evaluated again.
 - **Audio sounds broken after sleep.** The browser can come back from sleep making only half of the sound it should. The mixer notices within a few seconds and opens the audio output again, while everything keeps playing. The console says when it did. In a browser that can’t switch outputs, or when it doesn’t help, a warning in the console says to reload the page.
 - **Audio sounds broken otherwise** (low sample rate, clipping): run `mixer.diag()` before refreshing and look at `speed` (normally 1), `orbits`, `gates`, `underruns` and `sampleRate`, then try `globalThis.__mixerCleanup()` to see whether the mixer is involved.
-- **Overlay missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
+- **Dock missing or misplaced:** check that `.code-container` exists, and try Alt+H in case it is hidden.
 - **A shortcut does nothing:** the browser or OS may have taken it. The Alt chords are read before the editor, but a system-level binding can still win.
 - **Stored scenes of a renamed track** are ignored until you store them again. Mutes and scenes belong to the name, see [tracks](#2-tracks).
 
@@ -494,7 +494,7 @@ It goes anywhere in the code, on a line of its own. Evaluating code without it t
 
 - **It hears the sum.** An effect in `all(...)` is on each note separately, so a compressor there doesn't react to the other tracks. This one does.
 - **Your tracks stay as they are.** Mutes, solos, `room` and `delay` come before it. The mixer doesn't show it as a track, and can't mute it.
-- **Knobs** move it at once, also while notes ring, and follow scenes, morphs and launch quantization. Name them `master.` and something to group them on the overlay.
+- **Knobs** move it at once, also while notes ring, and follow scenes, morphs and launch quantization. Name them `master.` and something to group them in the dock.
 - **Patterns** change it over time, such as `lpf("<800 2000>")`, `lpf(sine.range(200, 2000).slow(8))` or `x.every(4, x => x.hpf(500))`. Changes are smoothed over about 10 ms, so that they don't click.
 - **`stutter`** repeats the first bit of sound it hears, as a fraction of a cycle: `stutter(16)` repeats a 1/16. It keeps what it caught until it is gone or at 0, so it belongs in a fill: `x.fill(x => x.stutter("8 16 32 64"))` gets faster and faster, on the beat. A part can last up to 4 seconds.
 - **`tapestop`** slows everything down until it stands still, over a number of cycles, and is silent from then on: `x.fill(x => x.tapestop(1))`. The sound is back at once when the fill ends. It can take up to 16 seconds.

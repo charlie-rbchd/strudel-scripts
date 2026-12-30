@@ -16,8 +16,8 @@ import { createModeLine } from './mode-line'
 import { createHelpPanel } from './help-panel'
 import { createKnobPanel } from './knob-panel'
 
-// Overlay: mounts the components and redraws them every frame
-export function createOverlay({
+// Dock: mounts the components and redraws them every frame
+export function createDock({
   rt,
   M,
   mixer,
@@ -47,12 +47,12 @@ export function createOverlay({
     scenes: createSceneSlots({ ui, M }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
-  const overlay = ui.box(`
+  const dock = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;
     display:flex; flex-direction:column; gap:8px; align-items:flex-start; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `)
-  overlay.id = 'mixer-overlay'
+  dock.id = 'mixer-dock'
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
   // tracks with their knobs
   const panels = ui.box('position:relative; align-self:stretch; padding:8px 12px 0;')
@@ -63,18 +63,18 @@ export function createOverlay({
     background:${ui.mix('var(--mx-fg)', 12)}; border-top:1px solid ${ui.mix('var(--mx-fg)', 22)};
   `)
   bar.append(components.scenes.el, components.mode.el)
-  overlay.append(panels, bar)
+  dock.append(panels, bar)
 
   // mounted inside the code pane, so it can never cover the settings panel
   const host = codePane() ?? document.body
   if (getComputedStyle(host).position === 'static') {
-    host.style.position = 'relative' // so the overlay's absolute position is relative to the pane
+    host.style.position = 'relative' // so the dock's absolute position is relative to the pane
     rt.onCleanup(() => (host.style.position = ''))
   }
-  host.appendChild(overlay)
-  rt.onCleanup(() => overlay.remove())
+  host.appendChild(dock)
+  rt.onCleanup(() => dock.remove())
 
-  // the editor ends where the overlay starts
+  // the editor ends where the dock starts
   let room = 0
   const makeRoom = (height: number) => {
     if (height === room || host === document.body) return
@@ -88,7 +88,7 @@ export function createOverlay({
     M.view = view
     prefs.save()
   }
-  mixer.toggleOverlay = () => mixer.setView(followingView(M.view))
+  mixer.cycleView = () => mixer.setView(followingView(M.view))
 
   // one failing component must not stop the others, and only warns once
   const warned = new Set<string>()
@@ -96,23 +96,23 @@ export function createOverlay({
     try {
       fn()
     } catch (err) {
-      if (!warned.has(name)) console.warn(`mixer overlay, ${name}:`, err)
+      if (!warned.has(name)) console.warn(`mixer dock, ${name}:`, err)
       warned.add(name)
     }
   }
 
-  const syncTheme = createThemeSync(overlay)
+  const syncTheme = createThemeSync(dock)
   let raf = 0
   let frame = 0
   const draw = () => {
     raf = requestAnimationFrame(draw)
     const isHidden = viewOf(M) === 'hidden'
     panels.style.display = isHidden ? 'none' : '' // the bar stays while you pick, as it shows what you pick
-    overlay.style.display = isHidden && !M.picked.view ? 'none' : 'flex'
-    if (overlay.style.display === 'none') return makeRoom(0)
+    dock.style.display = isHidden && !M.picked.view ? 'none' : 'flex'
+    if (dock.style.display === 'none') return makeRoom(0)
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
     for (const name in components) attempt(name, components[name].render)
-    makeRoom(overlay.offsetHeight)
+    makeRoom(dock.offsetHeight)
   }
   rt.onCleanup(() => cancelAnimationFrame(raf))
   draw()

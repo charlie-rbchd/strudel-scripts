@@ -79,7 +79,7 @@ export interface State {
   morphLen: number // cycles
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
-  view: View // what the overlay shows
+  view: View // what the dock shows
   prefsLoaded: boolean // prefs are read from localStorage once per page load
 }
 

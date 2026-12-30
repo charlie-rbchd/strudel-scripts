@@ -43,6 +43,6 @@ describe('tracks', () => {
     expect([...state().live.muted]).toEqual(['b'])
     evaluate(tracks('a', 'b'))
     expect(mixer.tracks).toEqual(['a', 'b'])
-    expect(document.querySelectorAll('#mixer-overlay')).toHaveLength(1)
+    expect(document.querySelectorAll('#mixer-dock')).toHaveLength(1)
   })
 })

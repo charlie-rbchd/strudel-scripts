@@ -2921,7 +2921,7 @@
       },
       KeyH: {
         label: "H",
-        doc: "show only the tracks, hide the overlay, or show all of it",
+        doc: "show only the tracks, hide the dock, or show all of it",
         picks: true,
         run: actions.pickView
       }
@@ -3944,8 +3944,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return { el, render };
   }
 
-  // src/mixer/ui/overlay.ts
-  function createOverlay({
+  // src/mixer/ui/dock.ts
+  function createDock({
     rt,
     M,
     mixer,
@@ -3964,12 +3964,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       scenes: createSceneSlots({ ui, M }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
-    const overlay = ui.box(`
+    const dock = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;
     display:flex; flex-direction:column; gap:8px; align-items:flex-start; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `);
-    overlay.id = "mixer-overlay";
+    dock.id = "mixer-dock";
     const panels = ui.box("position:relative; align-self:stretch; padding:8px 12px 0;");
     Object.assign(components.help.el.style, { position: "absolute", left: "12px", bottom: "0" });
     panels.append(components.knobs.el, components.help.el);
@@ -3978,14 +3978,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     background:${ui.mix("var(--mx-fg)", 12)}; border-top:1px solid ${ui.mix("var(--mx-fg)", 22)};
   `);
     bar.append(components.scenes.el, components.mode.el);
-    overlay.append(panels, bar);
+    dock.append(panels, bar);
     const host = codePane() ?? document.body;
     if (getComputedStyle(host).position === "static") {
       host.style.position = "relative";
       rt.onCleanup(() => host.style.position = "");
     }
-    host.appendChild(overlay);
-    rt.onCleanup(() => overlay.remove());
+    host.appendChild(dock);
+    rt.onCleanup(() => dock.remove());
     let room = 0;
     const makeRoom = (height) => {
       if (height === room || host === document.body) return;
@@ -3998,28 +3998,28 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       M.view = view;
       prefs.save();
     };
-    mixer.toggleOverlay = () => mixer.setView(followingView(M.view));
+    mixer.cycleView = () => mixer.setView(followingView(M.view));
     const warned = /* @__PURE__ */ new Set();
     const attempt = (name, fn) => {
       try {
         fn();
       } catch (err) {
-        if (!warned.has(name)) console.warn(`mixer overlay, ${name}:`, err);
+        if (!warned.has(name)) console.warn(`mixer dock, ${name}:`, err);
         warned.add(name);
       }
     };
-    const syncTheme = createThemeSync(overlay);
+    const syncTheme = createThemeSync(dock);
     let raf = 0;
     let frame = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
       const isHidden = viewOf(M) === "hidden";
       panels.style.display = isHidden ? "none" : "";
-      overlay.style.display = isHidden && !M.picked.view ? "none" : "flex";
-      if (overlay.style.display === "none") return makeRoom(0);
+      dock.style.display = isHidden && !M.picked.view ? "none" : "flex";
+      if (dock.style.display === "none") return makeRoom(0);
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
       for (const name in components) attempt(name, components[name].render);
-      makeRoom(overlay.offsetHeight);
+      makeRoom(dock.offsetHeight);
     };
     rt.onCleanup(() => cancelAnimationFrame(raf));
     draw();
@@ -4170,7 +4170,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
     const recorder = createRecorder({ rt, mixer });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
-    createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
+    createDock({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
   }

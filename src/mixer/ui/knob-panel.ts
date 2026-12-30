@@ -41,7 +41,7 @@ export function createKnobPanel({
   fills: Fills
 }): Component {
   const dials = createDials({ ui, M, mixer, knobs })
-  // the overlay ignores the mouse, only the knobs take clicks
+  // the dock ignores the mouse, only the knobs take clicks
   const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
   const strip = ui.box(`
     position:relative; min-width:0;

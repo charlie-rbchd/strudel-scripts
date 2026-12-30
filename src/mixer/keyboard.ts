@@ -236,7 +236,7 @@ export function createKeyboard({
     },
     KeyH: {
       label: 'H',
-      doc: 'show only the tracks, hide the overlay, or show all of it',
+      doc: 'show only the tracks, hide the dock, or show all of it',
       picks: true,
       run: actions.pickView,
     },

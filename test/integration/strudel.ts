@@ -131,8 +131,8 @@ export class Strudel {
     await listen(async () => this.peak(await this.orbitOf(track), 200)).toBeLessThan(SILENT)
   }
 
-  overlay = () => this.page.locator('#mixer-overlay')
-  cells = () => this.overlay().locator('[data-r=track]')
+  dock = () => this.page.locator('#mixer-dock')
+  cells = () => this.dock().locator('[data-r=track]')
 }
 
 // Measure a sound until it is as expected. With short breaks: expect.poll() waits longer and longer, up to a second, so

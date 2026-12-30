@@ -5,7 +5,7 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 **Guiding rules**
 
 - What shapes the sound belongs in the code. The mixer plays what the code declares (tracks, knobs, fills), and doesn't add sound settings that can't be seen there.
-- Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and the overlay.
+- Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
 | #   | Feature                                               | For     | Size   | Builds on |
@@ -25,7 +25,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 - Soft takeover: after a scene recall, a dial does nothing until it passes the knob's current value, so values don't jump.
 - Later: light the pads to show what is muted, queued or active.
 
-**In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the overlay. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
+**In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the dock. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
@@ -87,7 +87,7 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
 
 ## Decided against
 
-- **Track levels in the overlay** (a meter and a volume per track). A volume set in the mixer isn't reflected in the code. Use a knob instead: `.gain(knob('bass.gain', 0.8, 0, 1))`.
+- **Track levels in the dock** (a meter and a volume per track). A volume set in the mixer isn't reflected in the code. Use a knob instead: `.gain(knob('bass.gain', 0.8, 0, 1))`.
 - **Recognizing unnamed and renamed tracks by their code**, so that they keep their mutes and scenes. It took a lot of code, and naming a track already solves it. [How tracks are named](MANUAL.md#2-tracks) is the expected behavior.
 - **Code changes that wait for the launch boundary.** They would change what evaluating does in Strudel.
 - **Chains of scenes written in the code.** The mixer is played, not programmed.

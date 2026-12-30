@@ -14,7 +14,7 @@ test('finds everything it needs in Strudel', async ({ strudel }) => {
 test('a shared link, prebake and pattern in one, keeps its mini-notation', async ({ strudel }) => {
   const prebake = await strudel.page.evaluate(() => localStorage.getItem('strudel-settingsprebakeScript'))
   await strudel.evaluate(prebake + '\n' + 'a: s("sine*4")')
-  await expect(strudel.overlay()).toHaveCount(1)
+  await expect(strudel.dock()).toHaveCount(1)
   await strudel.expectAudible('a')
 })
 
@@ -81,7 +81,7 @@ test('a muted track stays silent when the prebake is evaluated again', async ({ 
   const listening = strudel.peak(await strudel.orbitOf('a'), 1000)
   await strudel.evaluatePrebake()
   expect(await listening).toBeLessThan(SILENT)
-  await expect(strudel.overlay()).toHaveCount(1)
+  await expect(strudel.dock()).toHaveCount(1)
   await strudel.expectAudible('b')
 })
 
@@ -129,14 +129,14 @@ test('a fill can start in the first cycles', async ({ strudel }) => {
 test('dragging a knob changes the sound', async ({ strudel }) => {
   await strudel.evaluate(`a: s("sine*8").gain(knob('a.gain', 0, 0, 1))`)
   await strudel.expectSilent('a')
-  const dial = (await strudel.overlay().locator('[data-r=dial]').boundingBox())!
+  const dial = (await strudel.dock().locator('[data-r=dial]').boundingBox())!
   const x = dial.x + dial.width / 2
   const y = dial.y + dial.height / 2
   await strudel.page.mouse.move(x, y)
   await strudel.page.mouse.down()
   await strudel.page.mouse.move(x, y - 160, { steps: 4 })
   await strudel.page.mouse.up()
-  await expect(strudel.overlay().locator('[data-r=val]')).toHaveText('1')
+  await expect(strudel.dock().locator('[data-r=val]')).toHaveText('1')
   await strudel.expectAudible('a')
 })
 
@@ -144,10 +144,10 @@ test('the editor keeps its shortcuts after a click on a knob', async ({ strudel 
   const started = () => strudel.page.evaluate(() => (globalThis as any).strudelMirror.repl.scheduler.started as boolean)
   await strudel.evaluate(`a: s("sine").gain(knob('a.gain', 0.5, 0, 1))`)
   await strudel.page.locator('.cm-content').focus()
-  await strudel.overlay().locator('[data-r=dial]').click()
+  await strudel.dock().locator('[data-r=dial]').click()
   await strudel.page.keyboard.press('Control+.')
   await expect.poll(started).toBe(false)
-  await strudel.overlay().locator('[data-r=dial]').click()
+  await strudel.dock().locator('[data-r=dial]').click()
   await strudel.page.keyboard.press('Control+Enter')
   await expect.poll(started).toBe(true)
 })
@@ -155,9 +155,9 @@ test('the editor keeps its shortcuts after a click on a knob', async ({ strudel 
 test('a knob lets go when its dial moved while you dragged it', async ({ strudel }) => {
   const code = (...names: string[]) => names.map((n) => `${n}: s("sine").gain(knob('${n}.gain', 0.5, 0, 1))`).join('\n')
   const { mouse } = strudel.page
-  const values = strudel.overlay().locator('[data-r=val]')
+  const values = strudel.dock().locator('[data-r=val]')
   const center = async (n: number) => {
-    const dial = (await strudel.overlay().locator('[data-r=dial]').nth(n).boundingBox())!
+    const dial = (await strudel.dock().locator('[data-r=dial]').nth(n).boundingBox())!
     return [dial.x + dial.width / 2, dial.y + dial.height / 2] as const
   }
   await strudel.evaluate(code('a', 'b'))
@@ -174,7 +174,7 @@ test('a knob lets go when its dial moved while you dragged it', async ({ strudel
     await mouse.move(x, y + 12)
     await mouse.move(x, y - 12)
   }
-  await strudel.page.waitForTimeout(100) // for the overlay to redraw
+  await strudel.page.waitForTimeout(100) // for the dock to redraw
   await expect(values).toHaveText(['0.5', '0.6', '0.5'])
 })
 
@@ -187,19 +187,19 @@ for (const [error, breakIt] of [
     await strudel.evaluate(code)
     await strudel.mixer((m) => m.set('b.gain', 0.8))
     await strudel.evaluate(breakIt(code))
-    await expect(strudel.overlay().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
+    await expect(strudel.dock().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
     await strudel.expectAudible('b') // the previous code still plays
     await strudel.alt('Digit2')
     await strudel.expectSilent('b')
     await strudel.evaluate(code)
-    await expect(strudel.overlay().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
+    await expect(strudel.dock().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
   })
 
 test('without the knobs, the tracks stay on one line', async ({ strudel }) => {
   const { page } = strudel
   await strudel.evaluate(drones(...Array.from({ length: 18 }, (_, i) => 't' + (i + 1))) + "\nknob('t2.x', 1)")
   await strudel.alt('KeyH')
-  await expect(strudel.overlay().locator('[data-r=dial]')).toBeHidden()
+  await expect(strudel.dock().locator('[data-r=dial]')).toBeHidden()
   for (const width of [2200, 1200]) {
     await page.setViewportSize({ width, height: 800 })
     const pane = (await page.locator('.code-container').boundingBox())!
@@ -213,21 +213,21 @@ test('the numbers of tracks out of sight are in line with the arrows', async ({ 
   await strudel.evaluate(
     Array.from({ length: 12 }, (_, i) => drone('t' + (i + 1), `.gain(knob('t${i + 1}.x', 1))`)).join('\n'),
   )
-  const away = strudel.overlay().locator('[data-r=away] > div')
+  const away = strudel.dock().locator('[data-r=away] > div')
   const middles = async () => {
     const boxes = await Promise.all(
-      [strudel.overlay().getByText('›'), ...(await away.all())].map((locator) => locator.boundingBox()),
+      [strudel.dock().getByText('›'), ...(await away.all())].map((locator) => locator.boundingBox()),
     )
     return new Set(boxes.map((box) => Math.round(box!.x + box!.width / 2))).size
   }
   await strudel.page.setViewportSize({ width: 1400, height: 800 }) // from the ninth on
   await expect(away).toHaveText(['T1', 'T2', 'T3'])
   expect(await middles()).toBe(1)
-  const { height } = (await strudel.overlay().boundingBox())!
+  const { height } = (await strudel.dock().boundingBox())!
   await strudel.page.setViewportSize({ width: 850, height: 800 }) // more than fit in a column
   await expect.poll(() => away.count()).toBeGreaterThan(4)
   expect(await middles()).toBe(2 + 1) // the arrow is between two columns
-  expect((await strudel.overlay().boundingBox())!.height).toBe(height)
+  expect((await strudel.dock().boundingBox())!.height).toBe(height)
 })
 
 test('the code ends above the mixer, and scrolls to keep the cursor in view', async ({ strudel }) => {
@@ -236,7 +236,7 @@ test('the code ends above the mixer, and scrolls to keep the cursor in view', as
   await strudel.evaluate(lines + '\n' + drones('a', 'b'))
   const bottomOf = (selector: string) =>
     page.locator(selector).evaluate((el) => Math.round(el.getBoundingClientRect().bottom))
-  const top = () => strudel.overlay().evaluate((el) => Math.round(el.getBoundingClientRect().top))
+  const top = () => strudel.dock().evaluate((el) => Math.round(el.getBoundingClientRect().top))
   const editor = () => bottomOf('.cm-editor')
   const cursor = () => bottomOf('.cm-cursor-primary')
   await expect.poll(async () => (await editor()) - (await top())).toBe(0)
@@ -336,15 +336,15 @@ test('prepares changes that land together, also in momentary mode', async ({ str
   const code = drones(...Array.from({ length: 11 }, (_, i) => 't' + (i + 1)))
   await strudel.evaluate(code)
   await strudel.alt('Tab')
-  await expect(strudel.overlay()).toContainText('-- MOMENTARY --')
+  await expect(strudel.dock()).toContainText('-- MOMENTARY --')
   await keyboard.down('Alt')
   await keyboard.press('KeyP')
-  await expect(strudel.overlay()).toContainText('PREPARE')
+  await expect(strudel.dock()).toContainText('PREPARE')
   await keyboard.press('Digit1')
   await keyboard.down('KeyT')
   await keyboard.press('Digit2')
   await keyboard.up('KeyT')
-  await expect(strudel.overlay()).toContainText('RELEASE to apply')
+  await expect(strudel.dock()).toContainText('RELEASE to apply')
   await strudel.expectAudible('t1')
   await strudel.expectAudible('t11')
   await keyboard.up('Alt')
@@ -371,7 +371,7 @@ test('exports scenes to a file, and imports them again', async ({ strudel }) => 
   const choosing = page.waitForEvent('filechooser')
   await strudel.alt('KeyQ', 'KeyI')
   await (await choosing).setFiles(path)
-  await expect(strudel.overlay()).toContainText('1 scene imported')
+  await expect(strudel.dock()).toContainText('1 scene imported')
   await strudel.alt('KeyQ', 'Digit2')
   await strudel.expectSilent('a')
   await strudel.expectAudible('b')
@@ -386,8 +386,8 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
       (_, i) => `.gain(knob('${track}.k${i}${i === 1 ? ' with a long name' : ''}', 1))`,
     ).join('')
   await strudel.evaluate([knobs('a', 11), knobs('b', 4), knobs('c', 1)].join('\n'))
-  const strip = strudel.overlay().locator('[data-r=groups]')
-  const [before, after] = [strudel.overlay().getByText('‹'), strudel.overlay().getByText('›')]
+  const strip = strudel.dock().locator('[data-r=groups]')
+  const [before, after] = [strudel.dock().getByText('‹'), strudel.dock().getByText('›')]
   const boxOf = async (locator: typeof strip) => (await locator.boundingBox())!
   const dial = (n: number) => strip.locator('[data-r=dial]').nth(n)
 
@@ -401,14 +401,14 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
 
   // they start at the left, on a bar along the whole bottom of the pane, and a hint doesn't move them
   const pane = await boxOf(page.locator('.code-container'))
-  const bar = await boxOf(strudel.overlay().locator('> div').last())
+  const bar = await boxOf(strudel.dock().locator('> div').last())
   expect([bar.x, bar.width]).toEqual([pane.x, pane.width])
   expect(bar.y + bar.height).toBeCloseTo(pane.y + pane.height, 0)
   expect(groups[0].x).toBe(pane.x + 12)
   expect(groups[0].y + groups[0].height).toBeCloseTo(bar.y - 8, 0)
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyF')
-  await expect(strudel.overlay()).toContainText('FILL')
+  await expect(strudel.dock()).toContainText('FILL')
   expect(await boxOf(strip.locator('> div').first())).toEqual(groups[0])
   await page.keyboard.up('KeyF')
   await page.keyboard.up('Alt')
@@ -426,7 +426,7 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
     return x >= around.x && x + width <= around.x + around.width
   }
   expect(await isInside(15)).toBe(false)
-  const away = strudel.overlay().locator('[data-r=away] > div')
+  const away = strudel.dock().locator('[data-r=away] > div')
   await expect(away).toHaveText(['2', '3']) // the tracks that are out of sight
   await strudel.alt('BracketLeft') // from the first to the last
   await expect.poll(() => isInside(15)).toBe(true)

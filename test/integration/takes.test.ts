@@ -4,7 +4,7 @@ import { expect, listen, type Strudel } from './strudel'
 
 test.use({ permissions: ['microphone'] })
 
-const mode = (strudel: Strudel) => strudel.overlay().locator('> div').last()
+const mode = (strudel: Strudel) => strudel.dock().locator('> div').last()
 const isAt = (strudel: Strudel, hz: number, message: string) =>
   listen(async () => Math.abs((await pitch(strudel)) - hz), { message }).toBeLessThan(1)
 const record = async (strudel: Strudel, n = 1) => {

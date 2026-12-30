@@ -5,7 +5,7 @@ import {
   install,
   isOpen,
   key,
-  overlay,
+  dock,
   play,
   press,
   releaseAlt,
@@ -201,7 +201,7 @@ describe('a morph', () => {
       key('keyup', 'KeyW')
     }
     restore()
-    expect(overlay().mode.textContent).toContain('RESTORED in')
+    expect(dock().mode.textContent).toContain('RESTORED in')
     expect(lpf(4, 4.25)).toEqual([400])
     reach(7)
     expect([x(), muted(), state().scene]).toEqual([300, ['a'], 1])
@@ -342,7 +342,7 @@ describe('with the modes', () => {
     press('KeyP')
     morph()
     press('Digit1')
-    expect(overlay().mode.textContent).toContain('morph to scene 2')
+    expect(dock().mode.textContent).toContain('morph to scene 2')
     expect(state().morph).toBeNull()
     releaseAlt()
     expect(state().staged).toBeNull()
@@ -356,7 +356,7 @@ describe('with the modes', () => {
     press('KeyP')
     key('keydown', 'KeyW')
     press('KeyR')
-    expect(overlay().mode.textContent).toContain('morph back')
+    expect(dock().mode.textContent).toContain('morph back')
     releaseAlt()
     reach(7)
     expect(x()).toBe(100)
@@ -406,7 +406,7 @@ describe('in momentary mode', () => {
     expect(lpf(2, 2.5)).toEqual([200, 218.75])
     reach(4.5)
     expect([x(), muted()]).toEqual([350, []])
-    expect(overlay().mode.textContent).toContain('SCENE 2 in 2.0')
+    expect(dock().mode.textContent).toContain('SCENE 2 in 2.0')
     letGo(2)
     expect([x(), muted(), state().scene]).toEqual([200, [], 1])
     expect(lpf(4.5, 4.75)).toEqual([200])
@@ -477,7 +477,7 @@ describe('its length', () => {
   it('changes with - and = while W is down, and survives a page reload', () => {
     key('keydown', 'KeyW')
     press('Equal')
-    expect(overlay().mode.textContent).toContain('over 8 cycles')
+    expect(dock().mode.textContent).toContain('over 8 cycles')
     for (let i = 0; i < 9; i++) press('Equal')
     expect(state().morphLen).toBe(64)
     for (let i = 0; i < 9; i++) press('Minus')
@@ -493,7 +493,7 @@ it('shows where it goes, and when it gets there', () => {
   prepare(code)
   morph()
   reach(3)
-  const { mode, knobs, cells, scenes } = overlay()
+  const { mode, knobs, cells, scenes } = dock()
   expect(mode.textContent).toContain('SCENE 2 in 3.5')
   expect(knobs.textContent).toContain('→ 500')
   expect(cells[1].textContent).toContain('on → mute')

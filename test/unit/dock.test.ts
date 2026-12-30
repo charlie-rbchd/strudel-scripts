@@ -1,6 +1,6 @@
 import { note } from '@strudel/core'
 import { describe, expect, it, vi } from 'vitest'
-import { evaluate, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { evaluate, key, dock, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -14,21 +14,21 @@ describe('tracks', () => {
       knob('volume', 1)
       many(10)()
     })
-    expect(text(overlay().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'T1 t10'])
+    expect(text(dock().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'T1 t10'])
   })
 
   it('marks tracks that differ from the scene, and queued changes', () => {
     evaluate(tracks('a', 'b'))
     mixer.mute('a')
-    expect(text(overlay().cells)).toEqual(['1 a •', '2 b'])
+    expect(text(dock().cells)).toEqual(['1 a •', '2 b'])
     press('KeyP')
     press('Digit2')
-    expect(overlay().cells[1].textContent).toContain('on → mute')
+    expect(dock().cells[1].textContent).toContain('on → mute')
   })
 
   it('escapes track names', () => {
     evaluate(tracks('<img>'))
-    expect(overlay().cells[0].querySelector('img')).toBeNull()
+    expect(dock().cells[0].querySelector('img')).toBeNull()
   })
 
   it('shows which tracks have a fill', () => {
@@ -36,12 +36,12 @@ describe('tracks', () => {
       note('c').fill(note('d')).p('a')
       note('c').p('b')
     })
-    expect(overlay().cells.map((c) => c.textContent!.includes('fill'))).toEqual([true, false])
+    expect(dock().cells.map((c) => c.textContent!.includes('fill'))).toEqual([true, false])
   })
 })
 
 describe('knob panel', () => {
-  const dials = () => [...overlay().knobs.querySelectorAll<HTMLElement>('[data-r=dial]')]
+  const dials = () => [...dock().knobs.querySelectorAll<HTMLElement>('[data-r=dial]')]
 
   it('groups knobs by track, and adds and removes dials', () => {
     evaluate(() => {
@@ -51,11 +51,11 @@ describe('knob panel', () => {
       tracks('a', 'b')()
     })
     expect(
-      [...overlay().knobs.querySelector('[data-r=groups]')!.children].map(
+      [...dock().knobs.querySelector('[data-r=groups]')!.children].map(
         (g) => g.firstElementChild!.firstElementChild!.textContent,
       ),
     ).toEqual(['1 a', '2 b'])
-    expect(overlay().knobs.textContent).toContain('↳ a.x.1')
+    expect(dock().knobs.textContent).toContain('↳ a.x.1')
     expect(dials()).toHaveLength(2)
     evaluate(() => {
       knob('b.x', 1)
@@ -66,9 +66,9 @@ describe('knob panel', () => {
 
   it('leaves the dials in place while nothing changes', () => {
     evaluate(() => void knob('x', 1))
-    overlay()
+    dock()
     const append = vi.spyOn(Node.prototype, 'appendChild')
-    overlay()
+    dock()
     expect(append).not.toHaveBeenCalled()
   })
 
@@ -111,20 +111,20 @@ describe('knob panel', () => {
   })
 })
 
-describe('the rest of the overlay', () => {
+describe('the rest of the dock', () => {
   it('shows the mode and the hint of a held key', () => {
     press('Tab')
-    expect(overlay().mode.textContent).toContain('-- MOMENTARY --')
+    expect(dock().mode.textContent).toContain('-- MOMENTARY --')
     press('Tab')
-    expect(overlay().mode.textContent).toContain('-- IMMEDIATE --')
+    expect(dock().mode.textContent).toContain('-- IMMEDIATE --')
     press('KeyP')
-    expect(overlay().mode.textContent).toContain('PREPARE')
+    expect(dock().mode.textContent).toContain('PREPARE')
     key('keydown', 'KeyQ')
-    expect(overlay().mode.textContent).toContain('RECALL press 1-9')
+    expect(dock().mode.textContent).toContain('RECALL press 1-9')
   })
 
   it('leaves no room on the mode line for what it does not show', () => {
-    const items = () => [...overlay().mode.firstElementChild!.children].map((el) => el.textContent)
+    const items = () => [...dock().mode.firstElementChild!.children].map((el) => el.textContent)
     mixer.setLaunchQuant(0)
     evaluate(tracks('a'))
     expect(items()).toEqual(['-- IMMEDIATE --'])
@@ -133,17 +133,17 @@ describe('the rest of the overlay', () => {
   })
 
   it('shows more scene slots once higher ones are used', () => {
-    expect(overlay().scenes.children).toHaveLength(4)
+    expect(dock().scenes.children).toHaveLength(4)
     mixer.storeScene(6)
-    expect(overlay().scenes.children).toHaveLength(6)
+    expect(dock().scenes.children).toHaveLength(6)
   })
 
   it('shows the help panel while / is held', () => {
-    expect(overlay().help.style.display).toBe('none')
+    expect(dock().help.style.display).toBe('none')
     key('keydown', 'Slash')
-    expect(overlay().help.style.display).toBe('grid')
+    expect(dock().help.style.display).toBe('grid')
     key('keyup', 'Slash')
-    expect(overlay().help.style.display).toBe('none')
+    expect(dock().help.style.display).toBe('none')
   })
 
   it('shows only the tracks, then nothing, then everything', () => {
@@ -153,7 +153,7 @@ describe('the rest of the overlay', () => {
       tracks('a', 'b')()
     })
     const shown = () => {
-      const { el, knobs } = overlay()
+      const { el, knobs } = dock()
       const groups = [...knobs.querySelector('[data-r=groups]')!.children] as HTMLElement[]
       const isShown = (x: Element) => (x as HTMLElement).style.display !== 'none'
       return (
@@ -177,7 +177,7 @@ describe('the rest of the overlay', () => {
       ['full', all],
     ]) {
       press('KeyH')
-      const { mode } = overlay()
+      const { mode } = dock()
       expect(mode.textContent).toContain('view full tracks hidden')
       expect(mode.querySelector('[style*=background]')!.textContent).toBe(view)
       if (view !== 'hidden') expect(shown()).toEqual(expected) // already while you pick
@@ -191,12 +191,12 @@ describe('the rest of the overlay', () => {
     evaluate(tracks('a'))
     press('KeyH')
     press('KeyH')
-    expect(overlay().el.style.display).toBe('flex')
-    expect((overlay().knobs.parentElement as HTMLElement).style.display).toBe('none')
+    expect(dock().el.style.display).toBe('flex')
+    expect((dock().knobs.parentElement as HTMLElement).style.display).toBe('none')
     press('Escape')
     releaseAlt()
     expect(state().view).toBe('full')
-    expect((overlay().knobs.parentElement as HTMLElement).style.display).toBe('')
+    expect((dock().knobs.parentElement as HTMLElement).style.display).toBe('')
   })
 })
 

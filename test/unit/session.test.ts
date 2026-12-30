@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluate, install, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { evaluate, install, key, dock, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -56,7 +56,7 @@ describe('save, revert and restore', () => {
     mixer.recallScene(1)
     press('KeyP')
     press('KeyR', { shiftKey: true })
-    expect(overlay().scenes.querySelectorAll('span')[1].style.outline).toContain('dashed')
+    expect(dock().scenes.querySelectorAll('span')[1].style.outline).toContain('dashed')
     releaseAlt()
     expect(state().scene).toBe(2)
   })

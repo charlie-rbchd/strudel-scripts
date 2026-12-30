@@ -2,7 +2,7 @@ import * as core from '@strudel/core'
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
 import { extensions } from '../../src/shared/extensions'
-import { drawnValues, evaluate, key, overlay, press, releaseAlt, state, useMixer, values, wait } from './helpers'
+import { drawnValues, evaluate, key, dock, press, releaseAlt, state, useMixer, values, wait } from './helpers'
 
 useMixer()
 
@@ -247,8 +247,8 @@ describe('fills', () => {
         other(() => lpf(1).fill(lpf(2)))
         note('main').p('a')
       })
-      expect(overlay().mode.textContent).toContain('fill cycle')
-      expect(overlay().cells[0].textContent).not.toContain('fill') // it isn't of the track after it
+      expect(dock().mode.textContent).toContain('fill cycle')
+      expect(dock().cells[0].textContent).not.toContain('fill') // it isn't of the track after it
       notes(0)
       tap()
       expect(heard(0.5)).toEqual([1]) // the scheduler has decided this cycle
@@ -260,8 +260,8 @@ describe('fills', () => {
     })
 
     it('show on the mode line whether they wait or play, but not those of tracks', () => {
-      const text = () => /fill cycle/i.exec(overlay().mode.textContent!)![0]
-      const amber = () => overlay().mode.innerHTML.includes('--mx-changed')
+      const text = () => /fill cycle/i.exec(dock().mode.textContent!)![0]
+      const amber = () => dock().mode.innerHTML.includes('--mx-changed')
       evaluate(() => {
         other(() => lpf(1).fill(lpf(2)))
         note('main').p('a')
@@ -290,7 +290,7 @@ describe('fills', () => {
         other(() => lpf(1))
         pat.p('a')
       })
-      expect(overlay().cells[0].textContent).toContain('fill')
+      expect(dock().cells[0].textContent).toContain('fill')
     })
 
     it('go on after an evaluation, and are gone when the code no longer has them', () => {
@@ -305,7 +305,7 @@ describe('fills', () => {
       evaluate(code)
       expect(heard(1.5)).toEqual([2])
       evaluate(() => s('x').p('a'))
-      expect(overlay().mode.textContent).not.toContain('fill')
+      expect(dock().mode.textContent).not.toContain('fill')
     })
 
     it('take turns with perFill, and lock values with fillSet', () => {
@@ -339,12 +339,12 @@ describe('fills', () => {
     withFill()
     press('KeyG')
     press('KeyG')
-    expect(overlay().mode.textContent).toContain('fill cycle 1/4 1/8 1/16')
-    expect(overlay().mode.querySelector('[style*=background]')!.textContent).toBe('1/8')
+    expect(dock().mode.textContent).toContain('fill cycle 1/4 1/8 1/16')
+    expect(dock().mode.querySelector('[style*=background]')!.textContent).toBe('1/8')
     expect(state().fillQuant).toBe('cycle')
     releaseAlt()
     expect([state().fillQuant, state().fillSteps]).toEqual(['step', 8])
-    expect(overlay().mode.textContent).toMatch(/fill 1\/8\s/)
+    expect(dock().mode.textContent).toMatch(/fill 1\/8\s/)
     press('KeyG')
     key('keydown', 'KeyF')
     expect(state().fillSteps).toBe(16)
