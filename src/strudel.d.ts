@@ -145,6 +145,7 @@ declare class Pattern {
   withHap(fn: (hap: Strudel.Hap) => Strudel.Hap): Pattern
   withHaps(fn: (haps: Strudel.Hap[], state: Strudel.QueryState) => Strudel.Hap[]): Pattern
   set(controls: unknown): Pattern
+  modulate?(type: string, config?: Record<string, unknown>, id?: unknown): Pattern // lfo, env and bmod
   // what the prebake adds
   fill(alt: unknown): Pattern // a pattern, or a function of this one
   fillAdd(extra: unknown): Pattern // the same

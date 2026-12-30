@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
 import { installPerGrain } from './per-grain'
 import { RUNNING_CONTROLS, RUNNING } from './running'
+import { installSteps, steps } from './steps'
 import { installTrackEffects } from './track'
 
 // Effects: more of them for any sound. master() has the same for the whole mix.
@@ -15,7 +16,7 @@ export function installEffects(rt: FeatureContext) {
   const prepare = (context: BaseAudioContext) => {
     if (loaded.has(context)) return
     loaded.set(context, 'loading')
-    Promise.all(RUNNING.map((effect) => effect.prepare(context))).then(
+    Promise.all([...RUNNING, steps].map((effect) => effect.prepare(context))).then(
       () => loaded.set(context, 'ready'),
       (err) => console.warn('effects:', err),
     )
@@ -25,6 +26,7 @@ export function installEffects(rt: FeatureContext) {
     return loaded.get(context) === 'ready'
   }
   installTrackEffects(rt, isReady)
+  installSteps(rt, isReady)
   // ahead of the first note, which may be a long one. Once the prebake has run, since it can have settings for the audio.
   const timer = setTimeout(() => {
     const context = strudel.audioController()?.audioContext

@@ -540,6 +540,21 @@ master(x => x.wow(.3).hiss(.3))
 - **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
 
+### Random steps
+
+`lfo` gets another shape, `"steps"`: a new random value each time that it goes around, which it holds until the next. That is sample and hold, as in the burbling filter of old synths, and it goes on while a note rings:
+
+```js
+burble: note("<c2 ab1>").s("sawtooth").lpf(900).lpq(8).lfo({ c: 'lpf', shape: 'steps', sync: 8, depth: 1.6 })
+robot: note("c3").s("complex").lfo({ c: 'warp', shape: 'steps', rate: knob('robot.rate', 6, .5, 30, 'log'), depthabs: .8 })
+```
+
+- **`sync` or `rate`** is how many steps there are: in a cycle, or in a second.
+- **The other settings** are those of Strudel's `lfo`, and [knobs](#knobs-in-an-lfo) move them. The values are as far above the value of the control as below it, unless you set `dcoffset`: with 0, they are only above.
+- **The steps are the same each time you play,** and for all notes that sound together. So two of these with the same `rate` move together. For other steps, give one a `phaseoffset`, such as 100.
+- **For a value for each note,** you don't need it: `lpf(rand.range(200, 3000).segment(4))` takes 4 in a cycle, and holds them.
+- **Only `lfo` has it,** not `lpshape`, `tremoloshape` and the like.
+
 ### Tape speed
 
 `tapespeed` plays a track, or the whole mix, slower, faster or backwards, and its pitch goes along:
@@ -688,7 +703,7 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
 
-**What it changes:** the controls above, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
+**What it changes:** the controls above, through `registerControl`, `Pattern.prototype.perGrain`, and `Pattern.prototype.modulate`, for the `"steps"` of `lfo`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs. `steps.ts` has the random steps.
 
 ## Synths
 

@@ -29,7 +29,7 @@
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param3 }) => ({ ...param3, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -47,7 +47,7 @@ class Effect extends AudioWorkletProcessor {
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
-    this.run(input, output, this.values, currentFrame)
+    if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
   }
 }
@@ -82,7 +82,7 @@ try {
     if (attack < 0.5) attack = attack ** 3 * 4;
     const release = (1 - attack) * (1 - sustain);
     const smoothness = attack < 0.5 ? 2 * attack : 2 - 2 * attack;
-    const steps = [
+    const steps2 = [
       1 / Math.max(length * attack, 5e-4 * rate * (1 + 3 * sustain)),
       1 / Math.max(length * sustain, 2),
       1 / Math.max(length * release, 0.01 * rate)
@@ -99,11 +99,11 @@ try {
           const sharp = stage ? t * t * (t * t) : t;
           level = sharp + (t * t * (3 - 2 * t) - sharp) * smoothness;
         }
-        phase += steps[stage];
+        phase += steps2[stage];
         if (phase >= 1) {
-          const over = (phase - 1) / steps[stage];
+          const over = (phase - 1) / steps2[stage];
           stage++;
-          phase = stage > 2 ? 0 : over * steps[stage];
+          phase = stage > 2 ? 0 : over * steps2[stage];
         }
         return level;
       }
@@ -513,17 +513,17 @@ try {
     return counts.get(pat);
   };
   function valuesOf(pat, from, many, apart, later = 0) {
-    const steps = countsOf(pat);
-    if (!steps)
+    const steps2 = countsOf(pat);
+    if (!steps2)
       return Array.from({ length: many }, (_, i) => {
         const at = (from + i) * apart + later;
         return Number(ask(pat, at, at)[0]?.value);
       });
-    const all2 = steps.reduce((sum, count) => sum + count, 0);
+    const all2 = steps2.reduce((sum, count) => sum + count, 0);
     if (!all2) return [];
     let skip = from - Math.floor(from / all2) * all2;
     let cycle = 0;
-    while (skip >= steps[cycle]) skip -= steps[cycle++];
+    while (skip >= steps2[cycle]) skip -= steps2[cycle++];
     cycle += Math.floor(from / all2) * COUNTED;
     const values = [];
     for (const last = cycle + MANY * COUNTED; values.length < skip + many && cycle < last; cycle++)
@@ -669,7 +669,7 @@ try {
     const times = [0, 0];
     const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
     const names = Object.keys(mix);
-    const steps = { ...mix };
+    const steps2 = { ...mix };
     let [sway, still] = [0, Infinity];
     let [loud, usual, heard] = [0, 0, 0];
     let makeup = 1;
@@ -746,7 +746,7 @@ try {
         wideSin: Math.sin(Math.PI / 4 * blend)
       };
       if (isNew) Object.assign(mix, next);
-      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
+      for (const name of names) steps2[name] = (next[name] - mix[name]) / size;
       const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
       if (isNew) makeup = fuller;
       sway += 0.7 * size / rate;
@@ -774,7 +774,7 @@ try {
         still = isHeard ? 0 : still + 1;
         silent = isHeard ? 0 : silent + 1;
         let [wetLeft, wetRight] = [0, 0];
-        for (const name of names) mix[name] += steps[name];
+        for (const name of names) mix[name] += steps2[name];
         for (const line of LINES) {
           line.keep += line.step;
           line.sway += line.swayStep;
@@ -1179,10 +1179,10 @@ try {
     };
     const read = (data, { delay: delay2, speed: speed2, isLive: isLive2 }) => {
       if (isLive2) return data[head];
-      const steps = Math.max(1, Math.ceil(Math.abs(speed2)));
+      const steps2 = Math.max(1, Math.ceil(Math.abs(speed2)));
       let sum = 0;
-      for (let i = 0; i < steps; i++) sum += at(data, delay2 + i * speed2 / steps);
-      return sum / steps * Math.min(1, Math.abs(speed2) * 5);
+      for (let i = 0; i < steps2; i++) sum += at(data, delay2 + i * speed2 / steps2);
+      return sum / steps2 * Math.min(1, Math.abs(speed2) * 5);
     };
     return function play(input, output, p, frame) {
       const target = p.open > 0.5 ? p.tapespeed : 1;
@@ -1378,9 +1378,9 @@ try {
   );
 
   // src/effects/running.ts
-  var paramValue = ({ def, to = (x) => x }, param2, value) => {
+  var paramValue = ({ def, to = (x) => x }, param3, value) => {
     const given = Number(value ?? def);
-    return Math.min(param2.maxValue, Math.max(param2.minValue, to(Number.isFinite(given) ? given : def)));
+    return Math.min(param3.maxValue, Math.max(param3.minValue, to(Number.isFinite(given) ? given : def)));
   };
   var STEREO = {
     channelCount: 2,
@@ -1469,6 +1469,96 @@ try {
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
+  // src/effects/steps.ts
+  function createSteps(rate) {
+    const SOON = 5e-3;
+    const SMOOTH = 1 - Math.exp(-1 / (1e-3 * rate));
+    let phase;
+    let value;
+    const valueOf = (step) => {
+      let h = Math.imul(step + 1, 2654435761);
+      h = Math.imul(h ^ h >>> 15, 739982445);
+      h = Math.imul(h ^ h >>> 12, 695872825);
+      return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
+    };
+    const at = (values, i) => values[values.length > 1 ? i : 0];
+    return (_, output, p, frame) => {
+      const now = frame / rate;
+      if (now >= p.end) return false;
+      if (now <= p.begin) return;
+      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
+      for (let i = 0; i < output[0].length; i++) {
+        const step = valueOf(Math.floor(phase));
+        value = value === void 0 ? step : value + (step - value) * SMOOTH;
+        const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve;
+        for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y));
+        phase += at(p.frequency, i) / rate;
+      }
+    };
+  }
+  var LATER2 = 1e9;
+  var param2 = (name, defaultValue, each = false) => ({
+    name,
+    defaultValue,
+    minValue: -LATER2,
+    maxValue: LATER2,
+    each
+  });
+  var steps = defineWorklet(
+    "steps",
+    [
+      param2("begin", LATER2),
+      param2("end", LATER2),
+      param2("time", 0),
+      param2("phaseoffset", 0),
+      param2("curve", 1),
+      param2("min", -LATER2),
+      param2("max", LATER2),
+      param2("frequency", 1, true),
+      param2("depth", 1, true),
+      param2("dcoffset", 0, true),
+      // Strudel sets these on every LFO
+      param2("shape", 0),
+      param2("skew", 0)
+    ],
+    { createSteps },
+    `createSteps(sampleRate)`
+  );
+  function installSteps(rt, isReady) {
+    const shape = {
+      toString() {
+        const context = audioController()?.audioContext;
+        if (context && isReady(context)) {
+          const Original = globalThis.AudioWorkletNode;
+          const Once = new Proxy(Original, {
+            construct(_, args) {
+              restore();
+              return args[1] === "lfo-processor" ? steps.create(args[0], args[2]) : new Original(...args);
+            }
+          });
+          const restore = () => {
+            if (globalThis.AudioWorkletNode === Once) globalThis.AudioWorkletNode = Original;
+          };
+          globalThis.AudioWorkletNode = Once;
+          queueMicrotask(restore);
+        }
+        return "square";
+      }
+    };
+    const { modulate } = Pattern.prototype;
+    if (!modulate) return;
+    const withSteps = function(type, config, id) {
+      const entries = Object.entries(config ?? {}).map(
+        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, reify(value).withValue((name) => name === "steps" ? shape : name)] : [key, value]
+      );
+      return modulate.call(this, type, Object.fromEntries(entries), id);
+    };
+    Pattern.prototype.modulate = withSteps;
+    rt.onCleanup(() => {
+      if (Pattern.prototype.modulate === withSteps) Pattern.prototype.modulate = modulate;
+    });
+  }
+
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
@@ -1535,7 +1625,7 @@ try {
   var SAME = 1e-3;
   function installTrackEffects(rt, isReady) {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
-    const param2 = (slot, name) => slot?.node.parameters.get(name);
+    const param3 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
     const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.bypass.output ?? orbit.djfNode ?? orbit.summingNode;
     const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output;
@@ -1569,7 +1659,7 @@ try {
       from.connect(bypass.input);
       bypass.output.connect(to);
       const slot = { context, bypass, node, awake, latest: start, since: null };
-      if (insert.isMuted) param2(slot, "open")?.setValueAtTime(0, 0);
+      if (insert.isMuted) param3(slot, "open")?.setValueAtTime(0, 0);
       return insert.slots[i] = slot;
     };
     const removeSlot = (orbit, insert, i) => {
@@ -1606,7 +1696,7 @@ try {
         const has = isOn(effect, v);
         if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return;
         slot ??= addSlot(orbit, insert, i, context, v, start);
-        const set = (name, value) => param2(slot, name)?.setValueAtTime(value, start);
+        const set = (name, value) => param3(slot, name)?.setValueAtTime(value, start);
         slot.since = has ? null : start;
         if (has) {
           slot.latest = start;
@@ -1615,7 +1705,7 @@ try {
         }
         for (const [name, control] of Object.entries(effect.controls)) {
           if (!has && control.def !== 0 && name !== effect.on) continue;
-          const to = param2(slot, control.param);
+          const to = param3(slot, control.param);
           if (to) set(control.param, paramValue(control, to, has ? v[name] : void 0));
         }
       });
@@ -1623,17 +1713,17 @@ try {
     rt.onCleanup(watchNotes(see));
     const endless = (slot, i) => {
       const { endless: endless2 = [], controls } = RUNNING[i];
-      return endless2.map((name) => ({ param: param2(slot, controls[name].param), rest: controls[name].def }));
+      return endless2.map((name) => ({ param: param3(slot, controls[name].param), rest: controls[name].def }));
     };
     const rest = (insert) => {
       insert.isResting = true;
       insert.slots.forEach((slot, i) => {
         const now = slot.context.currentTime;
-        endless(slot, i).forEach(({ param: param3, rest: rest2 }) => param3?.cancelScheduledValues(now).setValueAtTime(rest2, now));
-        if (!scheduler()) param2(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
+        endless(slot, i).forEach(({ param: param4, rest: rest2 }) => param4?.cancelScheduledValues(now).setValueAtTime(rest2, now));
+        if (!scheduler()) param3(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
       });
     };
-    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param3, rest: rest2 }) => param3 && param3.value !== rest2));
+    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param4, rest: rest2 }) => param4 && param4.value !== rest2));
     const look = createLookAhead();
     let playing2;
     let coming = /* @__PURE__ */ new Map();
@@ -1701,7 +1791,7 @@ try {
           name,
           {
             scale: control.to ?? ((value) => value),
-            params: (orbit) => [param2(inserts.get(orbit)?.slots[i], control.param)],
+            params: (orbit) => [param3(inserts.get(orbit)?.slots[i], control.param)],
             resets: () => true,
             jumps: control.jumps
           }
@@ -1716,7 +1806,7 @@ try {
           if (!insert || insert.isMuted === isMuted) return;
           insert.isMuted = isMuted;
           insert.slots.forEach(
-            (slot) => param2(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
+            (slot) => param3(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
           );
         }
       })
@@ -1738,7 +1828,7 @@ try {
     const prepare = (context) => {
       if (loaded.has(context)) return;
       loaded.set(context, "loading");
-      Promise.all(RUNNING.map((effect) => effect.prepare(context))).then(
+      Promise.all([...RUNNING, steps].map((effect) => effect.prepare(context))).then(
         () => loaded.set(context, "ready"),
         (err) => console.warn("effects:", err)
       );
@@ -1748,6 +1838,7 @@ try {
       return loaded.get(context) === "ready";
     };
     installTrackEffects(rt, isReady);
+    installSteps(rt, isReady);
     const timer = setTimeout(() => {
       const context = audioController()?.audioContext;
       if (context?.audioWorklet) prepare(context);

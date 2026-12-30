@@ -63,3 +63,43 @@ for (const [code, from, to, expected] of CASES)
     }).toBe(true)
     expect(problems).toEqual([])
   })
+
+test('an LFO of random steps holds each value, follows a knob, and leaves the others alone', async ({ strudel }) => {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.lfos = {}
+    g.AudioWorkletNode = class extends AudioWorkletNode {
+      constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
+        super(...args)
+        const name = args[1].replace(/^steps-.*/, 'steps')
+        if (this.numberOfInputs && /^steps$|^lfo-/.test(name)) (g.lfos[name] ??= []).push(this)
+      }
+    }
+  })
+  // how many different values there are in 0.6 s, and between which they are
+  const hear = (name: string) =>
+    strudel.page.evaluate(async (name) => {
+      const lfo: AudioWorkletNode | undefined = (globalThis as any).lfos[name]?.at(-1)
+      if (!lfo) return { held: 0, from: 0, to: 0 }
+      const analyser = new AnalyserNode(lfo.context, { fftSize: 32768 })
+      lfo.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 900))
+      const x = new Float32Array(analyser.fftSize)
+      analyser.getFloatTimeDomainData(x)
+      lfo.disconnect(analyser)
+      const counts = new Map<number, number>()
+      x.forEach((v) => counts.set(v, (counts.get(v) ?? 0) + 1))
+      return { held: [...counts.values()].filter((n) => n > 500).length, from: Math.min(...x), to: Math.max(...x) }
+    }, name)
+  await strudel.hold(`a: note("c3").s("sawtooth").lpf(800)
+    .lfo({ c: "lpf", shape: "steps", r: knob('a.rate', 5, 1, 50), da: 600 }).lfo({ c: "s", r: 5, da: 4 }).slow(64)`)
+  const slow = await hear('steps')
+  expect(slow.held).toBeGreaterThanOrEqual(3)
+  expect(slow.held).toBeLessThanOrEqual(5)
+  expect(slow.from).toBeGreaterThanOrEqual(-300)
+  expect(slow.to).toBeLessThanOrEqual(300)
+  expect(slow.to - slow.from).toBeGreaterThan(50)
+  await strudel.mixer((m) => m.set('a.rate', 30))
+  await expect.poll(async () => (await hear('steps')).held).toBeGreaterThan(12)
+  expect((await hear('lfo-processor')).held).toBe(0) // a triangle
+})

@@ -77,7 +77,7 @@ class Effect extends AudioWorkletProcessor {
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
-    this.run(input, output, this.values, currentFrame)
+    if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
   }
 }
