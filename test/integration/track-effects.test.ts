@@ -200,6 +200,21 @@ test('takes the last layer out of a loop with a key', async ({ strudel }) => {
   await expect(mode).toContainText('a: no layer to undo')
 })
 
+test('empties a loop with a knob, and brings it back', async ({ strudel }) => {
+  await strudel.evaluate(
+    `setcps(1)\na: note("<a4 ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1).overdubclear(knob('a.clear', 0, 0, 1, 1))`,
+  )
+  const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
+  await strudel.waitForCycle(2, 2.5, 64)
+  expect(await loudest()).toBeGreaterThan(0.05)
+  await strudel.mixer((m) => m.set('a.clear', 1))
+  await listen(loudest, TIME).toBeLessThan(0.001)
+  await strudel.mixer((m) => m.set('a.clear', 0))
+  expect(await loudest()).toBeLessThan(0.001)
+  await strudel.alt('KeyO', 'Digit1')
+  await listen(loudest, TIME).toBeGreaterThan(0.05)
+})
+
 test('keeps a loop with a name for other patterns, also after a reload', async ({ strudel }) => {
   const reels = () => strudel.page.evaluate(() => (globalThis as any).loops.reels())
   const silent = 'note("a4").s("sine").gain(.01).overdub(1).overdubtime(1)'

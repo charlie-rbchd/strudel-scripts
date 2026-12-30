@@ -460,6 +460,7 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).overdub(.6
 | `overdub` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
 | `overdubtime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `overdublevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
+| `overdubclear` | 0 | At 1, it empties the loop at once and keeps it empty. Back at 0, the loop builds up again. |
 | `overdubreel` | | A name for the loop, such as `overdubreel("pads")`. It is then kept for all patterns, see [below](#reels). |
 
 The controls of the grains work on the loop:
@@ -474,6 +475,7 @@ The controls of the grains work on the loop:
 To play it:
 
 - **Put a knob on it:** `overdub(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around. Turn it back up halfway, and only that part is gone.
+- **Empty it at once** with `overdubclear(knob('layers.clear', 0, 0, 1, 1))`, or start over every 8 cycles with `overdubclear("<1 0!7>")`. A frozen loop then records something new. Undo brings back what was there.
 - **Alt+O and the number of a track undo its last layer,** also `loops.undo('layers')` in the console: all that was added the last time around that something was. It works once, until you add something new. A long loop can only do it for a while, as the tape goes back about 40 seconds, and that has to hold the loop and what was there before.
 - **Your voice loops in time.** `s("liveinput").overdub(1)` corrects the delay of the microphone, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.

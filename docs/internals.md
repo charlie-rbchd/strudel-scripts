@@ -81,7 +81,7 @@ The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` a
 
 ## Master effects
 
-Adds the global `master` and the controls `overdub`, `overdubtime`, `overdublevel`, `overdubreel`, `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+Adds the global `master` and the controls `overdub`, `overdubtime`, `overdublevel`, `overdubclear`, `overdubreel`, `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 

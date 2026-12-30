@@ -481,10 +481,10 @@ try {
         if (left > 0) left--;
         return now;
       },
-      // Puts back what there was before the last layer: the last time around in which something was added, which ended
-      // `quiet` samples ago. The tape still has it. Returns whether it does.
-      undo(head, there, quiet) {
-        const since = Math.max(quiet, FADE2) + length;
+      // how long ago the last layer began: the last time around in which something was added, which ended `quiet` samples ago
+      layer: (quiet) => Math.max(quiet, FADE2) + length,
+      // Puts back what there was `since` samples ago. The tape still has it. Returns whether it does.
+      undo(head, there, since) {
         const times = Math.ceil(since / length) - 1;
         const split = since - times * length;
         if (since + length > SIZE) return false;
@@ -683,7 +683,9 @@ try {
     overdub: [0, 0, 1],
     overdubtime: [4, 0, 1e3],
     // cycles
-    overdublevel: [1, 0, 2]
+    overdublevel: [1, 0, 2],
+    overdubclear: [0, 0, 1]
+    // from 0.5, the loop stays empty
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
   var grainDefault = (control) => SETTINGS[control][0];
@@ -738,6 +740,9 @@ try {
     let keep = 0;
     let isAdded = false;
     let quiet = 0;
+    let isClear = false;
+    let wasClear = false;
+    let cleared = null;
     let volume = 1;
     let whole = 0;
     const old = [0, 0];
@@ -767,7 +772,15 @@ try {
     const receive = (message) => {
       if ("again" in message) isAgain = true;
       else if ("undo" in message) {
-        const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency);
+        const layer = loop.layer(quiet + latency);
+        let undone;
+        if (cleared && (!isAdded || cleared.since <= layer)) {
+          const before = Math.min(SIZE, cleared.there + cleared.since);
+          undone = loop.undo(head, before, cleared.since);
+          if (undone) there = before;
+          if (undone) isClear = false;
+          if (undone) cleared = null;
+        } else undone = keep > 0 && isAdded && loop.undo(head, there, layer);
         if (undone) isAdded = false;
         if (undone) reel.changed();
         if (undone) enter = 0;
@@ -910,6 +923,31 @@ try {
         else isFrozen = true;
       }
     };
+    const thaw = () => {
+      const moved = loop.resume(head, keep > 0);
+      if (moved) whole = 1 - keep;
+      head = head + moved & SIZE - 1;
+      there = Math.min(SIZE, there + moved);
+      quiet += moved;
+      if (cleared) cleared.since += moved;
+      for (const grain of grains2) grain.delay += moved;
+    };
+    const clear = (p) => {
+      const wanted = p.overdubclear > 0.5;
+      if (wanted === wasClear) return;
+      wasClear = wanted;
+      if (wanted === isClear) return;
+      isClear = wanted;
+      if (recording === 0) thaw();
+      if (wanted && there > 0) cleared = { there, since: 0 };
+      loop.leave(head, there);
+      there = 0;
+      loop.arrive(head, there);
+      isAdded = false;
+      reel.changed();
+      isFrozen = false;
+      silent = Infinity;
+    };
     const record = (at, left, right, limit) => {
       const level = limit(left, right);
       tape2[0][at] = left * level;
@@ -929,15 +967,19 @@ try {
       if (change.there !== void 0) {
         there = change.there;
         isAdded = false;
+        cleared = null;
         if (!change.isOnTime) loop.arrive(head, there);
         if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
       }
+      clear(p);
       freeze(p, output[0].length);
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
+      if (stopped > 0) cleared = null;
+      const kept = isClear ? 0 : p.overdub;
       const empty = reach(p);
       const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0;
-      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, p.overdub, p.overdublevel];
+      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.overdublevel];
       const wantedLatency = Math.round(p.latency * rate);
       if (isNew) latency = wantedLatency;
       const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 3e-3 * rate : 0);
@@ -957,17 +999,10 @@ try {
         open2 += Math.min(FADE2, Math.max(-FADE2, isOpen - open2));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
-        keep += (p.overdub - keep) * SMOOTH;
-        if (Math.abs(p.overdub - keep) < 1e-5) keep = p.overdub;
+        keep += (kept - keep) * SMOOTH;
+        if (Math.abs(kept - keep) < 1e-5) keep = kept;
         volume += (p.overdublevel - volume) * SMOOTH;
-        if (recording === 0 && !isFrozen) {
-          const moved = loop.resume(head, keep > 0);
-          if (moved) whole = 1 - keep;
-          head = head + moved & SIZE - 1;
-          there = Math.min(SIZE, there + moved);
-          quiet += moved;
-          for (const grain of grains2) grain.delay += moved;
-        }
+        if (recording === 0 && !isFrozen) thaw();
         recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
         if (keep > 0) {
           const next = loop.next(head, there);
@@ -1004,6 +1039,7 @@ try {
           head = head + 1 & SIZE - 1;
           until = frame + i + 1;
           there = Math.min(SIZE, there + 1);
+          if (cleared) cleared.since++;
         }
         since++;
         if (isOn) {

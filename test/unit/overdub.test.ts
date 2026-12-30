@@ -187,6 +187,58 @@ describe('sound on sound', () => {
     expect(peak(grains.subarray(0.55 * RATE, 0.7 * RATE))).toBeGreaterThan(0.1)
   })
 
+  describe('clear', () => {
+    const between = (from: number, to: number) => (t: number) => ({
+      overdub: 1,
+      overdubclear: t >= from && t < to ? 1 : 0,
+    })
+
+    it('empties the loop at once, which then builds up again', () => {
+      const output = run(notes(6, [0.25, 0.6, 2.75]), between(2.3, 2.4))
+      expect(at(output, 2.25 - 1)).toBeCloseTo(1, 1)
+      for (const time of [2.6, 3.25, 3.6, 5.25]) expect(at(output, time)).toBeLessThan(0.001)
+      for (const time of [3.75, 4.75]) expect(at(output, time)).toBeCloseTo(1, 1)
+    })
+
+    it('stays empty at 1, also without what was added in the meantime', () => {
+      const output = run(notes(8, [0.25, 2.6, 5.4]), between(2, 5))
+      for (const time of [2.25, 3.6, 4.6, 5.6, 6.6]) expect(at(output, time)).toBeLessThan(0.001)
+      for (const time of [6.4, 7.4]) expect(at(output, time)).toBeCloseTo(1, 1)
+    })
+
+    it('does not click', () => {
+      const tone = sound(4, (t) => (t < 1 ? 0.2 * Math.cos(2 * Math.PI * 100 * t) : 0))
+      const output = run(tone, between(2.501, 2.7)).subarray(1.5 * RATE)
+      expect(peak(output.map((x, i) => (i ? x - output[i - 1] : 0)))).toBeLessThan(0.01)
+      expect(peak(output.subarray(1.1 * RATE))).toBeLessThan(1e-9)
+    })
+
+    it('can be undone, with what came after it, until that has gone around', () => {
+      for (const undo of [2.45, 2.95, 3.2]) {
+        const output = run(notes(6, [0.25, 0.6, 2.75]), between(2.4, 2.5), [undo])
+        expect(answers).toEqual([{ undone: true }])
+        for (const time of [4.25, 4.6]) expect(at(output, time)).toBeCloseTo(1, 1)
+        if (undo > 2.9) expect(at(output, 4.75)).toBeLessThan(0.001)
+      }
+      // later than that, only the new layer goes
+      const output = run(notes(8, [0.25, 4.75]), between(2.4, 2.5), [4.95])
+      expect(peak(output.subarray(5 * RATE))).toBeLessThan(0.001)
+      // and it goes on by itself, also when it is still at 1
+      const held = run(notes(6, [0.25]), between(2.4, 5), [3])
+      for (const time of [3.25, 4.25, 5.25]) expect(at(held, time)).toBeCloseTo(1, 1)
+    })
+
+    it('records something new when it is frozen', () => {
+      const output = run(notes(8, [0.25, 3.6, 6.1]), (t) => ({ ...between(3.3, 3.4)(t), grainfreeze: t > 1.5 ? 1 : 0 }))
+      expect(at(output, 2.25)).toBeCloseTo(1, 1)
+      for (const time of [5.6, 6.6, 7.6]) expect(at(output, time)).toBeCloseTo(1, 1)
+      for (const time of [4.25, 7.1, 7.25]) expect(at(output, time)).toBeLessThan(0.01)
+      // undone, it is what it was
+      const undone = run(notes(8, [0.25]), (t) => ({ ...between(3.3, 3.4)(t), grainfreeze: t > 1.5 ? 1 : 0 }), [3.7])
+      for (const time of [4.25, 5.25, 7.25]) expect(at(undone, time)).toBeCloseTo(1, 1)
+    })
+  })
+
   describe('undo', () => {
     it('takes out the last layer, however long ago it was added', () => {
       for (const time of [2.4, 3.1, 3.24, 5.6]) {

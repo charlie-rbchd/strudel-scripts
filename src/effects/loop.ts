@@ -68,10 +68,10 @@ export function createLoop(rate: number, tape: Float32Array[]) {
       if (left > 0) left--
       return now
     },
-    // Puts back what there was before the last layer: the last time around in which something was added, which ended
-    // `quiet` samples ago. The tape still has it. Returns whether it does.
-    undo(head: number, there: number, quiet: number) {
-      const since = Math.max(quiet, FADE) + length // when the layer began
+    // how long ago the last layer began: the last time around in which something was added, which ended `quiet` samples ago
+    layer: (quiet: number) => Math.max(quiet, FADE) + length,
+    // Puts back what there was `since` samples ago. The tape still has it. Returns whether it does.
+    undo(head: number, there: number, since: number) {
       const times = Math.ceil(since / length) - 1
       const split = since - times * length // later than this, it takes yet another time around to get to before that
       if (since + length > SIZE) return false

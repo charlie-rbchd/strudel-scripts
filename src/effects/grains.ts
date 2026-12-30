@@ -25,6 +25,7 @@ const SETTINGS = {
   overdub: [0, 0, 1],
   overdubtime: [4, 0, 1000], // cycles
   overdublevel: [1, 0, 2],
+  overdubclear: [0, 0, 1], // from 0.5, the loop stays empty
 } as const
 export type GrainControl = keyof typeof SETTINGS
 export type GrainSettings = Record<GrainControl, number> & {
@@ -121,6 +122,9 @@ export function createGrains(
   let keep = 0 // how much of the loop stays
   let isAdded = false // whether there is something in it that can be undone
   let quiet = 0 // samples that were recorded since then
+  let isClear = false
+  let wasClear = false // by its control
+  let cleared: { there: number; since: number } | null = null // what there was to play, and how long ago, for undo
   let volume = 1 // and how loud it is heard
   let whole = 0 // how much more of it is recorded, after a time in which nothing faded
   const old = [0, 0] // what comes back of it
@@ -154,7 +158,15 @@ export function createGrains(
   const receive = (message: GrainValues | { again: true } | { undo: true } | ReelMessage) => {
     if ('again' in message) isAgain = true
     else if ('undo' in message) {
-      const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency)
+      const layer = loop.layer(quiet + latency)
+      let undone: boolean
+      if (cleared && (!isAdded || cleared.since <= layer)) {
+        const before = Math.min(SIZE, cleared.there + cleared.since)
+        undone = loop.undo(head, before, cleared.since)
+        if (undone) there = before
+        if (undone) isClear = false // also while it is still at 1
+        if (undone) cleared = null
+      } else undone = keep > 0 && isAdded && loop.undo(head, there, layer)
       if (undone) isAdded = false
       if (undone) reel.changed()
       if (undone) enter = 0 // a note that goes on is added again, from here
@@ -309,6 +321,35 @@ export function createGrains(
     }
   }
 
+  // goes on in time with recording
+  const thaw = () => {
+    const moved = loop.resume(head, keep > 0)
+    if (moved) whole = 1 - keep
+    head = (head + moved) & (SIZE - 1)
+    there = Math.min(SIZE, there + moved)
+    quiet += moved
+    if (cleared) cleared.since += moved
+    for (const grain of grains) grain.delay += moved
+  }
+  // It is empty at once, and again when it goes on, without what came in until then
+  const clear = (p: GrainSettings) => {
+    const wanted = p.overdubclear > 0.5
+    if (wanted === wasClear) return
+    wasClear = wanted
+    if (wanted === isClear) return // it was undone
+    isClear = wanted
+    if (recording === 0) thaw()
+    if (wanted && there > 0) cleared = { there, since: 0 }
+    loop.leave(head, there)
+    there = 0
+    loop.arrive(head, there)
+    isAdded = false
+    reel.changed()
+    // when it is frozen, it first records something new
+    isFrozen = false
+    silent = Infinity
+  }
+
   const record = (at: number, left: number, right: number, limit: typeof limitInput) => {
     const level = limit(left, right)
     tape[0][at] = left * level
@@ -330,18 +371,22 @@ export function createGrains(
     if (change.there !== undefined) {
       there = change.there
       isAdded = false
+      cleared = null
       if (!change.isOnTime) loop.arrive(head, there)
       // it is a sound that can be frozen
       if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0]
     }
+    clear(p)
     freeze(p, output[0].length)
     // The loop starts over after a stop, without what rings then. What comes later counts, as a fill may be the first
     // to need it.
     stopped = p.playing > 0.5 ? 0 : stopped + output[0].length
     if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY)
+    if (stopped > 0) cleared = null
+    const kept = isClear ? 0 : p.overdub
     const empty = reach(p)
     const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0
-    if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, p.overdub, p.overdublevel]
+    if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.overdublevel]
     const wantedLatency = Math.round(p.latency * rate)
     if (isNew) latency = wantedLatency
     // it isn't measured the same each time
@@ -365,17 +410,10 @@ export function createGrains(
 
       const left = input[0]?.[i] ?? 0
       const right = (input[1] ?? input[0])?.[i] ?? 0
-      keep += (p.overdub - keep) * SMOOTH
-      if (Math.abs(p.overdub - keep) < 1e-5) keep = p.overdub // so that nothing fades at 1
+      keep += (kept - keep) * SMOOTH
+      if (Math.abs(kept - keep) < 1e-5) keep = kept // so that nothing fades at 1
       volume += (p.overdublevel - volume) * SMOOTH
-      if (recording === 0 && !isFrozen) {
-        const moved = loop.resume(head, keep > 0)
-        if (moved) whole = 1 - keep
-        head = (head + moved) & (SIZE - 1)
-        there = Math.min(SIZE, there + moved)
-        quiet += moved
-        for (const grain of grains) grain.delay += moved
-      }
+      if (recording === 0 && !isFrozen) thaw()
       recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE : FADE)))
       if (keep > 0) {
         const next = loop.next(head, there)
@@ -413,6 +451,7 @@ export function createGrains(
         head = (head + 1) & (SIZE - 1)
         until = frame + i + 1
         there = Math.min(SIZE, there + 1)
+        if (cleared) cleared.since++
       }
 
       since++
