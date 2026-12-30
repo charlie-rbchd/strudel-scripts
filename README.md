@@ -1,12 +1,25 @@
 # strudel-scripts
 
-Features for [Strudel](https://strudel.cc) that you can pick from to build your own prebake: the script Strudel runs before your patterns.
+**Play [Strudel](https://strudel.cc) like a groovebox.** Mute, solo and switch scenes in time with the music, turn knobs from the keyboard, and get new synths, effects and ways to make melodies. All of it runs in your browser, on top of the Strudel you know.
 
-![The mixer in Strudel: knobs, tracks and scenes over the code](docs/mixer.png)
+<picture>
+  <source media="(prefers-color-scheme: light)" srcset="docs/mixer-light.png">
+  <img alt="Strudel with a song of five tracks. Under the code are their knobs, and a bar with scenes. Scene 2 lands in 2.6 cycles." src="docs/mixer-dark.png">
+</picture>
+
+- 🎛️ **[Mixer](#performance-mixer):** every track gets mutes, solos, fills and knobs. Changes can wait for the next bar.
+- 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, bells, and a low-pass gate.
+- 🌫️ **[Effects](#effects):** worn tape, grains, echoes that turn into drones, and a reverb that climbs.
+- 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, and movement that never repeats.
+- 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
+
+Take all of it, or only the parts that you like. The [manual](MANUAL.md) has the details.
 
 ## Install
 
-In Strudel, open the settings, go to the prebake tab, and paste the lines of the features you want. Click **save**, and reload the page.
+1. In Strudel, open the settings and go to the **prebake** tab.
+2. Paste the lines below, without those that you don't want.
+3. Click **save**, and reload the page.
 
 ```js
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/mixer.js')
@@ -20,17 +33,58 @@ await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/di
 await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@3.2.0/dist/strudel-fixes.js')
 ```
 
-Your own settings can go in the same place, above these lines so that they also work without a connection. To remove a feature, delete its line.
+The number after `@` is the version. Nothing changes until you replace it with a newer one from the [changelog](CHANGELOG.md).
 
-- **Updates.** The number after `@` is the version. It never changes under you: to update, replace it with a newer one from the [changelog](CHANGELOG.md), which also tells what changed.
-- **Offline.** The lines above need the internet when Strudel starts. To play without it, paste the content of the files in [dist/](dist/) instead.
+<details>
+<summary>Playing offline, sharing patterns, and your own settings</summary>
+
+- **Offline.** These lines need the internet when Strudel starts. To play without it, paste the content of the files in [dist/](dist/) instead.
 - **Sharing.** Strudel puts your prebake in the links you share, unless you turn off **share with patterns** in the prebake tab. These lines keep the links short.
+- **Your own settings** can go in the same place. Put them above these lines, so that they also work without a connection.
+
+</details>
+
+## Try it
+
+This is the song in the picture. It needs no samples:
+
+<!-- prettier-ignore -->
+```js
+setcps(.5)
+const chords = "<D3:dorian F3:lydian G3:mixolydian>/2"
+
+kick: note("c1*4").s("complex").penv(30).pdecay(.06).decay(.25).sustain(0).gain(1.2)
+
+hats: s("white*16").hpf(8000).decay(knob('hats.decay', .04, .02, .2)).sustain(0)
+  .gain(rossler.z.slow(2).range(.4, .9)).fill(x => x.ply("<2 4>"))
+
+bass: n(lorenz.y.slow(3).range(-7, 0).segment(8)).scale(chords).open(2).tie()
+  .s("complex").warp(knob('bass.fold', .3, 0, 1)).cross(knob('bass.cross', .1, 0, 1))
+
+keys: n(irand(12).segment(8)).mutate(time.slow(8)).scale(chords)
+  .open(knob('keys.open', 4, 1, 7)).s("string").damping(knob('keys.ring', .4, 0, 1))
+  .haze(knob('keys.haze', .4, 0, 1)).hazedecay(knob('keys.echoes', .6, 0, 1))
+
+glow: n(irand(9).segment(2)).scale(chords).open(5).trail(4).tie()
+  .s("dco").attack(.3).release(.8).gain(.4)
+  .lpf(knob('glow.lpf', 900, 200, 5000, 'log')).shimmer(knob('glow.shimmer', .4, 0, 1))
+```
+
+Press play, and hold Alt for all of these:
+
+| Keys           |                                                                                         |
+| -------------- | --------------------------------------------------------------------------------------- |
+| 1              | Mute the kick. Press it again to bring it back.                                         |
+| F              | Play a fill on the hats, for as long as you hold it                                     |
+| \[ and \]      | Select a knob. - and = turn it: try `keys.open`, from a single note to the whole scale. |
+| Q, Shift and 1 | Store a scene. Change something, and Q then 1 brings it back.                           |
+| /              | Show every shortcut                                                                     |
 
 ## Features
 
 ### Performance mixer
 
-Play your patterns like a groovebox: mute, solo, scenes, fills and knobs, from the keyboard and on screen. Every `name:` in your code becomes a track. Changes can wait for the next bar, so they land in time.
+Every `name:` in your code becomes a track. Mute, solo, fills, scenes and knobs are on the keyboard, and on screen under your code. Changes can land on the next bar, or glide there over several. Alt+C records what you play.
 
 <!-- prettier-ignore -->
 ```js
@@ -38,26 +92,27 @@ bass: note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'
 hats: s("hh*8").fillAdd(s("hh*16").gain(0.6))
 ```
 
-Hold Alt and press 1 to mute `bass`. Hold Alt and `/` to see every shortcut. Alt+C records what you play.
-
-File: `mixer.js`. The [manual](MANUAL.md#performance-mixer) covers all of it, and the [roadmap](ROADMAP.md) what may come next.
+`mixer.js` · [Manual](MANUAL.md#performance-mixer)
 
 ### Master effects
 
-Effects on the whole mix, after all your tracks: a compressor that glues them together, a limiter that keeps them from clipping, or one filter over everything.
+Effects on the whole mix: a compressor that glues the tracks together, a limiter that keeps them from clipping, or one filter over everything.
 
 <!-- prettier-ignore -->
 ```js
-master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')))
+master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')).limit(-1))
 ```
 
-It works on its own. With the mixer, knobs in it move at once, scenes and morphs included, and recordings have the effects too.
-
-File: `master.js`. More in the [manual](MANUAL.md#master-effects).
+`master.js` · [Manual](MANUAL.md#master-effects)
 
 ### Effects
 
-More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, and `shimmer` is a reverb that climbs an octave each time around:
+For a track or the whole mix:
+
+- **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
+- **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
+- **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
+- **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 
 <!-- prettier-ignore -->
 ```js
@@ -66,79 +121,68 @@ lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 ```
 
-File: `effects.js`. More in the [manual](MANUAL.md#effects).
+`effects.js` · [Manual](MANUAL.md#effects)
 
 ### Synths
 
-More sounds to play notes with. `dco` has a ramp, a pulse and a sub, made by one oscillator, with hard sync for metallic sounds. `complex` starts as a sine and gets brighter as you fold it, inspired by the synths of Buchla and Make Noise. `modal`, `string` and `sympathetic` are struck and plucked: bars, bells, and strings from slack to tight, inspired by Rings by Mutable Instruments. With `glide`, their notes slide from one to the next, and `lpg` is a low-pass gate, which makes a woody pluck of each note of any sound:
+- **`complex`** starts as a sine and gets brighter as you fold it, inspired by Buchla and Make Noise.
+- **`dco`** has a ramp, a pulse and a sub from one oscillator, with hard sync.
+- **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings, inspired by Rings by Mutable Instruments.
+- **`glide`** slides from note to note, and **`lpg`** makes a woody pluck of any sound.
 
 <!-- prettier-ignore -->
 ```js
-bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
-acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
+acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
-strings: note("c3 g3 eb3 bb3").s("sympathetic").brightness(.6)
 ```
 
-File: `synths.js`. More in the [manual](MANUAL.md#synths).
+`synths.js` · [Manual](MANUAL.md#synths)
 
 ### Patterns
 
-Functions, signals and LFO shapes for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, `open` opens a scale from its root to all of its notes, `tie` joins equal notes into long ones, `trail` makes chords of the last notes of a melody, `lorenz` and `rossler` are LFOs that never go around the same way twice, and `lfo` gets two random shapes, `steps` and `drift`:
+Ideas from modular synths for making notes, with any sound:
+
+- **`mutate`** lets a loop change a note at a time, as on a Turing Machine.
+- **`open`** opens a scale from its root to all of its notes.
+- **`trail`** makes chords of the last notes of a melody, **`tie`** joins equal notes, and **`strum`** plays a chord as a hand does on a guitar.
+- **`lorenz` and `rossler`** are LFOs that never go around the same way twice. `lfo` gets two random shapes, `steps` and `drift`.
 
 <!-- prettier-ignore -->
 ```js
-guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("sawtooth").lpf(1500).clip(1)
 melody: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").open(knob('melody.open', 5, 1, 7)).s("triangle")
+choir: n(irand(10).segment(4)).scale("D:dorian").trail(3).tie().s("sawtooth").lpf(700).attack(.2).release(.5)
 swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(lorenz.y.slow(2))
 ```
 
-File: `patterns.js`. More in the [manual](MANUAL.md#patterns).
+`patterns.js` · [Manual](MANUAL.md#patterns)
 
 ### Live input
 
-Sing or play into Strudel: `s('liveinput')` is your microphone or line input as a sound. It can correct your pitch, from subtle to robotic, sing harmonies and chords, and turn your voice into another one.
+`s('liveinput')` is your microphone or line input as a sound. Correct its pitch, from subtle to robotic, sing chords, or make a synth say what you say. Record a take in time with the pattern, and chop it like any sample. Your voice can also move other sounds.
 
 <!-- prettier-ignore -->
 ```js
 lead: s("liveinput").tunescale("C:minor").tunespeed(.1)
 choir: s("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>")
+robot: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("supersaw").vocoder(20)
 ```
 
-Alt+V and a digit record a take, in time with the pattern, that plays like any sample: `s("take1").chop(8)`. The pitch controls work on it too, so the chords can change after you sang.
+Turn it on with Alt+L in the mixer, and use headphones.
 
-Your voice can also move other sounds: `lpf(inputLevel(200, 4000))` opens a filter as you sing louder, and `note(inputPitch("C:minor"))` plays your melody on a synth. With `.vocoder(16)`, any sound says what you say.
+`live-input.js` · [Manual](MANUAL.md#live-input)
 
-With the mixer, Alt+L turns the input on. Without it, run `liveInput.start()` in the browser's console. Use headphones.
+### And the small ones
 
-File: `live-input.js`. More in the [manual](MANUAL.md#live-input).
+- **Vim clipboard.** Yank in Strudel's Vim mode and paste anywhere, and the other way around. `vim-clipboard.js` · [Manual](MANUAL.md#vim-clipboard)
+- **Theme.** A red cursor that is easy to find on stage, and a clearer active line. `theme.js` · [Manual](MANUAL.md#theme)
+- **Strudel fixes.** Notes that sometimes went missing, and hydra visuals that got cropped. `strudel-fixes.js` · [Manual](MANUAL.md#strudel-fixes)
 
-### Vim clipboard
+## More
 
-Yank in Strudel and paste anywhere, and the other way around. It works like `set clipboard=unnamedplus`: `y`, `d` and `p` use the system clipboard, and named registers stay separate. For Strudel's Vim mode, which you turn on in its settings.
-
-File: `vim-clipboard.js`. More in the [manual](MANUAL.md#vim-clipboard).
-
-### Theme
-
-A red cursor that is easy to find on stage, also in Vim mode, and an active line in the color of your theme's selection.
-
-File: `theme.js`. More in the [manual](MANUAL.md#theme).
-
-### Strudel fixes
-
-Fixes for clear bugs in Strudel itself, until it has them. For now there are three: notes of `pulse` and a few other sounds that sometimes go missing, notes with a filter that are silent now and then, and hydra visuals that are cropped or stretched after the window changes size. Patterns that already play as they should sound the same.
-
-File: `strudel-fixes.js`. More in the [manual](MANUAL.md#strudel-fixes).
-
-## An example
-
-[src/prebake.ts](src/prebake.ts) is my own prebake: every feature, a steeper gain curve, which changes how loud every pattern is, and [less delay](MANUAL.md#latency), which asks more of the computer. [prebake.strudel](prebake.strudel) is the same in one file, to paste or import as it is.
-
-## Contributing
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for how to build and test this, and how to add a feature.
+- [src/prebake.ts](src/prebake.ts) is my own prebake: every feature, a steeper gain curve, which changes how loud every pattern is, and [less delay](MANUAL.md#latency), which asks more of the computer. [prebake.strudel](prebake.strudel) is the same in one file, to paste as it is.
+- The [roadmap](ROADMAP.md) has what may come next, and the [changelog](CHANGELOG.md) what is new.
+- [CONTRIBUTING.md](CONTRIBUTING.md) tells how to build and test this, and how to add a feature.
 
 ## AI use
 
