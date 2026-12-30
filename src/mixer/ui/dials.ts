@@ -7,7 +7,7 @@ import { morphOf } from '../morph'
 export const DIAL_WIDTH = 58 // pixels, whatever its name, so that groups with as many knobs are as wide
 
 interface KnobProps {
-  index: number // the knob's place in display order
+  number: number | undefined // that selects it, if it has one
   selected: boolean
 }
 interface FollowerProps {
@@ -90,7 +90,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     const r = refs(el, 'label', 'dial', 'ghost', 'needle', 'val', 'was')
     makeDraggable(r.dial, name)
 
-    const render = ({ index, selected }: KnobProps) => {
+    const render = ({ number, selected }: KnobProps) => {
       const { now, was, target, pending, dirty } = changeOf(name)
       el.style.outline = selected ? '1px solid var(--mx-fg)' : '1px solid transparent'
       point(r.needle, toPos(name, now))
@@ -98,7 +98,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       r.ghost.style.opacity = dirty || pending ? '0.9' : '0'
       r.dial.style.borderColor = dirty || pending ? CHANGED : 'var(--mx-dim)'
       r.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-      setText(r.label, index < 9 ? `${index + 1} ${short(name)}` : short(name))
+      setText(r.label, number ? `${number} ${short(name)}` : short(name))
       setText(r.val, fmt(now))
       setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : '')
     }

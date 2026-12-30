@@ -3,7 +3,18 @@ import { createKnobs } from '../../src/mixer/knobs'
 import { createMixStore } from '../../src/mixer/mix-store'
 import { createMixes } from '../../src/mixer/mixes'
 import type { Quantize } from '../../src/mixer/quantize'
-import { evaluate, evaluateWithError, key, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
+import {
+  dock,
+  evaluate,
+  evaluateWithError,
+  key,
+  press,
+  startEvaluation,
+  state,
+  tracks,
+  useMixer,
+  wait,
+} from './helpers'
 
 useMixer()
 
@@ -210,6 +221,39 @@ describe('order and selection', () => {
     key('keydown', 'BracketRight', { repeat: true })
     key('keydown', 'BracketRight', { repeat: true })
     expect(state().selected).toBe('volume')
+  })
+
+  it('selects by the number that you gave a knob, whatever the code does', () => {
+    const dials = () => [...dock().knobs.querySelectorAll('[data-r=label]')].map((el) => el.textContent)
+    const pressK = (code: string, shiftKey = false) => {
+      key('keydown', 'KeyK')
+      press(code, { shiftKey })
+      key('keyup', 'KeyK')
+    }
+    declare()
+    expect(dials()).toEqual(['x', 'x', 'x', 'volume'])
+    pressK('Digit2')
+    expect(state().selected).toBeNull() // no knob has it yet
+    press('BracketRight')
+    pressK('Digit2', true)
+    expect(dials()).toEqual(['x', '2 x', 'x', 'volume'])
+    press('BracketRight')
+    evaluate(() => {
+      knob('a.new', 1)
+      knob('b.x', 1)
+      tracks('a', 'b')()
+    })
+    expect(dials()).toEqual(['new', '2 x'])
+    pressK('Digit2')
+    expect(state().selected).toBe('b.x')
+
+    pressK('Digit5', true) // moves
+    expect(dials()).toEqual(['new', '5 x'])
+    press('BracketLeft')
+    pressK('Digit5', true) // replaces
+    expect(dials()).toEqual(['5 new', 'x'])
+    pressK('Digit5', true) // takes it away
+    expect(dials()).toEqual(['new', 'x'])
   })
 
   it('snaps the selected knob back with backspace', () => {

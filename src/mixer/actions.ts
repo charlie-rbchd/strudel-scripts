@@ -5,6 +5,7 @@ import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
+import type { KnobKeys } from './knob-keys'
 import { followingView, type Mixer } from './types'
 import type { Fills } from './fills'
 import type { Quantize } from './quantize'
@@ -22,6 +23,7 @@ export function createActions({
   morph,
   session,
   knobs,
+  knobKeys,
   fills,
   quantize,
 }: {
@@ -33,6 +35,7 @@ export function createActions({
   morph: Morphs
   session: Session
   knobs: Knobs
+  knobKeys: KnobKeys
   fills: Fills
   quantize: Quantize
 }) {
@@ -124,10 +127,10 @@ export function createActions({
 
     fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
 
-    // the nth knob in display order, 1 = first
+    // the knob that has this number
     selectKnob(n: number) {
-      const name = knobs.order()[n - 1]
-      if (name) M.selected = name
+      const name = knobKeys.knobAt(n)
+      if (name && M.knobs[name]) M.selected = name
     },
     snapKnob() {
       const name = knobs.selected()

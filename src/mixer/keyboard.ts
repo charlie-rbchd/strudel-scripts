@@ -158,9 +158,13 @@ export function createKeyboard({
       code: 'KeyK',
       label: 'K',
       doc: 'knobs',
-      more: [['+1-9', 'select']],
-      hint: () => '<b>KNOB</b> press 1-9',
-      digit: (n) => actions.selectKnob(n),
+      more: [
+        ['+1-9', 'select'],
+        ['+Shift+1-9', 'give the selected one that number, or take it away'],
+      ],
+      hint: () =>
+        shiftNow ? '<b>ASSIGN</b> press 1-9 for the selected knob' : '<b>KNOB</b> press 1-9 · shift to assign',
+      digit: (n, e) => (e.shiftKey ? mixer.assignKnob(n) : actions.selectKnob(n)),
     },
     {
       code: 'KeyC',

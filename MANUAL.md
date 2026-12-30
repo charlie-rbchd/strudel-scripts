@@ -88,7 +88,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one, and Shift+R to what you had before the last recall or revert. With - and =, set how many cycles it takes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
-| K, then 1-9 | Select a knob |
+| K, then 1-9 | Select the knob with that number. With Shift, give that number to the selected knob, or take it away if it has it already. Each pattern has its own numbers. They belong to the names of the knobs, so they stay when the code changes. |
 | \[ and \] | Previous and next knob on screen: \] goes right, and then down. Hold it to keep going. |
 | - and = | Nudge the selected knob down and up. Holding accelerates. Ctrl makes the steps fine. |
 | Backspace | Snap the selected knob back to its saved value |
@@ -369,7 +369,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Area | Methods |
 | --- | --- |
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
-| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)` |
+| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)` for the selected one |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
@@ -396,7 +396,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
 | Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows), and `localStorage['mixer-knob-keys']` (the numbers of knobs, for each pattern). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -419,6 +419,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |
 | `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, and the scenes. |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
+| `createKnobKeys` | The numbers that you give to knobs, for each pattern |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |

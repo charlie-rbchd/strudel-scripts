@@ -1252,6 +1252,33 @@
     return { hold, release, releaseAll, notice, undo };
   }
 
+  // src/mixer/knob-keys.ts
+  function createKnobKeys({ M, mixer, knobs }) {
+    const stored = createPatternStore("mixer-knob-keys", "the numbers of knobs");
+    stored.prune(M.bankId);
+    let bank = null;
+    let keys = {};
+    const current = () => {
+      const id = M.bankId ?? NO_ID;
+      if (id !== bank) keys = stored.get(id) ?? {};
+      bank = id;
+      return keys;
+    };
+    const numberOf = (name) => {
+      const key = Object.entries(current()).find(([, knob]) => knob === name);
+      return key && +key[0];
+    };
+    mixer.assignKnob = (n) => {
+      const name = knobs.selected();
+      if (!name || !Number.isInteger(n) || n < 1 || n > 9) return;
+      const old = numberOf(name);
+      if (old) delete keys[old];
+      if (old !== n) keys[n] = name;
+      stored.set(M.bankId ?? NO_ID, keys);
+    };
+    return { numberOf, knobAt: (n) => current()[n] };
+  }
+
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
 
@@ -2607,6 +2634,7 @@
     morph,
     session,
     knobs,
+    knobKeys,
     fills,
     quantize
   }) {
@@ -2689,10 +2717,10 @@
         morph.stop();
       },
       fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
-      // the nth knob in display order, 1 = first
+      // the knob that has this number
       selectKnob(n) {
-        const name = knobs.order()[n - 1];
-        if (name) M.selected = name;
+        const name = knobKeys.knobAt(n);
+        if (name && M.knobs[name]) M.selected = name;
       },
       snapKnob() {
         const name = knobs.selected();
@@ -2845,9 +2873,12 @@
         code: "KeyK",
         label: "K",
         doc: "knobs",
-        more: [["+1-9", "select"]],
-        hint: () => "<b>KNOB</b> press 1-9",
-        digit: (n) => actions.selectKnob(n)
+        more: [
+          ["+1-9", "select"],
+          ["+Shift+1-9", "give the selected one that number, or take it away"]
+        ],
+        hint: () => shiftNow ? "<b>ASSIGN</b> press 1-9 for the selected knob" : "<b>KNOB</b> press 1-9 · shift to assign",
+        digit: (n, e) => e.shiftKey ? mixer.assignKnob(n) : actions.selectKnob(n)
       },
       {
         code: "KeyC",
@@ -3669,7 +3700,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       "></div>`;
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
-      const render = ({ index, selected }) => {
+      const render = ({ number, selected }) => {
         const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
         point(r.needle, toPos(name, now));
@@ -3677,7 +3708,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         r.ghost.style.opacity = dirty || pending ? "0.9" : "0";
         r.dial.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
         r.dial.style.borderStyle = pending ? "dashed" : "solid";
-        setText(r.label, index < 9 ? `${index + 1} ${short(name)}` : short(name));
+        setText(r.label, number ? `${number} ${short(name)}` : short(name));
         setText(r.val, fmt(now));
         setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : "");
       };
@@ -3768,6 +3799,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     mixer,
     mutes,
     knobs,
+    knobKeys,
     fills
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
@@ -3843,15 +3875,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         };
       });
       const selected = knobs.selected();
-      let count = 0;
       const knob = (name) => {
         const key = `k:${name}`;
-        const index = count++;
         return {
           key,
           draw() {
             const dial = ensure(knobDials, key, () => dials.knob(name));
-            dial.render({ index, selected: name === selected });
+            dial.render({ number: knobKeys.numberOf(name), selected: name === selected });
             return dial.el;
           }
         };
@@ -3952,6 +3982,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     prefs,
     mutes,
     knobs,
+    knobKeys,
     keyboard,
     fills,
     audio,
@@ -3960,7 +3991,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const ui = createUi();
     const components = {
       help: createHelpPanel({ ui, keyboard }),
-      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, fills }),
+      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, knobKeys, fills }),
       scenes: createSceneSlots({ ui, M }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
@@ -4157,6 +4188,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
+    const knobKeys = createKnobKeys({ M, mixer, knobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     rt.onCleanup(
       extend("mixer", {
@@ -4167,10 +4199,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     );
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
-    const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
+    const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, knobKeys, fills, quantize });
     const recorder = createRecorder({ rt, mixer });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
-    createDock({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
+    createDock({ rt, M, mixer, prefs, mutes, knobs, knobKeys, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
   }

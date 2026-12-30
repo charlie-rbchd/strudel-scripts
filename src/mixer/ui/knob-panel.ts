@@ -3,6 +3,7 @@ import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
+import type { KnobKeys } from '../knob-keys'
 import type { Fills } from '../fills'
 import { trackLabel, trackStatus } from './track-status'
 import { createDials, type Dials } from './dials'
@@ -31,6 +32,7 @@ export function createKnobPanel({
   mixer,
   mutes,
   knobs,
+  knobKeys,
   fills,
 }: {
   ui: Ui
@@ -38,6 +40,7 @@ export function createKnobPanel({
   mixer: Mixer
   mutes: Mutes
   knobs: Knobs
+  knobKeys: KnobKeys
   fills: Fills
 }): Component {
   const dials = createDials({ ui, M, mixer, knobs })
@@ -123,15 +126,13 @@ export function createKnobPanel({
       })
 
     const selected = knobs.selected()
-    let count = 0
     const knob = (name: string): Item => {
       const key = `k:${name}`
-      const index = count++
       return {
         key,
         draw() {
           const dial = ensure(knobDials, key, () => dials.knob(name))
-          dial.render({ index, selected: name === selected })
+          dial.render({ number: knobKeys.numberOf(name), selected: name === selected })
           return dial.el
         },
       }
