@@ -45,16 +45,39 @@ export function createKeyboard({
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
-  let clearArm = false // alt+q, Delete: the next digit clears that scene
 
-  const clearReset = () => {
-    clearArm = false
+  // Delete, while a key is armed: the next digit clears that one, and a second Delete all of them
+  const createClearing = (clear: (n: number) => void, clearAll: () => void) => {
+    let isArmed = false
+    const reset = () => {
+      isArmed = false
+    }
+    const step = () => {
+      if (isArmed) clearAll()
+      isArmed = !isArmed
+    }
+    return {
+      hint: (all: string) => isArmed && `<b>CLEAR</b> press 1-9 · delete again: ALL ${all}`,
+      // whether the digit was for this
+      digit(n: number) {
+        if (!isArmed) return false
+        reset()
+        clear(n)
+        return true
+      },
+      keys: { Backspace: step, Delete: step },
+      hooks: { up: reset, reset, stray: reset }, // any other key cancels it
+    }
   }
-  const clearStep = () => {
-    if (clearArm) {
-      clearArm = false
-      mixer.clearScenes() // second Delete: all scenes
-    } else clearArm = true
+  const clearing = {
+    scenes: createClearing(
+      (n) => mixer.clearScene(n),
+      () => mixer.clearScenes(),
+    ),
+    knobs: createClearing(
+      (n) => mixer.clearKnobKey(n),
+      () => mixer.clearKnobKeys(),
+    ),
   }
 
   const holds = () => M.mode === 'momentary' && !M.preparing // a key only lasts while it is down
@@ -84,28 +107,20 @@ export function createKeyboard({
         ['+I', 'import'],
       ],
       hint: () =>
-        clearArm
-          ? '<b>CLEAR</b> press 1-9 · delete again: ALL scenes'
-          : `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> ${holds() && !shiftNow ? 'hold' : 'press'} 1-9`,
+        clearing.scenes.hint('scenes') ||
+        `<b>${shiftNow ? 'STORE' : 'RECALL'}</b> ${holds() && !shiftNow ? 'hold' : 'press'} 1-9`,
       digit(n, e) {
-        if (clearArm) {
-          clearArm = false
-          return mixer.clearScene(n)
-        }
-        if (n === 0) return
+        if (clearing.scenes.digit(n) || n === 0) return
         if (e.shiftKey) mixer.storeScene(n)
         else actions.recallScene(n, e.code)
       },
       keys: {
-        Backspace: clearStep,
-        Delete: clearStep,
+        ...clearing.scenes.keys,
         KeyE: () => mixer.exportScenes(),
         KeyI: () => mixer.importScenes(),
       },
       queued: () => (M.staged?.scene ? (M.staged.over ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
-      up: clearReset,
-      reset: clearReset,
-      stray: clearReset, // any other key cancels a pending clear
+      ...clearing.scenes.hooks,
       toast() {
         const n = scenes.notice()
         return n && n.text + (n.canUndo ? ' · alt+z to undo' : '')
@@ -160,11 +175,19 @@ export function createKeyboard({
       doc: 'knobs',
       more: [
         ['+1-9', 'select'],
-        ['+Shift+1-9', 'give the selected one that number, or take it away'],
+        ['+Shift+1-9', 'give the selected one that number'],
+        ['+Delete', 'clear a number (twice = all)'],
       ],
       hint: () =>
-        shiftNow ? '<b>ASSIGN</b> press 1-9 for the selected knob' : '<b>KNOB</b> press 1-9 · shift to assign',
-      digit: (n, e) => (e.shiftKey ? mixer.assignKnob(n) : actions.selectKnob(n)),
+        clearing.knobs.hint('numbers') ||
+        (shiftNow ? '<b>ASSIGN</b> press 1-9 for the selected knob' : '<b>KNOB</b> press 1-9 · shift to assign'),
+      digit(n, e) {
+        if (clearing.knobs.digit(n)) return
+        if (e.shiftKey) mixer.assignKnob(n)
+        else actions.selectKnob(n)
+      },
+      keys: clearing.knobs.keys,
+      ...clearing.knobs.hooks,
     },
     {
       code: 'KeyC',

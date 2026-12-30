@@ -1268,14 +1268,20 @@
       const key = Object.entries(current()).find(([, knob]) => knob === name);
       return key && +key[0];
     };
-    mixer.assignKnob = (n) => {
-      const name = knobs.selected();
-      if (!name || !Number.isInteger(n) || n < 1 || n > 9) return;
-      const old = numberOf(name);
-      if (old) delete keys[old];
-      if (old !== n) keys[n] = name;
+    const change = (to) => {
+      keys = to;
       stored.set(M.bankId ?? NO_ID, keys);
     };
+    const without = (isGone) => Object.fromEntries(Object.entries(current()).filter(([n, name]) => !isGone(+n, name)));
+    Object.assign(mixer, {
+      assignKnob(n) {
+        const selected = knobs.selected();
+        if (!selected || !Number.isInteger(n) || n < 1 || n > 9) return;
+        change({ ...without((_, name) => name === selected), [n]: selected });
+      },
+      clearKnobKey: (n) => change(without((other) => other === n)),
+      clearKnobKeys: () => change({})
+    });
     return { numberOf, knobAt: (n) => current()[n] };
   }
 
@@ -2768,15 +2774,38 @@
     const down = /* @__PURE__ */ new Set();
     let held = 0;
     let shiftNow = false;
-    let clearArm = false;
-    const clearReset = () => {
-      clearArm = false;
+    const createClearing = (clear, clearAll) => {
+      let isArmed = false;
+      const reset = () => {
+        isArmed = false;
+      };
+      const step = () => {
+        if (isArmed) clearAll();
+        isArmed = !isArmed;
+      };
+      return {
+        hint: (all3) => isArmed && `<b>CLEAR</b> press 1-9 · delete again: ALL ${all3}`,
+        // whether the digit was for this
+        digit(n) {
+          if (!isArmed) return false;
+          reset();
+          clear(n);
+          return true;
+        },
+        keys: { Backspace: step, Delete: step },
+        hooks: { up: reset, reset, stray: reset }
+        // any other key cancels it
+      };
     };
-    const clearStep = () => {
-      if (clearArm) {
-        clearArm = false;
-        mixer.clearScenes();
-      } else clearArm = true;
+    const clearing = {
+      scenes: createClearing(
+        (n) => mixer.clearScene(n),
+        () => mixer.clearScenes()
+      ),
+      knobs: createClearing(
+        (n) => mixer.clearKnobKey(n),
+        () => mixer.clearKnobKeys()
+      )
     };
     const holds = () => M.mode === "momentary" && !M.preparing;
     const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
@@ -2801,27 +2830,19 @@
           ["+E", "export"],
           ["+I", "import"]
         ],
-        hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${holds() && !shiftNow ? "hold" : "press"} 1-9`,
+        hint: () => clearing.scenes.hint("scenes") || `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${holds() && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
-          if (clearArm) {
-            clearArm = false;
-            return mixer.clearScene(n);
-          }
-          if (n === 0) return;
+          if (clearing.scenes.digit(n) || n === 0) return;
           if (e.shiftKey) mixer.storeScene(n);
           else actions.recallScene(n, e.code);
         },
         keys: {
-          Backspace: clearStep,
-          Delete: clearStep,
+          ...clearing.scenes.keys,
           KeyE: () => mixer.exportScenes(),
           KeyI: () => mixer.importScenes()
         },
         queued: () => M.staged?.scene ? (M.staged.over ? "morph to " : "") + "scene " + M.staged.scene : null,
-        up: clearReset,
-        reset: clearReset,
-        stray: clearReset,
-        // any other key cancels a pending clear
+        ...clearing.scenes.hooks,
         toast() {
           const n = scenes.notice();
           return n && n.text + (n.canUndo ? " · alt+z to undo" : "");
@@ -2875,10 +2896,17 @@
         doc: "knobs",
         more: [
           ["+1-9", "select"],
-          ["+Shift+1-9", "give the selected one that number, or take it away"]
+          ["+Shift+1-9", "give the selected one that number"],
+          ["+Delete", "clear a number (twice = all)"]
         ],
-        hint: () => shiftNow ? "<b>ASSIGN</b> press 1-9 for the selected knob" : "<b>KNOB</b> press 1-9 · shift to assign",
-        digit: (n, e) => e.shiftKey ? mixer.assignKnob(n) : actions.selectKnob(n)
+        hint: () => clearing.knobs.hint("numbers") || (shiftNow ? "<b>ASSIGN</b> press 1-9 for the selected knob" : "<b>KNOB</b> press 1-9 · shift to assign"),
+        digit(n, e) {
+          if (clearing.knobs.digit(n)) return;
+          if (e.shiftKey) mixer.assignKnob(n);
+          else actions.selectKnob(n);
+        },
+        keys: clearing.knobs.keys,
+        ...clearing.knobs.hooks
       },
       {
         code: "KeyC",

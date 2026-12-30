@@ -252,8 +252,29 @@ describe('order and selection', () => {
     press('BracketLeft')
     pressK('Digit5', true) // replaces
     expect(dials()).toEqual(['5 new', 'x'])
-    pressK('Digit5', true) // takes it away
-    expect(dials()).toEqual(['new', 'x'])
+    pressK('Digit5', true) // stays
+    expect(dials()).toEqual(['5 new', 'x'])
+  })
+
+  it('clears a number with delete, and all of them with a second one', () => {
+    const labels = () => [...dock().knobs.querySelectorAll('[data-r=label]')].map((el) => el.textContent)
+    declare()
+    mixer.assignKnob(1)
+    mixer.selectKnob(1)
+    mixer.assignKnob(2)
+    mixer.selectKnob(1)
+    mixer.assignKnob(3)
+    key('keydown', 'KeyK')
+    press('Delete')
+    expect(dock().mode.textContent).toContain('CLEAR press 1-9 · delete again: ALL numbers')
+    press('Digit2')
+    expect(labels()).toEqual(['1 x', 'x', '3 x', 'volume'])
+    press('Digit1') // it only clears one
+    expect(state().selected).toBe('a.x')
+    press('Backspace')
+    press('Backspace')
+    expect(labels()).toEqual(['x', 'x', 'x', 'volume'])
+    expect(Object.keys(state().scenes)).toEqual([])
   })
 
   it('snaps the selected knob back with backspace', () => {

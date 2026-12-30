@@ -88,7 +88,7 @@ Every shortcut is Alt plus a key. Keys are read by physical key code, so they wo
 | W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one, and Shift+R to what you had before the last recall or revert. With - and =, set how many cycles it takes. |
 | T, then 1-9 | Tracks 10-18: mute, or solo with Shift |
 | F | Tap for a one-shot fill. Hold for a continuous fill. |
-| K, then 1-9 | Select the knob with that number. With Shift, give that number to the selected knob, or take it away if it has it already. Each pattern has its own numbers. They belong to the names of the knobs, so they stay when the code changes. |
+| K, then 1-9 | Select the knob with that number. With Shift, give that number to the selected knob. Delete then a digit clears that number. Delete twice clears all of them. Each pattern has its own numbers. They belong to the names of the knobs, so they stay when the code changes. |
 | \[ and \] | Previous and next knob on screen: \] goes right, and then down. Hold it to keep going. |
 | - and = | Nudge the selected knob down and up. Holding accelerates. Ctrl makes the steps fine. |
 | Backspace | Snap the selected knob back to its saved value |
@@ -369,7 +369,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Area | Methods |
 | --- | --- |
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
-| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)` for the selected one |
+| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)` for the selected one, `clearKnobKey(number)`, `clearKnobKeys` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |

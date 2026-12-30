@@ -71,7 +71,9 @@ export interface Mixer {
   nudge(name: string, delta: number): void
   nudgePos(name: string, deltaPosition: number): void
   selectKnob(direction: number): void
-  assignKnob(n: number): void // to the selected knob, or takes n away from it
+  assignKnob(n: number): void // to the selected knob
+  clearKnobKey(n: number): void
+  clearKnobKeys(): void
 
   setFillQuant(mode: FillQuant, steps?: number): void
   cycleFillGrid(): void

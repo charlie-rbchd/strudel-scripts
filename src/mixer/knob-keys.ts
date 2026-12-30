@@ -24,14 +24,22 @@ export function createKnobKeys({ M, mixer, knobs }: { M: State; mixer: Mixer; kn
     return key && +key[0]
   }
 
-  mixer.assignKnob = (n) => {
-    const name = knobs.selected()
-    if (!name || !Number.isInteger(n) || n < 1 || n > 9) return
-    const old = numberOf(name)
-    if (old) delete keys[old]
-    if (old !== n) keys[n] = name // the same number again takes it away
+  const change = (to: Keys) => {
+    keys = to
     stored.set(M.bankId ?? NO_ID, keys)
   }
+  const without = (isGone: (n: number, name: string) => boolean): Keys =>
+    Object.fromEntries(Object.entries(current()).filter(([n, name]) => !isGone(+n, name)))
+
+  Object.assign(mixer, {
+    assignKnob(n) {
+      const selected = knobs.selected()
+      if (!selected || !Number.isInteger(n) || n < 1 || n > 9) return
+      change({ ...without((_, name) => name === selected), [n]: selected })
+    },
+    clearKnobKey: (n) => change(without((other) => other === n)),
+    clearKnobKeys: () => change({}),
+  } satisfies Partial<Mixer>)
 
   return { numberOf, knobAt: (n: number): string | undefined => current()[n] }
 }
