@@ -1,3 +1,6 @@
+import type { FeatureContext } from '../feature'
+import * as strudel from './strudel'
+
 // Effects of our own, which run in an audio worklet. The worklet gets them as text, so their functions can't use
 // anything from outside of themselves, and get each other as arguments.
 
@@ -77,3 +80,26 @@ try {
   }
   return { create, prepare }
 }
+
+// Load worklets ahead of the first note, which may be a long one. Returns whether a context has all of them yet.
+export function preload(rt: FeatureContext, feature: string, worklets: Pick<Worklet, 'prepare'>[]) {
+  const loaded = new WeakMap<BaseAudioContext, 'loading' | 'ready'>()
+  const isReady = (context: BaseAudioContext) => {
+    if (!loaded.has(context)) {
+      loaded.set(context, 'loading')
+      Promise.all(worklets.map((worklet) => worklet.prepare(context))).then(
+        () => loaded.set(context, 'ready'),
+        (err) => console.warn(feature + ':', err),
+      )
+    }
+    return loaded.get(context) === 'ready'
+  }
+  // once the prebake has run, since it can have settings for the audio
+  const timer = setTimeout(() => {
+    const context = strudel.audioController()?.audioContext
+    if (context?.audioWorklet) isReady(context)
+  })
+  rt.onCleanup(() => clearTimeout(timer))
+  return isReady
+}
+type Worklet = ReturnType<typeof defineWorklet>

@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../feature'
 import { isControls, type Controls } from '../shared/controls'
-import { defineWorklet } from '../shared/worklet'
+import { defineWorklet, preload } from '../shared/worklet'
 
 // lpg(ring): a low-pass gate on each note, after Buchla's. A hit opens it at once, and then its level and its brightness
 // close together. In the real ones, a light shines on something that lets the sound through for as long as it remembers
@@ -91,15 +91,7 @@ export function createGate(
 export const gate = defineWorklet('low-pass-gate', [], { createGate }, 'createGate(sampleRate, options)')
 
 export function installLowPassGate(rt: FeatureContext) {
-  const loaded = new WeakSet<BaseAudioContext>()
-  const isReady = (context: BaseAudioContext) => {
-    if (!loaded.has(context))
-      gate.prepare(context).then(
-        () => loaded.add(context),
-        (err) => console.warn('synths:', err),
-      )
-    return loaded.has(context)
-  }
+  const isReady = preload(rt, 'synths', [gate])
   globalThis.registerControl!('lpg')
   const { lpg: control } = Pattern.prototype
   // The gate can only close on a sound that is still there. So the note itself stays as it is until it is closed, unless
@@ -124,5 +116,4 @@ export function installLowPassGate(rt: FeatureContext) {
     globalThis.registerChainEffect!('lpg', () => undefined)
     Reflect.deleteProperty(Pattern.prototype, 'lpg')
   })
-  return isReady
 }

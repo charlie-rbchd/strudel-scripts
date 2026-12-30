@@ -5856,6 +5856,25 @@ try {
     };
     return { create, prepare };
   }
+  function preload(rt, feature, worklets) {
+    const loaded = /* @__PURE__ */ new WeakMap();
+    const isReady = (context) => {
+      if (!loaded.has(context)) {
+        loaded.set(context, "loading");
+        Promise.all(worklets.map((worklet2) => worklet2.prepare(context))).then(
+          () => loaded.set(context, "ready"),
+          (err) => console.warn(feature + ":", err)
+        );
+      }
+      return loaded.get(context) === "ready";
+    };
+    const timer = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (context?.audioWorklet) isReady(context);
+    });
+    rt.onCleanup(() => clearTimeout(timer));
+    return isReady;
+  }
 
   // src/synths/complex.ts
   function createComplex(rate, start) {
@@ -6263,15 +6282,7 @@ try {
   }
   var gate = defineWorklet("low-pass-gate", [], { createGate: createGate2 }, "createGate(sampleRate, options)");
   function installLowPassGate(rt) {
-    const loaded = /* @__PURE__ */ new WeakSet();
-    const isReady = (context) => {
-      if (!loaded.has(context))
-        gate.prepare(context).then(
-          () => loaded.add(context),
-          (err) => console.warn("synths:", err)
-        );
-      return loaded.has(context);
-    };
+    const isReady = preload(rt, "synths", [gate]);
     globalThis.registerControl("lpg");
     const { lpg: control } = Pattern.prototype;
     Pattern.prototype.lpg = function(ring) {
@@ -6290,7 +6301,6 @@ try {
       globalThis.registerChainEffect("lpg", () => void 0);
       Reflect.deleteProperty(Pattern.prototype, "lpg");
     });
-    return isReady;
   }
 
   // src/synths/oscillators.ts
@@ -6898,17 +6908,9 @@ try {
     globalThis.registerControl("glide");
     installOscillators(rt, glide);
     installResonators(rt, glide);
-    const prepareGate = globalThis.registerChainEffect && installLowPassGate(rt);
-    const timeout = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (!context?.audioWorklet) return;
-      prepareGate?.(context);
-      [dco, complex, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn("synths:", err)));
-    });
-    rt.onCleanup(() => {
-      clearTimeout(timeout);
-      Reflect.deleteProperty(Pattern.prototype, "glide");
-    });
+    if (globalThis.registerChainEffect) installLowPassGate(rt);
+    preload(rt, "synths", [dco, complex, resonator]);
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "glide"));
   }
 
   // src/entries/synths.ts
@@ -7080,6 +7082,121 @@ try {
       );
     };
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "open"));
+  }
+
+  // src/patterns/random-lfo.ts
+  var SHAPES = ["steps", "drift"];
+  var CONTROLS4 = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
+  function createRandomLfo(rate, shape) {
+    const SOON = 5e-3;
+    const SMOOTH2 = 1 - Math.exp(-1 / (1e-3 * rate));
+    let phase;
+    let value;
+    const valueOf = (step) => {
+      let h = Math.imul(step + 1, 2654435761);
+      h = Math.imul(h ^ h >>> 15, 739982445);
+      h = Math.imul(h ^ h >>> 12, 695872825);
+      return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
+    };
+    const glide = (phase2) => {
+      const step = Math.floor(phase2);
+      const x = phase2 - step;
+      return valueOf(step) + (valueOf(step + 1) - valueOf(step)) * x * x * (3 - 2 * x);
+    };
+    const at = (values, i) => values[values.length > 1 ? i : 0];
+    return (_, output, p, frame) => {
+      const now = frame / rate;
+      if (now >= p.end) return false;
+      if (now <= p.begin) return;
+      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
+      for (let i = 0; i < output[0].length; i++) {
+        if (shape === "drift") value = glide(phase);
+        else {
+          const step = valueOf(Math.floor(phase));
+          value = value === void 0 ? step : value + (step - value) * SMOOTH2;
+        }
+        const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve;
+        for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y));
+        phase += at(p.frequency, i) / rate;
+      }
+    };
+  }
+  var LATER2 = 1e9;
+  var param4 = (name, defaultValue, each = false) => ({
+    name,
+    defaultValue,
+    minValue: -LATER2,
+    maxValue: LATER2,
+    each
+  });
+  var randomLfo = defineWorklet(
+    "random-lfo",
+    [
+      param4("begin", LATER2),
+      param4("end", LATER2),
+      param4("time", 0),
+      param4("phaseoffset", 0),
+      param4("curve", 1),
+      param4("min", -LATER2),
+      param4("max", LATER2),
+      param4("frequency", 1, true),
+      param4("depth", 1, true),
+      param4("dcoffset", 0, true),
+      // Strudel sets these on every LFO
+      param4("shape", 0),
+      param4("skew", 0)
+    ],
+    { createRandomLfo },
+    `createRandomLfo(sampleRate, options.shape)`
+  );
+  function installRandomLfo(rt) {
+    const isReady = preload(rt, "patterns", [randomLfo]);
+    const make = (shape) => ({
+      toString() {
+        const context = audioController()?.audioContext;
+        if (context && isReady(context)) {
+          const Original = globalThis.AudioWorkletNode;
+          const Once = new Proxy(Original, {
+            construct(_, args) {
+              restore();
+              return args[1] === "lfo-processor" ? randomLfo.create(args[0], { ...args[2], processorOptions: { shape } }) : new Original(...args);
+            }
+          });
+          const restore = () => {
+            if (globalThis.AudioWorkletNode === Once) globalThis.AudioWorkletNode = Original;
+          };
+          globalThis.AudioWorkletNode = Once;
+          queueMicrotask(restore);
+        }
+        return "square";
+      }
+    });
+    const shapes = new Map(SHAPES.map((name) => [name, make(name)]));
+    const withShapes = (value) => reify(value).withValue((name) => shapes.get(name) ?? name);
+    const controls = Pattern.prototype;
+    for (const name of CONTROLS4) {
+      const original = controls[name];
+      if (!original) continue;
+      const control = function(value) {
+        return original.call(this, value === void 0 ? value : withShapes(value));
+      };
+      controls[name] = control;
+      rt.onCleanup(() => {
+        if (controls[name] === control) controls[name] = original;
+      });
+    }
+    const { modulate } = Pattern.prototype;
+    if (!modulate) return;
+    const withRandom = function(type, config, id) {
+      const entries = Object.entries(config ?? {}).map(
+        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, withShapes(value)] : [key, value]
+      );
+      return modulate.call(this, type, Object.fromEntries(entries), id);
+    };
+    Pattern.prototype.modulate = withRandom;
+    rt.onCleanup(() => {
+      if (Pattern.prototype.modulate === withRandom) Pattern.prototype.modulate = modulate;
+    });
   }
 
   // src/patterns/strum.ts
@@ -7278,6 +7395,7 @@ try {
     installTie(rt);
     installTrail(rt);
     installChaos(rt);
+    installRandomLfo(rt);
   }
 
   // src/entries/patterns.ts
@@ -7676,7 +7794,7 @@ try {
     };
     return Object.assign(play, { receive });
   }
-  var param4 = (name, [defaultValue, minValue, maxValue]) => ({
+  var param5 = (name, [defaultValue, minValue, maxValue]) => ({
     name,
     defaultValue,
     minValue,
@@ -7685,11 +7803,11 @@ try {
   var grains = defineWorklet(
     "grains",
     [
-      ...GRAIN_CONTROLS.map((name) => param4(name, SETTINGS[name])),
-      param4("cycle", [2, 0.01, 1e3]),
-      param4("origin", [0, 0, 1e5]),
-      param4("open", [1, 0, 1]),
-      param4("playing", [1, 0, 1])
+      ...GRAIN_CONTROLS.map((name) => param5(name, SETTINGS[name])),
+      param5("cycle", [2, 0.01, 1e3]),
+      param5("origin", [0, 0, 1e5]),
+      param5("open", [1, 0, 1]),
+      param5("playing", [1, 0, 1])
     ],
     { createEnvelope, createLimiter, randomPan, createGrains },
     `createGrains(sampleRate, { createEnvelope, createLimiter, randomPan }, (m) => this.port.postMessage(m))`
@@ -7699,7 +7817,7 @@ try {
   var MANY = 128;
   var CHECK2 = 30;
   var PROBE = 4;
-  var LATER2 = 37e-4;
+  var LATER3 = 37e-4;
   var COUNTED = 64;
   var PATTERN = /* @__PURE__ */ Symbol.for("strudel-scripts.perGrain");
   var patternOf = (value) => value && typeof value === "object" ? value[PATTERN] : void 0;
@@ -7752,7 +7870,7 @@ try {
       EACH.forEach((name, i) => {
         const pat = patterns[name];
         if (!pat) return;
-        const list = valuesOf(pat, from - other, many, 1 / (density || 1), i * LATER2);
+        const list = valuesOf(pat, from - other, many, 1 / (density || 1), i * LATER3);
         if (list.length) values[name] = list.map((value) => grainLimits(name, value));
       });
       return values;
@@ -8677,120 +8795,6 @@ try {
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
-  // src/effects/random-lfo.ts
-  var SHAPES = ["steps", "drift"];
-  var CONTROLS4 = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
-  function createRandomLfo(rate, shape) {
-    const SOON = 5e-3;
-    const SMOOTH2 = 1 - Math.exp(-1 / (1e-3 * rate));
-    let phase;
-    let value;
-    const valueOf = (step) => {
-      let h = Math.imul(step + 1, 2654435761);
-      h = Math.imul(h ^ h >>> 15, 739982445);
-      h = Math.imul(h ^ h >>> 12, 695872825);
-      return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
-    };
-    const glide = (phase2) => {
-      const step = Math.floor(phase2);
-      const x = phase2 - step;
-      return valueOf(step) + (valueOf(step + 1) - valueOf(step)) * x * x * (3 - 2 * x);
-    };
-    const at = (values, i) => values[values.length > 1 ? i : 0];
-    return (_, output, p, frame) => {
-      const now = frame / rate;
-      if (now >= p.end) return false;
-      if (now <= p.begin) return;
-      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
-      for (let i = 0; i < output[0].length; i++) {
-        if (shape === "drift") value = glide(phase);
-        else {
-          const step = valueOf(Math.floor(phase));
-          value = value === void 0 ? step : value + (step - value) * SMOOTH2;
-        }
-        const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve;
-        for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y));
-        phase += at(p.frequency, i) / rate;
-      }
-    };
-  }
-  var LATER3 = 1e9;
-  var param5 = (name, defaultValue, each = false) => ({
-    name,
-    defaultValue,
-    minValue: -LATER3,
-    maxValue: LATER3,
-    each
-  });
-  var randomLfo = defineWorklet(
-    "random-lfo",
-    [
-      param5("begin", LATER3),
-      param5("end", LATER3),
-      param5("time", 0),
-      param5("phaseoffset", 0),
-      param5("curve", 1),
-      param5("min", -LATER3),
-      param5("max", LATER3),
-      param5("frequency", 1, true),
-      param5("depth", 1, true),
-      param5("dcoffset", 0, true),
-      // Strudel sets these on every LFO
-      param5("shape", 0),
-      param5("skew", 0)
-    ],
-    { createRandomLfo },
-    `createRandomLfo(sampleRate, options.shape)`
-  );
-  function installRandomLfo(rt, isReady) {
-    const make = (shape) => ({
-      toString() {
-        const context = audioController()?.audioContext;
-        if (context && isReady(context)) {
-          const Original = globalThis.AudioWorkletNode;
-          const Once = new Proxy(Original, {
-            construct(_, args) {
-              restore();
-              return args[1] === "lfo-processor" ? randomLfo.create(args[0], { ...args[2], processorOptions: { shape } }) : new Original(...args);
-            }
-          });
-          const restore = () => {
-            if (globalThis.AudioWorkletNode === Once) globalThis.AudioWorkletNode = Original;
-          };
-          globalThis.AudioWorkletNode = Once;
-          queueMicrotask(restore);
-        }
-        return "square";
-      }
-    });
-    const shapes = new Map(SHAPES.map((name) => [name, make(name)]));
-    const withShapes = (value) => reify(value).withValue((name) => shapes.get(name) ?? name);
-    const controls = Pattern.prototype;
-    for (const name of CONTROLS4) {
-      const original = controls[name];
-      if (!original) continue;
-      const control = function(value) {
-        return original.call(this, value === void 0 ? value : withShapes(value));
-      };
-      controls[name] = control;
-      rt.onCleanup(() => {
-        if (controls[name] === control) controls[name] = original;
-      });
-    }
-    const { modulate } = Pattern.prototype;
-    if (!modulate) return;
-    const withRandom = function(type, config, id) {
-      const entries = Object.entries(config ?? {}).map(
-        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, withShapes(value)] : [key, value]
-      );
-      return modulate.call(this, type, Object.fromEntries(entries), id);
-    };
-    Pattern.prototype.modulate = withRandom;
-    rt.onCleanup(() => {
-      if (Pattern.prototype.modulate === withRandom) Pattern.prototype.modulate = modulate;
-    });
-  }
-
   // src/effects/bypass.ts
   var FADE3 = 0.01;
   function createBypass(context, node) {
@@ -9043,27 +9047,8 @@ try {
     if (!globalThis.registerControl) return;
     RUNNING_CONTROLS.forEach((name) => globalThis.registerControl(name));
     installPerGrain(rt);
-    const loaded = /* @__PURE__ */ new WeakMap();
-    const prepare = (context) => {
-      if (loaded.has(context)) return;
-      loaded.set(context, "loading");
-      Promise.all([...RUNNING, randomLfo].map((effect) => effect.prepare(context))).then(
-        () => loaded.set(context, "ready"),
-        (err) => console.warn("effects:", err)
-      );
-    };
-    const isReady = (context) => {
-      prepare(context);
-      return loaded.get(context) === "ready";
-    };
-    installTrackEffects(rt, isReady);
-    installRandomLfo(rt, isReady);
-    const timer = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (context?.audioWorklet) prepare(context);
-    });
+    installTrackEffects(rt, preload(rt, "effects", RUNNING));
     rt.onCleanup(() => {
-      clearTimeout(timer);
       RUNNING_CONTROLS.forEach((name) => {
         Reflect.deleteProperty(Pattern.prototype, name);
       });

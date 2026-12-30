@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import * as strudel from '../shared/strudel'
+import { preload } from '../shared/worklet'
 import { complex } from './complex'
 import { dco } from './dco'
 import { createGlide } from './glide'
@@ -16,17 +16,7 @@ export function installSynths(rt: FeatureContext) {
   globalThis.registerControl('glide')
   installOscillators(rt, glide)
   installResonators(rt, glide)
-  const prepareGate = globalThis.registerChainEffect && installLowPassGate(rt)
-
-  // ahead of the first note, once the prebake has run, since it can have settings for the audio
-  const timeout = setTimeout(() => {
-    const context = strudel.audioController()?.audioContext
-    if (!context?.audioWorklet) return
-    prepareGate?.(context)
-    ;[dco, complex, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn('synths:', err)))
-  })
-  rt.onCleanup(() => {
-    clearTimeout(timeout)
-    Reflect.deleteProperty(Pattern.prototype, 'glide')
-  })
+  if (globalThis.registerChainEffect) installLowPassGate(rt)
+  preload(rt, 'synths', [dco, complex, resonator])
+  rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, 'glide'))
 }

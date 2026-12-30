@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
-import { defineWorklet, type Param } from '../shared/worklet'
+import { defineWorklet, preload, type Param } from '../shared/worklet'
 
 // Two more shapes for the LFOs of Strudel, which get to a new random value each time that it goes around: `steps` jumps there, as
 // sample and hold, and `drift` glides. Their worklet has the parameters of Strudel's LFO, so all that works on those
@@ -90,7 +90,8 @@ export const randomLfo = defineWorklet(
   `createRandomLfo(sampleRate, options.shape)`,
 )
 
-export function installRandomLfo(rt: FeatureContext, isReady: (context: BaseAudioContext) => boolean) {
+export function installRandomLfo(rt: FeatureContext) {
+  const isReady = preload(rt, 'patterns', [randomLfo])
   // Strudel only knows its own shapes. It looks up their name right before it makes the node of an LFO, and that is
   // when this one makes the next node ours.
   const make = (shape: RandomShape) => ({

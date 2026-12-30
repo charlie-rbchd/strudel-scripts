@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { createRandomLfo, type RandomParams, type RandomShape } from '../../src/effects/random-lfo'
+import { createRandomLfo, type RandomParams, type RandomShape } from '../../src/patterns/random-lfo'
 
 const RATE = 48000
 const BLOCK = 128

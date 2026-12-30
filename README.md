@@ -57,7 +57,7 @@ File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Effects
 
-More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, `shimmer` is a reverb that climbs an octave each time around, and `lfo` gets two random shapes, `steps` and `drift`:
+More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, and `shimmer` is a reverb that climbs an octave each time around:
 
 <!-- prettier-ignore -->
 ```js
@@ -85,7 +85,7 @@ File: `synths.js`. More in the [manual](MANUAL.md#synths).
 
 ### Patterns
 
-Functions and signals for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, `open` opens a scale from its root to all of its notes, `tie` joins equal notes into long ones, `trail` makes chords of the last notes of a melody, and `lorenz` and `rossler` are LFOs that never go around the same way twice:
+Functions, signals and LFO shapes for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, `open` opens a scale from its root to all of its notes, `tie` joins equal notes into long ones, `trail` makes chords of the last notes of a melody, `lorenz` and `rossler` are LFOs that never go around the same way twice, and `lfo` gets two random shapes, `steps` and `drift`:
 
 <!-- prettier-ignore -->
 ```js

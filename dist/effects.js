@@ -29,7 +29,7 @@
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param3 }) => ({ ...param3, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -73,6 +73,25 @@ try {
       return ready.get(context);
     };
     return { create, prepare };
+  }
+  function preload(rt, feature, worklets) {
+    const loaded = /* @__PURE__ */ new WeakMap();
+    const isReady = (context) => {
+      if (!loaded.has(context)) {
+        loaded.set(context, "loading");
+        Promise.all(worklets.map((worklet) => worklet.prepare(context))).then(
+          () => loaded.set(context, "ready"),
+          (err) => console.warn(feature + ":", err)
+        );
+      }
+      return loaded.get(context) === "ready";
+    };
+    const timer = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (context?.audioWorklet) isReady(context);
+    });
+    rt.onCleanup(() => clearTimeout(timer));
+    return isReady;
   }
 
   // src/effects/grain-parts.ts
@@ -1378,9 +1397,9 @@ try {
   );
 
   // src/effects/running.ts
-  var paramValue = ({ def, to = (x) => x }, param3, value) => {
+  var paramValue = ({ def, to = (x) => x }, param2, value) => {
     const given = Number(value ?? def);
-    return Math.min(param3.maxValue, Math.max(param3.minValue, to(Number.isFinite(given) ? given : def)));
+    return Math.min(param2.maxValue, Math.max(param2.minValue, to(Number.isFinite(given) ? given : def)));
   };
   var STEREO = {
     channelCount: 2,
@@ -1469,120 +1488,6 @@ try {
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
-  // src/effects/random-lfo.ts
-  var SHAPES = ["steps", "drift"];
-  var CONTROLS = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
-  function createRandomLfo(rate, shape) {
-    const SOON = 5e-3;
-    const SMOOTH = 1 - Math.exp(-1 / (1e-3 * rate));
-    let phase;
-    let value;
-    const valueOf = (step) => {
-      let h = Math.imul(step + 1, 2654435761);
-      h = Math.imul(h ^ h >>> 15, 739982445);
-      h = Math.imul(h ^ h >>> 12, 695872825);
-      return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
-    };
-    const glide = (phase2) => {
-      const step = Math.floor(phase2);
-      const x = phase2 - step;
-      return valueOf(step) + (valueOf(step + 1) - valueOf(step)) * x * x * (3 - 2 * x);
-    };
-    const at = (values, i) => values[values.length > 1 ? i : 0];
-    return (_, output, p, frame) => {
-      const now = frame / rate;
-      if (now >= p.end) return false;
-      if (now <= p.begin) return;
-      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
-      for (let i = 0; i < output[0].length; i++) {
-        if (shape === "drift") value = glide(phase);
-        else {
-          const step = valueOf(Math.floor(phase));
-          value = value === void 0 ? step : value + (step - value) * SMOOTH;
-        }
-        const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve;
-        for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y));
-        phase += at(p.frequency, i) / rate;
-      }
-    };
-  }
-  var LATER2 = 1e9;
-  var param2 = (name, defaultValue, each = false) => ({
-    name,
-    defaultValue,
-    minValue: -LATER2,
-    maxValue: LATER2,
-    each
-  });
-  var randomLfo = defineWorklet(
-    "random-lfo",
-    [
-      param2("begin", LATER2),
-      param2("end", LATER2),
-      param2("time", 0),
-      param2("phaseoffset", 0),
-      param2("curve", 1),
-      param2("min", -LATER2),
-      param2("max", LATER2),
-      param2("frequency", 1, true),
-      param2("depth", 1, true),
-      param2("dcoffset", 0, true),
-      // Strudel sets these on every LFO
-      param2("shape", 0),
-      param2("skew", 0)
-    ],
-    { createRandomLfo },
-    `createRandomLfo(sampleRate, options.shape)`
-  );
-  function installRandomLfo(rt, isReady) {
-    const make = (shape) => ({
-      toString() {
-        const context = audioController()?.audioContext;
-        if (context && isReady(context)) {
-          const Original = globalThis.AudioWorkletNode;
-          const Once = new Proxy(Original, {
-            construct(_, args) {
-              restore();
-              return args[1] === "lfo-processor" ? randomLfo.create(args[0], { ...args[2], processorOptions: { shape } }) : new Original(...args);
-            }
-          });
-          const restore = () => {
-            if (globalThis.AudioWorkletNode === Once) globalThis.AudioWorkletNode = Original;
-          };
-          globalThis.AudioWorkletNode = Once;
-          queueMicrotask(restore);
-        }
-        return "square";
-      }
-    });
-    const shapes = new Map(SHAPES.map((name) => [name, make(name)]));
-    const withShapes = (value) => reify(value).withValue((name) => shapes.get(name) ?? name);
-    const controls = Pattern.prototype;
-    for (const name of CONTROLS) {
-      const original = controls[name];
-      if (!original) continue;
-      const control = function(value) {
-        return original.call(this, value === void 0 ? value : withShapes(value));
-      };
-      controls[name] = control;
-      rt.onCleanup(() => {
-        if (controls[name] === control) controls[name] = original;
-      });
-    }
-    const { modulate } = Pattern.prototype;
-    if (!modulate) return;
-    const withRandom = function(type, config, id) {
-      const entries = Object.entries(config ?? {}).map(
-        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, withShapes(value)] : [key, value]
-      );
-      return modulate.call(this, type, Object.fromEntries(entries), id);
-    };
-    Pattern.prototype.modulate = withRandom;
-    rt.onCleanup(() => {
-      if (Pattern.prototype.modulate === withRandom) Pattern.prototype.modulate = modulate;
-    });
-  }
-
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
@@ -1649,7 +1554,7 @@ try {
   var SAME = 1e-3;
   function installTrackEffects(rt, isReady) {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
-    const param3 = (slot, name) => slot?.node.parameters.get(name);
+    const param2 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
     const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.bypass.output ?? orbit.djfNode ?? orbit.summingNode;
     const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output;
@@ -1683,7 +1588,7 @@ try {
       from.connect(bypass.input);
       bypass.output.connect(to);
       const slot = { context, bypass, node, awake, latest: start, since: null };
-      if (insert.isMuted) param3(slot, "open")?.setValueAtTime(0, 0);
+      if (insert.isMuted) param2(slot, "open")?.setValueAtTime(0, 0);
       return insert.slots[i] = slot;
     };
     const removeSlot = (orbit, insert, i) => {
@@ -1720,7 +1625,7 @@ try {
         const has = isOn(effect, v);
         if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return;
         slot ??= addSlot(orbit, insert, i, context, v, start);
-        const set = (name, value) => param3(slot, name)?.setValueAtTime(value, start);
+        const set = (name, value) => param2(slot, name)?.setValueAtTime(value, start);
         slot.since = has ? null : start;
         if (has) {
           slot.latest = start;
@@ -1729,7 +1634,7 @@ try {
         }
         for (const [name, control] of Object.entries(effect.controls)) {
           if (!has && control.def !== 0 && name !== effect.on) continue;
-          const to = param3(slot, control.param);
+          const to = param2(slot, control.param);
           if (to) set(control.param, paramValue(control, to, has ? v[name] : void 0));
         }
       });
@@ -1737,17 +1642,17 @@ try {
     rt.onCleanup(watchNotes(see));
     const endless = (slot, i) => {
       const { endless: endless2 = [], controls } = RUNNING[i];
-      return endless2.map((name) => ({ param: param3(slot, controls[name].param), rest: controls[name].def }));
+      return endless2.map((name) => ({ param: param2(slot, controls[name].param), rest: controls[name].def }));
     };
     const rest = (insert) => {
       insert.isResting = true;
       insert.slots.forEach((slot, i) => {
         const now = slot.context.currentTime;
-        endless(slot, i).forEach(({ param: param4, rest: rest2 }) => param4?.cancelScheduledValues(now).setValueAtTime(rest2, now));
-        if (!scheduler()) param3(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
+        endless(slot, i).forEach(({ param: param3, rest: rest2 }) => param3?.cancelScheduledValues(now).setValueAtTime(rest2, now));
+        if (!scheduler()) param2(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
       });
     };
-    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param4, rest: rest2 }) => param4 && param4.value !== rest2));
+    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param3, rest: rest2 }) => param3 && param3.value !== rest2));
     const look = createLookAhead();
     let playing2;
     let coming = /* @__PURE__ */ new Map();
@@ -1815,7 +1720,7 @@ try {
           name,
           {
             scale: control.to ?? ((value) => value),
-            params: (orbit) => [param3(inserts.get(orbit)?.slots[i], control.param)],
+            params: (orbit) => [param2(inserts.get(orbit)?.slots[i], control.param)],
             resets: () => true,
             jumps: control.jumps
           }
@@ -1830,7 +1735,7 @@ try {
           if (!insert || insert.isMuted === isMuted) return;
           insert.isMuted = isMuted;
           insert.slots.forEach(
-            (slot) => param3(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
+            (slot) => param2(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
           );
         }
       })
@@ -1848,27 +1753,8 @@ try {
     if (!globalThis.registerControl) return;
     RUNNING_CONTROLS.forEach((name) => globalThis.registerControl(name));
     installPerGrain(rt);
-    const loaded = /* @__PURE__ */ new WeakMap();
-    const prepare = (context) => {
-      if (loaded.has(context)) return;
-      loaded.set(context, "loading");
-      Promise.all([...RUNNING, randomLfo].map((effect) => effect.prepare(context))).then(
-        () => loaded.set(context, "ready"),
-        (err) => console.warn("effects:", err)
-      );
-    };
-    const isReady = (context) => {
-      prepare(context);
-      return loaded.get(context) === "ready";
-    };
-    installTrackEffects(rt, isReady);
-    installRandomLfo(rt, isReady);
-    const timer = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (context?.audioWorklet) prepare(context);
-    });
+    installTrackEffects(rt, preload(rt, "effects", RUNNING));
     rt.onCleanup(() => {
-      clearTimeout(timer);
       RUNNING_CONTROLS.forEach((name) => {
         Reflect.deleteProperty(Pattern.prototype, name);
       });

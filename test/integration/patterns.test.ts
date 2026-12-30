@@ -97,7 +97,7 @@ test('the examples of the manual play', async ({ strudel }) => {
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
   const [, part] = /\n## Patterns\n([^]*?)\n## /.exec(manual)!
   const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
-  expect(examples).toHaveLength(7)
+  expect(examples).toHaveLength(8)
   await strudel.evaluate(examples.join('\n'))
   for (const track of [
     'guitar',
@@ -117,6 +117,9 @@ test('the examples of the manual play', async ({ strudel }) => {
     'cross',
     'swarm',
     'accents',
+    'burble',
+    'robot',
+    'drone',
   ])
     await strudel.expectAudible(track)
 })

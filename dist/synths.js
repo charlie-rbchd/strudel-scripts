@@ -280,6 +280,25 @@ try {
     };
     return { create, prepare };
   }
+  function preload(rt, feature, worklets) {
+    const loaded = /* @__PURE__ */ new WeakMap();
+    const isReady = (context) => {
+      if (!loaded.has(context)) {
+        loaded.set(context, "loading");
+        Promise.all(worklets.map((worklet) => worklet.prepare(context))).then(
+          () => loaded.set(context, "ready"),
+          (err) => console.warn(feature + ":", err)
+        );
+      }
+      return loaded.get(context) === "ready";
+    };
+    const timer = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (context?.audioWorklet) isReady(context);
+    });
+    rt.onCleanup(() => clearTimeout(timer));
+    return isReady;
+  }
 
   // src/synths/complex.ts
   function createComplex(rate, start) {
@@ -690,15 +709,7 @@ try {
   }
   var gate = defineWorklet("low-pass-gate", [], { createGate }, "createGate(sampleRate, options)");
   function installLowPassGate(rt) {
-    const loaded = /* @__PURE__ */ new WeakSet();
-    const isReady = (context) => {
-      if (!loaded.has(context))
-        gate.prepare(context).then(
-          () => loaded.add(context),
-          (err) => console.warn("synths:", err)
-        );
-      return loaded.has(context);
-    };
+    const isReady = preload(rt, "synths", [gate]);
     globalThis.registerControl("lpg");
     const { lpg: control } = Pattern.prototype;
     Pattern.prototype.lpg = function(ring) {
@@ -717,7 +728,6 @@ try {
       globalThis.registerChainEffect("lpg", () => void 0);
       Reflect.deleteProperty(Pattern.prototype, "lpg");
     });
-    return isReady;
   }
 
   // src/synths/oscillators.ts
@@ -1325,17 +1335,9 @@ try {
     globalThis.registerControl("glide");
     installOscillators(rt, glide);
     installResonators(rt, glide);
-    const prepareGate = globalThis.registerChainEffect && installLowPassGate(rt);
-    const timeout = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (!context?.audioWorklet) return;
-      prepareGate?.(context);
-      [dco, complex, resonator].forEach((x) => x.prepare(context).catch((err) => console.warn("synths:", err)));
-    });
-    rt.onCleanup(() => {
-      clearTimeout(timeout);
-      Reflect.deleteProperty(Pattern.prototype, "glide");
-    });
+    if (globalThis.registerChainEffect) installLowPassGate(rt);
+    preload(rt, "synths", [dco, complex, resonator]);
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "glide"));
   }
 
   // src/entries/synths.ts

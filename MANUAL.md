@@ -8,7 +8,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop, grains, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, one that folds a sine, strings and bells, notes that slide, and a low-pass gate |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, scales that open, notes that go on, chords from the last notes of a melody, and chaotic movement, with any sound |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, scales that open, notes that go on, chords from the last notes of a melody, and chaotic and random movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -540,25 +540,6 @@ master(x => x.wow(.3).hiss(.3))
 - **Muting a track** ends a `stutter`, and unmuting starts it again with what it hears then. It also ends when you stop playing, and about a second after you delete the track and evaluate.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#9-recording) does.
 
-### Random LFOs
-
-`lfo` gets two more shapes, which get to a new random value each time that it goes around, also while a note rings:
-
-- **`"steps"`** jumps there and holds it. That is sample and hold, as in the burbling filter of old synths.
-- **`"drift"`** glides there. Slow, it keeps a drone alive, and fast, it makes it tremble unevenly.
-
-```js
-burble: note("<c2 ab1>").s("sawtooth").lpf(900).lpq(8).lfo({ c: 'lpf', shape: 'steps', sync: 8, depth: 1.6 })
-robot: note("c3").s("complex").lfo({ c: 'warp', shape: 'steps', rate: knob('robot.rate', 6, .5, 30, 'log'), depthabs: .8 })
-drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', rate: .7, depthabs: .5 }).lfo({ c: 's', shape: 'drift', rate: 3, depth: .01 })
-```
-
-- **`sync` or `rate`** is how many values there are: in a cycle, or in a second.
-- **The other settings** are those of Strudel's `lfo`, and [knobs](#knobs-in-an-lfo) move them. The values are as far above the value of the control as below it, unless you set `dcoffset`: with 0, they are only above.
-- **The values are the same each time you play,** and for all notes that sound together. So two of these with the same `rate` move together. For other values, give one a `phaseoffset`, such as 100.
-- **For a value for each note,** you don't need them: `lpf(rand.range(200, 3000).segment(4))` takes 4 in a cycle, and holds them.
-- **Other LFOs have them too:** `lpshape`, `hpshape`, `bpshape`, `tremoloshape`, `warpshape` and `wtshape`, as in `.lpf(900).lpsync(8).lpshape("steps")`. Those of `warpshape` and `wtshape` differ each time you play.
-
 ### Tape speed
 
 `tapespeed` plays a track, or the whole mix, slower, faster or backwards, and its pitch goes along:
@@ -707,7 +688,7 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 - **When you delete a track,** its freeze and feedback end about a second after you evaluate.
 - **They cost little:** about 1% of a core for a few of them, and 4% for the most, for each track.
 
-**What it changes:** the controls above, through `registerControl`, `Pattern.prototype.perGrain`, and `Pattern.prototype.modulate`, `lpshape` and the others that take a shape, for the [random LFOs](#random-lfos), and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs. `random-lfo.ts` has the shapes for `lfo`.
+**What it changes:** the controls above, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs.
 
 ## Synths
 
@@ -851,7 +832,7 @@ drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
 
 ## Patterns
 
-Functions and signals for patterns, which work with any sound.
+Functions, signals and LFO shapes for patterns, which work with any sound.
 
 ### Strum
 
@@ -987,9 +968,28 @@ master(x => x.lpf(lorenz.x.slow(8).rangex(2000, 16000)))
 - **`rossler`** goes around evenly. `x` and `y` do so a quarter of a turn apart, and `z` stays close to 0 until it suddenly jumps up, which suits accents.
 - **They go from 0 to 1,** as `sine` and `perlin` do, so `slow`, `range`, `segment` and [`perGrain`](#a-value-for-each-grain) work on them.
 - **The same cycle always plays the same.** They start over after more than 500 cycles.
-- **A note takes its value when it starts,** so long notes don't move. In [`master`](#master-effects), they move the effects all the time.
+- **A note takes its value when it starts,** so long notes don't move. The [random LFOs](#random-lfos) do that. In [`master`](#master-effects), `lorenz` and `rossler` move the effects all the time.
 
-**What the patterns change:** the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
+### Random LFOs
+
+`lfo` gets two more shapes, which get to a new random value each time that it goes around, also while a note rings:
+
+- **`"steps"`** jumps there and holds it. That is sample and hold, as in the burbling filter of old synths.
+- **`"drift"`** glides there. Slow, it keeps a drone alive, and fast, it makes it tremble unevenly.
+
+```js
+burble: note("<c2 ab1>").s("sawtooth").lpf(900).lpq(8).lfo({ c: 'lpf', shape: 'steps', sync: 8, depth: 1.6 })
+robot: note("c3").s("complex").lfo({ c: 'warp', shape: 'steps', rate: knob('robot.rate', 6, .5, 30, 'log'), depthabs: .8 })
+drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', rate: .7, depthabs: .5 }).lfo({ c: 's', shape: 'drift', rate: 3, depth: .01 })
+```
+
+- **`sync` or `rate`** is how many values there are: in a cycle, or in a second.
+- **The other settings** are those of Strudel's `lfo`, and [knobs](#knobs-in-an-lfo) move them. The values are as far above the value of the control as below it, unless you set `dcoffset`: with 0, they are only above.
+- **The values are the same each time you play,** and for all notes that sound together. So two of these with the same `rate` move together. For other values, give one a `phaseoffset`, such as 100.
+- **For a value for each note,** you don't need them: `lpf(rand.range(200, 3000).segment(4))` takes 4 in a cycle, and holds them.
+- **Other LFOs have them too:** `lpshape`, `hpshape`, `bpshape`, `tremoloshape`, `warpshape` and `wtshape`, as in `.lpf(900).lpsync(8).lpshape("steps")`. Those of `warpshape` and `wtshape` differ each time you play.
+
+**What the patterns change:** the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the globals `lorenz` and `rossler`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`.
 
 ## Live input
 
