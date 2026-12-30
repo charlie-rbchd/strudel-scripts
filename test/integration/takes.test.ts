@@ -54,6 +54,33 @@ test('lands where it was sung', async ({ strudel }) => {
   expect(Math.abs(first - 0.5)).toBeLessThan(0.015)
 })
 
+test('records what is soloed, in time and in stereo, without the microphone', async ({ strudel }) => {
+  const master = 'master(x => x.gain(.1))' // isn't on the take, as it would be there twice
+  await strudel.evaluate(
+    `setcps(1)\na: s("~ square").note("a4").pan(0).decay(.1).sustain(0)\nb: s("sine").note("a6")\n${master}`,
+  )
+  await strudel.expectAudible('a')
+  await strudel.alt('KeyV', 'Minus')
+  await strudel.alt('KeyV', 'Minus') // one cycle
+  await strudel.alt('Shift+Digit1')
+  await strudel.alt('KeyV', 'Digit2')
+  await expect(mode(strudel)).toContainText(/take 2 of a( in|:)/)
+  await expect(mode(strudel)).toContainText('s("take2") is ready')
+  expect(await strudel.page.evaluate(() => liveInput.status().running)).toBe(false)
+  const downloading = strudel.page.waitForEvent('download')
+  await strudel.alt('KeyV', 'KeyE')
+  const take = await readWav(await downloading)
+  expect(take.seconds).toBeCloseTo(1, 3)
+  const [left, right] = [0, 1].map((side) => take.samples.filter((_, i) => i % 2 === side))
+  const peak = (x: Float32Array) => x.reduce((most, v) => Math.max(most, Math.abs(v)), 0)
+  expect(peak(left)).toBeGreaterThan(0.05)
+  expect(peak(right)).toBeLessThan(0.001) // and nothing of the other track
+  const first = left.findIndex((x) => Math.abs(x) > 0.01) / take.rate
+  expect(Math.abs(first - 0.5)).toBeLessThan(0.005)
+  await strudel.evaluate('setcps(1)\na: s("take2")')
+  await strudel.expectAudible('a')
+})
+
 test('plays a take as a sample, with the pitch correction behind it', async ({ strudel }) => {
   await record(strudel)
   for (const [effect, hz] of [

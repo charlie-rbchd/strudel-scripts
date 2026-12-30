@@ -816,7 +816,7 @@ And these are for fine-tuning:
 
 ### Takes
 
-A take is the live input, recorded in time with the pattern. There are nine, which play as the sounds `take1` to `take9`:
+A take is the live input, or a track of yours, recorded in time with the pattern. There are nine, which play as the sounds `take1` to `take9`:
 
 ```js
 // four cycles, as you sang them
@@ -825,11 +825,15 @@ voice: s("take1").slow(4)
 voice: s("take1").chop(16).slow(4).speed("<1 -1>*8")
 // sung as chords, long after you sang it
 choir: s("take1").slow(4).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
+// a texture that you recorded, cut into 8 pieces, in another order
+pieces: s("take2").slice(8, "0 3 5 2 <6 1> 3 7 4").clip(1)
 ```
+
+**To record a track,** solo it first. While something is soloed, a take records that instead of the live input, and the mode line shows its name. So you can build a texture with [`overdub`](#sound-on-sound) and grains, and then play it as a new sound.
 
 | Keys | Console | What it does |
 | --- | --- | --- |
-| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take. The same again cancels it. |
+| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, of what is soloed or else the live input. The same again cancels it. |
 | Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64 |
 | Alt+V, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
 | Alt+Z | `liveInput.undoTake()` | Undoes the last change |
@@ -838,7 +842,8 @@ choir: s("take1").slow(4).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
 | | `liveInput.takes()` | The takes there are, by number |
 
 - **In time.** Recording starts at the next cycle that is a multiple of its length, and the mode line counts down to it.
-- **As you sang it,** after the gate and the boost, but without the pitch correction and effects. All [pitch controls](#pitch-and-formants) work on a take, so the notes can still change.
+- **A track is as you hear it,** in stereo and with its effects, but without those of [`master`](#master-effects), as the take goes through them when it plays. What still rings when it starts is on it too. With `gain(1)`, it is as loud as the track was.
+- **Your voice is as you sang it,** after the gate and the boost, but without the pitch correction and effects. All [pitch controls](#pitch-and-formants) work on a take, so the notes can still change.
 - **At another tempo,** use `.loopAt(4)`, which also changes the pitch, or chop it.
 - **They stay in this browser,** and don't travel with a link that you share. Export them to keep or move them.
 

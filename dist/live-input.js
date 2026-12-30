@@ -1156,6 +1156,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/live-input/takes.ts
   var FADE = 3e-3;
+  var ATTACK = 5e-4;
   var nameOf2 = (n) => "take" + n;
   var slotOf = (n) => Number.isInteger(n) && n >= 1 && n <= 9;
   function createTakes({
@@ -1175,6 +1176,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       said = { text, until: performance.now() + 4e3 };
     };
     const length = () => L.takeLen ?? 4;
+    const escape = (text) => text.replace(/[&<]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const soloed = () => extensions().find((x) => x.soloed)?.soloed() ?? [];
     const chords = /* @__PURE__ */ new Map();
     const triggerFor = (url) => async (time, value, onended = () => {
     }) => {
@@ -1202,8 +1205,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       takes.set(n, file);
       const url = URL.createObjectURL(file);
       registerSound(nameOf2(n), triggerFor(url), { type: "take" });
-      if (L.gain) globalThis.getSampleBufferSource?.({ s: nameOf2(n) }, [url]).catch(() => {
-      });
+      if (audioController()?.audioContext?.state === "running")
+        globalThis.getSampleBufferSource?.({ s: nameOf2(n) }, [url]).catch(() => {
+        });
     };
     const drop = (n) => {
       takes.delete(n);
@@ -1224,41 +1228,51 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       recording = null;
     };
     const lost = () => {
-      if (recording?.capture) cancel();
+      if (recording?.capture && !recording.tracks.length) cancel();
+    };
+    const sourceOf = async ({ tracks }) => {
+      if (tracks.length) {
+        const mix = audioController()?.output?.channelMerger;
+        if (!mix || !scheduler()) throw new Error("nothing plays");
+        return { source: mix, late: 0, channels: 2 };
+      }
+      await turnOn();
+      const { gain } = L;
+      if (!gain) throw new Error("the live input is not running");
+      const late = (gain.context.outputLatency || 0) + (latency() ?? 0);
+      return { source: gain, late, channels: 1 };
     };
     const record = async (n, cycles = length()) => {
       if (!slotOf(n)) return console.warn("live input: takes go from 1 to 9");
       const again = recording?.n === n;
       cancel();
       if (again) return;
-      const r = { n, start: Infinity, end: Infinity, canceled: false };
+      const r = { n, tracks: soloed(), start: Infinity, end: Infinity, canceled: false };
       recording = r;
       try {
-        await turnOn();
-        const { gain } = L;
-        if (!gain) throw new Error("the live input is not running");
-        const { context } = gain;
+        const { source, late, channels } = await sourceOf(r);
+        const context = r.context = source.context;
         await prepareCapture(context);
         if (r.canceled) return;
         const s = scheduler();
         const first = s && Math.ceil((heardNow(s) + 0.02 * s.cps) / cycles) * cycles;
         r.start = s ? heardAt(s, first) : context.currentTime + 0.05;
         r.end = r.start + cycles / cps();
-        const late = (context.outputLatency || 0) + (latency() ?? 0);
         const blocks = [];
-        r.capture = capture(gain, { channels: 1, start: r.start + late, onSamples: (block) => blocks.push(block) });
+        r.capture = capture(source, { channels, start: r.start + late, onSamples: (block) => blocks.push(block) });
         await r.capture.stopAt(r.end + late);
         if (r.canceled) return;
         recording = null;
         const rate = context.sampleRate;
         const samples = new Float32Array(blocks.reduce((sum, block) => sum + block.length, 0));
         blocks.reduce((at, block) => (samples.set(block, at), at + block.length), 0);
-        const fade = Math.round(FADE * rate);
-        for (let i = 0; i < fade && i < samples.length; i++) {
-          samples[i] *= i / fade;
-          samples[samples.length - 1 - i] *= i / fade;
+        const fades = [r.tracks.length ? ATTACK : FADE, FADE].map((seconds) => Math.round(seconds * rate) * channels);
+        for (let i = 0; i < samples.length; i++) {
+          const frame = i - i % channels;
+          const left = samples.length - channels - frame;
+          samples[i] *= Math.min(1, frame / fades[0], left / fades[1]);
         }
-        await change([[n, wav([samples], { channels: 1, rate })]]);
+        await change([[n, wav([samples], { channels, rate })]]);
         say(`s("${nameOf2(n)}") is ready`);
       } catch (err) {
         if (recording === r) recording = null;
@@ -1321,13 +1335,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       label: "V",
       doc: "takes",
       more: [
-        ["+1-9", "record, again to cancel"],
+        ["+1-9", "record the input or what is soloed, again to cancel"],
         ["- =", "how many cycles"],
         ["+Delete", "clear (twice = all)"],
         ["+E", "export"],
         ["+I", "import"]
       ],
-      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records the input for ${length()} cycles, - = to change`,
+      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records ${escape(soloed().join(" + ")) || "the input"} for ${length()} cycles, - = to change`,
       digit(n) {
         const clearing = clears;
         clears = false;
@@ -1354,11 +1368,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       // for the mode line
       status() {
         if (!recording) return "";
-        const now = L.gain?.context.currentTime ?? 0;
-        const { n, start, end } = recording;
+        const { n, tracks, context, start, end } = recording;
+        const now = context?.currentTime ?? 0;
+        const take = [`take ${n}`, ...tracks.length ? [`of ${tracks.join(" + ")}`] : []].join(" ");
         const cycles = (seconds) => (Math.max(0, seconds) * cps()).toFixed(1);
-        if (start === Infinity) return `take ${n}`;
-        return now < start ? `take ${n} in ${cycles(start - now)}` : `take ${n}: ${cycles(end - now)} left`;
+        if (start === Infinity) return take;
+        return now < start ? `${take} in ${cycles(start - now)}` : `${take}: ${cycles(end - now)} left`;
       },
       api: {
         recordTake: record,

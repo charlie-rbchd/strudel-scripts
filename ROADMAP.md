@@ -8,12 +8,11 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For        | Size   | Builds on |
-| --- | ----------------------------------------------------- | ---------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer      | Large  |           |
-| 2   | [Bowed strings](#2-bowed-strings)                     | Synths     | Medium |           |
-| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects    | Medium |           |
-| 4   | [Takes of a track](#4-takes-of-a-track)               | Live input | Medium |           |
+| #   | Feature                                               | For     | Size   | Builds on |
+| --- | ----------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer   | Large  |           |
+| 2   | [Bowed strings](#2-bowed-strings)                     | Synths  | Medium |           |
+| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -52,16 +51,6 @@ Drums that ring in tune: the resonators of [strings and bells](MANUAL.md#strings
 - One resonator goes on for the whole track, so hits add up in it instead of each starting a new one.
 
 **To decide:** where its notes come from, since those of a drum pattern choose the drum, and the names of its controls. Which of the three are worth keeping is best heard on the same drum loop.
-
-## 4. Takes of a track
-
-Record a track, or the whole mix, as a [take](MANUAL.md#takes), and play it as a new sound. Takes only have the live input now.
-
-- A texture out of [`overdub`](MANUAL.md#sound-on-sound) and grains can be captured, and cut into pieces: `s("take1").slice(8, "0 3 5 2")` plays them in any order, as the splices of Make Noise's Morphagene.
-- It has the effects that you hear, and is in time with the pattern, as the other takes are.
-- Its length, undo, export and import are the same.
-
-**To decide:** how to choose what is recorded with the keys, since Alt+V and a digit records the live input, and whether a take of a track lets its reverb ring on into the start.
 
 ## To propose to Strudel
 

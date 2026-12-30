@@ -4222,6 +4222,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       extend("mixer", {
         follow: liveKnobs.mark,
         fills: fills.applyOther,
+        soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
     );

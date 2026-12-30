@@ -51,6 +51,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
     extend('mixer', {
       follow: liveKnobs.mark,
       fills: fills.applyOther,
+      soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === 'solo'),
       inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)])),
     }),
   )
