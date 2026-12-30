@@ -8,6 +8,7 @@ import {
   type GrainValues,
 } from '../../src/effects/grains'
 import { createLoop } from '../../src/effects/loop'
+import { createReel } from '../../src/effects/reel'
 import { RATE } from './voice'
 
 const BLOCK = 128
@@ -22,7 +23,7 @@ const DEFAULTS = {
 } as GrainSettings
 type Settings = Partial<GrainSettings>
 const run = (input: Float32Array[], settings: Settings | ((time: number) => Settings)) => {
-  const play = createGrains(RATE, { ...parts, createLoop })
+  const play = createGrains(RATE, { ...parts, createLoop, createReel })
   const output = [0, 1].map(() => new Float32Array(input[0].length))
   const part = (i: number) => (x: Float32Array) => x.subarray(i, i + BLOCK)
   for (let i = 0; i + BLOCK <= input[0].length; i += BLOCK) {
@@ -245,6 +246,7 @@ describe('the grains', () => {
     let count = 0
     const counting = {
       createLoop,
+      createReel,
       ...parts,
       createEnvelope: (...args: Parameters<typeof parts.createEnvelope>) => (count++, parts.createEnvelope(...args)),
     }
@@ -270,7 +272,7 @@ describe('the grains', () => {
       const asked: { grain: number; density: number }[] = []
       const grains = createGrains(
         RATE,
-        { ...parts, createLoop },
+        { ...parts, createLoop, createReel },
         (message) => 'grain' in message && asked.push(message),
       )
       const input = sine(seconds, 440)
@@ -319,7 +321,7 @@ describe('the grains', () => {
     it('play the pieces of a frozen sound in any order', () => {
       const tones = [300, 500, 700, 900] // one for each quarter of a second
       const input = sound(4, (t) => 0.3 * Math.sin(2 * Math.PI * tones[Math.floor(t * 4) % 4] * t))
-      const grains = createGrains(RATE, { ...parts, createLoop })
+      const grains = createGrains(RATE, { ...parts, createLoop, createReel })
       grains.receive(list({ graintime: [0.25, 0.75, 0.5, 1] }))
       const output = new Float32Array(input.length)
       for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {

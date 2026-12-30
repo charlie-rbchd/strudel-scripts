@@ -4,6 +4,7 @@ import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
 import { feedGrains, stopFeeding } from './per-grain'
+import { endReel, setReel } from './reels'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
 import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
@@ -24,12 +25,14 @@ export interface Control {
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
   controls: Record<string, Control>
+  names?: string[] // the controls whose values aren't numbers, which `follow` gets
   also?(v: Controls): Record<string, number> // parameters that aren't controls
   endless?: string[] // the controls that keep it going when nothing plays, until they are at their default
   make(context: BaseAudioContext, v: Controls, start: number): AudioWorkletNode // `start` is when it is first heard
   prepare(context: BaseAudioContext): Promise<void>
   // for values that aren't numbers: gets them each time, and when the node goes
   follow?(node: AudioWorkletNode, v: Controls, at: number): void
+  off?(node: AudioWorkletNode, at: number): void // when a note doesn't have it
   end?(node: AudioWorkletNode): void
 }
 
@@ -56,8 +59,16 @@ export const RUNNING: RunningEffect[] = [
     endless: ['grainfreeze', 'grainfeedback', 'overdub'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
-    follow: feedGrains,
-    end: stopFeeding,
+    names: ['overdubreel'],
+    follow(node, v, at) {
+      feedGrains(node, v, at)
+      setReel(node, v, at)
+    },
+    off: (node, at) => setReel(node, {}, at),
+    end(node) {
+      stopFeeding(node)
+      endReel(node)
+    },
   },
   {
     on: 'haze',
@@ -126,4 +137,4 @@ export const turnsOn = ({ on }: RunningEffect, names: Set<string>) => [on].flat(
 export const NEUTRAL = Object.fromEntries(
   RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def])),
 )
-export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls))
+export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names])

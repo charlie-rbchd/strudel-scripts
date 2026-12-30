@@ -11,6 +11,7 @@ interface Effect {
   on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
   controls: Record<string, Control>
+  names?: string[]
   also?(v: Controls): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
   follow?: RunningEffect['follow']
@@ -73,9 +74,13 @@ const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = 
 ]
 EFFECTS.push(...OWN)
 export const OWN_NAMES = OWN.flatMap(({ on }) => on)
-export const OWN_CONTROLS = [...new Set(OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat()))]
+export const OWN_CONTROLS = [
+  ...new Set(OWN.flatMap(({ on, controls, names = [] }) => [on, Object.keys(controls), names].flat())),
+]
 export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
-const KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]))
+const KNOWN = new Set(
+  EFFECTS.flatMap(({ is, controls, names = [] }) => [...Object.keys(controls), ...names, ...(is ? [is] : [])]),
+)
 
 const isOn = (v: Controls) => (effect: Effect) => [effect.on].flat().some((control) => v[control] !== undefined)
 export const unknownIn = (v: Controls) => Object.keys(v).filter((control) => !KNOWN.has(control))

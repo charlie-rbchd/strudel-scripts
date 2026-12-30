@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
 import { createGrains, GRAIN_CONTROLS, grainDefault, type GrainSettings } from '../../src/effects/grains'
 import { createLoop } from '../../src/effects/loop'
+import { createReel, type ReelMessage } from '../../src/effects/reel'
 import { RATE } from './voice'
 
 const BLOCK = 128
@@ -17,18 +18,20 @@ const DEFAULTS = {
   latency: 0,
 } as GrainSettings
 const answers: object[] = []
-// `undoes` has the times at which the last layer is undone
-const run = (input: Float32Array, settings: Settings | ((time: number) => Settings), undoes: number[] = []) => {
+// `messages` has what it gets at which time, or only the times at which the last layer is undone
+type Message = [time: number, message: { undo: true } | ReelMessage]
+const run = (
+  input: Float32Array,
+  settings: Settings | ((time: number) => Settings),
+  messages: (number | Message)[] = [],
+) => {
   answers.length = 0
-  const waiting = [...undoes]
-  const play = createGrains(RATE, { ...parts, createLoop }, (message) => answers.push(message))
+  const waiting = messages.map((x): Message => (typeof x === 'number' ? [x, { undo: true }] : x))
+  const play = createGrains(RATE, { ...parts, createLoop, createReel }, (message) => answers.push(message))
   const output = [0, 1].map(() => new Float32Array(input.length))
   for (let i = 0; i < input.length; i += BLOCK) {
     const now = typeof settings === 'function' ? settings(i / RATE) : settings
-    if (i / RATE >= waiting[0]) {
-      waiting.shift()
-      play.receive({ undo: true })
-    }
+    while (waiting.length && i / RATE >= waiting[0][0]) play.receive(waiting.shift()![1])
     const part = (x: Float32Array) => x.subarray(i, i + BLOCK)
     play([part(input)], output.map(part), { ...DEFAULTS, ...now }, i)
   }
@@ -260,6 +263,120 @@ describe('sound on sound', () => {
       const output = run(input, { overdub: 1 }, [4.333])
       const steps = output.subarray(4.2 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
       expect(peak(steps)).toBeLessThan(0.02)
+    })
+  })
+
+  describe('a reel', () => {
+    const named = (reel: string | null, time: number): Message => [Math.max(0, time - 0.1), { reel, at: time }]
+    const loaded = (load: string, time: number, samples: Float32Array[] | null, late = 0): Message => [
+      Math.max(0, time - 0.05) + late,
+      { load, at: time, samples },
+    ]
+    const saved = () => answers.filter((x): x is { reel: string; samples: Float32Array[] } => 'reel' in x)
+    // a loop of a second with a note at 0.25
+    const stored = [0, 1].map(() => notes(1, [0.25]).slice(0, RATE))
+    const stopAt = (time: number) => (t: number) => ({ overdub: t < time ? 1 : 0, playing: t < time ? 1 : 0 })
+
+    it('is saved when it stops, as it was, and goes on with what was saved', () => {
+      run(notes(4, [0.1, 1.6]), stopAt(3.35), [named('a', 0), loaded('a', 0, null)])
+      expect(saved().map(({ reel }) => reel)).toEqual(['a'])
+      const [{ samples }] = saved()
+      expect(samples[0]).toHaveLength(RATE)
+      expect(at(samples[0], 0.1)).toBeCloseTo(1, 1)
+      expect(at(samples[0], 0.6)).toBeCloseTo(1, 1)
+      expect(at(samples[0], 0.4)).toBeLessThan(0.001)
+      // it starts somewhere else in the loop, and still is where it was
+      const output = run(notes(6, [2.8]), (t) => ({ overdub: t < 0.5 ? 0 : 1 }), [
+        named('a', 0.5),
+        loaded('a', 0.5, samples),
+      ])
+      expect(peak(output.subarray(0, 0.5 * RATE))).toBe(0)
+      expect(at(output, 0.6)).toBeCloseTo(1, 1)
+      for (const time of [4.1, 4.6, 4.8]) expect(at(output, time)).toBeCloseTo(1, 1)
+      expect(at(output, 4.35)).toBeLessThan(0.001)
+    })
+
+    it('adds what played before it was there, and comes in without a click', () => {
+      const output = run(notes(4, [0.1]), { overdub: 1 }, [named('a', 0), loaded('a', 0, stored, 0.32)])
+      for (const n of [1, 2, 3]) for (const time of [0.1, 0.25]) expect(at(output, n + time)).toBeCloseTo(1, 1)
+      const tone = [0, 1].map(() => sound(1, (t) => 0.2 * Math.cos(2 * Math.PI * 100 * t)).slice(0, RATE))
+      const late = run(
+        sound(3, () => 0),
+        { overdub: 1 },
+        [named('a', 0), loaded('a', 0, tone, 0.32)],
+      )
+      expect(peak(late.map((x, i) => (i ? x - late[i - 1] : 0)))).toBeLessThan(0.01)
+      expect(rms(late.subarray(2 * RATE))).toBeCloseTo(0.2 * Math.SQRT1_2, 2)
+    })
+
+    it('comes with the first note, which also sets how long the loop is', () => {
+      const from = 0.501 // within a block
+      const output = run(
+        sound(4, () => 0),
+        (t) => (t < from ? { overdub: 0, overdubtime: 4, cycle: 2 } : { overdub: 1 }),
+        [named('a', from), loaded('a', from, stored)],
+      )
+      expect(peak(output.subarray(0, 0.5 * RATE))).toBe(0)
+      for (const n of [1, 2, 3]) expect(at(output, n + 0.25)).toBeCloseTo(1, 1)
+    })
+
+    it('fills the loop at another tempo', () => {
+      const output = run(
+        sound(5, () => 0),
+        { overdub: 1, cycle: 1.5 },
+        [named('a', 0), loaded('a', 0, stored)],
+      )
+      expect(at(output, 1.5 + 0.375)).toBeCloseTo(1, 1)
+      expect(at(output, 1.5 + 0.55)).toBeLessThan(0.01)
+    })
+
+    it('can be undone back to what was saved, and frozen', () => {
+      const output = run(notes(6, [0.6]), { overdub: 1 }, [named('a', 0), loaded('a', 0, stored), 0.9])
+      expect(answers).toContainEqual({ undone: true })
+      expect(at(output, 2.25)).toBeCloseTo(1, 1)
+      expect(at(output, 2.6)).toBeLessThan(0.001)
+      const frozen = run(notes(4, [0.6]), { overdub: 1, grainfreeze: 1 }, [named('a', 0), loaded('a', 0, stored)])
+      expect(at(frozen, 2.25)).toBeCloseTo(1, 1)
+      expect(at(frozen, 2.6)).toBeLessThan(0.01)
+    })
+
+    it('keeps what plays when it gets a name, and starts empty for another one', () => {
+      const output = run(notes(6, [0.1]), stopAt(5.2), [
+        named('a', 1.5),
+        loaded('a', 1.5, null),
+        named('b', 3.5),
+        loaded('b', 3.5, null),
+      ])
+      expect(at(output, 3.1)).toBeCloseTo(1, 1)
+      expect(peak(output.subarray(3.6 * RATE))).toBeLessThan(0.001)
+      expect(saved().map(({ reel, samples }) => [reel, Math.round(at(samples[0], 0.1))])).toEqual([
+        ['a', 1],
+        ['b', 0],
+      ])
+    })
+
+    it('is not saved before it was loaded, or erased by a note without it', () => {
+      run(notes(3, [0.1]), stopAt(2), [named('a', 0)])
+      expect(saved()).toEqual([])
+      // the note at 2 doesn't have the effect, and the page is hidden after that
+      const settings = (t: number) => ({ overdub: t < 2 ? 1 : 0 })
+      const messages: Message[] = [named('a', 0), loaded('a', 0, stored), named(null, 2), [4, { save: true }]]
+      run(notes(5, [0.6, 3]), settings, messages)
+      for (const { samples } of saved()) expect(at(samples[0], 0.25)).toBeCloseTo(1, 1)
+      expect(saved().length).toBeGreaterThan(0)
+    })
+
+    it('is saved now and then, and at once when asked', () => {
+      run(notes(33, [0.1, 20.6]), { overdub: 1 }, [named('a', 0), loaded('a', 0, null)])
+      expect(saved()).toHaveLength(1)
+      run(notes(2, [0.1]), { overdub: 1 }, [
+        named('a', 0),
+        loaded('a', 0, null),
+        [1.5, { save: true }],
+        [1.6, { save: true }],
+      ])
+      expect(saved()).toHaveLength(1)
+      expect(at(saved()[0].samples[0], 0.1)).toBeCloseTo(1, 1)
     })
   })
 

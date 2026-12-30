@@ -1,3 +1,4 @@
+import { readWav } from './files'
 import { expect, listen, type Strudel, test } from './strudel'
 
 // one short sound in a cycle, and silence for the rest of it
@@ -197,6 +198,54 @@ test('takes the last layer out of a loop with a key', async ({ strudel }) => {
   expect(await loudest('c')).toBeGreaterThan(0.05)
   await strudel.page.evaluate(() => (globalThis as any).loops.undo('a'))
   await expect(mode).toContainText('a: no layer to undo')
+})
+
+test('keeps a loop with a name for other patterns, also after a reload', async ({ strudel }) => {
+  const reels = () => strudel.page.evaluate(() => (globalThis as any).loops.reels())
+  const silent = 'note("a4").s("sine").gain(.01).overdub(1).overdubtime(1)'
+  const stop = () => strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await strudel.evaluate(
+    'setcps(1)\nfirst: note("<[~ a4] ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1).overdubreel("pads")',
+  )
+  await strudel.expectAudible('first')
+  await strudel.waitForCycle(1.6, 2.5, 64)
+  await stop()
+  await listen(reels, TIME).toEqual(['pads'])
+  const downloading = strudel.page.waitForEvent('download')
+  await strudel.alt('KeyO', 'KeyE')
+  const download = await downloading
+  expect(download.suggestedFilename()).toBe('pads.wav')
+  const { seconds, loud } = await readWav(download)
+  expect(seconds).toBeCloseTo(1, 2)
+  expect(loud(0.5, 0.6)).toBeGreaterThan(0.05) // where it was played
+  expect(loud(0, 0.45)).toBeLessThan(0.001)
+
+  await strudel.reload()
+  await strudel.evaluate(`setcps(1)\nother: ${silent}.overdubreel("pads")\nnone: ${silent}`)
+  const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
+  await listen(() => loudest('other'), TIME).toBeGreaterThan(0.05)
+  expect(await loudest('none')).toBeLessThan(0.001)
+  // it goes on when it stops and starts again, and on the whole mix
+  await stop()
+  await strudel.page.waitForTimeout(500)
+  await strudel.evaluate(
+    `setcps(1)\na: note("a4").s("sine").gain(0)\nmaster(x => x.overdub(1).overdubtime(1).overdubreel("pads"))`,
+  )
+  await listen(async () => {
+    const { page } = strudel
+    return page.evaluate(async () => {
+      const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 32768 })
+      output.destinationGain.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 1200))
+      const samples = new Float32Array(analyser.fftSize)
+      analyser.getFloatTimeDomainData(samples)
+      output.destinationGain.disconnect(analyser)
+      return samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0)
+    })
+  }, TIME).toBeGreaterThan(0.05)
+  await strudel.page.evaluate(() => (globalThis as any).loops.clearReel('pads'))
+  expect(await reels()).toEqual([])
 })
 
 test('shimmers on one track, rings out after a fill, and leaves the other tracks alone', async ({ strudel }) => {

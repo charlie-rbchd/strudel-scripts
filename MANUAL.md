@@ -460,6 +460,7 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).overdub(.6
 | `overdub` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
 | `overdubtime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `overdublevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
+| `overdubreel` | | A name for the loop, such as `overdubreel("pads")`. It is then kept for all patterns, see [below](#reels). |
 
 The controls of the grains work on the loop:
 
@@ -476,8 +477,27 @@ To play it:
 - **Alt+O and the number of a track undo its last layer,** also `loops.undo('layers')` in the console: all that was added the last time around that something was. It works once, until you add something new. A long loop can only do it for a while, as the tape goes back about 40 seconds, and that has to hold the loop and what was there before.
 - **Your voice loops in time.** `s("liveinput").overdub(1)` corrects the delay of the microphone, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
-- **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `overdub`, as 0 does.
+- **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `overdub`, as 0 does. Give it [a name](#reels) to keep it.
 - **At another tempo,** what is in it is no longer on the beat.
+
+#### Reels
+
+A loop with a name is a reel: it is kept in your browser, as on the SD card of a Morphagene, and any pattern can go on with it:
+
+```js
+// one pattern records it
+layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).overdub(.9).overdubreel("pads")
+// and another one plays grains out of it, on some other day
+cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).overdub(1).overdubreel("pads")
+  .grains(1).grainseek(rand.perGrain())
+```
+
+- **It saves itself:** when it stops, and about every 30 seconds while something changes. There is no undo for what is saved, so give it another name to keep both.
+- **Below 1, `overdub` fades what is saved too.** Use `overdub(1)` to only add to it, or `grainfreeze(1)` to play it as it is.
+- **It fills the loop,** whatever its length and the tempo. So at another tempo, or with another `overdubtime`, it changes in pitch, as tape does.
+- **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.
+- **Use each name once at a time.** Two tracks with the same one overwrite each other.
+- **To get them out of the browser,** press Alt+O and then E: each one becomes a `.wav` file. Alt+O and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one.
 
 ## Synths
 

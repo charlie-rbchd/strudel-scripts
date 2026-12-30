@@ -122,6 +122,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return
       slot ??= addSlot(orbit, insert, i, context, v, start)
       const set = (name: string, value: number) => param(slot, name)?.setValueAtTime(value, start)
+      if (!has && slot.since === null) effect.off?.(slot.node, start)
       slot.since = has ? null : start
       if (has) {
         slot.latest = start

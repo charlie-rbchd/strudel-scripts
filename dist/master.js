@@ -221,6 +221,7 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
+    const heard = tape2.map(() => new Float32Array(FADE2));
     const gone = tape2.map(() => new Float32Array(FADE2));
     let left = 0;
     const rest = [0, 0];
@@ -236,6 +237,15 @@ try {
           data[at] += (data[at - length & SIZE - 1] - data[at]) * (1 - i / FADE2);
         }
     };
+    const soon = (data, i, head, there) => {
+      const delay = length - (ran + i) % length;
+      return delay > there ? 0 : data[head - delay & SIZE - 1];
+    };
+    const leave = (head, there) => heard.forEach((data, c) => data.forEach((_, i) => data[i] = soon(tape2[c], i, head, there)));
+    const arrive = (head, there) => {
+      gone.forEach((data, c) => data.forEach((_, i) => data[i] = heard[c][i] - soon(tape2[c], i, head, there)));
+      left = FADE2;
+    };
     return {
       set(wanted) {
         let to = Math.max(2 * FADE2, Math.round(wanted));
@@ -247,6 +257,8 @@ try {
         fading = FADE2;
       },
       length: () => length,
+      leave,
+      arrive,
       rest,
       // What comes back now. `there` is how many samples there are to play.
       next(head, there) {
@@ -266,10 +278,8 @@ try {
         const times = Math.ceil(since / length) - 1;
         const split = since - times * length;
         if (since + length > SIZE) return false;
-        const place = length - ran % length;
         const at = (delay) => head - delay & SIZE - 1;
-        const next = (i) => at((place - i - 1 + length) % length + 1);
-        const heard = tape2.map((data) => Float32Array.from({ length: FADE2 }, (_, i) => data[next(i)]));
+        leave(head, there);
         const copy = (from, to, times2) => {
           for (let delay = from; delay > to; ) {
             const before2 = delay + times2 * length;
@@ -284,12 +294,10 @@ try {
         };
         copy(length, split, times);
         copy(split, 0, times + 1);
-        tape2.forEach((data, c) => {
+        for (const data of tape2)
           for (let i = 0; i < Math.min(FADE2, split); i++)
             data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE2);
-          for (let i = 0; i < FADE2; i++) gone[c][i] = heard[c][i] - data[next(i)];
-        });
-        left = FADE2;
+        arrive(head, there);
         joined = 0;
         return true;
       },
@@ -310,6 +318,135 @@ try {
           done += size;
         }
         return count;
+      }
+    };
+  }
+
+  // src/effects/reel.ts
+  function createReel(rate, tape2, send) {
+    const SIZE = tape2[0].length;
+    const PART = 16384;
+    const FADE2 = Math.round(0.01 * rate);
+    const EVERY = 30 * rate;
+    let name = null;
+    let isWaiting = false;
+    let coming = [];
+    let isChanged = false;
+    let since = 0;
+    let isOn2 = false;
+    let wasPlaying = false;
+    let last;
+    let saving;
+    let loading;
+    const startOf2 = ({ until, origin, length }) => (Math.round(until - origin) % length + length) % length;
+    const save = (place) => {
+      saveMore(Infinity);
+      isChanged = false;
+      since = 0;
+      if (name === null || isWaiting || loading) return;
+      saving = { ...place, name, done: 0, samples: tape2.map(() => new Float32Array(place.length)) };
+    };
+    const saveMore = (most) => {
+      if (!saving) return;
+      const { head, there, length, samples, done, name: name2 } = saving;
+      const start = startOf2(saving);
+      const end = Math.min(length, done + most);
+      for (let i = Math.max(done, length - there); i < end; i++) {
+        const at = head - length + i;
+        const left = length - i;
+        const other = left < FADE2 && there > length + FADE2 ? 1 - left / FADE2 : 0;
+        for (let c = 0; c < 2; c++) {
+          const x = tape2[c][at & SIZE - 1];
+          samples[c][(start + i) % length] = x + (other && (tape2[c][at - length & SIZE - 1] - x) * other);
+        }
+      }
+      saving.done = end;
+      if (end < length) return;
+      saving = void 0;
+      send({ reel: name2, samples });
+    };
+    const loadMore = () => {
+      if (!loading) return;
+      const { head, length, samples, done, fresh } = loading;
+      const start = startOf2(loading);
+      const size = samples[0].length;
+      const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
+      const end = Math.min(length, done + PART);
+      const isTwice = 2 * length + FADE2 < SIZE;
+      for (let i = done; i < end; i++) {
+        const place = (start + i) % length * speed;
+        const whole = Math.floor(place);
+        const part = place - whole;
+        const at = head - length + i;
+        const isNew = length - i <= fresh;
+        for (let c = 0; c < 2; c++) {
+          const data = samples[c];
+          let x = data[whole % size];
+          if (part > 0) {
+            const [a, d] = [data[(whole - 1 + size) % size], data[(whole + 2) % size]];
+            const next = data[(whole + 1) % size];
+            x += 0.5 * part * (next - a + part * (2 * a - 5 * x + 4 * next - d + part * (3 * (x - next) + d - a)));
+          }
+          const index = at & SIZE - 1;
+          tape2[c][index] = (isNew ? tape2[c][index] : 0) + x;
+          if (isTwice) tape2[c][at - length & SIZE - 1] = x;
+        }
+      }
+      loading.done = end;
+      if (end === length) loading = void 0;
+    };
+    return {
+      receive(message) {
+        if ("at" in message) return void coming.push(message);
+        if (last && isOn2 && isChanged) save(last);
+        saveMore(Infinity);
+      },
+      isBusy: () => coming.length > 0,
+      changed: () => void (isChanged = true),
+      // For each block, before it plays. `start` is the audio time of its start: only then the
+      // rest of what a note sets is there too, such as how long the loop is. Returns how much there is to play when
+      // that changes, and whether that is a loop that was saved.
+      step(place, start, size, on, playing2) {
+        last = place;
+        let there;
+        let isLoaded = false;
+        let isOnTime = false;
+        if (isOn2 && !on) save(place);
+        isOn2 = on;
+        if (wasPlaying && !playing2) {
+          name = null;
+          coming = [];
+          send({ stopped: true });
+        }
+        wasPlaying = playing2;
+        const isDue = ({ at }) => at <= start / rate;
+        for (const message of coming.filter(isDue)) {
+          if ("reel" in message) {
+            if (message.reel === name) continue;
+            if (on) save(place);
+            if (name !== null && message.reel !== null) there = 0;
+            name = message.reel;
+            isWaiting = name !== null;
+          } else if (name !== null && message.load === name) {
+            isWaiting = false;
+            const { samples } = message;
+            if (!samples) isChanged = true;
+            else {
+              const fresh = Math.max(0, Math.ceil(place.until - message.at * rate));
+              loading = { ...place, name, done: 0, samples, fresh };
+              there = (2 * place.length + FADE2 < SIZE ? 2 * place.length : place.length) + FADE2;
+              isLoaded = true;
+              isOnTime = fresh < 0.02 * rate;
+              isChanged = false;
+            }
+          }
+        }
+        coming = coming.filter((message) => !isDue(message));
+        since += size;
+        if (on && isChanged && since > EVERY && !saving) save(place);
+        saveMore(PART);
+        loadMore();
+        return { there, isLoaded, isOnTime };
       }
     };
   }
@@ -379,7 +516,7 @@ try {
     let alike = 0;
     let slot = NaN;
     let since = Infinity;
-    let [amount, feedback, open] = [0, 0, 1];
+    let [amount, feedback, open2] = [0, 0, 1];
     let isNew = true;
     const back = [0, 0];
     const lows = [0, 0];
@@ -387,6 +524,7 @@ try {
     const both = [0, 0];
     let loud = 0;
     const loop = parts.createLoop(rate, tape2);
+    const reel = parts.createReel(rate, tape2, ask2);
     let keep = 0;
     let isAdded = false;
     let quiet = 0;
@@ -421,9 +559,11 @@ try {
       else if ("undo" in message) {
         const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency);
         if (undone) isAdded = false;
+        if (undone) reel.changed();
         if (undone) enter = 0;
         ask2({ undone });
-      } else coming.push(message);
+      } else if ("reel" in message || "load" in message || "save" in message) reel.receive(message);
+      else coming.push(message);
     };
     const update = (p, end, number) => {
       for (const list of coming)
@@ -573,6 +713,15 @@ try {
       spread = p.grainjitter + varies(p, "graintime") + varies(p, "grainseek") + varies(p, "grainsize");
       spread += varies(p, "grainpitch") / 24 + varies(p, "grainshape");
       loop.set(p.overdubtime * cycle);
+      const place = { head, until: until || frame, origin: p.origin * rate, there, length: loop.length() };
+      if (reel.isBusy()) loop.leave(head, there);
+      const change = reel.step(place, frame, output[0].length, p.overdub > 0, p.playing > 0.5);
+      if (change.there !== void 0) {
+        there = change.there;
+        isAdded = false;
+        if (!change.isOnTime) loop.arrive(head, there);
+        if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
+      }
       freeze(p, output[0].length);
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
@@ -595,7 +744,7 @@ try {
         amount += (p.grains - amount) * SMOOTH2;
         if (p.grains === 0 && amount < 1e-5) amount = 0;
         feedback += (p.grainfeedback - feedback) * SMOOTH2;
-        open += Math.min(FADE2, Math.max(-FADE2, isOpen - open));
+        open2 += Math.min(FADE2, Math.max(-FADE2, isOpen - open2));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         keep += (p.overdub - keep) * SMOOTH2;
@@ -636,6 +785,7 @@ try {
           const isAdding = Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3;
           quiet = isAdding ? 0 : quiet + 1;
           isAdded ||= isAdding;
+          if (isAdding || isHeard && keep < 1) reel.changed();
           if (latency > 0) {
             record(head, l, r, limitInput);
             const at = head - latency & SIZE - 1;
@@ -677,13 +827,13 @@ try {
           dull[c] += (Math.tanh(back[c] * drive) / drive - dull[c]) * highs;
           back[c] += (dull[c] - back[c]) * worn;
         }
-        let wet = 2 * amount * (2 - amount) * open;
+        let wet = 2 * amount * (2 - amount) * open2;
         wet *= limitGrains(both[0] * wet, both[1] * wet);
         let dry = (1 - amount) * (1 + amount);
         const [loopLeft, loopRight] = [0, 1].map((c) => (old[c] + loop.rest[c]) * keep * volume);
         if (keep > 0) dry *= 1 + (limitLoop(left + loopLeft, right + loopRight) - 1) * Math.min(1, 20 * keep);
-        output[0][i] = (left + loopLeft * open) * dry + both[0] * wet;
-        if (output[1]) output[1][i] = (right + loopRight * open) * dry + both[1] * wet;
+        output[0][i] = (left + loopLeft * open2) * dry + both[0] * wet;
+        if (output[1]) output[1][i] = (right + loopRight * open2) * dry + both[1] * wet;
       }
     };
     return Object.assign(play, { receive });
@@ -704,8 +854,8 @@ try {
       param("playing", [1, 0, 1]),
       param("latency", [0, 0, 1])
     ],
-    { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
-    `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`
+    { createEnvelope, createLimiter, createLoop, createReel, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, createReel, randomPan }, (m) => this.port.postMessage(m))`
   );
 
   // src/effects/per-grain.ts
@@ -966,8 +1116,8 @@ try {
       const top = 18e3 * (memory / 18e3) ** (0.8 * hazedegrade);
       const [highs, lows] = [pole(top), pole(10)];
       const isHigh = filter2 > 0.5;
-      const open = Math.min(12e3, 1.2 * top);
-      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open * (250 / open) ** (1 - 2 * filter2);
+      const open2 = Math.min(12e3, 1.2 * top);
+      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open2 * (250 / open2) ** (1 - 2 * filter2);
       const depth = Math.min(1, Math.abs(filter2 - 0.5) / 0.03);
       const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
       const kept = 1 / (1 + (cutoff / top) ** 2);
@@ -1129,6 +1279,77 @@ try {
     { createLimiter, createHaze },
     `createHaze(sampleRate, { createLimiter })`
   );
+
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+
+  // src/effects/reels.ts
+  var use = database("overdub", "reels");
+  var saveReel = (name, reel) => use("readwrite", (store) => {
+    store.put(reel, name);
+    return () => {
+    };
+  }).catch((err) => console.warn(`overdub: could not save the reel "${name}":`, err));
+  var loadReel = (name) => use("readonly", (store) => {
+    const request = store.get(name);
+    return () => request.result;
+  });
+  var createKept = (node) => {
+    const post = (message) => node.port.postMessage(message);
+    node.port.addEventListener("message", ({ data }) => {
+      if ("reel" in data) void saveReel(data.reel, { samples: data.samples, rate: node.context.sampleRate });
+      if ("stopped" in data) kept.name = void 0;
+    });
+    node.port.start();
+    const hide = () => document.visibilityState === "hidden" && post({ save: true });
+    document.addEventListener("visibilitychange", hide);
+    const kept = {
+      name: void 0,
+      set(name, at) {
+        if (name === kept.name) return;
+        kept.name = name;
+        post({ reel: name ?? null, at });
+        if (name === void 0) return;
+        loadReel(name).then(
+          (reel) => post({ load: name, at, samples: reel?.samples ?? null }),
+          // then it isn't saved either, or that would replace what is there
+          (err) => console.warn(`overdub: could not load the reel "${name}":`, err)
+        );
+      },
+      end() {
+        document.removeEventListener("visibilitychange", hide);
+        post({ save: true });
+      }
+    };
+    return kept;
+  };
+  var setReel = (node, v, at) => {
+    const isNamed = v.overdub !== void 0 && v.overdubreel !== void 0;
+    const name = isNamed ? [v.overdubreel].flat().join(":") : void 0;
+    if (name !== void 0 || node.reel) (node.reel ??= createKept(node)).set(name, at);
+  };
+  var endReel = (node) => {
+    node.reel?.end();
+    delete node.reel;
+  };
 
   // src/effects/shimmer.ts
   var SETTINGS3 = {
@@ -1646,8 +1867,16 @@ try {
       endless: ["grainfreeze", "grainfeedback", "overdub"],
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare,
-      follow: feedGrains,
-      end: stopFeeding
+      names: ["overdubreel"],
+      follow(node, v, at) {
+        feedGrains(node, v, at);
+        setReel(node, v, at);
+      },
+      off: (node, at) => setReel(node, {}, at),
+      end(node) {
+        stopFeeding(node);
+        endReel(node);
+      }
     },
     {
       on: "haze",
@@ -1715,7 +1944,7 @@ try {
   var NEUTRAL = Object.fromEntries(
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
-  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
+  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]);
 
   // src/effects/bypass.ts
   var FADE = 0.01;
@@ -1839,9 +2068,13 @@ try {
   ];
   EFFECTS.push(...OWN);
   var OWN_NAMES = OWN.flatMap(({ on }) => on);
-  var OWN_CONTROLS = [...new Set(OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat()))];
+  var OWN_CONTROLS = [
+    ...new Set(OWN.flatMap(({ on, controls, names = [] }) => [on, Object.keys(controls), names].flat()))
+  ];
   var prepareOwn = (context) => Promise.all(OWN.map(({ prepare }) => prepare(context)));
-  var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
+  var KNOWN = new Set(
+    EFFECTS.flatMap(({ is, controls, names = [] }) => [...Object.keys(controls), ...names, ...is ? [is] : []])
+  );
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;

@@ -3,6 +3,7 @@ import { defineWorklet, type Param } from '../shared/worklet'
 import { createEnvelope, createLimiter, randomPan } from './grain-parts'
 import { createLoop } from './loop'
 import type { LoopAnswer } from './loops'
+import { createReel, type ReelMessage } from './reel'
 
 // Grains: records what comes in, and plays many short pieces of it at once. After Beads, a module by Mutable
 // Instruments. Where it says so in grain-parts.ts, the code is from there too. Its tape can also be a loop that everything
@@ -61,6 +62,7 @@ interface Parts {
   createEnvelope: typeof createEnvelope
   createLimiter: typeof createLimiter
   createLoop: typeof createLoop
+  createReel: typeof createReel
   randomPan: typeof randomPan
 }
 interface Grain {
@@ -115,6 +117,7 @@ export function createGrains(
   const both = [0, 0]
   let loud = 0 // compared to what they are made of, on average
   const loop = parts.createLoop(rate, tape)
+  const reel = parts.createReel(rate, tape, ask)
   let keep = 0 // how much of the loop stays
   let isAdded = false // whether there is something in it that can be undone
   let quiet = 0 // samples that were recorded since then
@@ -148,14 +151,16 @@ export function createGrains(
     const i = (number - lists!.from) % list.length
     return list[i < 0 ? i + list.length : i]
   }
-  const receive = (message: GrainValues | { again: true } | { undo: true }) => {
+  const receive = (message: GrainValues | { again: true } | { undo: true } | ReelMessage) => {
     if ('again' in message) isAgain = true
     else if ('undo' in message) {
       const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency)
       if (undone) isAdded = false
+      if (undone) reel.changed()
       if (undone) enter = 0 // a note that goes on is added again, from here
       ask({ undone })
-    } else coming.push(message)
+    } else if ('reel' in message || 'load' in message || 'save' in message) reel.receive(message)
+    else coming.push(message)
   }
   // `end` is the last sample of a block, and `number` the grain it is at
   const update = (p: GrainSettings, end: number, number: number) => {
@@ -319,6 +324,16 @@ export function createGrains(
     spread = p.grainjitter + varies(p, 'graintime') + varies(p, 'grainseek') + varies(p, 'grainsize')
     spread += varies(p, 'grainpitch') / 24 + varies(p, 'grainshape')
     loop.set(p.overdubtime * cycle)
+    const place = { head, until: until || frame, origin: p.origin * rate, there, length: loop.length() }
+    if (reel.isBusy()) loop.leave(head, there)
+    const change = reel.step(place, frame, output[0].length, p.overdub > 0, p.playing > 0.5)
+    if (change.there !== undefined) {
+      there = change.there
+      isAdded = false
+      if (!change.isOnTime) loop.arrive(head, there)
+      // it is a sound that can be frozen
+      if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0]
+    }
     freeze(p, output[0].length)
     // The loop starts over after a stop, without what rings then. What comes later counts, as a fill may be the first
     // to need it.
@@ -389,6 +404,7 @@ export function createGrains(
           Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3
         quiet = isAdding ? 0 : quiet + 1
         isAdded ||= isAdding
+        if (isAdding || (isHeard && keep < 1)) reel.changed()
         if (latency > 0) {
           record(head, l, r, limitInput)
           const at = (head - latency) & (SIZE - 1)
@@ -465,6 +481,6 @@ export const grains = defineWorklet(
     param('playing', [1, 0, 1]),
     param('latency', [0, 0, 1]),
   ],
-  { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
-  `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`,
+  { createEnvelope, createLimiter, createLoop, createReel, randomPan, createGrains },
+  `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, createReel, randomPan }, (m) => this.port.postMessage(m))`,
 )

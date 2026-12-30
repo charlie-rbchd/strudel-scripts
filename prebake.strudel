@@ -629,8 +629,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
   });
   var loadTakes = () => use("readonly", (store) => {
-    const [names, files] = [store.getAllKeys(), store.getAll()];
-    return () => names.result.map((n, i) => [Number(n), files.result[i]]);
+    const [names2, files] = [store.getAllKeys(), store.getAll()];
+    return () => names2.result.map((n, i) => [Number(n), files.result[i]]);
   });
 
   // src/live-input/vocoder.ts
@@ -1421,8 +1421,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const time = L.gain?.context.currentTime ?? 0;
         const singing = [...L.tuners ?? []].filter(([key, { until }]) => until > time && !isSilent(parseInt(key)));
         const goals = new Set(singing.map(([, { goal }]) => goal).filter(Boolean));
-        const names = [sung, ...goals.size === 1 ? goals : []].map((note) => nameOf(note).padEnd(3, " "));
-        text = names.join(" → ");
+        const names2 = [sung, ...goals.size === 1 ? goals : []].map((note) => nameOf(note).padEnd(3, " "));
+        text = names2.join(" → ");
       }
       if (text !== next.text) next = { text, since: now };
       if (text && (text === shown.text || now - next.since >= LASTS)) shown = { text, at: now };
@@ -1643,9 +1643,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
       if (added.size) await change([...added]);
       const left = files.length - added.size;
-      const names = [...added.keys()].map((n) => `s("${nameOf2(n)}")`);
+      const names2 = [...added.keys()].map((n) => `s("${nameOf2(n)}")`);
       say(
-        [names.length && "ready: " + names.join(" "), left && `no room for ${left} of the files`].filter(Boolean).join(" · ")
+        [names2.length && "ready: " + names2.join(" "), left && `no room for ${left} of the files`].filter(Boolean).join(" · ")
       );
     };
     const setLength = (cycles) => {
@@ -2012,7 +2012,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       seen = /* @__PURE__ */ new Set();
       M.links.length = 0;
     });
-    const others = (names) => Object.keys(M.knobs).filter((n) => !names.has(n));
+    const others = (names2) => Object.keys(M.knobs).filter((n) => !names2.has(n));
     const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
     let playing2 = declared();
     evaluation.onSettled(() => {
@@ -2079,10 +2079,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
       selectKnob(dir) {
-        const names = order();
-        if (!names.length) return;
-        const i = Math.max(0, names.indexOf(selected()));
-        M.selected = names[(i + dir + names.length) % names.length];
+        const names2 = order();
+        if (!names2.length) return;
+        const i = Math.max(0, names2.indexOf(selected()));
+        M.selected = names2[(i + dir + names2.length) % names2.length];
       }
     });
     return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
@@ -2805,7 +2805,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }
   function unknownNames(scenes, tracks, knobs) {
     const all3 = Object.values(scenes);
-    const missing = (names, known) => [...new Set(names)].filter((name) => !known.includes(name));
+    const missing = (names2, known) => [...new Set(names2)].filter((name) => !known.includes(name));
     return {
       tracks: missing(
         all3.flatMap((s) => [...s.muted, ...s.soloed]),
@@ -2848,9 +2848,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]));
       persist();
       const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs));
-      const names = [...unknown.tracks, ...unknown.knobs];
-      if (names.length) console.warn("mixer: the code does not have these tracks and knobs of the scenes:", unknown);
-      const rest = names.length ? ` · ${count(names.length, "name")} not in the code, see the console` : "";
+      const names2 = [...unknown.tracks, ...unknown.knobs];
+      if (names2.length) console.warn("mixer: the code does not have these tracks and knobs of the scenes:", unknown);
+      const rest = names2.length ? ` · ${count(names2.length, "name")} not in the code, see the console` : "";
       say(`${count(Object.keys(scenes).length, "scene")} imported${rest}`, true);
     };
     const open2 = (id, otherwise) => {
@@ -3096,9 +3096,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const full = v.bank ? String(v.bank).toLowerCase() + "_" + name : name;
     return { name: full, ...soundData(full) };
   };
-  var isSynth = (v, names) => {
+  var isSynth = (v, names2) => {
     const { name, type } = soundOf(v);
-    return type === "synth" && names.includes(name);
+    return type === "synth" && names2.includes(name);
   };
   var isWavetable = (v) => soundOf(v).type === "wavetable";
   var hasWarp = (v) => isWavetable(v) || isSynth(v, ["dco", "complex"]);
@@ -3446,12 +3446,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const starts = (h) => isControls(h.value) && h.whole?.begin.valueOf() === h.part.begin.valueOf();
     const byName = (haps) => {
-      const names = /* @__PURE__ */ new Map();
+      const names2 = /* @__PURE__ */ new Map();
       haps.filter(starts).forEach((h) => {
         const name = nameOf4(h);
-        names.set(name, [...names.get(name) ?? [], h.value]);
+        names2.set(name, [...names2.get(name) ?? [], h.value]);
       });
-      return names;
+      return names2;
     };
     const elsewhere = () => {
       const params = { ...M.live.params };
@@ -5032,7 +5032,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         last = html;
       };
     };
-    const refs = (el, ...names) => Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)]));
+    const refs = (el, ...names2) => Object.fromEntries(names2.map((name) => [name, el.querySelector(`[data-r=${name}]`)]));
     const mix = (hue, pct) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`;
     const CHANGED2 = "var(--mx-changed)";
     const STATUS = {
@@ -5497,7 +5497,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           }
         };
       };
-      const layout = knobs.groups().map(({ group, names }) => ({ group, items: names.flatMap((name) => [knob(name), ...followers(name)]) }));
+      const layout = knobs.groups().map(({ group, names: names2 }) => ({ group, items: names2.flatMap((name) => [knob(name), ...followers(name)]) }));
       const orphans = [...byLeader.keys()].filter((n) => !M.knobs[n]).flatMap(followers);
       if (orphans.length) {
         const global = layout.find((x) => x.group === null);
@@ -7044,8 +7044,8 @@ try {
     const [, pitch, octave] = /^(.+?)(-?\d+)$/.exec(name);
     return { pitch, octave: +octave, midi: noteToMidi(name) };
   };
-  function byImportance(names) {
-    const notes = names.map(parse);
+  function byImportance(names2) {
+    const notes = names2.map(parse);
     const degreeOf = ({ pitch }) => (LETTERS.indexOf(pitch[0]) - LETTERS.indexOf(notes[0].pitch[0]) + 7) % 7 + 1;
     const ranks = /* @__PURE__ */ new Map();
     for (const degree of ORDER) {
@@ -7075,10 +7075,10 @@ try {
     const notesOf = (scale) => {
       if (!scales.has(scale)) {
         const step = (i) => reify(i).scale(scale.replaceAll(" ", ":")).queryArc(0, 1)[0]?.value;
-        const names = [step(0)];
-        const isInOctave = (name) => noteToMidi(name) < noteToMidi(names[0]) + 12;
-        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names.push(step(i));
-        scales.set(scale, byImportance(names));
+        const names2 = [step(0)];
+        const isInOctave = (name) => noteToMidi(name) < noteToMidi(names2[0]) + 12;
+        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names2.push(step(i));
+        scales.set(scale, byImportance(names2));
       }
       return scales.get(scale);
     };
@@ -7423,12 +7423,96 @@ try {
   // src/entries/patterns.ts
   installFeature("patterns", installPatterns);
 
+  // src/effects/reels.ts
+  var use3 = database("overdub", "reels");
+  var saveReel = (name, reel) => use3("readwrite", (store) => {
+    store.put(reel, name);
+    return () => {
+    };
+  }).catch((err) => console.warn(`overdub: could not save the reel "${name}":`, err));
+  var loadReel = (name) => use3("readonly", (store) => {
+    const request = store.get(name);
+    return () => request.result;
+  });
+  var names = () => use3("readonly", (store) => {
+    const request = store.getAllKeys();
+    return () => request.result.map(String);
+  });
+  var reels = {
+    names,
+    clear: (name) => use3("readwrite", (store) => {
+      store.delete(name);
+      return () => {
+      };
+    }),
+    async exportAll() {
+      const all3 = await names();
+      for (const name of all3) {
+        const { samples, rate } = await loadReel(name);
+        const both = new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1]);
+        download(`${name}.wav`, wav([both], { channels: 2, rate }));
+      }
+      return all3;
+    },
+    // each file is a reel with its name
+    async importFiles() {
+      const context = audioController()?.audioContext;
+      const files = context ? await choose("audio/*", true) : [];
+      const added = [];
+      for (const file of files) {
+        const buffer = await context.decodeAudioData(await file.arrayBuffer());
+        const samples = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice());
+        added.push(file.name.replace(/\.\w+$/, ""));
+        await saveReel(added.at(-1), { samples, rate: buffer.sampleRate });
+      }
+      return added;
+    }
+  };
+  var createKept = (node) => {
+    const post = (message) => node.port.postMessage(message);
+    node.port.addEventListener("message", ({ data }) => {
+      if ("reel" in data) void saveReel(data.reel, { samples: data.samples, rate: node.context.sampleRate });
+      if ("stopped" in data) kept.name = void 0;
+    });
+    node.port.start();
+    const hide = () => document.visibilityState === "hidden" && post({ save: true });
+    document.addEventListener("visibilitychange", hide);
+    const kept = {
+      name: void 0,
+      set(name, at) {
+        if (name === kept.name) return;
+        kept.name = name;
+        post({ reel: name ?? null, at });
+        if (name === void 0) return;
+        loadReel(name).then(
+          (reel) => post({ load: name, at, samples: reel?.samples ?? null }),
+          // then it isn't saved either, or that would replace what is there
+          (err) => console.warn(`overdub: could not load the reel "${name}":`, err)
+        );
+      },
+      end() {
+        document.removeEventListener("visibilitychange", hide);
+        post({ save: true });
+      }
+    };
+    return kept;
+  };
+  var setReel = (node, v, at) => {
+    const isNamed = v.overdub !== void 0 && v.overdubreel !== void 0;
+    const name = isNamed ? [v.overdubreel].flat().join(":") : void 0;
+    if (name !== void 0 || node.reel) (node.reel ??= createKept(node)).set(name, at);
+  };
+  var endReel = (node) => {
+    node.reel?.end();
+    delete node.reel;
+  };
+
   // src/effects/loops.ts
   var ask = (node, message) => new Promise((resolve) => {
     const hear = ({ data }) => {
       if (!("undone" in data)) return;
       node.port.removeEventListener("message", hear);
-      resolve(data);
+      resolve(!!data.undone);
     };
     node.port.addEventListener("message", hear);
     node.port.start();
@@ -7449,19 +7533,31 @@ try {
     const undo = async (track) => {
       const { name, nodes } = find(track);
       const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true })));
-      const isUndone = answers.some(({ undone }) => undone);
-      say(isUndone ? `${name}: last layer undone` : `${name}: no layer to undo`);
+      say(answers.includes(true) ? `${name}: last layer undone` : `${name}: no layer to undo`);
+    };
+    const exportReels = async () => {
+      const names2 = await reels.exportAll();
+      say(names2.length ? "reels exported" : "no reels to export");
+    };
+    const importReels = async () => {
+      const names2 = await reels.importFiles();
+      if (names2.length) say("reels: " + names2.join(" · "));
     };
     const arm = {
       code: "KeyO",
       label: "O",
       doc: "loops of overdub()",
-      more: [["+1-9", "undo the last layer of a track"]],
+      more: [
+        ["+1-9", "undo the last layer of a track"],
+        ["+E", "export the reels"],
+        ["+I", "import"]
+      ],
       hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track",
       digit: (n) => n > 0 ? undo(n) : void 0,
+      keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
       toast: () => performance.now() < said.until ? said.text : null
     };
-    globalThis.loops = { undo };
+    globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels };
     rt.onCleanup(extend("loops", { arms: [arm] }));
     rt.onCleanup(() => Reflect.deleteProperty(globalThis, "loops"));
   }
@@ -7582,6 +7678,7 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
+    const heard = tape2.map(() => new Float32Array(FADE4));
     const gone = tape2.map(() => new Float32Array(FADE4));
     let left = 0;
     const rest = [0, 0];
@@ -7597,6 +7694,15 @@ try {
           data[at] += (data[at - length & SIZE - 1] - data[at]) * (1 - i / FADE4);
         }
     };
+    const soon = (data, i, head, there) => {
+      const delay = length - (ran + i) % length;
+      return delay > there ? 0 : data[head - delay & SIZE - 1];
+    };
+    const leave = (head, there) => heard.forEach((data, c) => data.forEach((_, i) => data[i] = soon(tape2[c], i, head, there)));
+    const arrive = (head, there) => {
+      gone.forEach((data, c) => data.forEach((_, i) => data[i] = heard[c][i] - soon(tape2[c], i, head, there)));
+      left = FADE4;
+    };
     return {
       set(wanted) {
         let to = Math.max(2 * FADE4, Math.round(wanted));
@@ -7608,6 +7714,8 @@ try {
         fading = FADE4;
       },
       length: () => length,
+      leave,
+      arrive,
       rest,
       // What comes back now. `there` is how many samples there are to play.
       next(head, there) {
@@ -7627,10 +7735,8 @@ try {
         const times = Math.ceil(since / length) - 1;
         const split = since - times * length;
         if (since + length > SIZE) return false;
-        const place = length - ran % length;
         const at = (delay) => head - delay & SIZE - 1;
-        const next = (i) => at((place - i - 1 + length) % length + 1);
-        const heard = tape2.map((data) => Float32Array.from({ length: FADE4 }, (_, i) => data[next(i)]));
+        leave(head, there);
         const copy = (from, to, times2) => {
           for (let delay = from; delay > to; ) {
             const before2 = delay + times2 * length;
@@ -7645,12 +7751,10 @@ try {
         };
         copy(length, split, times);
         copy(split, 0, times + 1);
-        tape2.forEach((data, c) => {
+        for (const data of tape2)
           for (let i = 0; i < Math.min(FADE4, split); i++)
             data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE4);
-          for (let i = 0; i < FADE4; i++) gone[c][i] = heard[c][i] - data[next(i)];
-        });
-        left = FADE4;
+        arrive(head, there);
         joined = 0;
         return true;
       },
@@ -7671,6 +7775,135 @@ try {
           done += size;
         }
         return count;
+      }
+    };
+  }
+
+  // src/effects/reel.ts
+  function createReel(rate, tape2, send) {
+    const SIZE = tape2[0].length;
+    const PART = 16384;
+    const FADE4 = Math.round(0.01 * rate);
+    const EVERY = 30 * rate;
+    let name = null;
+    let isWaiting = false;
+    let coming = [];
+    let isChanged = false;
+    let since = 0;
+    let isOn2 = false;
+    let wasPlaying = false;
+    let last;
+    let saving;
+    let loading;
+    const startOf4 = ({ until, origin, length }) => (Math.round(until - origin) % length + length) % length;
+    const save = (place) => {
+      saveMore(Infinity);
+      isChanged = false;
+      since = 0;
+      if (name === null || isWaiting || loading) return;
+      saving = { ...place, name, done: 0, samples: tape2.map(() => new Float32Array(place.length)) };
+    };
+    const saveMore = (most) => {
+      if (!saving) return;
+      const { head, there, length, samples, done, name: name2 } = saving;
+      const start = startOf4(saving);
+      const end = Math.min(length, done + most);
+      for (let i = Math.max(done, length - there); i < end; i++) {
+        const at = head - length + i;
+        const left = length - i;
+        const other = left < FADE4 && there > length + FADE4 ? 1 - left / FADE4 : 0;
+        for (let c = 0; c < 2; c++) {
+          const x = tape2[c][at & SIZE - 1];
+          samples[c][(start + i) % length] = x + (other && (tape2[c][at - length & SIZE - 1] - x) * other);
+        }
+      }
+      saving.done = end;
+      if (end < length) return;
+      saving = void 0;
+      send({ reel: name2, samples });
+    };
+    const loadMore = () => {
+      if (!loading) return;
+      const { head, length, samples, done, fresh } = loading;
+      const start = startOf4(loading);
+      const size = samples[0].length;
+      const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
+      const end = Math.min(length, done + PART);
+      const isTwice = 2 * length + FADE4 < SIZE;
+      for (let i = done; i < end; i++) {
+        const place = (start + i) % length * speed;
+        const whole = Math.floor(place);
+        const part = place - whole;
+        const at = head - length + i;
+        const isNew = length - i <= fresh;
+        for (let c = 0; c < 2; c++) {
+          const data = samples[c];
+          let x = data[whole % size];
+          if (part > 0) {
+            const [a, d] = [data[(whole - 1 + size) % size], data[(whole + 2) % size]];
+            const next = data[(whole + 1) % size];
+            x += 0.5 * part * (next - a + part * (2 * a - 5 * x + 4 * next - d + part * (3 * (x - next) + d - a)));
+          }
+          const index = at & SIZE - 1;
+          tape2[c][index] = (isNew ? tape2[c][index] : 0) + x;
+          if (isTwice) tape2[c][at - length & SIZE - 1] = x;
+        }
+      }
+      loading.done = end;
+      if (end === length) loading = void 0;
+    };
+    return {
+      receive(message) {
+        if ("at" in message) return void coming.push(message);
+        if (last && isOn2 && isChanged) save(last);
+        saveMore(Infinity);
+      },
+      isBusy: () => coming.length > 0,
+      changed: () => void (isChanged = true),
+      // For each block, before it plays. `start` is the audio time of its start: only then the
+      // rest of what a note sets is there too, such as how long the loop is. Returns how much there is to play when
+      // that changes, and whether that is a loop that was saved.
+      step(place, start, size, on, playing2) {
+        last = place;
+        let there;
+        let isLoaded = false;
+        let isOnTime = false;
+        if (isOn2 && !on) save(place);
+        isOn2 = on;
+        if (wasPlaying && !playing2) {
+          name = null;
+          coming = [];
+          send({ stopped: true });
+        }
+        wasPlaying = playing2;
+        const isDue = ({ at }) => at <= start / rate;
+        for (const message of coming.filter(isDue)) {
+          if ("reel" in message) {
+            if (message.reel === name) continue;
+            if (on) save(place);
+            if (name !== null && message.reel !== null) there = 0;
+            name = message.reel;
+            isWaiting = name !== null;
+          } else if (name !== null && message.load === name) {
+            isWaiting = false;
+            const { samples } = message;
+            if (!samples) isChanged = true;
+            else {
+              const fresh = Math.max(0, Math.ceil(place.until - message.at * rate));
+              loading = { ...place, name, done: 0, samples, fresh };
+              there = (2 * place.length + FADE4 < SIZE ? 2 * place.length : place.length) + FADE4;
+              isLoaded = true;
+              isOnTime = fresh < 0.02 * rate;
+              isChanged = false;
+            }
+          }
+        }
+        coming = coming.filter((message) => !isDue(message));
+        since += size;
+        if (on && isChanged && since > EVERY && !saving) save(place);
+        saveMore(PART);
+        loadMore();
+        return { there, isLoaded, isOnTime };
       }
     };
   }
@@ -7748,6 +7981,7 @@ try {
     const both = [0, 0];
     let loud = 0;
     const loop = parts.createLoop(rate, tape2);
+    const reel = parts.createReel(rate, tape2, ask3);
     let keep = 0;
     let isAdded = false;
     let quiet = 0;
@@ -7782,9 +8016,11 @@ try {
       else if ("undo" in message) {
         const undone = keep > 0 && isAdded && loop.undo(head, there, quiet + latency);
         if (undone) isAdded = false;
+        if (undone) reel.changed();
         if (undone) enter = 0;
         ask3({ undone });
-      } else coming.push(message);
+      } else if ("reel" in message || "load" in message || "save" in message) reel.receive(message);
+      else coming.push(message);
     };
     const update = (p, end, number4) => {
       for (const list of coming)
@@ -7934,6 +8170,15 @@ try {
       spread = p.grainjitter + varies(p, "graintime") + varies(p, "grainseek") + varies(p, "grainsize");
       spread += varies(p, "grainpitch") / 24 + varies(p, "grainshape");
       loop.set(p.overdubtime * cycle);
+      const place = { head, until: until || frame, origin: p.origin * rate, there, length: loop.length() };
+      if (reel.isBusy()) loop.leave(head, there);
+      const change = reel.step(place, frame, output[0].length, p.overdub > 0, p.playing > 0.5);
+      if (change.there !== void 0) {
+        there = change.there;
+        isAdded = false;
+        if (!change.isOnTime) loop.arrive(head, there);
+        if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
+      }
       freeze(p, output[0].length);
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
@@ -7997,6 +8242,7 @@ try {
           const isAdding = Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3;
           quiet = isAdding ? 0 : quiet + 1;
           isAdded ||= isAdding;
+          if (isAdding || isHeard && keep < 1) reel.changed();
           if (latency > 0) {
             record(head, l, r, limitInput);
             const at = head - latency & SIZE - 1;
@@ -8065,8 +8311,8 @@ try {
       param5("playing", [1, 0, 1]),
       param5("latency", [0, 0, 1])
     ],
-    { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
-    `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`
+    { createEnvelope, createLimiter, createLoop, createReel, randomPan, createGrains },
+    `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, createReel, randomPan }, (m) => this.port.postMessage(m))`
   );
 
   // src/effects/per-grain.ts
@@ -8251,7 +8497,7 @@ try {
     let [amount, density] = [0, 0];
     const times = [0, 0];
     const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
-    const names = Object.keys(mix);
+    const names2 = Object.keys(mix);
     const steps = { ...mix };
     let [sway, still] = [0, Infinity];
     let [loud, usual, heard] = [0, 0, 0];
@@ -8329,7 +8575,7 @@ try {
         wideSin: Math.sin(Math.PI / 4 * blend2)
       };
       if (isNew) Object.assign(mix, next);
-      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
+      for (const name of names2) steps[name] = (next[name] - mix[name]) / size;
       const fuller = (1 + 0.6 * blend2 * time / (time + 0.04 * rate)) * drive ** 0.25;
       if (isNew) makeup = fuller;
       sway += 0.7 * size / rate;
@@ -8357,7 +8603,7 @@ try {
         still = isHeard ? 0 : still + 1;
         silent = isHeard ? 0 : silent + 1;
         let [wetLeft, wetRight] = [0, 0];
-        for (const name of names) mix[name] += steps[name];
+        for (const name of names2) mix[name] += steps[name];
         for (const line of LINES) {
           line.keep += line.step;
           line.sway += line.swayStep;
@@ -8982,8 +9228,16 @@ try {
       endless: ["grainfreeze", "grainfeedback", "overdub"],
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare,
-      follow: feedGrains,
-      end: stopFeeding
+      names: ["overdubreel"],
+      follow(node, v, at) {
+        feedGrains(node, v, at);
+        setReel(node, v, at);
+      },
+      off: (node, at) => setReel(node, {}, at),
+      end(node) {
+        stopFeeding(node);
+        endReel(node);
+      }
     },
     {
       on: "haze",
@@ -9048,11 +9302,11 @@ try {
   var ENDLESS = Object.fromEntries(
     RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
   );
-  var turnsOn = ({ on }, names) => [on].flat().some((name) => names.has(name));
+  var turnsOn = ({ on }, names2) => [on].flat().some((name) => names2.has(name));
   var NEUTRAL = Object.fromEntries(
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
-  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
+  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]);
 
   // src/effects/bypass.ts
   var FADE3 = 0.01;
@@ -9179,6 +9433,7 @@ try {
         if (!has2 && (!slot || slot.since !== null || start <= slot.latest + SAME)) return;
         slot ??= addSlot(orbit, insert, i, context, v, start);
         const set = (name, value) => param6(slot, name)?.setValueAtTime(value, start);
+        if (!has2 && slot.since === null) effect.off?.(slot.node, start);
         slot.since = has2 ? null : start;
         if (has2) {
           slot.latest = start;
@@ -9220,9 +9475,9 @@ try {
       }
       const isDone = look(pattern, scheduler2.now(), (v) => {
         const orbit = String(v.orbit ?? 1);
-        const names = coming.get(orbit) ?? /* @__PURE__ */ new Set();
-        coming.set(orbit, names);
-        for (const name in NEUTRAL) if (v[name] !== void 0) names.add(name);
+        const names2 = coming.get(orbit) ?? /* @__PURE__ */ new Set();
+        coming.set(orbit, names2);
+        for (const name in NEUTRAL) if (v[name] !== void 0) names2.add(name);
       });
       if (!isDone || !isSearching) return;
       isSearching = false;
@@ -9234,14 +9489,14 @@ try {
     const prepare = () => {
       const inFills = extensions().find((x) => x.inFills)?.inFills;
       for (const [number4, orbit] of Object.entries(nodesOf())) {
-        const names = /* @__PURE__ */ new Set([...coming.get(number4) ?? [], ...inFills?.(+number4) ?? []]);
-        if (!RUNNING.some((effect) => turnsOn(effect, names))) continue;
+        const names2 = /* @__PURE__ */ new Set([...coming.get(number4) ?? [], ...inFills?.(+number4) ?? []]);
+        if (!RUNNING.some((effect) => turnsOn(effect, names2))) continue;
         const { context } = orbit.summingNode;
         if (!isReady(context)) return;
         const insert = inserts.get(orbit) ?? addInsert(orbit);
         const now = context.currentTime;
         RUNNING.forEach((effect, i) => {
-          if (!turnsOn(effect, names)) return;
+          if (!turnsOn(effect, names2)) return;
           const slot = insert.slots[i];
           if (!slot) addSlot(orbit, insert, i, context, {}, now).since = now;
           else if (slot.since !== null) slot.since = Math.max(slot.since, now);
@@ -9415,9 +9670,13 @@ try {
   ];
   EFFECTS.push(...OWN2);
   var OWN_NAMES = OWN2.flatMap(({ on }) => on);
-  var OWN_CONTROLS = [...new Set(OWN2.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat()))];
+  var OWN_CONTROLS = [
+    ...new Set(OWN2.flatMap(({ on, controls, names: names2 = [] }) => [on, Object.keys(controls), names2].flat()))
+  ];
   var prepareOwn = (context) => Promise.all(OWN2.map(({ prepare }) => prepare(context)));
-  var KNOWN = new Set(EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []]));
+  var KNOWN = new Set(
+    EFFECTS.flatMap(({ is, controls, names: names2 = [] }) => [...Object.keys(controls), ...names2, ...is ? [is] : []])
+  );
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;
@@ -9645,8 +9904,8 @@ try {
     });
     const look = createLookAhead();
     const withComing = (v) => {
-      const names = Object.keys(NEUTRAL).filter((name) => M.coming.get(M.effects)?.has(name));
-      return { ...Object.fromEntries(names.map((name) => [name, NEUTRAL[name]])), ...v };
+      const names2 = Object.keys(NEUTRAL).filter((name) => M.coming.get(M.effects)?.has(name));
+      return { ...Object.fromEntries(names2.map((name) => [name, NEUTRAL[name]])), ...v };
     };
     let until = 0;
     const follow = () => {

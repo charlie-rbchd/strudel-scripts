@@ -12,7 +12,8 @@ export function createLoop(rate: number, tape: Float32Array[]) {
   let ran = 0 // samples that it went on by itself, while nothing is recorded
   let joined = 0 // the length for which its end leads to its start
   const now = [0, 0]
-  // what was heard before an undo, which fades out, but isn't recorded
+  // what would have been heard without a change to the tape, which fades out, but isn't recorded
+  const heard = tape.map(() => new Float32Array(FADE))
   const gone = tape.map(() => new Float32Array(FADE))
   let left = 0 // samples of that
   const rest = [0, 0]
@@ -31,6 +32,17 @@ export function createLoop(rate: number, tape: Float32Array[]) {
         data[at] += (data[(at - length) & (SIZE - 1)] - data[at]) * (1 - i / FADE)
       }
   }
+  const soon = (data: Float32Array, i: number, head: number, there: number) => {
+    const delay = length - ((ran + i) % length)
+    return delay > there ? 0 : data[(head - delay) & (SIZE - 1)]
+  }
+  // these go around a change to the tape
+  const leave = (head: number, there: number) =>
+    heard.forEach((data, c) => data.forEach((_, i) => (data[i] = soon(tape[c], i, head, there))))
+  const arrive = (head: number, there: number) => {
+    gone.forEach((data, c) => data.forEach((_, i) => (data[i] = heard[c][i] - soon(tape[c], i, head, there))))
+    left = FADE
+  }
   return {
     set(wanted: number) {
       let to = Math.max(2 * FADE, Math.round(wanted))
@@ -42,6 +54,8 @@ export function createLoop(rate: number, tape: Float32Array[]) {
       fading = FADE
     },
     length: () => length,
+    leave,
+    arrive,
     rest,
     // What comes back now. `there` is how many samples there are to play.
     next(head: number, there: number) {
@@ -61,10 +75,8 @@ export function createLoop(rate: number, tape: Float32Array[]) {
       const times = Math.ceil(since / length) - 1
       const split = since - times * length // later than this, it takes yet another time around to get to before that
       if (since + length > SIZE) return false
-      const place = length - (ran % length) // what is heard now
       const at = (delay: number) => (head - delay) & (SIZE - 1)
-      const next = (i: number) => at(((place - i - 1 + length) % length) + 1)
-      const heard = tape.map((data) => Float32Array.from({ length: FADE }, (_, i) => data[next(i)]))
+      leave(head, there)
       // from one delay to a shorter one
       const copy = (from: number, to: number, times: number) => {
         for (let delay = from; delay > to;) {
@@ -80,12 +92,10 @@ export function createLoop(rate: number, tape: Float32Array[]) {
       }
       copy(length, split, times)
       copy(split, 0, times + 1)
-      tape.forEach((data, c) => {
+      for (const data of tape)
         for (let i = 0; i < Math.min(FADE, split); i++)
           data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE)
-        for (let i = 0; i < FADE; i++) gone[c][i] = heard[c][i] - data[next(i)]
-      })
-      left = FADE
+      arrive(head, there)
       joined = 0
       return true
     },
