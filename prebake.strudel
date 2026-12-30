@@ -2382,10 +2382,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "view"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
-    const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
+    const pick2 = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
     const save = () => {
       try {
-        localStorage.setItem(PREFS_KEY, JSON.stringify(pick(M)));
+        localStorage.setItem(PREFS_KEY, JSON.stringify(pick2(M)));
       } catch (e) {
       }
     };
@@ -2393,7 +2393,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       M.prefsLoaded = true;
       try {
         const stored = JSON.parse(localStorage.getItem(PREFS_KEY) || "{}");
-        const valid = Object.entries(pick(stored)).filter(([k, v]) => typeof v === typeof M[k]);
+        const valid = Object.entries(pick2(stored)).filter(([k, v]) => typeof v === typeof M[k]);
         Object.assign(M, Object.fromEntries(valid));
       } catch (e) {
       }
@@ -3466,16 +3466,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const name = nameOf4(h);
         const same2 = now.get(name);
         const i = same2.indexOf(h.value);
-        const pick = (notes) => {
+        const pick2 = (notes) => {
           const found = notes.get(name);
           const value = found?.length === same2.length ? settingOf(found[i], control) : void 0;
           return typeof value === "number" ? value : void 0;
         };
         let last = settingOf(same2[i], control);
-        const other = pick(moved);
+        const other = pick2(moved);
         if (other === void 0 || other === last) return;
         return (mix) => {
-          if (pat === playing2) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          if (pat === playing2) last = pick2(notesAt(h.whole.begin, mix)) ?? last;
           return last;
         };
       };
@@ -5075,11 +5075,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const ed = document.querySelector(".cm-editor");
       const edStyle = ed && getComputedStyle(ed);
       const opaque = (c) => c && c !== "transparent" && c !== "rgba(0, 0, 0, 0)";
-      const pick = (v, fallback) => root.getPropertyValue(v).trim() || fallback;
+      const pick2 = (v, fallback) => root.getPropertyValue(v).trim() || fallback;
       return {
-        bg: pick("--background", edStyle && opaque(edStyle.backgroundColor) ? edStyle.backgroundColor : "#222"),
-        fg: pick("--foreground", edStyle?.color || "#ddd"),
-        dim: pick("--gutterForeground", "#888"),
+        bg: pick2("--background", edStyle && opaque(edStyle.backgroundColor) ? edStyle.backgroundColor : "#222"),
+        fg: pick2("--foreground", edStyle?.color || "#ddd"),
+        dim: pick2("--gutterForeground", "#888"),
         font: getComputedStyle(document.querySelector(".cm-content") || ed || document.body).fontFamily || "monospace"
       };
     };
@@ -6675,7 +6675,7 @@ try {
     let isOver = false;
     let [click, repeat] = [0, 0];
     let noise = new Float64Array(0);
-    let [pick, release] = [0, 1];
+    let [pick2, release] = [0, 1];
     let [dcIn, dcOut] = [0, 0];
     const echo = new Float64Array(256);
     let wait = 1;
@@ -6694,7 +6694,7 @@ try {
       while (wait >= 255) wait /= 2;
       repeat = (1 - position) * 0.8;
       if (model !== "string") return;
-      pick = PICK;
+      pick2 = PICK;
       release = 0.08 / f * 2 ** (3 * (0.5 - brightness));
       noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25);
     };
@@ -6709,8 +6709,8 @@ try {
           x += repeat * (p + (q - p) * (wait - whole));
           echo[time + i & 255] = x;
         }
-        x = burst.lowpass(x) * Math.sqrt(1 - pick);
-        if (pick) x += pick * Math.exp(-(time + i) / release);
+        x = burst.lowpass(x) * Math.sqrt(1 - pick2);
+        if (pick2) x += pick2 * Math.exp(-(time + i) / release);
         if (!isModal) {
           dcOut = dcOut * (1 - 10 / rate) + x - dcIn;
           dcIn = x;
@@ -7117,11 +7117,101 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "strum"));
   }
 
+  // src/patterns/tie.ts
+  var PHRASE = 4;
+  var SMALL = 1e-6;
+  var keyOf = (value) => {
+    if (typeof value !== "object" || value === null) return String(value);
+    const { s, n, note, freq } = value;
+    return JSON.stringify([s, n, note, freq]);
+  };
+  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL;
+  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL;
+  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL;
+  var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
+  var pick = ({ begin, end }) => ({ begin, end });
+  function partOf2({ hap, begin, end }, span) {
+    const between3 = (from, to) => {
+      const times = [from, to];
+      return span.withTime(() => times.shift());
+    };
+    const part = hap.withValue((value) => value);
+    part.whole = between3(begin, end);
+    part.part = between3(
+      begin.valueOf() > span.begin.valueOf() ? begin : span.begin,
+      end.valueOf() < span.end.valueOf() ? end : span.end
+    );
+    return part;
+  }
+  var partsIn = (notes, span) => {
+    const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+    return notes.filter(({ begin, end }) => end.valueOf() > from && (begin.valueOf() < to || begin.valueOf() === from)).map((note) => partOf2(note, span));
+  };
+  function installTie(rt) {
+    Pattern.prototype.tie = function() {
+      let planned = [];
+      let [since, until] = [Infinity, -Infinity];
+      return new Pattern((state) => {
+        const { span, controls } = state;
+        const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+        if (from > since - SMALL && to < until + SMALL) return partsIn(planned, span);
+        const haps = this.query(state);
+        if (haps.some((hap) => !hap.whole)) return haps;
+        const cycles = /* @__PURE__ */ new Map();
+        const notesIn = (cycle) => {
+          if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
+          return cycles.get(cycle);
+        };
+        const startOf3 = (note) => {
+          let first2 = note;
+          while (!startsPhrase(first2.begin)) {
+            const before = notesIn(Math.floor(first2.begin.valueOf() - SMALL)).find(
+              ({ key, end }) => key === note.key && isSame(end, first2.begin)
+            );
+            if (!before) break;
+            first2 = before;
+          }
+          return first2;
+        };
+        const tied = (first2) => {
+          let { end } = first2;
+          while (!startsPhrase(end)) {
+            const after = notesIn(Math.floor(end.valueOf() + SMALL)).find(
+              ({ key, begin }) => key === first2.key && isSame(begin, end)
+            );
+            if (!after) break;
+            end = after.end;
+          }
+          return { ...first2, end };
+        };
+        const steps = haps.map(toNote);
+        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL;
+        const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
+        for (const step of steps) {
+          if (goesOn && isBefore(step.begin, span.begin)) continue;
+          const first2 = goesOn ? step : startOf3(step);
+          const isThere = notes.some(
+            ({ key, begin, end }) => key === first2.key && !isBefore(first2.begin, begin) && isBefore(first2.begin, end)
+          );
+          if (!isThere) notes.push(tied(first2));
+        }
+        if (controls?.cyclist) {
+          planned = notes;
+          since = goesOn ? Math.max(since, from - PHRASE) : from;
+          until = to;
+        }
+        return partsIn(notes, span);
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "tie"));
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
     installOpen(rt);
+    installTie(rt);
     installChaos(rt);
   }
 

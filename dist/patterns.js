@@ -234,11 +234,101 @@
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "strum"));
   }
 
+  // src/patterns/tie.ts
+  var PHRASE = 4;
+  var SMALL = 1e-6;
+  var keyOf = (value) => {
+    if (typeof value !== "object" || value === null) return String(value);
+    const { s, n, note, freq } = value;
+    return JSON.stringify([s, n, note, freq]);
+  };
+  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL;
+  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL;
+  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL;
+  var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
+  var pick = ({ begin, end }) => ({ begin, end });
+  function partOf({ hap, begin, end }, span) {
+    const between = (from, to) => {
+      const times = [from, to];
+      return span.withTime(() => times.shift());
+    };
+    const part = hap.withValue((value) => value);
+    part.whole = between(begin, end);
+    part.part = between(
+      begin.valueOf() > span.begin.valueOf() ? begin : span.begin,
+      end.valueOf() < span.end.valueOf() ? end : span.end
+    );
+    return part;
+  }
+  var partsIn = (notes, span) => {
+    const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+    return notes.filter(({ begin, end }) => end.valueOf() > from && (begin.valueOf() < to || begin.valueOf() === from)).map((note) => partOf(note, span));
+  };
+  function installTie(rt) {
+    Pattern.prototype.tie = function() {
+      let planned = [];
+      let [since, until] = [Infinity, -Infinity];
+      return new Pattern((state) => {
+        const { span, controls } = state;
+        const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+        if (from > since - SMALL && to < until + SMALL) return partsIn(planned, span);
+        const haps = this.query(state);
+        if (haps.some((hap) => !hap.whole)) return haps;
+        const cycles = /* @__PURE__ */ new Map();
+        const notesIn = (cycle) => {
+          if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
+          return cycles.get(cycle);
+        };
+        const startOf = (note) => {
+          let first = note;
+          while (!startsPhrase(first.begin)) {
+            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL)).find(
+              ({ key, end }) => key === note.key && isSame(end, first.begin)
+            );
+            if (!before) break;
+            first = before;
+          }
+          return first;
+        };
+        const tied = (first) => {
+          let { end } = first;
+          while (!startsPhrase(end)) {
+            const after = notesIn(Math.floor(end.valueOf() + SMALL)).find(
+              ({ key, begin }) => key === first.key && isSame(begin, end)
+            );
+            if (!after) break;
+            end = after.end;
+          }
+          return { ...first, end };
+        };
+        const steps = haps.map(toNote);
+        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL;
+        const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
+        for (const step of steps) {
+          if (goesOn && isBefore(step.begin, span.begin)) continue;
+          const first = goesOn ? step : startOf(step);
+          const isThere = notes.some(
+            ({ key, begin, end }) => key === first.key && !isBefore(first.begin, begin) && isBefore(first.begin, end)
+          );
+          if (!isThere) notes.push(tied(first));
+        }
+        if (controls?.cyclist) {
+          planned = notes;
+          since = goesOn ? Math.max(since, from - PHRASE) : from;
+          until = to;
+        }
+        return partsIn(notes, span);
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "tie"));
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
     installOpen(rt);
+    installTie(rt);
     installChaos(rt);
   }
 

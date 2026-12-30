@@ -3,11 +3,13 @@ import { installChaos } from './chaos'
 import { installMutate } from './mutate'
 import { installOpen } from './open'
 import { installStrum } from './strum'
+import { installTie } from './tie'
 
 // Functions and signals for patterns, which work with any sound
 export function installPatterns(rt: FeatureContext) {
   installStrum(rt)
   installMutate(rt)
   installOpen(rt)
+  installTie(rt)
   installChaos(rt)
 }

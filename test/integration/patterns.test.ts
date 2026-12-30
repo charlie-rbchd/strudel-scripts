@@ -48,12 +48,44 @@ test('open takes the notes of any scale of Strudel', async ({ strudel }) => {
   expect(strudel.problems).toEqual([])
 })
 
+test('tie plays a note until the next one comes, and follows a knob', async ({ strudel }) => {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.notes = []
+    g.registerSound('spy', (_: number, value: any) => void g.notes.push([value.note, value.duration]))
+  })
+  await strudel.evaluate(`setcps(1)\na: n("0 .. 7").scale("C:minor").open(knob('a.open', 1, 1, 7)).tie().s("spy")`)
+  const notes = () => strudel.page.evaluate(() => (globalThis as any).notes as [string, number][])
+  await expect.poll(async () => (await notes()).length).toBeGreaterThanOrEqual(2)
+  // half a cycle around each C, where one is an octave above the other
+  for (const [note, duration] of (await notes()).slice(1)) {
+    expect(note).toMatch(/^C[34]$/)
+    expect(duration).toBeCloseTo(0.5, 2)
+  }
+  await strudel.mixer((m) => m.set('a.open', 7))
+  await expect.poll(async () => new Set((await notes()).map(([note]) => note)).size).toBe(8)
+  expect(strudel.problems).toEqual([])
+})
+
 test('the examples of the manual play', async ({ strudel }) => {
   const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
   const [, part] = /\n## Patterns\n([^]*?)\n## /.exec(manual)!
   const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
-  expect(examples).toHaveLength(4)
+  expect(examples).toHaveLength(5)
   await strudel.evaluate(examples.join('\n'))
-  for (const track of ['guitar', 'harp', 'drift', 'hold', 'back', 'bloom', 'tide', 'steps', 'swarm', 'accents'])
+  for (const track of [
+    'guitar',
+    'harp',
+    'drift',
+    'hold',
+    'back',
+    'bloom',
+    'tide',
+    'steps',
+    'ebb',
+    'pad',
+    'swarm',
+    'accents',
+  ])
     await strudel.expectAudible(track)
 })
