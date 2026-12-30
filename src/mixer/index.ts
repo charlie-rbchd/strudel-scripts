@@ -13,6 +13,7 @@ import { createSession } from './session'
 import { createKeep } from './keep'
 import { createScenes } from './scenes'
 import { createKnobs } from './knobs'
+import { createKnobKeys } from './knob-keys'
 import { createLiveKnobs } from './live-knobs'
 import { createFills } from './fills'
 import { createAudio } from './audio'
@@ -20,7 +21,7 @@ import { createTracks } from './tracks'
 import { createActions } from './actions'
 import { createKeyboard } from './keyboard'
 import { createRecorder } from './recorder'
-import { createOverlay } from './ui/overlay'
+import { createDock } from './ui/dock'
 import { createOutputWatch } from './output-watch'
 import { createDiagnostics } from './diagnostics'
 
@@ -44,6 +45,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio })
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
+  const knobKeys = createKnobKeys({ M, mixer, knobs })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   rt.onCleanup(
     extend('mixer', {
@@ -54,10 +56,10 @@ export function installPerformanceMixer(rt: FeatureContext) {
   )
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
   evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))))
-  const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize })
+  const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, knobKeys, fills, quantize })
   const recorder = createRecorder({ rt, mixer })
   const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder })
-  createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder })
+  createDock({ rt, M, mixer, prefs, mutes, knobs, knobKeys, keyboard, fills, audio, recorder })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
 }

@@ -131,12 +131,14 @@ export function press(code: string, opts: KeyboardEventInit = {}) {
 }
 export const releaseAlt = () => key('keyup', 'AltLeft', { key: 'Alt', altKey: false })
 
-// what the overlay shows after a frame
-export function overlay() {
+// what the dock shows after a frame
+export function dock() {
   wait(FRAME)
-  const el = document.querySelector<HTMLElement>('#mixer-overlay')!
-  const [help, knobs, grid, scenes, mode] = [...el.children] as HTMLElement[]
-  return { el, help, knobs, scenes, mode, cells: [...(grid.firstElementChild?.children ?? [])] as HTMLElement[] }
+  const el = document.querySelector<HTMLElement>('#mixer-dock')!
+  const [panels, bar] = [...el.children] as HTMLElement[]
+  const [knobs, help] = [...panels.children] as HTMLElement[]
+  const [scenes, mode] = [...bar.children] as HTMLElement[]
+  return { el, help, knobs, scenes, mode, cells: [...knobs.querySelectorAll<HTMLElement>('[data-r=track]')] }
 }
 
 // a fresh page with the mixer installed, for every test of the file that calls this

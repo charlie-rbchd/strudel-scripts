@@ -4,8 +4,8 @@ const HUES = { on: ['#2ecc71', 0.45], mute: ['#e74c3c', 0.45], solo: ['#f1c40f',
 const CHANGED = '#e0b030' // amber: differs from the active scene
 const ALERT = '#e74c3c'
 
-// Theme sync, makes the colors of the overlay from the editor's theme, as --mx-* variables on el.
-// Themes choose their colors for code on their background, so some can't be read on the overlay without a change.
+// Theme sync, makes the colors of the dock from the editor's theme, as --mx-* variables on el.
+// Themes choose their colors for code on their background, so some can't be read in the dock without a change.
 export function createThemeSync(el: HTMLElement) {
   const canvas = document.createElement('canvas')
   canvas.width = canvas.height = 1

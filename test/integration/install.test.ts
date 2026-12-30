@@ -33,7 +33,7 @@ test.describe('one line', () => {
   test.use({ prebake: LINES.split('\n').find((line) => line.includes('mixer.js'))! })
 
   test('installs only that feature', async ({ strudel }) => {
-    await expect(strudel.overlay()).toHaveCount(1)
+    await expect(strudel.dock()).toHaveCount(1)
     await expect(strudel.page.locator('#strudel-theme-overrides')).toHaveCount(0)
   })
 })

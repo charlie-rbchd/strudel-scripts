@@ -6,7 +6,7 @@ import {
   isOpen,
   key,
   orbitNodes,
-  overlay,
+  dock,
   play,
   press,
   releaseAlt,
@@ -301,8 +301,8 @@ describe('the setting', () => {
     press('Digit1')
     releaseAlt()
     press('KeyB') // off
-    expect(overlay().mode.textContent).toContain('launch off 1 2 4 8')
-    expect(overlay().mode.querySelector('[style*=background]')!.textContent).toBe('off')
+    expect(dock().mode.textContent).toContain('launch off 1 2 4 8')
+    expect(dock().mode.querySelector('[style*=background]')!.textContent).toBe('off')
     expect([state().launchQuant, muted()]).toEqual([8, []])
     press('KeyB')
     releaseAlt()
@@ -334,11 +334,11 @@ describe('the setting', () => {
     evaluate(tracks('a'))
     mixer.setLaunchQuant(4)
     press('Digit1')
-    const { mode, cells } = overlay()
+    const { mode, cells } = dock()
     expect(mode.textContent).toContain('launch 4')
     expect(mode.textContent).toMatch(/LANDS in 2\.8/)
     expect(cells[0].textContent).toContain('on → mute')
     key('keydown', 'KeyQ') // an armed key keeps its hint
-    expect(overlay().mode.textContent).toMatch(/RECALL.*LANDS/s)
+    expect(dock().mode.textContent).toMatch(/RECALL.*LANDS/s)
   })
 })

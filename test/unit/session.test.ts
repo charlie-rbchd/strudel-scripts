@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { evaluate, install, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { evaluate, install, key, dock, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -56,7 +56,7 @@ describe('save, revert and restore', () => {
     mixer.recallScene(1)
     press('KeyP')
     press('KeyR', { shiftKey: true })
-    expect(overlay().scenes.querySelectorAll('span')[1].style.outline).toContain('dashed')
+    expect(dock().scenes.querySelectorAll('span')[1].style.outline).toContain('dashed')
     releaseAlt()
     expect(state().scene).toBe(2)
   })
@@ -142,11 +142,11 @@ describe('preferences', () => {
   it('ignore values of the wrong type, and a mode that is gone', () => {
     localStorage.setItem(
       'mixer-prefs',
-      JSON.stringify({ mode: 'prepared', fillSteps: 'two', hidden: true, unknown: 1 }),
+      JSON.stringify({ mode: 'prepared', fillSteps: 'two', view: 'tracks', unknown: 1 }),
     )
     delete (globalThis as any).__mixerState
     install()
-    expect(state()).toMatchObject({ mode: 'immediate', fillSteps: 16, hidden: true })
+    expect(state()).toMatchObject({ mode: 'immediate', fillSteps: 16, view: 'tracks' })
     expect(state()).not.toHaveProperty('unknown')
   })
 

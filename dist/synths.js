@@ -52,6 +52,7 @@
     helpers: () => helpers,
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
+    keepCursorInView: () => keepCursorInView,
     nameWorkletParams: () => nameWorkletParams,
     openPatternId: () => openPatternId,
     partName: () => partName,
@@ -206,6 +207,17 @@
     }
   };
   var codePane = () => document.querySelector(".code-container");
+  function keepCursorInView(resize) {
+    const editor = globalThis.strudelMirror?.editor;
+    const isInView = () => {
+      const cursor = editor?.coordsAtPos(editor.state.selection.main.head);
+      const pane = editor?.scrollDOM.getBoundingClientRect();
+      return !!cursor && !!pane && cursor.top >= pane.top && cursor.bottom <= pane.bottom;
+    };
+    const wasInView = isInView();
+    resize();
+    if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true });
+  }
   var dependencies = () => ({
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
     getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",

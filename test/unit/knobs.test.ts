@@ -3,7 +3,18 @@ import { createKnobs } from '../../src/mixer/knobs'
 import { createMixStore } from '../../src/mixer/mix-store'
 import { createMixes } from '../../src/mixer/mixes'
 import type { Quantize } from '../../src/mixer/quantize'
-import { evaluate, evaluateWithError, press, startEvaluation, state, tracks, useMixer, wait } from './helpers'
+import {
+  dock,
+  evaluate,
+  evaluateWithError,
+  key,
+  press,
+  startEvaluation,
+  state,
+  tracks,
+  useMixer,
+  wait,
+} from './helpers'
 
 useMixer()
 
@@ -197,12 +208,73 @@ describe('order and selection', () => {
 
   it('selects with the brackets, wrapping around', () => {
     declare()
-    // the first group is at the bottom, so what comes after it is at the top
     press('BracketRight')
-    expect(state().selected).toBe('volume')
-    press('BracketLeft')
-    press('BracketLeft')
     expect(state().selected).toBe('b.x')
+    press('BracketLeft')
+    press('BracketLeft')
+    expect(state().selected).toBe('volume')
+  })
+
+  it('goes on to the next knobs while a bracket is held', () => {
+    declare()
+    key('keydown', 'BracketRight')
+    key('keydown', 'BracketRight', { repeat: true })
+    key('keydown', 'BracketRight', { repeat: true })
+    expect(state().selected).toBe('volume')
+  })
+
+  it('selects by the number that you gave a knob, whatever the code does', () => {
+    const dials = () => [...dock().knobs.querySelectorAll('[data-r=label]')].map((el) => el.textContent)
+    const pressK = (code: string, shiftKey = false) => {
+      key('keydown', 'KeyK')
+      press(code, { shiftKey })
+      key('keyup', 'KeyK')
+    }
+    declare()
+    expect(dials()).toEqual(['x', 'x', 'x', 'volume'])
+    pressK('Digit2')
+    expect(state().selected).toBeNull() // no knob has it yet
+    press('BracketRight')
+    pressK('Digit2', true)
+    expect(dials()).toEqual(['x', '2 x', 'x', 'volume'])
+    press('BracketRight')
+    evaluate(() => {
+      knob('a.new', 1)
+      knob('b.x', 1)
+      tracks('a', 'b')()
+    })
+    expect(dials()).toEqual(['new', '2 x'])
+    pressK('Digit2')
+    expect(state().selected).toBe('b.x')
+
+    pressK('Digit5', true) // moves
+    expect(dials()).toEqual(['new', '5 x'])
+    press('BracketLeft')
+    pressK('Digit5', true) // replaces
+    expect(dials()).toEqual(['5 new', 'x'])
+    pressK('Digit5', true) // stays
+    expect(dials()).toEqual(['5 new', 'x'])
+  })
+
+  it('clears a number with delete, and all of them with a second one', () => {
+    const labels = () => [...dock().knobs.querySelectorAll('[data-r=label]')].map((el) => el.textContent)
+    declare()
+    mixer.assignKnob(1)
+    mixer.selectKnob(1)
+    mixer.assignKnob(2)
+    mixer.selectKnob(1)
+    mixer.assignKnob(3)
+    key('keydown', 'KeyK')
+    press('Delete')
+    expect(dock().mode.textContent).toContain('CLEAR press 1-9 · delete again: ALL numbers')
+    press('Digit2')
+    expect(labels()).toEqual(['1 x', 'x', '3 x', 'volume'])
+    press('Digit1') // it only clears one
+    expect(state().selected).toBe('a.x')
+    press('Backspace')
+    press('Backspace')
+    expect(labels()).toEqual(['x', 'x', 'x', 'volume'])
+    expect(Object.keys(state().scenes)).toEqual([])
   })
 
   it('snaps the selected knob back with backspace', () => {

@@ -206,6 +206,7 @@
     helpers: () => helpers,
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
+    keepCursorInView: () => keepCursorInView,
     nameWorkletParams: () => nameWorkletParams,
     openPatternId: () => openPatternId,
     partName: () => partName,
@@ -360,6 +361,17 @@
     }
   };
   var codePane = () => document.querySelector(".code-container");
+  function keepCursorInView(resize) {
+    const editor = globalThis.strudelMirror?.editor;
+    const isInView = () => {
+      const cursor = editor?.coordsAtPos(editor.state.selection.main.head);
+      const pane = editor?.scrollDOM.getBoundingClientRect();
+      return !!cursor && !!pane && cursor.top >= pane.top && cursor.bottom <= pane.bottom;
+    };
+    const wasInView = isInView();
+    resize();
+    if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true });
+  }
   var dependencies = () => ({
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
     getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === "function",
@@ -1974,13 +1986,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return [...first2].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g) }));
     };
     const order = () => groups().flatMap((g) => g.names);
-    let shown = [];
-    const show = (names) => shown = names;
-    const onScreen = () => {
-      const names = order();
-      const isShown = shown.length === names.length && names.every((n) => shown.includes(n));
-      return isShown ? shown : groups().reverse().flatMap((g) => g.names);
-    };
     const selected = () => M.selected !== null && M.knobs[M.selected] ? M.selected : order()[0] ?? null;
     let seen = /* @__PURE__ */ new Set();
     const drop = (n) => {
@@ -2058,13 +2063,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
       selectKnob(dir) {
-        const names = onScreen();
+        const names = order();
         if (!names.length) return;
         const i = Math.max(0, names.indexOf(selected()));
         M.selected = names[(i + dir + names.length) % names.length];
       }
     });
-    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, show, selected };
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected };
   }
 
   // src/mixer/morph.ts
@@ -2349,7 +2354,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       morphLen: 4,
       fillQuant: "cycle",
       fillSteps: 16,
-      hidden: false,
+      view: "full",
       prefsLoaded: false
     });
     const M = globalThis.__mixerState ??= defaults();
@@ -2370,9 +2375,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/mixer/types.ts
   var MODES = ["immediate", "momentary"];
+  var VIEWS = ["full", "tracks", "hidden"];
+  var followingView = (view) => VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
 
   // src/mixer/prefs.ts
-  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "hidden"];
+  var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "view"];
   function createPrefs(M) {
     const PREFS_KEY = "mixer-prefs";
     const pick = (from) => Object.fromEntries(SAVED.map((k) => [k, from[k]]));
@@ -2392,6 +2399,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
     }
     if (!MODES.includes(M.mode)) M.mode = "immediate";
+    if (!VIEWS.includes(M.view)) M.view = "full";
     return { save };
   }
 
@@ -2921,6 +2929,39 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     });
     const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null };
     return { hold, release, releaseAll, notice, undo };
+  }
+
+  // src/mixer/knob-keys.ts
+  function createKnobKeys({ M, mixer, knobs }) {
+    const stored = createPatternStore("mixer-knob-keys", "the numbers of knobs");
+    stored.prune(M.bankId);
+    let bank = null;
+    let keys = {};
+    const current = () => {
+      const id = M.bankId ?? NO_ID;
+      if (id !== bank) keys = stored.get(id) ?? {};
+      bank = id;
+      return keys;
+    };
+    const numberOf = (name) => {
+      const key = Object.entries(current()).find(([, knob]) => knob === name);
+      return key && +key[0];
+    };
+    const change = (to) => {
+      keys = to;
+      stored.set(M.bankId ?? NO_ID, keys);
+    };
+    const without = (isGone) => Object.fromEntries(Object.entries(current()).filter(([n, name]) => !isGone(+n, name)));
+    Object.assign(mixer, {
+      assignKnob(n) {
+        const selected = knobs.selected();
+        if (!selected || !Number.isInteger(n) || n < 1 || n > 9) return;
+        change({ ...without((_, name) => name === selected), [n]: selected });
+      },
+      clearKnobKey: (n) => change(without((other) => other === n)),
+      clearKnobKeys: () => change({})
+    });
+    return { numberOf, knobAt: (n) => current()[n] };
   }
 
   // src/mixer/live-envelopes.ts
@@ -4275,6 +4316,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     morph,
     session,
     knobs,
+    knobKeys,
     fills,
     quantize
   }) {
@@ -4292,10 +4334,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     );
     const goTo = (queue) => change(() => store.now(queue), queue);
     const settle = () => {
-      const { launchQuant = M.launchQuant, fillGrid } = M.picked;
+      const { launchQuant = M.launchQuant, fillGrid, view = M.view } = M.picked;
       M.picked = {};
       if (launchQuant !== M.launchQuant) mixer.setLaunchQuant(launchQuant);
       if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === "step" ? fillGrid[1] : void 0);
+      if (view !== M.view) mixer.setView(view);
     };
     return {
       settle,
@@ -4304,6 +4347,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       },
       pickFillGrid() {
         M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps]);
+      },
+      pickView() {
+        M.picked.view = followingView(M.picked.view ?? M.view);
       },
       // mute or solo track n, 1 = first
       track(n, kind, source) {
@@ -4353,10 +4399,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         morph.stop();
       },
       fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
-      // the nth knob in display order, 1 = first
+      // the knob that has this number
       selectKnob(n) {
-        const name = knobs.order()[n - 1];
-        if (name) M.selected = name;
+        const name = knobKeys.knobAt(n);
+        if (name && M.knobs[name]) M.selected = name;
       },
       snapKnob() {
         const name = knobs.selected();
@@ -4404,15 +4450,38 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const down = /* @__PURE__ */ new Set();
     let held = 0;
     let shiftNow = false;
-    let clearArm = false;
-    const clearReset = () => {
-      clearArm = false;
+    const createClearing = (clear, clearAll) => {
+      let isArmed = false;
+      const reset = () => {
+        isArmed = false;
+      };
+      const step = () => {
+        if (isArmed) clearAll();
+        isArmed = !isArmed;
+      };
+      return {
+        hint: (all3) => isArmed && `<b>CLEAR</b> press 1-9 · delete again: ALL ${all3}`,
+        // whether the digit was for this
+        digit(n) {
+          if (!isArmed) return false;
+          reset();
+          clear(n);
+          return true;
+        },
+        keys: { Backspace: step, Delete: step },
+        hooks: { up: reset, reset, stray: reset }
+        // any other key cancels it
+      };
     };
-    const clearStep = () => {
-      if (clearArm) {
-        clearArm = false;
-        mixer.clearScenes();
-      } else clearArm = true;
+    const clearing = {
+      scenes: createClearing(
+        (n) => mixer.clearScene(n),
+        () => mixer.clearScenes()
+      ),
+      knobs: createClearing(
+        (n) => mixer.clearKnobKey(n),
+        () => mixer.clearKnobKeys()
+      )
     };
     const holds = () => M.mode === "momentary" && !M.preparing;
     const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
@@ -4437,27 +4506,19 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           ["+E", "export"],
           ["+I", "import"]
         ],
-        hint: () => clearArm ? "<b>CLEAR</b> press 1-9 · delete again: ALL scenes" : `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${holds() && !shiftNow ? "hold" : "press"} 1-9`,
+        hint: () => clearing.scenes.hint("scenes") || `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${holds() && !shiftNow ? "hold" : "press"} 1-9`,
         digit(n, e) {
-          if (clearArm) {
-            clearArm = false;
-            return mixer.clearScene(n);
-          }
-          if (n === 0) return;
+          if (clearing.scenes.digit(n) || n === 0) return;
           if (e.shiftKey) mixer.storeScene(n);
           else actions.recallScene(n, e.code);
         },
         keys: {
-          Backspace: clearStep,
-          Delete: clearStep,
+          ...clearing.scenes.keys,
           KeyE: () => mixer.exportScenes(),
           KeyI: () => mixer.importScenes()
         },
         queued: () => M.staged?.scene ? (M.staged.over ? "morph to " : "") + "scene " + M.staged.scene : null,
-        up: clearReset,
-        reset: clearReset,
-        stray: clearReset,
-        // any other key cancels a pending clear
+        ...clearing.scenes.hooks,
         toast() {
           const n = scenes.notice();
           return n && n.text + (n.canUndo ? " · alt+z to undo" : "");
@@ -4509,9 +4570,19 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         code: "KeyK",
         label: "K",
         doc: "knobs",
-        more: [["+1-9", "select"]],
-        hint: () => "<b>KNOB</b> press 1-9",
-        digit: (n) => actions.selectKnob(n)
+        more: [
+          ["+1-9", "select"],
+          ["+Shift+1-9", "give the selected one that number"],
+          ["+Delete", "clear a number (twice = all)"]
+        ],
+        hint: () => clearing.knobs.hint("numbers") || (shiftNow ? "<b>ASSIGN</b> press 1-9 for the selected knob" : "<b>KNOB</b> press 1-9 · shift to assign"),
+        digit(n, e) {
+          if (clearing.knobs.digit(n)) return;
+          if (e.shiftKey) mixer.assignKnob(n);
+          else actions.selectKnob(n);
+        },
+        keys: clearing.knobs.keys,
+        ...clearing.knobs.hooks
       },
       {
         code: "KeyC",
@@ -4583,11 +4654,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         picks: true,
         run: actions.pickLaunchQuant
       },
-      KeyH: { label: "H", doc: "hide / show the overlay", run: () => mixer.toggleOverlay() }
+      KeyH: {
+        label: "H",
+        doc: "show only the tracks, hide the dock, or show all of it",
+        picks: true,
+        run: actions.pickView
+      }
     };
     const bracketKey = {
       label: "[ ]",
       doc: "previous / next knob",
+      repeat: true,
       run: (e) => mixer.selectKnob(e.code === "BracketRight" ? 1 : -1)
     };
     KEYS.BracketLeft = KEYS.BracketRight = bracketKey;
@@ -4918,6 +4995,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/shared.ts
+  var viewOf = (M) => M.picked.view ?? M.view;
   function createUi() {
     const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ESC[c]);
@@ -5038,56 +5116,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
   }
 
-  // src/mixer/ui/track-grid.ts
-  function createTrackGrid({ ui, M, mutes, fills }) {
-    const { esc, mix, STATUS } = ui;
-    const COLS = 9;
-    const CELL = "box-sizing:border-box; border-radius:4px; text-align:center;";
-    const CLIP = "overflow:hidden; white-space:nowrap; text-overflow:ellipsis;";
-    const el = ui.box("");
-    const setHtml = ui.htmlSetter(el);
-    const trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
-    const trackCell = (k, i) => {
-      const target = M.staged ?? morphOf(M)?.to ?? M.live;
-      const heard = mutes.status(k, M.live);
-      const queued = mutes.status(k, target);
-      const pending = heard !== queued;
-      const dirty = target.muted.has(k) !== M.saved.muted.has(k) || target.soloed.has(k) !== M.saved.soloed.has(k);
-      const name = `${trackLabel(i)} ${esc(k)}${dirty ? ` •` : ""}`;
-      const line2 = pending ? `${heard} → ${queued}` : fills.fillSeen.has(k) ? fills.label(k) : "&nbsp;";
-      return `
-      <div style="
-        ${CELL} padding:4px; overflow:hidden;
-        background:${STATUS[heard].bg}; color:${STATUS[heard].fg};
-        outline:${pending ? "2px dashed var(--mx-fg)" : "2px solid transparent"};
-      ">
-        <div style="${CLIP} font-weight:bold">${name}</div>
-        <div style="${CLIP} font-size:10px">${line2}</div>
-      </div>`;
-    };
-    const emptyCell = (i) => `
-      <div style="
-        ${CELL} padding:3px; font-weight:bold; color:var(--mx-dim);
-        background:${mix("var(--mx-fg)", 8)}; border:1px solid ${mix("var(--mx-fg)", 22)};
-      ">${trackLabel(i)}</div>`;
-    const render = () => {
-      const n = M.tracks.length;
-      const cols = Math.max(1, Math.min(COLS, n));
-      const empty = (cols - n % cols) % cols;
-      setHtml(`
-      <div style="display:grid; grid-template-columns:repeat(${cols},72px); gap:6px">
-        ${M.tracks.map(trackCell).join("")}
-        ${Array.from({ length: empty }, (_, j) => emptyCell(n + j)).join("")}
-      </div>`);
-    };
-    return { el, render, trackLabel };
-  }
-
   // src/mixer/ui/scene-slots.ts
   function createSceneSlots({ ui, M }) {
     const el = ui.box(`
-    display:flex; gap:4px; justify-content:flex-end; align-items:center; color:var(--mx-dim);
-    ${ui.ON_CODE} padding:4px 6px;
+    display:flex; gap:4px; align-items:center; flex:none; color:var(--mx-dim); padding:4px 0;
   `);
     const setHtml = ui.htmlSetter(el);
     const slot = (i) => {
@@ -5120,9 +5152,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     recorder
   }) {
     const el = ui.box(`
-    display:flex; justify-content:flex-end; align-items:center; gap:12px;
-    height:22px; white-space:nowrap; color:var(--mx-dim); ${ui.ON_CODE} padding:0 6px;
+    display:flex; align-items:center; gap:12px;
+    flex:1; min-width:0; height:22px; white-space:nowrap; color:var(--mx-dim);
   `);
+    el.dataset.r = "mode";
     const setHtml = ui.htmlSetter(el);
     const launchText = (cycles) => String(cycles || "off");
     const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
@@ -5131,7 +5164,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
     }).join(" ");
     const render = () => {
-      const { launchQuant, fillGrid } = M.picked;
+      const { launchQuant, fillGrid, view } = M.picked;
       const fill = fillGrid ? `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
       const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
@@ -5141,14 +5174,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const hint = keyboard.hint();
       const item = (text, css = "", attributes = "") => text && `<span style="${css}" ${attributes}>${text}</span>`;
       setHtml(`
-      ${item(hint, "color:var(--mx-fg)")}
       <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
-        ${item(restore, "", 'title="Alt+Shift+R restores"')}
-        ${item(launch || "", "color:var(--mx-fg);")}
-        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
-      </span>`);
+        ${item(view ? `view ${menu([...VIEWS], view)}` : "", "color:var(--mx-fg);")}
+        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
+        ${item(launch || "", "color:var(--mx-fg);")}
+        ${item(restore, "", 'title="Alt+Shift+R restores"')}
+        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
+      </span>
+      ${item(hint, "color:var(--mx-fg); min-width:0; overflow:hidden; text-overflow:ellipsis")}`);
     };
     return { el, render };
   }
@@ -5182,6 +5216,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return { el, render };
   }
 
+  // src/mixer/ui/track-status.ts
+  var trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
+  function trackStatus(M, mutes, track) {
+    const target = M.staged ?? morphOf(M)?.to ?? M.live;
+    const heard = mutes.status(track, M.live);
+    const queued = mutes.status(track, target);
+    const dirty = target.muted.has(track) !== M.saved.muted.has(track) || target.soloed.has(track) !== M.saved.soloed.has(track);
+    return { heard, queued, pending: heard !== queued, dirty };
+  }
+
   // src/mixer/ui/dials.ts
   var DIAL_WIDTH = 58;
   function createDials({ ui, M, mixer, knobs }) {
@@ -5191,7 +5235,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     display:flex; flex-direction:column; align-items:center; gap:1px;
     padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`;
     const LABEL = "font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;";
-    const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;";
+    const DIAL = "position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box; opacity:var(--mx-dial, 1);";
     const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
     transform-origin:1px 15px; border-radius:1px;`;
@@ -5220,6 +5264,17 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       dial.addEventListener("pointercancel", end);
       dial.addEventListener("dblclick", () => mixer.set(name, saved(name)));
     };
+    const changeOf = (name) => {
+      const now = live(name);
+      const was = saved(name);
+      const next = M.staged?.params ?? morphOf(M)?.to.params;
+      const target = next ? next[name] ?? def(name) : now;
+      return { now, was, target, pending: target !== now, dirty: now !== was };
+    };
+    const isChanged = (name) => {
+      const { pending, dirty } = changeOf(name);
+      return pending || dirty;
+    };
     const knob = (name) => {
       const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`);
       el.innerHTML = `
@@ -5231,7 +5286,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
         <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED2}; height:12px;
         width:100%; text-align:center;
@@ -5239,20 +5294,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       "></div>`;
       const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
       makeDraggable(r.dial, name);
-      const render = ({ index, selected }) => {
-        const now = live(name);
-        const was = saved(name);
-        const next = M.staged?.params ?? morphOf(M)?.to.params;
-        const target = next ? next[name] ?? def(name) : now;
-        const pending = target !== now;
-        const dirty = now !== was;
+      const render = ({ number: number4, selected }) => {
+        const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
         point(r.needle, toPos(name, now));
         point(r.ghost, toPos(name, pending ? target : was));
         r.ghost.style.opacity = dirty || pending ? "0.9" : "0";
         r.dial.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
         r.dial.style.borderStyle = pending ? "dashed" : "solid";
-        setText(r.label, index < 9 ? `${index + 1} ${short(name)}` : short(name));
+        setText(r.label, number4 ? `${number4} ${short(name)}` : short(name));
         setText(r.val, fmt(now));
         setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : "");
       };
@@ -5265,7 +5315,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
         <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div style="height:12px"></div>`;
       const r = refs(el, "label", "needle", "val");
       const render = ({ link }) => {
@@ -5277,66 +5327,118 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
       return { el, render };
     };
-    return { knob, follower };
+    return { knob, follower, isChanged };
   }
 
   // src/mixer/ui/knob-group.ts
+  var ROWS = 2;
   function createKnobGroup({
     ui,
     M,
     mutes,
     knobs,
-    trackLabel,
+    fills,
     group
   }) {
-    const { box, mix, setText, STATUS } = ui;
-    const el = box(`
-    background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
-    border-radius:8px; padding:4px; box-sizing:border-box; flex:none;
-  `);
+    const { box, mix, esc, htmlSetter, STATUS } = ui;
+    const CLIP = "overflow:hidden; white-space:nowrap; text-overflow:ellipsis;";
+    const el = box("border-radius:8px; box-sizing:border-box; flex:none;");
     const head = box(`
-    font-size:11px; font-weight:bold; text-align:center; padding:2px 6px; border-radius:4px;
-    margin-bottom:2px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+    text-align:center; padding:4px; border-radius:4px; outline-offset:-2px;
     box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `);
-    const inner = box("display:grid; gap:2px;");
+    const setHead = htmlSetter(head);
+    const inner = box("gap:2px; margin-top:2px; justify-content:center;");
     el.append(head, inner);
-    const render = () => {
+    const render = ({ isFull }) => {
       const track = knobs.trackOf(group);
-      const st = track ? mutes.status(track, M.live) : null;
-      setText(head, group === null ? "global" : track ? `${trackLabel(M.tracks.indexOf(track))} ${group}` : group);
-      head.style.background = st ? STATUS[st].bg : "transparent";
-      head.style.color = st ? STATUS[st].fg : "var(--mx-dim)";
-      inner.style.setProperty("--mx-fg", st === "mute" || st === "off" ? "var(--mx-dim)" : "");
+      const status = track === null ? null : trackStatus(M, mutes, track);
+      const name = track === null ? group ?? "global" : `${trackLabel(M.tracks.indexOf(track))} ${track}`;
+      const line2 = track !== null && status?.pending ? `${status.heard} → ${status.queued}` : track === null ? "" : fills.label(track);
+      setHead(`
+      <div style="${CLIP} font-weight:bold">${esc(name)}${status?.dirty ? " •" : ""}</div>
+      <div style="${CLIP} font-size:10px">${line2 || "&nbsp;"}</div>`);
+      head.dataset.r = track === null ? "" : "track";
+      head.title = group ?? "";
+      head.style.background = status ? STATUS[status.heard].bg : "transparent";
+      head.style.color = status ? STATUS[status.heard].fg : "var(--mx-dim)";
+      head.style.outline = status?.pending ? "2px dashed var(--mx-fg)" : "none";
+      el.style.display = isFull || track !== null ? "" : "none";
+      el.style.padding = isFull ? "4px" : "0";
+      el.style.minWidth = isFull ? "80px" : "0";
+      inner.style.display = isFull ? "grid" : "none";
+      const isSilent = status?.heard === "mute" || status?.heard === "off";
+      el.style.background = !isFull ? "none" : isSilent ? "var(--mx-bg)" : mix("var(--mx-fg)", 12);
+      el.style.border = isFull ? `1px solid ${mix("var(--mx-fg)", 22)}` : "none";
+      inner.style.setProperty("--mx-fg", isSilent ? "var(--mx-dim)" : "");
+      inner.style.setProperty("--mx-dial", isSilent ? "0.35" : "");
+      inner.style.setProperty("--mx-value", isSilent ? "normal" : "");
     };
     return {
       el,
       render,
-      place: (els) => els.forEach((n) => inner.appendChild(n)),
-      setColumns(most) {
-        const columns = Math.max(1, Math.min(most, inner.children.length));
-        inner.style.gridTemplateColumns = `repeat(${columns}, ${DIAL_WIDTH}px)`;
+      place(els) {
+        els.forEach((n) => inner.appendChild(n));
+        inner.style.gridTemplateColumns = `repeat(${Math.ceil(inner.children.length / ROWS)}, ${DIAL_WIDTH}px)`;
       }
     };
   }
 
   // src/mixer/ui/knob-panel.ts
-  var LEAST = 5;
-  var MARGIN = 24;
+  var AWAY = 4;
+  var EDGE = 5;
   function createKnobPanel({
     ui,
     M,
     mixer,
     mutes,
     knobs,
-    trackLabel
+    knobKeys,
+    fills
   }) {
     const dials = createDials({ ui, M, mixer, knobs });
-    const el = ui.box(`
-    display:flex; gap:8px; flex-wrap:wrap-reverse; justify-content:flex-end; /* the first groups at the bottom */
-    pointer-events:auto; user-select:none;
+    const el = ui.box("display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;");
+    const strip = ui.box(`
+    position:relative; min-width:0;
+    overflow-x:auto; overflow-y:hidden; scrollbar-width:none; overscroll-behavior-x:contain;
   `);
+    strip.dataset.r = "groups";
     el.addEventListener("mousedown", (e) => e.preventDefault());
+    const createEdge = (text, direction) => {
+      const edge = ui.box(`
+      ${ui.ON_CODE} display:none; align-items:center; padding:0 3px; flex:none; font-size:26px; line-height:1; cursor:pointer;
+    `);
+      edge.textContent = text;
+      edge.addEventListener("click", () => strip.scrollLeft += direction * 0.8 * strip.clientWidth);
+      const show = (isNeeded, hidden) => {
+        const isChanged = hidden.some(dials.isChanged);
+        edge.style.display = isNeeded ? "flex" : "none";
+        edge.style.visibility = hidden.length ? "visible" : "hidden";
+        edge.style.color = isChanged ? ui.CHANGED : "var(--mx-fg)";
+        edge.style.fontWeight = isChanged ? "bold" : "";
+      };
+      return { edge, show };
+    };
+    const [before, after] = [createEdge("‹", -1), createEdge("›", 1)];
+    const away = ui.box(`
+    display:none; grid-auto-flow:column; gap:2px; min-width:20px;
+    font-size:10px; font-weight:bold; text-align:center;
+  `);
+    away.dataset.r = "away";
+    const setAway = ui.htmlSetter(away);
+    const awayTrack = (track) => {
+      const { heard, pending } = trackStatus(M, mutes, track);
+      const { bg, fg } = ui.STATUS[heard];
+      return `<div style="
+      width:20px; padding:2px 0; border-radius:3px; background:${bg}; color:${fg};
+      outline:${pending ? "1px dashed var(--mx-fg)" : "none"}; outline-offset:-1px;
+    ">${trackLabel(M.tracks.indexOf(track))}</div>`;
+    };
+    const edges = ui.box(
+      "display:flex; flex-direction:column; justify-content:center; align-items:center; gap:2px; flex:none;"
+    );
+    edges.append(before.edge, away, after.edge);
+    el.append(strip, edges);
     const knobDials = /* @__PURE__ */ new Map();
     const followerDials = /* @__PURE__ */ new Map();
     const knobGroups = /* @__PURE__ */ new Map();
@@ -5367,15 +5469,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         };
       });
       const selected = knobs.selected();
-      let count = 0;
       const knob = (name) => {
         const key = `k:${name}`;
-        const index = count++;
         return {
           key,
           draw() {
             const dial = ensure(knobDials, key, () => dials.knob(name));
-            dial.render({ index, selected: name === selected });
+            dial.render({ number: knobKeys.numberOf(name), selected: name === selected });
             return dial.el;
           }
         };
@@ -5387,28 +5487,49 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         if (global) global.items.push(...orphans);
         else layout.push({ group: null, items: orphans });
       }
+      M.tracks.forEach((track, i) => {
+        if (layout[i]?.group !== track) layout.splice(i, 0, { group: track, items: [] });
+      });
       return layout;
     };
-    const fit = (width, height) => {
-      const frames = [...knobGroups.values()];
-      const most = Math.max(1, Math.floor((width - 8) / (DIAL_WIDTH + 2)));
-      for (let columns = Math.min(LEAST, most); columns <= most; columns++) {
-        frames.forEach((frame) => frame.setColumns(columns));
-        el.style.maxWidth = `${columns * (DIAL_WIDTH + 2) + 8}px`;
-        if (el.offsetHeight <= height) return;
-      }
+    let places = [];
+    let headers = /* @__PURE__ */ new Map();
+    const isAway = (track) => {
+      const middle = headers.get(track) ?? 0;
+      return middle < strip.scrollLeft || middle > strip.scrollLeft + strip.clientWidth;
     };
-    let lastSpace = "";
+    let lastWidth = 0;
+    const measure = () => {
+      lastWidth = strip.scrollWidth;
+      places = knobs.order().flatMap((name) => {
+        const dial = knobDials.get(`k:${name}`)?.el;
+        return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : [];
+      });
+      headers = new Map([...knobGroups].map(([group, { el: el2 }]) => [group, el2.offsetLeft + el2.offsetWidth / 2]));
+    };
+    let lastSelected = null;
+    const follow = () => {
+      const selected = knobs.selected();
+      if (selected === lastSelected) return;
+      lastSelected = selected;
+      const place = places.find(({ name }) => name === selected);
+      if (!place) return;
+      if (place.left < strip.scrollLeft) strip.scrollLeft = place.left - EDGE;
+      else if (place.right > strip.scrollLeft + strip.clientWidth)
+        strip.scrollLeft = place.right + EDGE - strip.clientWidth;
+    };
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
+      const isFull = viewOf(M) === "full" && layout.some(({ items }) => items.length);
+      const rows = layout.some(({ items }) => items.length > 1) ? 2 : 1;
       const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)));
       prune(knobDials, keys);
       prune(followerDials, keys);
       prune(knobGroups, new Set(layout.map((x) => x.group)));
       const drawn = layout.map(({ group, items }) => {
-        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, trackLabel, group }));
-        frame.render();
+        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }));
+        frame.render({ isFull });
         return { frame, els: items.map((it) => it.draw()) };
       });
       const sig = JSON.stringify(layout.map((x) => [x.group, x.items.map((it) => it.key)]));
@@ -5417,87 +5538,113 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (isNew)
         drawn.forEach(({ frame, els }) => {
           frame.place(els);
-          el.appendChild(frame.el);
+          strip.appendChild(frame.el);
         });
-      const overlay = el.parentElement;
-      const pane = overlay?.parentElement;
-      if (!overlay || !pane || !drawn.length) return;
-      const width = pane.clientWidth - MARGIN;
-      const height = pane.clientHeight - MARGIN - (overlay.offsetHeight - el.offsetHeight);
-      const space = `${width} ${height}`;
-      if (!isNew && space === lastSpace) return;
-      lastSpace = space;
-      fit(width, height);
-      if (!el.offsetHeight) return;
-      const places = knobs.groups().map(({ group, names }) => ({ names, top: knobGroups.get(group).el.offsetTop }));
-      knobs.show(places.sort((a, b) => a.top - b.top).flatMap(({ names }) => names));
+      strip.style.display = isFull ? "flex" : "grid";
+      strip.style.gap = isFull ? "8px" : "6px";
+      strip.style.gridTemplateColumns = `repeat(${M.tracks.length}, minmax(0, 72px))`;
+      if (!isFull) {
+        lastWidth = 0;
+        lastSelected = null;
+        away.style.display = "none";
+        before.show(false, []);
+        after.show(false, []);
+        return;
+      }
+      if (isNew || strip.scrollWidth !== lastWidth) measure();
+      follow();
+      const [from, to] = [strip.scrollLeft, strip.scrollLeft + strip.clientWidth];
+      const isNeeded = lastWidth > el.clientWidth;
+      away.style.display = isNeeded ? "grid" : "none";
+      if (isNeeded) {
+        const tracks = M.tracks.filter(isAway);
+        away.style.gridTemplateRows = `repeat(${Math.min(AWAY * rows, tracks.length)}, auto)`;
+        setAway(tracks.map(awayTrack).join(""));
+      }
+      const namesOf = (hidden) => hidden.map(({ name }) => name);
+      before.show(isNeeded, namesOf(places.filter((place) => place.left < from - 1)));
+      after.show(isNeeded, namesOf(places.filter((place) => place.right > to + 1)));
     };
     return { el, render };
   }
 
-  // src/mixer/ui/overlay.ts
-  function createOverlay({
+  // src/mixer/ui/dock.ts
+  function createDock({
     rt,
     M,
     mixer,
     prefs,
     mutes,
     knobs,
+    knobKeys,
     keyboard,
     fills,
     audio,
     recorder
   }) {
     const ui = createUi();
-    const tracks = createTrackGrid({ ui, M, mutes, fills });
     const components = {
       help: createHelpPanel({ ui, keyboard }),
-      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, trackLabel: tracks.trackLabel }),
-      // group headers show track numbers
-      tracks,
+      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, knobKeys, fills }),
       scenes: createSceneSlots({ ui, M }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
-    const overlay = ui.box(`
-    position:absolute; z-index:11; right:12px; bottom:12px; max-width:calc(100% - 24px);
-    display:flex; flex-direction:column; gap:6px; align-items:flex-end; pointer-events:none;
+    const dock = ui.box(`
+    position:absolute; z-index:11; left:0; right:0; bottom:0;
+    display:flex; flex-direction:column; gap:8px; align-items:flex-start; pointer-events:none;
     font-size:12px; line-height:1.2; font-family:var(--mx-font,monospace);
   `);
-    overlay.id = "mixer-overlay";
-    overlay.append(...Object.values(components).map((c) => c.el));
+    dock.id = "mixer-dock";
+    const panels = ui.box("position:relative; align-self:stretch; padding:8px 12px 0;");
+    Object.assign(components.help.el.style, { position: "absolute", left: "12px", bottom: "0" });
+    panels.append(components.knobs.el, components.help.el);
+    const bar = ui.box(`
+    display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
+    background:${ui.mix("var(--mx-fg)", 12)}; border-top:1px solid ${ui.mix("var(--mx-fg)", 22)};
+  `);
+    bar.append(components.scenes.el, components.mode.el);
+    dock.append(panels, bar);
     const host = codePane() ?? document.body;
     if (getComputedStyle(host).position === "static") {
       host.style.position = "relative";
       rt.onCleanup(() => host.style.position = "");
     }
-    host.appendChild(overlay);
-    rt.onCleanup(() => overlay.remove());
-    const applyHidden = () => {
-      overlay.style.display = M.hidden ? "none" : "flex";
+    host.appendChild(dock);
+    rt.onCleanup(() => dock.remove());
+    let room = 0;
+    const makeRoom = (height) => {
+      if (height === room || host === document.body) return;
+      room = height;
+      keepCursorInView(() => host.style.paddingBottom = height ? `${height}px` : "");
     };
-    applyHidden();
-    mixer.toggleOverlay = () => {
-      M.hidden = !M.hidden;
-      applyHidden();
+    rt.onCleanup(() => makeRoom(0));
+    mixer.setView = (view) => {
+      if (!VIEWS.includes(view)) return;
+      M.view = view;
       prefs.save();
     };
+    mixer.cycleView = () => mixer.setView(followingView(M.view));
     const warned = /* @__PURE__ */ new Set();
     const attempt = (name, fn) => {
       try {
         fn();
       } catch (err) {
-        if (!warned.has(name)) console.warn(`mixer overlay, ${name}:`, err);
+        if (!warned.has(name)) console.warn(`mixer dock, ${name}:`, err);
         warned.add(name);
       }
     };
-    const syncTheme = createThemeSync(overlay);
+    const syncTheme = createThemeSync(dock);
     let raf = 0;
     let frame = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      if (M.hidden) return;
+      const isHidden = viewOf(M) === "hidden";
+      panels.style.display = isHidden ? "none" : "";
+      dock.style.display = isHidden && !M.picked.view ? "none" : "flex";
+      if (dock.style.display === "none") return makeRoom(0);
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
       for (const name in components) attempt(name, components[name].render);
+      makeRoom(dock.offsetHeight);
     };
     rt.onCleanup(() => cancelAnimationFrame(raf));
     draw();
@@ -5635,6 +5782,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
+    const knobKeys = createKnobKeys({ M, mixer, knobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
     rt.onCleanup(
       extend("mixer", {
@@ -5645,10 +5793,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     );
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
-    const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, fills, quantize });
+    const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, knobKeys, fills, quantize });
     const recorder = createRecorder({ rt, mixer });
     const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
-    createOverlay({ rt, M, mixer, prefs, mutes, knobs, keyboard, fills, audio, recorder });
+    createDock({ rt, M, mixer, prefs, mutes, knobs, knobKeys, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
   }
@@ -7049,8 +7197,8 @@ try {
     const MOST2 = 30;
     const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
-    const EDGE = 256;
-    const FARTHEST = SIZE - EDGE;
+    const EDGE2 = 256;
+    const FARTHEST = SIZE - EDGE2;
     const FADE4 = 1 / (5e-3 * rate);
     const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate));
     const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
@@ -7130,10 +7278,10 @@ try {
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
-      if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
-      let delay = EDGE + p.graintime * cycle;
+      if (closer) length = Math.min(length, (FARTHEST - EDGE2) / Math.abs(closer));
+      let delay = EDGE2 + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
-      delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      delay = Math.max(delay, EDGE2 + Math.max(0, length * closer));
       const same2 = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
       alike = same2.length / Math.max(1, playing2.length);
       grains2.push({
@@ -7182,7 +7330,7 @@ try {
       }
       const envelope = grain.envelope.next();
       let level = envelope * grain.gain;
-      const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
+      const near = Math.min(delay, SIZE - 4 - delay) / EDGE2;
       if (near < 1) level *= near * near * (3 - 2 * near);
       if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE4);
       const place = head - 1 - delay + SIZE;
@@ -7208,7 +7356,7 @@ try {
       const time = range(p, "graintime")[1] * cycle;
       const size = Math.min(LONGEST3, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
-      return Math.min(FARTHEST, EDGE + (shortest < 0 ? time + covers : Math.max(time, covers)));
+      return Math.min(FARTHEST, EDGE2 + (shortest < 0 ? time + covers : Math.max(time, covers)));
     };
     const freeze = (p, samples) => {
       if (p.playing < 0.5) silent = Infinity;
@@ -7899,7 +8047,7 @@ try {
     const [WOW, FLUTTER] = [70, 35];
     const LONGEST3 = 0.015;
     const MIDDLE = 2;
-    const LEAST2 = 2;
+    const LEAST = 2;
     const STEP3 = 8;
     const settle = 1 - Math.exp(-STEP3 / (0.5 * rate));
     const random = (n) => {
@@ -7937,7 +8085,7 @@ try {
     const lines = [line(Math.ceil(4 * MIDDLE * LONGEST3 * rate)), line(Math.ceil(4 * MIDDLE * LONGEST3 * rate))];
     let now;
     const turns = { wow: 0, flutter: 0 };
-    const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST2 + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
+    const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
     let [delay, slope] = [0, 0];
     return function play(input, output, wanted, frame) {
       const to = { ...wanted, wow: curve(wanted.wow), flutter: curve(wanted.flutter) };
@@ -7982,7 +8130,7 @@ try {
     const SIZE = 2 ** Math.ceil(Math.log2(20 * rate));
     const SLIDE = 0.05 * rate;
     const FADE4 = Math.round(5e-3 * rate);
-    const EDGE = 3;
+    const EDGE2 = 3;
     const FARTHEST = SIZE - 2 * FADE4 - 8;
     const SHORTEST2 = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
@@ -7998,7 +8146,7 @@ try {
     const jump = (to, live = false) => {
       old.push({ delay, speed, isLive, level: levelNow() });
       isLive = live;
-      delay = live ? 0 : Math.min(FARTHEST, Math.max(EDGE, to));
+      delay = live ? 0 : Math.min(FARTHEST, Math.max(EDGE2, to));
     };
     const at = (data, delay2) => {
       const place = head - delay2 + SIZE;
@@ -8036,14 +8184,14 @@ try {
           if (isOnTime || now !== piece && !isLive) {
             jump(target > 1 ? (target - 1) * (length - since) : (1 - target) * since);
             if (isOnTime) speed = target;
-          } else if (isLive) jump(EDGE);
+          } else if (isLive) jump(EDGE2);
           speed += (target - speed) / SLIDE;
           delay += 1 - speed;
-          if (delay < EDGE) {
+          if (delay < EDGE2) {
             if (target > 1 && speed > 1) jump((target - 1) * (length - since));
-            delay = Math.max(EDGE, delay);
+            delay = Math.max(EDGE2, delay);
           }
-          if (delay > FARTHEST) jump(EDGE);
+          if (delay > FARTHEST) jump(EDGE2);
         }
         piece = now;
         last = target;
@@ -8057,7 +8205,7 @@ try {
         if (old.length) {
           for (const head2 of old) {
             head2.level -= 1 / FADE4;
-            if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
+            if (!head2.isLive) head2.delay = Math.max(EDGE2, head2.delay + 1 - head2.speed);
           }
           old = old.filter(({ level: level2 }) => level2 > 1e-6);
         }

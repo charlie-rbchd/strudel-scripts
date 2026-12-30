@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { evaluate, install, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { evaluate, install, key, dock, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -73,7 +73,7 @@ describe('scenes', () => {
     mixer.storeScene(1)
     mixer.mute('b')
     mixer.storeScene(2) // that should have been 3
-    expect(overlay().mode.textContent).toContain('scene 2 replaced · alt+z to undo')
+    expect(dock().mode.textContent).toContain('scene 2 replaced · alt+z to undo')
     press('KeyZ')
     expect(state().scenes[2].muted).toEqual(['a'])
     expect(stored().default[2].muted).toEqual(['a'])
@@ -261,7 +261,7 @@ describe('files', () => {
   const file = (scenes: unknown, more = {}) =>
     JSON.stringify({ kind: 'strudel-scripts scenes', version: 1, scenes, ...more })
   const scene = { muted: ['a'], soloed: [], params: { 'a.x': 2 } }
-  const line = () => overlay().mode.textContent!
+  const line = () => dock().mode.textContent!
   // choose a file when asked to
   async function importing(text: string) {
     vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(function (this: HTMLInputElement) {

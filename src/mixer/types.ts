@@ -2,6 +2,9 @@ import type { Range } from '../shared/range'
 
 export const MODES = ['immediate', 'momentary'] as const
 export type Mode = (typeof MODES)[number]
+export const VIEWS = ['full', 'tracks', 'hidden'] as const // of the dock, in the order alt+H goes through them
+export type View = (typeof VIEWS)[number]
+export const followingView = (view: View) => VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length]
 export type FillQuant = 'cycle' | 'step'
 export type FillGrid = [quant: FillQuant, steps: number]
 
@@ -68,11 +71,15 @@ export interface Mixer {
   nudge(name: string, delta: number): void
   nudgePos(name: string, deltaPosition: number): void
   selectKnob(direction: number): void
+  assignKnob(n: number): void // to the selected knob
+  clearKnobKey(n: number): void
+  clearKnobKeys(): void
 
   setFillQuant(mode: FillQuant, steps?: number): void
   cycleFillGrid(): void
 
-  toggleOverlay(): void
+  setView(view: View): void
+  cycleView(): void
   toggleRecording(): void
   deleteRecording(): void
 

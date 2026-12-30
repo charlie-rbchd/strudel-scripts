@@ -7,7 +7,7 @@ import { morphOf } from '../morph'
 export const DIAL_WIDTH = 58 // pixels, whatever its name, so that groups with as many knobs are as wide
 
 interface KnobProps {
-  index: number // the knob's place in display order
+  number: number | undefined // that selects it, if it has one
   selected: boolean
 }
 interface FollowerProps {
@@ -23,7 +23,9 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     display:flex; flex-direction:column; align-items:center; gap:1px;
     padding:3px 2px 1px; width:${DIAL_WIDTH}px; box-sizing:border-box;`
   const LABEL = 'font-size:10px; max-width:100%; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;'
-  const DIAL = 'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box;'
+  // a group sets --mx-dial and --mx-value for the knobs of a silent track
+  const DIAL =
+    'position:relative; width:36px; height:36px; border-radius:50%; box-sizing:border-box; opacity:var(--mx-dial, 1);'
   const NEEDLE = `
     position:absolute; left:calc(50% - 1px); top:3px; width:2px; height:15px;
     transform-origin:1px 15px; border-radius:1px;`
@@ -55,6 +57,19 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     dial.addEventListener('dblclick', () => mixer.set(name, saved(name))) // snap back to saved
   }
 
+  const changeOf = (name: string) => {
+    const now = live(name)
+    const was = saved(name)
+    const next = M.staged?.params ?? morphOf(M)?.to.params
+    const target = next ? (next[name] ?? def(name)) : now
+    return { now, was, target, pending: target !== now, dirty: now !== was }
+  }
+  // whether its dial shows a change, for when that can't be seen
+  const isChanged = (name: string) => {
+    const { pending, dirty } = changeOf(name)
+    return pending || dirty
+  }
+
   const knob = (name: string): Component<KnobProps> => {
     const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`)
     el.innerHTML = `
@@ -66,7 +81,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
         <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
         <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED}; height:12px;
         width:100%; text-align:center;
@@ -75,20 +90,15 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     const r = refs(el, 'label', 'dial', 'ghost', 'needle', 'val', 'was')
     makeDraggable(r.dial, name)
 
-    const render = ({ index, selected }: KnobProps) => {
-      const now = live(name)
-      const was = saved(name)
-      const next = M.staged?.params ?? morphOf(M)?.to.params
-      const target = next ? (next[name] ?? def(name)) : now
-      const pending = target !== now
-      const dirty = now !== was
+    const render = ({ number, selected }: KnobProps) => {
+      const { now, was, target, pending, dirty } = changeOf(name)
       el.style.outline = selected ? '1px solid var(--mx-fg)' : '1px solid transparent'
       point(r.needle, toPos(name, now))
       point(r.ghost, toPos(name, pending ? target : was))
       r.ghost.style.opacity = dirty || pending ? '0.9' : '0'
       r.dial.style.borderColor = dirty || pending ? CHANGED : 'var(--mx-dim)'
       r.dial.style.borderStyle = pending ? 'dashed' : 'solid'
-      setText(r.label, index < 9 ? `${index + 1} ${short(name)}` : short(name))
+      setText(r.label, number ? `${number} ${short(name)}` : short(name))
       setText(r.val, fmt(now))
       setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : '')
     }
@@ -103,7 +113,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
       <div style="${DIAL} border:2px dashed var(--mx-dim)">
         <div data-r="needle" style="${NEEDLE} background:var(--mx-dim)"></div>
       </div>
-      <div data-r="val" style="font-weight:bold"></div>
+      <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div style="height:12px"></div>`
     const r = refs(el, 'label', 'needle', 'val')
 
@@ -117,7 +127,7 @@ export function createDials({ ui, M, mixer, knobs }: { ui: Ui; M: State; mixer: 
     return { el, render }
   }
 
-  return { knob, follower }
+  return { knob, follower, isChanged }
 }
 
 export type Dials = ReturnType<typeof createDials>

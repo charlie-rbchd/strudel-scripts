@@ -39,10 +39,10 @@ test('mutes on the boundary, and unmutes on the next one', async ({ strudel }) =
     await strudel.waitForCycle(0.2, 0.6, 2) // at least 1.4 cycles, 2.8 seconds, to go
     const heard = whenHeard(strudel, 'a', becomes)
     await strudel.alt('Digit1')
-    await expect(strudel.overlay()).toContainText('LANDS in')
+    await expect(strudel.dock()).toContainText('LANDS in')
     const cycle = await heard
     expect(Math.abs(cycle - 2 * Math.round(cycle / 2))).toBeLessThan(0.03) // 60 ms
-    await expect(strudel.overlay()).not.toContainText('LANDS in')
+    await expect(strudel.dock()).not.toContainText('LANDS in')
   }
   await strudel.expectAudible('b')
 })
@@ -129,7 +129,7 @@ ${drone('c')}`
     const { begin, end } = (globalThis as any).__mixerState.morph
     return { begin, end } as { begin: number; end: number }
   })
-  await expect(strudel.overlay()).toContainText('SCENE 2 in')
+  await expect(strudel.dock()).toContainText('SCENE 2 in')
   // the knob that rings follows what is heard
   await strudel.page.waitForFunction(
     (middle) => (globalThis as any).strudelMirror.repl.scheduler.now() > middle,
@@ -146,7 +146,7 @@ ${drone('c')}`
   expect(ringing.at - heard).toBeGreaterThan(-0.02) // Strudel's clock is ahead of what is heard
   expect(ringing.at - heard).toBeLessThan(0.3)
   expect(Math.abs((await silent) - end)).toBeLessThan(0.06) // the drop, 60 ms
-  await expect(strudel.overlay()).not.toContainText('SCENE 2 in')
+  await expect(strudel.dock()).not.toContainText('SCENE 2 in')
   const events: number[][] = await strudel.page.evaluate(() => (globalThis as any).events)
   expect(events.filter(([at]) => at > begin && at < end).length).toBeGreaterThan(20)
   for (const [at, cutoff] of events) {

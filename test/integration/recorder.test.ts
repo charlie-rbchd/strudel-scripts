@@ -1,7 +1,7 @@
 import { readWav } from './files'
 import { expect, type Strudel, test } from './strudel'
 
-const mode = (strudel: Strudel) => strudel.overlay().locator('> div').last()
+const mode = (strudel: Strudel) => strudel.dock().locator('> div').last()
 // until it has recorded for some seconds. Not until the mode line shows that second, which could be missed.
 const hasRecorded = (strudel: Strudel, seconds: number) =>
   expect

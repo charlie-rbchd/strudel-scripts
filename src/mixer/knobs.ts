@@ -59,20 +59,7 @@ export function createKnobs({
     }
     return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g)! }))
   }
-  const order = () => groups().flatMap((g) => g.names)
-  // The same as they are on screen, from the top left, which depends on how many groups fit next to each other. The
-  // overlay tells. Until it does, each group is above the one before it.
-  let shown: string[] = []
-  const show = (names: string[]) => (shown = names)
-  const onScreen = () => {
-    const names = order()
-    const isShown = shown.length === names.length && names.every((n) => shown.includes(n))
-    return isShown
-      ? shown
-      : groups()
-          .reverse()
-          .flatMap((g) => g.names)
-  }
+  const order = () => groups().flatMap((g) => g.names) // also on screen: from left to right, and down in each group
   const selected = () => (M.selected !== null && M.knobs[M.selected] ? M.selected : (order()[0] ?? null))
 
   // knobs the code no longer declares are dropped once an evaluation has finished
@@ -157,14 +144,14 @@ export function createKnobs({
       mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least))
     },
     selectKnob(dir) {
-      const names = onScreen()
+      const names = order()
       if (!names.length) return
       const i = Math.max(0, names.indexOf(selected()))
       M.selected = names[(i + dir + names.length) % names.length]
     },
   } satisfies Partial<Mixer>)
 
-  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, show, selected }
+  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected }
 }
 
 export type Knobs = ReturnType<typeof createKnobs>

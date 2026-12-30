@@ -161,7 +161,7 @@ test.describe('with permission for the microphone', () => {
 
   test('shows the note you sing, and the one it goes to when there is one', async ({ strudel }) => {
     const mic = strudel
-      .overlay()
+      .dock()
       .locator('span', { hasText: /^● mic/ })
       .last()
     await expect(mic).toHaveText('● mic A4') // without any track
@@ -183,7 +183,7 @@ test.describe('with permission for the microphone', () => {
   })
 
   test('plays a synth at the pitch you sing', async ({ strudel }) => {
-    await expect(strudel.overlay()).toContainText('mic A4') // no pitch, no note
+    await expect(strudel.dock()).toContainText('mic A4') // no pitch, no note
     for (const [scale, hz] of [
       ['', 440],
       ['"C:minor:pentatonic"', 466.16],
@@ -195,7 +195,7 @@ test.describe('with permission for the microphone', () => {
   })
 
   test('moves the pitch of a held note along with yours', async ({ strudel }) => {
-    await expect(strudel.overlay()).toContainText('mic A4')
+    await expect(strudel.dock()).toContainText('mic A4')
     await strudel.hold('a: s("sawtooth").slow(64).note(inputPitch())')
     await listen(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
     await strudel.page.evaluate(() => {
@@ -224,7 +224,7 @@ test.describe('with permission for the microphone', () => {
 
   test('keeps the last note on the mode line, still and faint, while you do not sing', async ({ strudel }) => {
     const mic = strudel
-      .overlay()
+      .dock()
       .locator('span', { hasText: /^● mic/ })
       .last()
     const note = mic.locator('span').last()
@@ -237,7 +237,7 @@ test.describe('with permission for the microphone', () => {
       const { gain, source, gateNode } = globalThis.__liveInput!
       source!.disconnect(gateNode!)
       const g = globalThis as any
-      const line = document.querySelector('#mixer-overlay')!.lastElementChild!
+      const line = document.querySelector('#mixer-dock [data-r=mode]')!
       g.seen = new Set()
       new MutationObserver(() => g.seen.add(/mic[^●-]*/.exec(line.textContent!)?.[0].trim())).observe(line, {
         childList: true,
@@ -381,7 +381,7 @@ test.describe('without the mixer', () => {
   test.use({ permissions: ['microphone'], prebake: line })
 
   test('sings by itself', async ({ strudel }) => {
-    await expect(strudel.overlay()).toHaveCount(0)
+    await expect(strudel.dock()).toHaveCount(0)
     await strudel.page.evaluate(() => liveInput.start())
     await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
     await listen(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)

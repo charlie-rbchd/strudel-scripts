@@ -1,5 +1,5 @@
 import type { Mixes } from './mixes'
-import type { FillGrid, FillQuant, KnobSpec, Mix, Mode, Snapshot } from './types'
+import type { FillGrid, FillQuant, KnobSpec, Mix, Mode, Snapshot, View } from './types'
 
 export type Mark = 'mute' | 'solo' | null
 export type Hold = 'mute' | 'solo' | 'open'
@@ -11,6 +11,7 @@ export interface KnobLink extends KnobSpec {
 
 // Settings that don't apply yet, so that going through some of them doesn't set anything off
 export interface Picked {
+  view?: View
   launchQuant?: number
   fillGrid?: FillGrid
 }
@@ -72,13 +73,13 @@ export interface State {
   sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
   undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
-  picked: Picked // with alt+B and alt+G, until alt is released
+  picked: Picked // with alt+B, alt+G and alt+H, until alt is released
   preparing: boolean // alt+P was pressed, and alt is still held: changes wait for its release
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
-  hidden: boolean // overlay hidden
+  view: View // what the dock shows
   prefsLoaded: boolean // prefs are read from localStorage once per page load
 }
 
@@ -114,7 +115,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     morphLen: 4,
     fillQuant: 'cycle',
     fillSteps: 16,
-    hidden: false,
+    view: 'full',
     prefsLoaded: false,
   })
 

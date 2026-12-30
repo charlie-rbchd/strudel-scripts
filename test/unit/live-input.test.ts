@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFeature } from '../../src/feature'
 import { installLiveInput } from '../../src/live-input'
-import { evaluate, install, key, overlay, press, tracks, useMixer, wait } from './helpers'
+import { evaluate, install, key, dock, press, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -200,7 +200,7 @@ describe('on or off', () => {
 })
 
 describe('with the mixer', () => {
-  const line = () => overlay().mode.textContent!.replace(/\s+/g, ' ')
+  const line = () => dock().mode.textContent!.replace(/\s+/g, ' ')
 
   it('shows on the mode line while it runs, and has a key', async () => {
     expect(line()).not.toContain('mic')
@@ -210,14 +210,14 @@ describe('with the mixer', () => {
     press('KeyL')
     expect(line()).not.toContain('mic')
     key('keydown', 'Slash')
-    expect(overlay().help.textContent).toContain('toggle live input')
+    expect(dock().help.textContent).toContain('toggle live input')
   })
 
   it('leaves nothing behind in it', () => {
     evaluate(tracks('a'))
     __liveInputCleanup!()
     key('keydown', 'Slash')
-    expect(overlay().help.textContent).not.toContain('live input')
+    expect(dock().help.textContent).not.toContain('live input')
     expect(key('keydown', 'KeyL').defaultPrevented).toBe(false)
     expect(mixer.diag()).not.toHaveProperty('inputLatency')
     install()

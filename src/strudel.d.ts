@@ -51,6 +51,12 @@ declare namespace Strudel {
     getTime(): number // in seconds, of the audio clock
   }
   interface Editor {
+    editor?: {
+      state: { selection: { main: { head: number } } }
+      scrollDOM: HTMLElement
+      coordsAtPos(position: number): { top: number; bottom: number } | null
+      dispatch(change: { scrollIntoView: boolean }): void
+    } // of CodeMirror
     repl?: { state?: { pending: boolean; evalError?: unknown }; scheduler?: Scheduler }
   }
   // Pattern.prototype.p, what `name: pattern` calls
