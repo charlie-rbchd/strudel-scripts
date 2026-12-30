@@ -84,6 +84,8 @@ Small changes to Strudel itself. The mixer works around most of these, mainly fo
   - **To decide:** how to choose the two scenes, and at which point the mutes and solos change.
 - **Sounds that play when a scene lands.** A crash or an impact that plays by itself on the drop, when a scene or a morph lands. The code declares the sound, as it does for a fill, and doesn't know what makes it play. It plays once, on the boundary where the change lands. It is a track like any other, so it can be muted, and has its own effects.
   - **To decide:** the name of the function, and which changes count: only scenes and morphs, or also revert, restore and mutes that land together. Without launch quantization, a scene lands at once, between two beats, so the sound may have to wait for the next one or stay out.
+- **A melody that grows branches.** Variations of a melody that you wrote, each made from the one before it, after Qu-Bit's Bloom: `n("0 2 4 1 5 3 2 7").branch(3, path)` plays it, and then three of them. At each step, the path chooses between two simple changes, such as playing it backwards, upside down, a few notes higher or from another step. The same path always gives the same melody. [`mutate`](MANUAL.md#mutate) can't do this, as it needs a pattern that differs from cycle to cycle.
+  - **To decide:** which changes sound good one after the other, which is best heard, and its name.
 
 ## Decided against
 
