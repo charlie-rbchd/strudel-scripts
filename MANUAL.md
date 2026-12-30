@@ -8,7 +8,7 @@ Each feature works on its own. See the [README](README.md) for how to install th
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or a filter over everything |
 | [Effects](#effects) | `effects.js` | A worn tape and its wear, other tape speeds, repeats, a tape stop, grains, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | An oscillator with three waves and hard sync, one that folds a sine, strings and bells, notes that slide, and a low-pass gate |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, and chaotic movement, with any sound |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, loops that change bit by bit, scales that open, and chaotic movement, with any sound |
 | [Live input](#live-input) | `live-input.js` | Plays your microphone or line input, corrects its pitch, sings harmonies, records takes, and makes synths talk |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | Shares yanks between Strudel's Vim mode and the system clipboard |
 | [Theme](#theme) | `theme.js` | A red cursor, and an active line in the color of the selection |
@@ -872,6 +872,26 @@ back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s
 - **Signals** such as `irand(8)` need `segment` before it, since it replaces steps.
 - **Longer loops:** squeeze them into one cycle, and stretch them again. `.fast(4).mutate(...).slow(4)` loops 4 cycles.
 
+### Open
+
+`open` sets how many notes of its scale a melody has. The most important ones come first: 1 is only the root, 2 adds the fifth, 3 the third, 4 the seventh, and then come the second, the fourth and the sixth, which are the 9th, the 11th and the 13th of a chord. Each note goes to the nearest one that is there, so the melody keeps its shape while it opens from a drone, and closes again:
+
+```js
+// by hand: from the root to the whole scale
+bloom: n(irand(12).segment(8)).scale("C:minor").open(knob('bloom.open', 3, 1, 7)).s("triangle")
+// by itself, over 16 cycles
+tide: n(lorenz.x.slow(4).range(0, 14).segment(8)).scale("D:dorian").open(sine.slow(16).range(1, 7)).s("triangle")
+// a melody that you wrote, a bit more of it in each cycle
+steps: n("0 2 4 5 7 5 4 2").scale("C:<minor lydian>").open("<1 3 5 7>").s("sine")
+```
+
+- **It comes right after `scale`,** and follows it when the scale changes.
+- **Chords open too:** `n("[0,2,4,6,8,10,12]").scale("C:dorian").open(5)` is a ninth chord, and 7 a thirteenth. The scale decides which kind. Write the extensions an octave up, as here: `open` only chooses the notes, and in a low melody the 9th can be right next to the root. In major, the 11th clashes with the third, and `lydian` avoids that.
+- **Between two whole numbers,** some steps of the cycle have the next note already. So the notes change one at a time as you turn a knob, and the same number always plays the same.
+- **To rest on another chord,** give its root and the mode that has the same notes: `scale("<C:major F:lydian G:mixolydian>")` stays in C major, and opens from the root of each chord.
+- **Scales with fewer notes** open in the same order, without those that they don't have. Those with more, such as `blues`, end with the notes in between.
+- **A number above that of the notes** leaves the melody as it is.
+
 ### Chaos
 
 `lorenz` and `rossler` are signals between an LFO and randomness. They go around about once per cycle, but never the same way twice. Each has three, `x`, `y` and `z`, which belong together: settings that follow them move as one.
@@ -888,7 +908,7 @@ master(x => x.lpf(lorenz.x.slow(8).rangex(2000, 16000)))
 - **The same cycle always plays the same.** They start over after more than 500 cycles.
 - **A note takes its value when it starts,** so long notes don't move. In [`master`](#master-effects), they move the effects all the time.
 
-**What the patterns change:** the functions `strum` and `mutate` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
+**What the patterns change:** the functions `strum`, `mutate` and `open` of patterns, and the globals `lorenz` and `rossler`. They live in `src/patterns/`.
 
 ## Live input
 

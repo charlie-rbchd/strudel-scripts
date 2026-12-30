@@ -8,7 +8,7 @@ const number = (value: unknown) => Number(value) || 0
 const LOOKS = 16 // per cycle, at what the amount is in the time that is asked for
 
 // Between two whole amounts, each step is replaced at a point of its own. From 0 to 1, and always the same.
-const pointOf = (step: number, round: number) => {
+export const pointOf = (step: number, round: number) => {
   let h = Math.imul(Math.round(step * 1e4) + 1, 0x9e3779b1) ^ Math.imul(round + 1, 0x85ebca6b)
   h = Math.imul(h ^ (h >>> 15), 0x2c1b3c6d)
   h = Math.imul(h ^ (h >>> 12), 0x297a2d39)

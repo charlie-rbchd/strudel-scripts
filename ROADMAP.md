@@ -8,13 +8,12 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For      | Size   | Builds on |
-| --- | ----------------------------------------------------- | -------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer    | Large  |           |
-| 2   | [Bowed strings](#2-bowed-strings)                     | Synths   | Medium |           |
-| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects  | Medium |           |
-| 4   | [Sound on sound](#4-sound-on-sound)                   | Effects  | Medium |           |
-| 5   | [A scale that opens](#5-a-scale-that-opens)           | Patterns | Small  |           |
+| #   | Feature                                               | For     | Size   | Builds on |
+| --- | ----------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer   | Large  |           |
+| 2   | [Bowed strings](#2-bowed-strings)                     | Synths  | Medium |           |
+| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects | Medium |           |
+| 4   | [Sound on sound](#4-sound-on-sound)                   | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -64,19 +63,6 @@ A loop that new sound is added to, for building up a track out of its own past, 
 - It needs more memory than the grains have now, for loops of 4 or 8 cycles.
 
 **To decide:** whether it is a part of the grains or an effect of its own that comes before them, and how to clear it.
-
-## 5. A scale that opens
-
-One number for how much of a scale is there: only the root at first, then also the fifth, the third, the seventh, and so on until it is whole, as with the Steps of Marbles by Mutable Instruments. In a scale, all notes matter as much. This gives a melody notes to rest on, and others that are color.
-
-- Each note moves to the nearest one that is there, so a melody keeps its shape while it opens from a drone, and closes again.
-- It works on any notes: random ones, [`lorenz`](MANUAL.md#chaos), a loop that [mutates](MANUAL.md#mutate), or a melody that you wrote.
-- On a knob, it is played by hand, and moves with scenes and morphs.
-- The same number always gives the same notes.
-
-**In Strudel:** `scale` moves notes to the nearest one of a scale too, but only of the whole scale. `chord` with `voicing` picks the notes of a chord, and nothing around it.
-
-**To decide:** its name, whether it also follows chords, so that a melody stays closer to the harmony or further from it, the order in which the notes of scales with fewer or more than seven come in, and what happens between two whole numbers.
 
 ## To propose to Strudel
 

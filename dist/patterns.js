@@ -129,6 +129,76 @@
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "mutate"));
   }
 
+  // src/patterns/open.ts
+  var LETTERS = "CDEFGAB";
+  var ORDER = [1, 5, 3, 7, 2, 4, 6];
+  var PERFECT = { 4: 5, 5: 7 };
+  var parse = (name) => {
+    const [, pitch, octave] = /^(.+?)(-?\d+)$/.exec(name);
+    return { pitch, octave: +octave, midi: noteToMidi(name) };
+  };
+  function byImportance(names) {
+    const notes = names.map(parse);
+    const degreeOf = ({ pitch }) => (LETTERS.indexOf(pitch[0]) - LETTERS.indexOf(notes[0].pitch[0]) + 7) % 7 + 1;
+    const ranks = /* @__PURE__ */ new Map();
+    for (const degree of ORDER) {
+      const same = notes.filter((note) => degreeOf(note) === degree);
+      const main = same.find((note) => note.midi - notes[0].midi === PERFECT[degree]) ?? same[0];
+      for (const note of same) ranks.set(note, ORDER.indexOf(degree) + (note === main ? 0 : ORDER.length));
+    }
+    return notes.sort((a, b) => ranks.get(a) - ranks.get(b));
+  }
+  function nearest(midi, notes) {
+    let best = { name: "", distance: Infinity, midi: 0 };
+    for (const note of notes) {
+      const below = Math.floor((midi - note.midi) / 12);
+      for (const by of [below, below + 1]) {
+        const at = note.midi + 12 * by;
+        const distance = Math.abs(at - midi);
+        if (distance < best.distance || distance === best.distance && at > best.midi)
+          best = { name: note.pitch + (note.octave + by), distance, midi: at };
+      }
+    }
+    return best.name;
+  }
+  var MOST = 24;
+  var nameOf = (value) => value?.note ?? value;
+  function installOpen(rt) {
+    const scales = /* @__PURE__ */ new Map();
+    const notesOf = (scale) => {
+      if (!scales.has(scale)) {
+        const step = (i) => reify(i).scale(scale.replaceAll(" ", ":")).queryArc(0, 1)[0]?.value;
+        const names = [step(0)];
+        const isInOctave = (name) => noteToMidi(name) < noteToMidi(names[0]) + 12;
+        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names.push(step(i));
+        scales.set(scale, byImportance(names));
+      }
+      return scales.get(scale);
+    };
+    Pattern.prototype.open = function(count) {
+      const counts = reify(count);
+      return new Pattern(
+        (state) => this.query(state).map((hap) => {
+          const scale = hap.context?.scale;
+          if (typeof scale !== "string") throw new Error('open needs a scale before it, as in .scale("C:minor").open(3)');
+          const onset = (hap.whole ?? hap.part).begin;
+          const value = counts.queryArc(onset, onset, state.controls)[0]?.value;
+          const amount = Math.max(1, Number(value));
+          const notes = notesOf(scale);
+          const name = nameOf(hap.value);
+          const midi = typeof name === "number" ? name : noteToMidi(name);
+          if (!(amount < notes.length) || !Number.isFinite(midi)) return hap;
+          const whole = Math.floor(amount);
+          const step = onset.valueOf() - Math.floor(onset.valueOf());
+          const size = whole + (amount - whole > pointOf(step, whole) ? 1 : 0);
+          const note = nearest(midi, notes.slice(0, size));
+          return hap.withValue((v) => typeof v === "object" ? { ...v, note } : note);
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "open"));
+  }
+
   // src/patterns/strum.ts
   var number2 = (value) => Number(value) || 0;
   function installStrum(rt) {
@@ -168,6 +238,7 @@
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
+    installOpen(rt);
     installChaos(rt);
   }
 

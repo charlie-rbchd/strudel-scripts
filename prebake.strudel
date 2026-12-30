@@ -3424,7 +3424,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function createAskAgain({ M, quantize }) {
     let playing2;
     const ask2 = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
-    const nameOf3 = ({ value, whole }) => {
+    const nameOf4 = ({ value, whole }) => {
       const { orbit, s, bank } = value;
       return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
     };
@@ -3432,7 +3432,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const byName = (haps) => {
       const names = /* @__PURE__ */ new Map();
       haps.filter(starts).forEach((h) => {
-        const name = nameOf3(h);
+        const name = nameOf4(h);
         names.set(name, [...names.get(name) ?? [], h.value]);
       });
       return names;
@@ -3463,7 +3463,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
       return (h, control) => {
         if (!starts(h)) return;
-        const name = nameOf3(h);
+        const name = nameOf4(h);
         const same2 = now.get(name);
         const i = same2.indexOf(h.value);
         const pick = (notes) => {
@@ -5061,7 +5061,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = 1;
     const context = canvas.getContext("2d", { willReadFrequently: true });
-    const parse = (css, under = [0, 0, 0]) => {
+    const parse2 = (css, under = [0, 0, 0]) => {
       if (!context) return under;
       for (const color of [`rgb(${under.join(" ")})`, css]) {
         context.fillStyle = color;
@@ -5084,8 +5084,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
     };
     const colorsOf = (theme) => {
-      const bg = parse(theme.bg);
-      const fg = readable(parse(theme.fg, bg), (c) => [bg, blend(c, bg, 0.12)]);
+      const bg = parse2(theme.bg);
+      const fg = readable(parse2(theme.fg, bg), (c) => [bg, blend(c, bg, 0.12)]);
       const plain = [bg, blend(fg, bg, 0.12)];
       const stored = blend(fg, bg, 0.3);
       const colors = {
@@ -5093,12 +5093,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         "stored-text": readable(fg, () => [stored]),
         bg,
         fg,
-        dim: readable(parse(theme.dim, bg), () => plain),
-        changed: readable(parse(CHANGED), () => plain),
-        alert: readable(parse(ALERT), () => plain)
+        dim: readable(parse2(theme.dim, bg), () => plain),
+        changed: readable(parse2(CHANGED), () => plain),
+        alert: readable(parse2(ALERT), () => plain)
       };
       for (const [status, [hue, amount]] of Object.entries(HUES)) {
-        const back = blend(parse(hue), bg, amount);
+        const back = blend(parse2(hue), bg, amount);
         colors[status] = back;
         colors[status + "-text"] = readable(fg, () => [back]);
       }
@@ -5860,7 +5860,7 @@ try {
   // src/synths/complex.ts
   function createComplex(rate, start) {
     const LEVEL = 0.17;
-    const MOST2 = 12;
+    const MOST3 = 12;
     const TURN = 2 * Math.PI;
     const SIZE = 2048;
     const table = Float32Array.from({ length: SIZE + 2 }, (_, i) => Math.sin(TURN * i / SIZE));
@@ -5871,7 +5871,7 @@ try {
     };
     const CORNERS = -1 / 9;
     const FINE = 16;
-    const TOP = MOST2 * 1.5;
+    const TOP = MOST3 * 1.5;
     const bessel = [0, 1].map(
       (n) => Float32Array.from({ length: 6 * TOP * FINE + 2 }, (_, i) => {
         const x = i / FINE;
@@ -5926,7 +5926,7 @@ try {
     let [level, offset] = [0, 0];
     let [fold, uneven, wide, moved] = [NaN, NaN, NaN, NaN];
     let half = 0;
-    const gainOf = (side) => MOST2 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
+    const gainOf = (side) => MOST3 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
     let [levelled, wait] = [true, 0];
     const setLevels = () => {
       offset = (Math.min(1, Math.max(0, uneven)) || 0) / 4;
@@ -7012,6 +7012,76 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "mutate"));
   }
 
+  // src/patterns/open.ts
+  var LETTERS = "CDEFGAB";
+  var ORDER = [1, 5, 3, 7, 2, 4, 6];
+  var PERFECT = { 4: 5, 5: 7 };
+  var parse = (name) => {
+    const [, pitch, octave] = /^(.+?)(-?\d+)$/.exec(name);
+    return { pitch, octave: +octave, midi: noteToMidi(name) };
+  };
+  function byImportance(names) {
+    const notes = names.map(parse);
+    const degreeOf = ({ pitch }) => (LETTERS.indexOf(pitch[0]) - LETTERS.indexOf(notes[0].pitch[0]) + 7) % 7 + 1;
+    const ranks = /* @__PURE__ */ new Map();
+    for (const degree of ORDER) {
+      const same2 = notes.filter((note) => degreeOf(note) === degree);
+      const main = same2.find((note) => note.midi - notes[0].midi === PERFECT[degree]) ?? same2[0];
+      for (const note of same2) ranks.set(note, ORDER.indexOf(degree) + (note === main ? 0 : ORDER.length));
+    }
+    return notes.sort((a, b) => ranks.get(a) - ranks.get(b));
+  }
+  function nearest(midi, notes) {
+    let best = { name: "", distance: Infinity, midi: 0 };
+    for (const note of notes) {
+      const below = Math.floor((midi - note.midi) / 12);
+      for (const by of [below, below + 1]) {
+        const at = note.midi + 12 * by;
+        const distance = Math.abs(at - midi);
+        if (distance < best.distance || distance === best.distance && at > best.midi)
+          best = { name: note.pitch + (note.octave + by), distance, midi: at };
+      }
+    }
+    return best.name;
+  }
+  var MOST = 24;
+  var nameOf3 = (value) => value?.note ?? value;
+  function installOpen(rt) {
+    const scales = /* @__PURE__ */ new Map();
+    const notesOf = (scale) => {
+      if (!scales.has(scale)) {
+        const step = (i) => reify(i).scale(scale.replaceAll(" ", ":")).queryArc(0, 1)[0]?.value;
+        const names = [step(0)];
+        const isInOctave = (name) => noteToMidi(name) < noteToMidi(names[0]) + 12;
+        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names.push(step(i));
+        scales.set(scale, byImportance(names));
+      }
+      return scales.get(scale);
+    };
+    Pattern.prototype.open = function(count) {
+      const counts2 = reify(count);
+      return new Pattern(
+        (state) => this.query(state).map((hap) => {
+          const scale = hap.context?.scale;
+          if (typeof scale !== "string") throw new Error('open needs a scale before it, as in .scale("C:minor").open(3)');
+          const onset = (hap.whole ?? hap.part).begin;
+          const value = counts2.queryArc(onset, onset, state.controls)[0]?.value;
+          const amount = Math.max(1, Number(value));
+          const notes = notesOf(scale);
+          const name = nameOf3(hap.value);
+          const midi = typeof name === "number" ? name : noteToMidi(name);
+          if (!(amount < notes.length) || !Number.isFinite(midi)) return hap;
+          const whole = Math.floor(amount);
+          const step = onset.valueOf() - Math.floor(onset.valueOf());
+          const size = whole + (amount - whole > pointOf(step, whole) ? 1 : 0);
+          const note = nearest(midi, notes.slice(0, size));
+          return hap.withValue((v) => typeof v === "object" ? { ...v, note } : note);
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "open"));
+  }
+
   // src/patterns/strum.ts
   var number3 = (value) => Number(value) || 0;
   function installStrum(rt) {
@@ -7051,6 +7121,7 @@ try {
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
+    installOpen(rt);
     installChaos(rt);
   }
 
@@ -7194,7 +7265,7 @@ try {
   };
   function createGrains(rate, parts, ask2 = (_) => {
   }) {
-    const MOST2 = 30;
+    const MOST3 = 30;
     const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(10 * rate));
     const EDGE2 = 256;
@@ -7273,8 +7344,8 @@ try {
       for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number4);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
-      const count = Math.min(MOST2, playing2.length + 1);
+      if (playing2.length >= MOST3) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
+      const count = Math.min(MOST3, playing2.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -8480,7 +8551,7 @@ try {
   // src/effects/look-ahead.ts
   var AHEAD = 8;
   var STEP = 1 / 4;
-  var MOST = 4;
+  var MOST2 = 4;
   function createLookAhead() {
     let pattern;
     let next = 0;
@@ -8489,7 +8560,7 @@ try {
       if (pat !== pattern) isDone = false;
       if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
       pattern = pat;
-      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
+      for (const end = performance.now() + MOST2; next < now + AHEAD && performance.now() < end; ) {
         const from = next;
         next += STEP;
         for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);

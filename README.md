@@ -85,12 +85,12 @@ File: `synths.js`. More in the [manual](MANUAL.md#synths).
 
 ### Patterns
 
-Functions and signals for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, and `lorenz` and `rossler` are LFOs that never go around the same way twice:
+Functions and signals for patterns, which work with any sound. `strum` plays the notes of a chord one after the other, as a hand does on a guitar, `mutate` lets a loop change a note at a time, `open` opens a scale from its root to all of its notes, and `lorenz` and `rossler` are LFOs that never go around the same way twice:
 
 <!-- prettier-ignore -->
 ```js
 guitar: note("[a2,e3,a3,c4,e4]*8").strum("[.06 -.06]*4").s("sawtooth").lpf(1500).clip(1)
-melody: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")
+melody: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").open(knob('melody.open', 5, 1, 7)).s("triangle")
 swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(lorenz.y.slow(2))
 ```
 
