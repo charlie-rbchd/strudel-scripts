@@ -2,6 +2,30 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 3.3.0 (2026-12-30)
+
+A new place for the mixer, and melodies that open, hold and follow themselves.
+
+**Give your knobs their numbers again**, if you select them with Alt+K and a digit: you now choose which knob gets which number, instead of counting them in order. Select a knob, and press Alt+K, Shift and a digit. In the browser's console, `mixer.toggleOverlay` is now `mixer.cycleView`.
+
+**Mixer**
+
+- **The dock:** the mixer is now in a bar under your code, instead of on top of it. The knobs are under their track, and the scenes and the mode line are along the bottom. See [Dock](MANUAL.md#dock).
+- Alt+H goes through three views: all of it, only the tracks, or nothing.
+- The numbers of knobs belong to the pattern, and stay when the code changes. Alt+K and Delete clears them. See [Knobs](MANUAL.md#knobs).
+- Hold Alt+\[ or Alt+\] to go on through the knobs.
+
+**Patterns**
+
+- `open` sets how many notes of its scale a melody has, from only the root to all of them. See [Open](MANUAL.md#open).
+- `tie` joins equal notes that follow each other into one long note. See [Tie](MANUAL.md#tie).
+- `trail` plays each note together with those before it, so a melody makes its own chords. See [Trail](MANUAL.md#trail).
+- **Random LFOs:** the shapes `"steps"`, which is sample and hold, and `"drift"`, which glides. They work in `lfo`, and in controls such as `lpshape` and `tremoloshape`. See [Random LFOs](MANUAL.md#random-lfos).
+
+**Manual**
+
+- It is half as long, and has a new part on melodies that take [paths on a grid](MANUAL.md#paths-on-a-grid). How the features work inside is now in [a file of its own](docs/internals.md).
+
 ## 3.2.0 (2026-12-28)
 
 An oscillator that folds, a gate that plucks, and echoes that fall apart.
