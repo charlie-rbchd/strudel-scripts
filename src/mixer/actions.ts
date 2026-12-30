@@ -5,7 +5,7 @@ import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
-import type { Mixer } from './types'
+import { followingView, type Mixer } from './types'
 import type { Fills } from './fills'
 import type { Quantize } from './quantize'
 
@@ -55,10 +55,11 @@ export function createActions({
 
   // what was picked applies: alt was released, or another key was pressed
   const settle = () => {
-    const { launchQuant = M.launchQuant, fillGrid } = M.picked
+    const { launchQuant = M.launchQuant, fillGrid, view = M.view } = M.picked
     M.picked = {}
     if (launchQuant !== M.launchQuant) mixer.setLaunchQuant(launchQuant)
     if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === 'step' ? fillGrid[1] : undefined)
+    if (view !== M.view) mixer.setView(view)
   }
 
   return {
@@ -68,6 +69,9 @@ export function createActions({
     },
     pickFillGrid() {
       M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps])
+    },
+    pickView() {
+      M.picked.view = followingView(M.picked.view ?? M.view)
     },
 
     // mute or solo track n, 1 = first

@@ -634,6 +634,7 @@
   // src/mixer/types.ts
   var MODES = ["immediate", "momentary"];
   var VIEWS = ["full", "tracks", "hidden"];
+  var followingView = (view) => VIEWS[(VIEWS.indexOf(view) + 1) % VIEWS.length];
 
   // src/mixer/prefs.ts
   var SAVED = ["mode", "launchQuant", "morphLen", "fillQuant", "fillSteps", "view"];
@@ -2612,10 +2613,11 @@
     );
     const goTo = (queue) => change(() => store.now(queue), queue);
     const settle = () => {
-      const { launchQuant = M.launchQuant, fillGrid } = M.picked;
+      const { launchQuant = M.launchQuant, fillGrid, view = M.view } = M.picked;
       M.picked = {};
       if (launchQuant !== M.launchQuant) mixer.setLaunchQuant(launchQuant);
       if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === "step" ? fillGrid[1] : void 0);
+      if (view !== M.view) mixer.setView(view);
     };
     return {
       settle,
@@ -2624,6 +2626,9 @@
       },
       pickFillGrid() {
         M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps]);
+      },
+      pickView() {
+        M.picked.view = followingView(M.picked.view ?? M.view);
       },
       // mute or solo track n, 1 = first
       track(n, kind, source) {
@@ -2906,7 +2911,8 @@
       KeyH: {
         label: "H",
         doc: "show only the tracks, hide the overlay, or show all of it",
-        run: () => mixer.toggleOverlay()
+        picks: true,
+        run: actions.pickView
       }
     };
     const bracketKey = {
@@ -3353,6 +3359,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/shared.ts
+  var viewOf = (M) => M.picked.view ?? M.view;
   function createUi() {
     const ESC = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
     const esc = (s) => s.replace(/[&<>"]/g, (c) => ESC[c]);
@@ -3521,7 +3528,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
     }).join(" ");
     const render = () => {
-      const { launchQuant, fillGrid } = M.picked;
+      const { launchQuant, fillGrid, view } = M.picked;
       const fill = fillGrid ? `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
       const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
@@ -3533,6 +3540,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       setHtml(`
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
+        ${item(view ? `view ${menu([...VIEWS], view)}` : "", "color:var(--mx-fg);")}
         ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
         ${item(launch || "", "color:var(--mx-fg);")}
         ${item(restore, "", 'title="Alt+Shift+R restores"')}
@@ -3878,7 +3886,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     let lastSig = "";
     const render = () => {
       const layout = layoutNow();
-      const isFull = M.view === "full" && layout.some(({ items }) => items.length);
+      const isFull = viewOf(M) === "full" && layout.some(({ items }) => items.length);
       const rows = layout.some(({ items }) => items.length > 1) ? 2 : 1;
       const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)));
       prune(knobDials, keys);
@@ -3968,15 +3976,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     host.appendChild(overlay);
     rt.onCleanup(() => overlay.remove());
-    const applyView = () => {
-      overlay.style.display = M.view === "hidden" ? "none" : "flex";
-    };
-    applyView();
-    mixer.toggleOverlay = () => {
-      M.view = VIEWS[(VIEWS.indexOf(M.view) + 1) % VIEWS.length];
-      applyView();
+    mixer.setView = (view) => {
+      if (!VIEWS.includes(view)) return;
+      M.view = view;
       prefs.save();
     };
+    mixer.toggleOverlay = () => mixer.setView(followingView(M.view));
     const warned = /* @__PURE__ */ new Set();
     const attempt = (name, fn) => {
       try {
@@ -3991,7 +3996,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     let frame = 0;
     const draw = () => {
       raf = requestAnimationFrame(draw);
-      if (M.view === "hidden") return;
+      const isHidden = viewOf(M) === "hidden";
+      panels.style.display = isHidden ? "none" : "flex";
+      overlay.style.display = isHidden && !M.picked.view ? "none" : "flex";
+      if (overlay.style.display === "none") return;
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
       for (const name in components) attempt(name, components[name].render);
     };

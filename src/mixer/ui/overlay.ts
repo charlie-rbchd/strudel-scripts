@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../../feature'
 import type { State } from '../state'
-import { type Mixer, VIEWS } from '../types'
+import { followingView, type Mixer, VIEWS } from '../types'
 import type { Prefs } from '../prefs'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
@@ -9,7 +9,7 @@ import type { Fills } from '../fills'
 import type { Gating } from '../audio'
 import type { Recorder } from '../recorder'
 import { codePane } from '../../shared/strudel'
-import { type Component, createUi } from './shared'
+import { type Component, createUi, viewOf } from './shared'
 import { createThemeSync } from './theme-sync'
 import { createSceneSlots } from './scene-slots'
 import { createModeLine } from './mode-line'
@@ -75,15 +75,12 @@ export function createOverlay({
   host.appendChild(overlay)
   rt.onCleanup(() => overlay.remove())
 
-  const applyView = () => {
-    overlay.style.display = M.view === 'hidden' ? 'none' : 'flex'
-  }
-  applyView()
-  mixer.toggleOverlay = () => {
-    M.view = VIEWS[(VIEWS.indexOf(M.view) + 1) % VIEWS.length]
-    applyView()
+  mixer.setView = (view) => {
+    if (!VIEWS.includes(view)) return
+    M.view = view
     prefs.save()
   }
+  mixer.toggleOverlay = () => mixer.setView(followingView(M.view))
 
   // one failing component must not stop the others, and only warns once
   const warned = new Set<string>()
@@ -101,7 +98,10 @@ export function createOverlay({
   let frame = 0
   const draw = () => {
     raf = requestAnimationFrame(draw)
-    if (M.view === 'hidden') return
+    const isHidden = viewOf(M) === 'hidden'
+    panels.style.display = isHidden ? 'none' : 'flex' // the bar stays while you pick, as it shows what you pick
+    overlay.style.display = isHidden && !M.picked.view ? 'none' : 'flex'
+    if (overlay.style.display === 'none') return
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
     for (const name in components) attempt(name, components[name].render)
   }

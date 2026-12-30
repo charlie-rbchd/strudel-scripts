@@ -11,6 +11,7 @@ export interface KnobLink extends KnobSpec {
 
 // Settings that don't apply yet, so that going through some of them doesn't set anything off
 export interface Picked {
+  view?: View
   launchQuant?: number
   fillGrid?: FillGrid
 }
@@ -72,7 +73,7 @@ export interface State {
   sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
   undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
-  picked: Picked // with alt+B and alt+G, until alt is released
+  picked: Picked // with alt+B, alt+G and alt+H, until alt is released
   preparing: boolean // alt+P was pressed, and alt is still held: changes wait for its release
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
   morphLen: number // cycles

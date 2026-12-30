@@ -125,7 +125,7 @@ To change several things at the same moment, hold Alt, press P, and then what yo
 
 With Alt+B, changes land on the next multiple of 1, 2, 4 or 8 cycles instead of at once. It is off by default, and saved across page reloads. The mode decides how changes are collected, launch quantization decides when they land.
 
-Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then, the mode line shows all of them, with that one inverted. Alt+G does the same for the [fill grid](#6-fills). What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
+Alt+B goes through the settings, and the one you stop at applies when you release Alt, or press another key. Until then, the mode line shows all of them, with that one inverted. Alt+G does the same for the [fill grid](#6-fills), and Alt+H for what the [overlay](#8-overlay) shows. What is already waiting then moves to the next boundary of the new setting, or lands at once when you turn it off. A [morph](#morphing) keeps its start and end.
 
 - **Immediate.** Each change waits for the boundary. Changes made before it land together. Pressing a track key again takes that change back.
 - **Momentary.** Not affected.
@@ -348,7 +348,7 @@ The overlay is mounted inside `.code-container`, so it cannot cover the settings
 
 Colors and font follow the current Strudel theme (`--background`, `--foreground`, `--gutterForeground`, `--selection` and the editor font), re-read about twice a second.
 
-Alt+H goes from all of it to only the tracks, on a single line, then hides it, and then shows all of it again. This is saved across page reloads. Shortcuts keep working whatever it shows, also those of knobs you don't see.
+Alt+H goes from all of it to only the tracks, on a single line, then hides it, and then shows all of it again. While you hold Alt, the mode line shows which one you are at. This is saved across page reloads. Shortcuts keep working whatever it shows, also those of knobs you don't see.
 
 ### 9. Recording
 
@@ -374,7 +374,7 @@ All methods are on `mixer`. Track arguments are a track number or a track key.
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)` (0 = off), `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid` |
-| Overlay | `toggleOverlay` |
+| Overlay | `setView(view)` (`'full'`, `'tracks'` or `'hidden'`), `toggleOverlay` for the next one |
 | Recording | `toggleRecording`, `deleteRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the read-only `tracks` list |
 

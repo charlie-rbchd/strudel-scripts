@@ -1,4 +1,4 @@
-import type { Component, Ui } from './shared'
+import { type Component, type Ui, viewOf } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Mutes } from '../mutes'
@@ -186,7 +186,7 @@ export function createKnobPanel({
   let lastSig = ''
   const render = () => {
     const layout = layoutNow()
-    const isFull = M.view === 'full' && layout.some(({ items }) => items.length)
+    const isFull = viewOf(M) === 'full' && layout.some(({ items }) => items.length)
     const rows = layout.some(({ items }) => items.length > 1) ? 2 : 1
     const keys = new Set(layout.flatMap((x) => x.items.map((it) => it.key)))
     prune(knobDials, keys)

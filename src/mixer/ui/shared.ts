@@ -1,4 +1,5 @@
 import type { Status } from '../mutes'
+import type { State } from '../state'
 
 // A part of the overlay. It owns its element, and render() brings that element up to date with the
 // mixer state. Components never touch each other's DOM.
@@ -6,6 +7,9 @@ export interface Component<Props = void> {
   el: HTMLElement
   render(props: Props): void
 }
+
+// what the overlay shows: while you pick a view, already that one
+export const viewOf = (M: State) => M.picked.view ?? M.view
 
 // Helpers and styling shared by the overlay components
 export function createUi() {

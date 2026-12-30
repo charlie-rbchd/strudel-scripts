@@ -1,6 +1,6 @@
 import { note } from '@strudel/core'
 import { describe, expect, it, vi } from 'vitest'
-import { evaluate, key, overlay, press, state, tracks, useMixer } from './helpers'
+import { evaluate, key, overlay, press, releaseAlt, state, tracks, useMixer } from './helpers'
 
 useMixer()
 
@@ -166,16 +166,37 @@ describe('the rest of the overlay', () => {
       ['2 b', true],
       ['global', true],
     ]
-    expect(shown()).toEqual(all)
-    press('KeyH')
-    expect(shown()).toEqual([
+    const onlyTracks = [
       ['1 a', false],
       ['2 b', false],
-    ])
-    press('KeyH')
-    expect(shown()).toBe(false)
-    press('KeyH')
+    ]
     expect(shown()).toEqual(all)
+    for (const [view, expected] of [
+      ['tracks', onlyTracks],
+      ['hidden', false],
+      ['full', all],
+    ]) {
+      press('KeyH')
+      const { mode } = overlay()
+      expect(mode.textContent).toContain('view full tracks hidden')
+      expect(mode.querySelector('[style*=background]')!.textContent).toBe(view)
+      if (view !== 'hidden') expect(shown()).toEqual(expected) // already while you pick
+      releaseAlt()
+      expect(shown()).toEqual(expected)
+      expect(state().view).toBe(view)
+    }
+  })
+
+  it('keeps the bar while you pick to hide it, and forgets that with escape', () => {
+    evaluate(tracks('a'))
+    press('KeyH')
+    press('KeyH')
+    expect(overlay().el.style.display).toBe('flex')
+    expect((overlay().knobs.parentElement as HTMLElement).style.display).toBe('none')
+    press('Escape')
+    releaseAlt()
+    expect(state().view).toBe('full')
+    expect((overlay().knobs.parentElement as HTMLElement).style.display).toBe('flex')
   })
 })
 

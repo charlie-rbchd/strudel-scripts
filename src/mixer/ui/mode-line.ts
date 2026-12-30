@@ -1,7 +1,7 @@
 import type { Component, Ui } from './shared'
 import { extensions, type Status } from '../../shared/extensions'
 import type { State } from '../state'
-import type { FillGrid } from '../types'
+import { type FillGrid, VIEWS } from '../types'
 import { type Fills, GRIDS } from '../fills'
 import { CYCLES } from '../quantize'
 import type { Keyboard } from '../keyboard'
@@ -43,7 +43,7 @@ export function createModeLine({
       .join(' ')
 
   const render = () => {
-    const { launchQuant, fillGrid } = M.picked
+    const { launchQuant, fillGrid, view } = M.picked
     const fill = fillGrid
       ? `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}`
       : fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`
@@ -65,6 +65,7 @@ export function createModeLine({
     setHtml(`
       <span style="display:flex; gap:12px; align-items:center; flex:none">
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
+        ${item(view ? `view ${menu([...VIEWS], view)}` : '', 'color:var(--mx-fg);')}
         ${item(fill || '', fillGrid ? 'color:var(--mx-fg);' : '')}
         ${item(launch || '', 'color:var(--mx-fg);')}
         ${item(restore, '', 'title="Alt+Shift+R restores"')}

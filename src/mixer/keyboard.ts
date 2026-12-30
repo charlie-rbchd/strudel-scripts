@@ -237,7 +237,8 @@ export function createKeyboard({
     KeyH: {
       label: 'H',
       doc: 'show only the tracks, hide the overlay, or show all of it',
-      run: () => mixer.toggleOverlay(),
+      picks: true,
+      run: actions.pickView,
     },
   }
   const bracketKey: KeyBinding = {
