@@ -932,6 +932,28 @@ thick: n(irand(12).segment(8)).mutate(time.slow(8)).scale("D:dorian").trail(knob
 - **With a knob before it,** the earlier notes change too, as if the knob had always been where it is now.
 - **With a knob or a pattern for the number,** the most is 8.
 
+### Paths on a grid
+
+This needs no function of its own, as Strudel's `pickOut` is enough. As on Make Noise's René, the notes are on a grid of 4 by 4, and a pattern of numbers says how to walk through it:
+
+```js
+const cells = ["d3", "a3", "f3", "c4",
+               "e4", "d4", "a4", "g3",
+               "d3", "c4", "b3", "g4",
+               "f4", "e4", "a3", "d5"]
+const snake = "0 1 2 3 7 6 5 4 8 9 10 11 15 14 13 12"
+const down = "0 4 8 12 13 9 5 1 2 6 10 14 15 11 7 3"
+const spiral = "0 1 2 3 7 11 15 14 13 12 8 4 5 6 10 9"
+// a knob chooses the path
+walk: knob('walk.path', 0, 0, 2, 1).pick([snake, down, spiral]).slow(2).pickOut(cells).note().s("triangle")
+// across and down, each at its own pace: a note plays when either of them moves
+cross: "0 1 2 3".add.mix("0 4 8 12 8").pickOut(cells).note().s("triangle")
+```
+
+- **The cells are numbered** from left to right and from top to bottom, from 0 on.
+- **For a rest,** write a `~` in the path.
+- **Without a grid of notes,** a path can walk through a scale: `n(snake.slow(2)).scale("D:dorian").open(5)`.
+
 ### Chaos
 
 `lorenz` and `rossler` are signals between an LFO and randomness. They go around about once per cycle, but never the same way twice. Each has three, `x`, `y` and `z`, which belong together: settings that follow them move as one.
