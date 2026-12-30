@@ -1354,8 +1354,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (scale === void 0) return ANY_NOTE;
       const name = [scale].flat(9).join(":").replaceAll(" ", ":");
       if (!scales.has(name)) {
-        const steps2 = Array.from({ length: 12 }, (_, i) => reify(i).scale?.(name).queryArc(0, 1)[0]?.value);
-        const notes = steps2.map((v) => typeof v === "string" ? globalThis.noteToMidi?.(v) : void 0);
+        const steps = Array.from({ length: 12 }, (_, i) => reify(i).scale?.(name).queryArc(0, 1)[0]?.value);
+        const notes = steps.map((v) => typeof v === "string" ? globalThis.noteToMidi?.(v) : void 0);
         scales.set(
           name,
           notes.reduce((bits, note) => note === void 0 ? bits : bits | 1 << note % 12, 0)
@@ -3833,21 +3833,21 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       KS.held = false;
     };
     const stepsNow = () => M.fillQuant === "step" ? M.fillSteps : 1;
-    const slotAt = (cycle, steps2) => Math.floor(cycle * steps2 + 1e-9);
+    const slotAt = (cycle, steps) => Math.floor(cycle * steps + 1e-9);
     const fillOn = (key, time, scheduling) => {
-      const steps2 = stepsNow();
-      const slot = slotAt(time, steps2);
+      const steps = stepsNow();
+      const slot = slotAt(time, steps);
       if (!scheduling) return fillState.get(key)?.hist.get(slot) ?? wantsFill();
       const now = performance.now();
       let st = fillState.get(key);
-      if (!st || now - st.t > 1e3) fillState.set(key, st = { steps: steps2, last: null, hist: /* @__PURE__ */ new Map(), t: now });
-      if (st.steps !== steps2) {
+      if (!st || now - st.t > 1e3) fillState.set(key, st = { steps, last: null, hist: /* @__PURE__ */ new Map(), t: now });
+      if (st.steps !== steps) {
         if (st.last !== null) {
           const on = st.hist.get(st.last);
-          st.last = slotAt(st.last / st.steps, steps2);
+          st.last = slotAt(st.last / st.steps, steps);
           st.hist = /* @__PURE__ */ new Map([[st.last, on]]);
         }
-        st.steps = steps2;
+        st.steps = steps;
       }
       st.t = now;
       const known = st.hist.get(slot);
@@ -3895,15 +3895,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h;
       return h.withValue(() => locked);
     };
-    const countIn = (begin, slot, steps2) => {
+    const countIn = (begin, slot, steps) => {
       const now = performance.now();
       if (begin < count.at - 1) Object.assign(count, { next: 0, press: null });
-      if (begin < count.at - 1 || now - count.t > 1e3 || count.steps !== steps2) count.bySlot.clear();
-      Object.assign(count, { steps: steps2, at: begin, t: now });
+      if (begin < count.at - 1 || now - count.t > 1e3 || count.steps !== steps) count.bySlot.clear();
+      Object.assign(count, { steps, at: begin, t: now });
       const known = count.bySlot.get(slot);
       if (known !== void 0) return known;
-      const on = fillOn(ALL, slot / steps2, true);
-      if (on && (count.press !== KS.at || slot % steps2 === 0)) count.next++;
+      const on = fillOn(ALL, slot / steps, true);
+      if (on && (count.press !== KS.at || slot % steps === 0)) count.next++;
       count.press = on ? KS.at : null;
       const n = on ? count.next - 1 : count.next;
       count.bySlot.set(slot, n);
@@ -3913,13 +3913,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const withCount = (pat) => new Pattern((state) => {
       if (!count.used || !state.controls?.cyclist) return pat.query(state);
       const { begin, end } = state.span;
-      const steps2 = stepsNow();
+      const steps = stepsNow();
       const parts = [];
-      const first2 = slotAt(begin.valueOf(), steps2);
-      for (let slot = first2; slot === first2 || slot < end.valueOf() * steps2 - 1e-9; slot++) {
-        const n = countIn(begin.valueOf(), slot, steps2);
+      const first2 = slotAt(begin.valueOf(), steps);
+      for (let slot = first2; slot === first2 || slot < end.valueOf() * steps - 1e-9; slot++) {
+        const n = countIn(begin.valueOf(), slot, steps);
         if (parts.at(-1)?.n === n) continue;
-        parts.push({ n, from: slot === first2 ? begin : begin.sub(begin).add(slot).div(steps2) });
+        parts.push({ n, from: slot === first2 ? begin : begin.sub(begin).add(slot).div(steps) });
       }
       return parts.flatMap(({ from: from2, n }, i) => {
         const to = parts[i + 1]?.from ?? end;
@@ -3934,20 +3934,20 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const decide = (pat) => new Pattern((state) => {
       if (state.controls?.cyclist) {
         const [begin, end] = [state.span.begin.valueOf(), state.span.end.valueOf()];
-        const steps2 = stepsNow();
-        const first2 = slotAt(begin, steps2);
-        for (let slot = first2; slot === first2 || slot < end * steps2 - 1e-9; slot++)
-          if (count.used) countIn(begin, slot, steps2);
-          else fillOn(ALL, slot / steps2, true);
+        const steps = stepsNow();
+        const first2 = slotAt(begin, steps);
+        for (let slot = first2; slot === first2 || slot < end * steps - 1e-9; slot++)
+          if (count.used) countIn(begin, slot, steps);
+          else fillOn(ALL, slot / steps, true);
       }
       return pat.query(state);
     });
     const bySlot = (pat) => new Pattern((state) => {
       const { begin, end } = state.span;
-      const steps2 = stepsNow();
+      const steps = stepsNow();
       const cuts = [begin];
-      for (let slot = slotAt(begin.valueOf(), steps2) + 1; slot < end.valueOf() * steps2 - 1e-9; slot++)
-        cuts.push(begin.sub(begin).add(slot).div(steps2));
+      for (let slot = slotAt(begin.valueOf(), steps) + 1; slot < end.valueOf() * steps - 1e-9; slot++)
+        cuts.push(begin.sub(begin).add(slot).div(steps));
       return cuts.flatMap(
         (from2, i) => pat.query(state.withSpan((span) => span.withTime((t) => t === begin ? from2 : cuts[i + 1] ?? end)))
       );
@@ -4042,19 +4042,19 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k));
       controlsOf.forEach((_, k) => !M.tracks.includes(k) && controlsOf.delete(k));
     });
-    const followingGrid = ([quant, steps2]) => {
-      const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps2));
+    const followingGrid = ([quant, steps]) => {
+      const i = GRIDS.findIndex(([q, n]) => q === quant && (q === "cycle" || n === steps));
       return GRIDS[(i + 1) % GRIDS.length];
     };
     Object.assign(mixer, {
-      setFillQuant(mode, steps2) {
+      setFillQuant(mode, steps) {
         M.fillQuant = mode === "step" ? "step" : "cycle";
-        if (steps2 && steps2 > 0) M.fillSteps = steps2;
+        if (steps && steps > 0) M.fillSteps = steps;
         prefs.save();
       },
       cycleFillGrid() {
-        const [quant, steps2] = followingGrid([M.fillQuant, M.fillSteps]);
-        mixer.setFillQuant(quant, quant === "step" ? steps2 : void 0);
+        const [quant, steps] = followingGrid([M.fillQuant, M.fillSteps]);
+        mixer.setFillQuant(quant, quant === "step" ? steps : void 0);
       }
     });
     return {
@@ -5158,7 +5158,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     el.dataset.r = "mode";
     const setHtml = ui.htmlSetter(el);
     const launchText = (cycles) => String(cycles || "off");
-    const gridText = ([quant, steps2]) => quant === "step" ? `1/${steps2}` : "cycle";
+    const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
     const menu = (choices, picked) => choices.map((x) => {
       const css = x === picked ? "background:var(--mx-fg); color:var(--mx-bg);" : "color:var(--mx-dim);";
       return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
@@ -7184,10 +7184,10 @@ try {
           }
           return { ...first2, end };
         };
-        const steps2 = haps.map(toNote);
+        const steps = haps.map(toNote);
         const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL;
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
-        for (const step of steps2) {
+        for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
           const first2 = goesOn ? step : startOf4(step);
           const isThere = notes.some(
@@ -7219,24 +7219,24 @@ try {
       let known = /* @__PURE__ */ new Map();
       const stepsIn2 = (cycle, controls) => {
         if (!known.has(cycle)) {
-          const steps2 = [];
+          const steps = [];
           const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
           for (const note of notes.sort((a, b) => startOf3(b) - startOf3(a))) {
-            const step = steps2.at(-1);
+            const step = steps.at(-1);
             if (step && startOf3(step[0]) - startOf3(note) < SMALL2) step.push(note);
-            else steps2.push([note]);
+            else steps.push([note]);
           }
-          known.set(cycle, steps2);
+          known.set(cycle, steps);
         }
         return known.get(cycle);
       };
-      const notesBefore = (time, steps2, controls) => {
+      const notesBefore = (time, steps, controls) => {
         const last = Math.ceil(time - SMALL2) - 1;
         const first2 = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
         for (let cycle = last; cycle >= first2; cycle--) {
           const before = stepsIn2(cycle, controls).filter(([note]) => startOf3(note) < time - SMALL2);
-          if (before.length >= steps2) return before[steps2 - 1];
-          steps2 -= before.length;
+          if (before.length >= steps) return before[steps - 1];
+          steps -= before.length;
         }
         return [];
       };
@@ -7245,13 +7245,13 @@ try {
           (hap) => countAt(hap.whole?.begin ?? hap.part.begin, state.controls) > index
         );
         if (index === 0) return haps;
-        const steps2 = /* @__PURE__ */ new Map();
+        const steps = /* @__PURE__ */ new Map();
         for (const hap of haps) {
           if (!hap.whole) continue;
-          const longest = steps2.get(startOf3(hap));
-          if (!longest || lengthOf(hap) > lengthOf(longest)) steps2.set(startOf3(hap), hap);
+          const longest = steps.get(startOf3(hap));
+          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf3(hap), hap);
         }
-        return [...steps2].flatMap(
+        return [...steps].flatMap(
           ([start, { whole, part }]) => notesBefore(start, index, state.controls).map(
             (note) => Object.assign(
               note.withValue((value) => value),
@@ -7290,7 +7290,7 @@ try {
     if (attack < 0.5) attack = attack ** 3 * 4;
     const release = (1 - attack) * (1 - sustain);
     const smoothness = attack < 0.5 ? 2 * attack : 2 - 2 * attack;
-    const steps2 = [
+    const steps = [
       1 / Math.max(length * attack, 5e-4 * rate * (1 + 3 * sustain)),
       1 / Math.max(length * sustain, 2),
       1 / Math.max(length * release, 0.01 * rate)
@@ -7307,11 +7307,11 @@ try {
           const sharp = stage ? t * t * (t * t) : t;
           level = sharp + (t * t * (3 - 2 * t) - sharp) * smoothness;
         }
-        phase += steps2[stage];
+        phase += steps[stage];
         if (phase >= 1) {
-          const over = (phase - 1) / steps2[stage];
+          const over = (phase - 1) / steps[stage];
           stage++;
-          phase = stage > 2 ? 0 : over * steps2[stage];
+          phase = stage > 2 ? 0 : over * steps[stage];
         }
         return level;
       }
@@ -7721,17 +7721,17 @@ try {
     return counts.get(pat);
   };
   function valuesOf(pat, from, many, apart, later = 0) {
-    const steps2 = countsOf(pat);
-    if (!steps2)
+    const steps = countsOf(pat);
+    if (!steps)
       return Array.from({ length: many }, (_, i) => {
         const at = (from + i) * apart + later;
         return Number(ask(pat, at, at)[0]?.value);
       });
-    const all3 = steps2.reduce((sum, count) => sum + count, 0);
+    const all3 = steps.reduce((sum, count) => sum + count, 0);
     if (!all3) return [];
     let skip = from - Math.floor(from / all3) * all3;
     let cycle = 0;
-    while (skip >= steps2[cycle]) skip -= steps2[cycle++];
+    while (skip >= steps[cycle]) skip -= steps[cycle++];
     cycle += Math.floor(from / all3) * COUNTED;
     const values = [];
     for (const last = cycle + MANY * COUNTED; values.length < skip + many && cycle < last; cycle++)
@@ -7877,7 +7877,7 @@ try {
     const times = [0, 0];
     const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
     const names = Object.keys(mix);
-    const steps2 = { ...mix };
+    const steps = { ...mix };
     let [sway, still] = [0, Infinity];
     let [loud, usual, heard] = [0, 0, 0];
     let makeup = 1;
@@ -7954,7 +7954,7 @@ try {
         wideSin: Math.sin(Math.PI / 4 * blend2)
       };
       if (isNew) Object.assign(mix, next);
-      for (const name of names) steps2[name] = (next[name] - mix[name]) / size;
+      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
       const fuller = (1 + 0.6 * blend2 * time / (time + 0.04 * rate)) * drive ** 0.25;
       if (isNew) makeup = fuller;
       sway += 0.7 * size / rate;
@@ -7982,7 +7982,7 @@ try {
         still = isHeard ? 0 : still + 1;
         silent = isHeard ? 0 : silent + 1;
         let [wetLeft, wetRight] = [0, 0];
-        for (const name of names) mix[name] += steps2[name];
+        for (const name of names) mix[name] += steps[name];
         for (const line of LINES) {
           line.keep += line.step;
           line.sway += line.swayStep;
@@ -8387,10 +8387,10 @@ try {
     };
     const read2 = (data, { delay: delay2, speed: speed2, isLive: isLive2 }) => {
       if (isLive2) return data[head];
-      const steps2 = Math.max(1, Math.ceil(Math.abs(speed2)));
+      const steps = Math.max(1, Math.ceil(Math.abs(speed2)));
       let sum = 0;
-      for (let i = 0; i < steps2; i++) sum += at(data, delay2 + i * speed2 / steps2);
-      return sum / steps2 * Math.min(1, Math.abs(speed2) * 5);
+      for (let i = 0; i < steps; i++) sum += at(data, delay2 + i * speed2 / steps);
+      return sum / steps * Math.min(1, Math.abs(speed2) * 5);
     };
     return function play(input, output, p, frame) {
       const target = p.open > 0.5 ? p.tapespeed : 1;
@@ -8677,8 +8677,9 @@ try {
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
-  // src/effects/steps.ts
-  function createSteps(rate) {
+  // src/effects/random-lfo.ts
+  var SHAPES = ["steps", "drift"];
+  function createRandomLfo(rate, shape) {
     const SOON = 5e-3;
     const SMOOTH2 = 1 - Math.exp(-1 / (1e-3 * rate));
     let phase;
@@ -8689,6 +8690,11 @@ try {
       h = Math.imul(h ^ h >>> 12, 695872825);
       return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
     };
+    const glide = (phase2) => {
+      const step = Math.floor(phase2);
+      const x = phase2 - step;
+      return valueOf(step) + (valueOf(step + 1) - valueOf(step)) * x * x * (3 - 2 * x);
+    };
     const at = (values, i) => values[values.length > 1 ? i : 0];
     return (_, output, p, frame) => {
       const now = frame / rate;
@@ -8696,8 +8702,11 @@ try {
       if (now <= p.begin) return;
       phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
       for (let i = 0; i < output[0].length; i++) {
-        const step = valueOf(Math.floor(phase));
-        value = value === void 0 ? step : value + (step - value) * SMOOTH2;
+        if (shape === "drift") value = glide(phase);
+        else {
+          const step = valueOf(Math.floor(phase));
+          value = value === void 0 ? step : value + (step - value) * SMOOTH2;
+        }
         const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve;
         for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y));
         phase += at(p.frequency, i) / rate;
@@ -8712,8 +8721,8 @@ try {
     maxValue: LATER3,
     each
   });
-  var steps = defineWorklet(
-    "steps",
+  var randomLfo = defineWorklet(
+    "random-lfo",
     [
       param5("begin", LATER3),
       param5("end", LATER3),
@@ -8729,11 +8738,11 @@ try {
       param5("shape", 0),
       param5("skew", 0)
     ],
-    { createSteps },
-    `createSteps(sampleRate)`
+    { createRandomLfo },
+    `createRandomLfo(sampleRate, options.shape)`
   );
-  function installSteps(rt, isReady) {
-    const shape = {
+  function installRandomLfo(rt, isReady) {
+    const make = (shape) => ({
       toString() {
         const context = audioController()?.audioContext;
         if (context && isReady(context)) {
@@ -8741,7 +8750,7 @@ try {
           const Once = new Proxy(Original, {
             construct(_, args) {
               restore();
-              return args[1] === "lfo-processor" ? steps.create(args[0], args[2]) : new Original(...args);
+              return args[1] === "lfo-processor" ? randomLfo.create(args[0], { ...args[2], processorOptions: { shape } }) : new Original(...args);
             }
           });
           const restore = () => {
@@ -8752,18 +8761,19 @@ try {
         }
         return "square";
       }
-    };
+    });
+    const shapes = new Map(SHAPES.map((name) => [name, make(name)]));
     const { modulate } = Pattern.prototype;
     if (!modulate) return;
-    const withSteps = function(type, config, id) {
+    const withRandom = function(type, config, id) {
       const entries = Object.entries(config ?? {}).map(
-        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, reify(value).withValue((name) => name === "steps" ? shape : name)] : [key, value]
+        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, reify(value).withValue((name) => shapes.get(name) ?? name)] : [key, value]
       );
       return modulate.call(this, type, Object.fromEntries(entries), id);
     };
-    Pattern.prototype.modulate = withSteps;
+    Pattern.prototype.modulate = withRandom;
     rt.onCleanup(() => {
-      if (Pattern.prototype.modulate === withSteps) Pattern.prototype.modulate = modulate;
+      if (Pattern.prototype.modulate === withRandom) Pattern.prototype.modulate = modulate;
     });
   }
 
@@ -9023,7 +9033,7 @@ try {
     const prepare = (context) => {
       if (loaded.has(context)) return;
       loaded.set(context, "loading");
-      Promise.all([...RUNNING, steps].map((effect) => effect.prepare(context))).then(
+      Promise.all([...RUNNING, randomLfo].map((effect) => effect.prepare(context))).then(
         () => loaded.set(context, "ready"),
         (err) => console.warn("effects:", err)
       );
@@ -9033,7 +9043,7 @@ try {
       return loaded.get(context) === "ready";
     };
     installTrackEffects(rt, isReady);
-    installSteps(rt, isReady);
+    installRandomLfo(rt, isReady);
     const timer = setTimeout(() => {
       const context = audioController()?.audioContext;
       if (context?.audioWorklet) prepare(context);
@@ -9394,11 +9404,11 @@ try {
         until = Math.max(0, end - step);
         end = until + step;
       }
-      const steps2 = Math.ceil((end - until) / step);
-      const span = (end - until) / steps2;
+      const steps = Math.ceil((end - until) / step);
+      const span = (end - until) / steps;
       const begin = until;
       until = end;
-      for (let i = 0; i < steps2; i++) {
+      for (let i = 0; i < steps; i++) {
         for (const [at, value] of valuesOf2(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
           set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
       }

@@ -82,7 +82,7 @@ try {
     if (attack < 0.5) attack = attack ** 3 * 4;
     const release = (1 - attack) * (1 - sustain);
     const smoothness = attack < 0.5 ? 2 * attack : 2 - 2 * attack;
-    const steps2 = [
+    const steps = [
       1 / Math.max(length * attack, 5e-4 * rate * (1 + 3 * sustain)),
       1 / Math.max(length * sustain, 2),
       1 / Math.max(length * release, 0.01 * rate)
@@ -99,11 +99,11 @@ try {
           const sharp = stage ? t * t * (t * t) : t;
           level = sharp + (t * t * (3 - 2 * t) - sharp) * smoothness;
         }
-        phase += steps2[stage];
+        phase += steps[stage];
         if (phase >= 1) {
-          const over = (phase - 1) / steps2[stage];
+          const over = (phase - 1) / steps[stage];
           stage++;
-          phase = stage > 2 ? 0 : over * steps2[stage];
+          phase = stage > 2 ? 0 : over * steps[stage];
         }
         return level;
       }
@@ -513,17 +513,17 @@ try {
     return counts.get(pat);
   };
   function valuesOf(pat, from, many, apart, later = 0) {
-    const steps2 = countsOf(pat);
-    if (!steps2)
+    const steps = countsOf(pat);
+    if (!steps)
       return Array.from({ length: many }, (_, i) => {
         const at = (from + i) * apart + later;
         return Number(ask(pat, at, at)[0]?.value);
       });
-    const all2 = steps2.reduce((sum, count) => sum + count, 0);
+    const all2 = steps.reduce((sum, count) => sum + count, 0);
     if (!all2) return [];
     let skip = from - Math.floor(from / all2) * all2;
     let cycle = 0;
-    while (skip >= steps2[cycle]) skip -= steps2[cycle++];
+    while (skip >= steps[cycle]) skip -= steps[cycle++];
     cycle += Math.floor(from / all2) * COUNTED;
     const values = [];
     for (const last = cycle + MANY * COUNTED; values.length < skip + many && cycle < last; cycle++)
@@ -669,7 +669,7 @@ try {
     const times = [0, 0];
     const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
     const names = Object.keys(mix);
-    const steps2 = { ...mix };
+    const steps = { ...mix };
     let [sway, still] = [0, Infinity];
     let [loud, usual, heard] = [0, 0, 0];
     let makeup = 1;
@@ -746,7 +746,7 @@ try {
         wideSin: Math.sin(Math.PI / 4 * blend)
       };
       if (isNew) Object.assign(mix, next);
-      for (const name of names) steps2[name] = (next[name] - mix[name]) / size;
+      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
       const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
       if (isNew) makeup = fuller;
       sway += 0.7 * size / rate;
@@ -774,7 +774,7 @@ try {
         still = isHeard ? 0 : still + 1;
         silent = isHeard ? 0 : silent + 1;
         let [wetLeft, wetRight] = [0, 0];
-        for (const name of names) mix[name] += steps2[name];
+        for (const name of names) mix[name] += steps[name];
         for (const line of LINES) {
           line.keep += line.step;
           line.sway += line.swayStep;
@@ -1179,10 +1179,10 @@ try {
     };
     const read = (data, { delay: delay2, speed: speed2, isLive: isLive2 }) => {
       if (isLive2) return data[head];
-      const steps2 = Math.max(1, Math.ceil(Math.abs(speed2)));
+      const steps = Math.max(1, Math.ceil(Math.abs(speed2)));
       let sum = 0;
-      for (let i = 0; i < steps2; i++) sum += at(data, delay2 + i * speed2 / steps2);
-      return sum / steps2 * Math.min(1, Math.abs(speed2) * 5);
+      for (let i = 0; i < steps; i++) sum += at(data, delay2 + i * speed2 / steps);
+      return sum / steps * Math.min(1, Math.abs(speed2) * 5);
     };
     return function play(input, output, p, frame) {
       const target = p.open > 0.5 ? p.tapespeed : 1;
@@ -1469,8 +1469,9 @@ try {
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
 
-  // src/effects/steps.ts
-  function createSteps(rate) {
+  // src/effects/random-lfo.ts
+  var SHAPES = ["steps", "drift"];
+  function createRandomLfo(rate, shape) {
     const SOON = 5e-3;
     const SMOOTH = 1 - Math.exp(-1 / (1e-3 * rate));
     let phase;
@@ -1481,6 +1482,11 @@ try {
       h = Math.imul(h ^ h >>> 12, 695872825);
       return ((h ^ h >>> 15) >>> 0) / 2 ** 32;
     };
+    const glide = (phase2) => {
+      const step = Math.floor(phase2);
+      const x = phase2 - step;
+      return valueOf(step) + (valueOf(step + 1) - valueOf(step)) * x * x * (3 - 2 * x);
+    };
     const at = (values, i) => values[values.length > 1 ? i : 0];
     return (_, output, p, frame) => {
       const now = frame / rate;
@@ -1488,8 +1494,11 @@ try {
       if (now <= p.begin) return;
       phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
       for (let i = 0; i < output[0].length; i++) {
-        const step = valueOf(Math.floor(phase));
-        value = value === void 0 ? step : value + (step - value) * SMOOTH;
+        if (shape === "drift") value = glide(phase);
+        else {
+          const step = valueOf(Math.floor(phase));
+          value = value === void 0 ? step : value + (step - value) * SMOOTH;
+        }
         const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve;
         for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y));
         phase += at(p.frequency, i) / rate;
@@ -1504,8 +1513,8 @@ try {
     maxValue: LATER2,
     each
   });
-  var steps = defineWorklet(
-    "steps",
+  var randomLfo = defineWorklet(
+    "random-lfo",
     [
       param2("begin", LATER2),
       param2("end", LATER2),
@@ -1521,11 +1530,11 @@ try {
       param2("shape", 0),
       param2("skew", 0)
     ],
-    { createSteps },
-    `createSteps(sampleRate)`
+    { createRandomLfo },
+    `createRandomLfo(sampleRate, options.shape)`
   );
-  function installSteps(rt, isReady) {
-    const shape = {
+  function installRandomLfo(rt, isReady) {
+    const make = (shape) => ({
       toString() {
         const context = audioController()?.audioContext;
         if (context && isReady(context)) {
@@ -1533,7 +1542,7 @@ try {
           const Once = new Proxy(Original, {
             construct(_, args) {
               restore();
-              return args[1] === "lfo-processor" ? steps.create(args[0], args[2]) : new Original(...args);
+              return args[1] === "lfo-processor" ? randomLfo.create(args[0], { ...args[2], processorOptions: { shape } }) : new Original(...args);
             }
           });
           const restore = () => {
@@ -1544,18 +1553,19 @@ try {
         }
         return "square";
       }
-    };
+    });
+    const shapes = new Map(SHAPES.map((name) => [name, make(name)]));
     const { modulate } = Pattern.prototype;
     if (!modulate) return;
-    const withSteps = function(type, config, id) {
+    const withRandom = function(type, config, id) {
       const entries = Object.entries(config ?? {}).map(
-        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, reify(value).withValue((name) => name === "steps" ? shape : name)] : [key, value]
+        ([key, value]) => type === "lfo" && ["shape", "sh"].includes(key.toLowerCase()) ? [key, reify(value).withValue((name) => shapes.get(name) ?? name)] : [key, value]
       );
       return modulate.call(this, type, Object.fromEntries(entries), id);
     };
-    Pattern.prototype.modulate = withSteps;
+    Pattern.prototype.modulate = withRandom;
     rt.onCleanup(() => {
-      if (Pattern.prototype.modulate === withSteps) Pattern.prototype.modulate = modulate;
+      if (Pattern.prototype.modulate === withRandom) Pattern.prototype.modulate = modulate;
     });
   }
 
@@ -1828,7 +1838,7 @@ try {
     const prepare = (context) => {
       if (loaded.has(context)) return;
       loaded.set(context, "loading");
-      Promise.all([...RUNNING, steps].map((effect) => effect.prepare(context))).then(
+      Promise.all([...RUNNING, randomLfo].map((effect) => effect.prepare(context))).then(
         () => loaded.set(context, "ready"),
         (err) => console.warn("effects:", err)
       );
@@ -1838,7 +1848,7 @@ try {
       return loaded.get(context) === "ready";
     };
     installTrackEffects(rt, isReady);
-    installSteps(rt, isReady);
+    installRandomLfo(rt, isReady);
     const timer = setTimeout(() => {
       const context = audioController()?.audioContext;
       if (context?.audioWorklet) prepare(context);

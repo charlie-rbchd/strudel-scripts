@@ -2,10 +2,13 @@ import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
 import { defineWorklet, type Param } from '../shared/worklet'
 
-// lfo({ shape: 'steps' }): sample and hold, a new random value each time that an LFO goes around. Its worklet has the
-// parameters of Strudel's LFO, so all that works on those works on this one, such as knobs and other LFOs.
+// Two more shapes for lfo(), which get to a new random value each time that it goes around: `steps` jumps there, as
+// sample and hold, and `drift` glides. Their worklet has the parameters of Strudel's LFO, so all that works on those
+// works on these, such as knobs and other LFOs.
+const SHAPES = ['steps', 'drift'] as const
+export type RandomShape = (typeof SHAPES)[number]
 type Values = ArrayLike<number> // one for each sample, or a single one for all of them
-export interface StepsParams {
+export interface RandomParams {
   begin: number // seconds, as `end`
   end: number
   time: number // seconds, at which it is when it begins
@@ -19,7 +22,7 @@ export interface StepsParams {
 }
 
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-export function createSteps(rate: number) {
+export function createRandomLfo(rate: number, shape: RandomShape) {
   const SOON = 0.005 // of a step. A note that starts with a step may be a bit early, and would play the one before it.
   const SMOOTH = 1 - Math.exp(-1 / (0.001 * rate)) // over a millisecond, so that steps of the level don't click
   let phase: number | undefined
@@ -31,16 +34,24 @@ export function createSteps(rate: number) {
     h = Math.imul(h ^ (h >>> 12), 0x297a2d39)
     return ((h ^ (h >>> 15)) >>> 0) / 2 ** 32
   }
+  const glide = (phase: number) => {
+    const step = Math.floor(phase)
+    const x = phase - step
+    return valueOf(step) + (valueOf(step + 1) - valueOf(step)) * x * x * (3 - 2 * x)
+  }
   const at = (values: Values, i: number) => values[values.length > 1 ? i : 0]
 
-  return (_: Float32Array[], output: Float32Array[], p: StepsParams, frame: number) => {
+  return (_: Float32Array[], output: Float32Array[], p: RandomParams, frame: number) => {
     const now = frame / rate
     if (now >= p.end) return false
     if (now <= p.begin) return
     phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON
     for (let i = 0; i < output[0].length; i++) {
-      const step = valueOf(Math.floor(phase))
-      value = value === undefined ? step : value + (step - value) * SMOOTH
+      if (shape === 'drift') value = glide(phase)
+      else {
+        const step = valueOf(Math.floor(phase))
+        value = value === undefined ? step : value + (step - value) * SMOOTH
+      }
       const y = ((value + at(p.dcoffset, i)) * at(p.depth, i)) ** p.curve
       for (const channel of output) channel[i] = Math.min(p.max, Math.max(p.min, y))
       phase += at(p.frequency, i) / rate
@@ -56,8 +67,8 @@ const param = (name: string, defaultValue: number, each = false): Param => ({
   maxValue: LATER,
   each,
 })
-export const steps = defineWorklet(
-  'steps',
+export const randomLfo = defineWorklet(
+  'random-lfo',
   [
     param('begin', LATER),
     param('end', LATER),
@@ -73,14 +84,14 @@ export const steps = defineWorklet(
     param('shape', 0),
     param('skew', 0),
   ],
-  { createSteps },
-  `createSteps(sampleRate)`,
+  { createRandomLfo },
+  `createRandomLfo(sampleRate, options.shape)`,
 )
 
-export function installSteps(rt: FeatureContext, isReady: (context: BaseAudioContext) => boolean) {
+export function installRandomLfo(rt: FeatureContext, isReady: (context: BaseAudioContext) => boolean) {
   // Strudel only knows its own shapes. It looks up their name right before it makes the node of an LFO, and that is
   // when this one makes the next node ours.
-  const shape = {
+  const make = (shape: RandomShape) => ({
     toString() {
       const context = strudel.audioController()?.audioContext
       if (context && isReady(context)) {
@@ -88,7 +99,9 @@ export function installSteps(rt: FeatureContext, isReady: (context: BaseAudioCon
         const Once = new Proxy(Original, {
           construct(_, args: ConstructorParameters<typeof AudioWorkletNode>) {
             restore()
-            return args[1] === 'lfo-processor' ? steps.create(args[0], args[2]) : new Original(...args)
+            return args[1] === 'lfo-processor'
+              ? randomLfo.create(args[0], { ...args[2], processorOptions: { shape } })
+              : new Original(...args)
           },
         })
         const restore = () => {
@@ -99,19 +112,20 @@ export function installSteps(rt: FeatureContext, isReady: (context: BaseAudioCon
       }
       return 'square' // while the worklet loads
     },
-  }
+  })
+  const shapes = new Map<unknown, unknown>(SHAPES.map((name) => [name, make(name)]))
   const { modulate } = Pattern.prototype
   if (!modulate) return
-  const withSteps: typeof modulate = function (this: Pattern, type, config, id) {
+  const withRandom: typeof modulate = function (this: Pattern, type, config, id) {
     const entries = Object.entries(config ?? {}).map(([key, value]) =>
       type === 'lfo' && ['shape', 'sh'].includes(key.toLowerCase())
-        ? [key, reify(value).withValue((name) => (name === 'steps' ? shape : name))]
+        ? [key, reify(value).withValue((name) => shapes.get(name) ?? name)]
         : [key, value],
     )
     return modulate.call(this, type, Object.fromEntries(entries), id)
   }
-  Pattern.prototype.modulate = withSteps
+  Pattern.prototype.modulate = withRandom
   rt.onCleanup(() => {
-    if (Pattern.prototype.modulate === withSteps) Pattern.prototype.modulate = modulate
+    if (Pattern.prototype.modulate === withRandom) Pattern.prototype.modulate = modulate
   })
 }

@@ -57,7 +57,7 @@ File: `master.js`. More in the [manual](MANUAL.md#master-effects).
 
 ### Effects
 
-More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, and `shimmer` is a reverb that climbs an octave each time around:
+More effects, for any track or for the whole mix. `wow` and `flutter` bend the pitch like a worn tape, `wear`, `dropout` and `hiss` age its sound, `tapespeed` plays a sound slower, faster or backwards, `stutter` and `tapestop` repeat it or bring it to a halt, `grains` turns a sound into a cloud of small pieces of itself, inspired by Beads by Mutable Instruments, `haze` goes from echoes to a room that wears out, inspired by the delays of Make Noise, `shimmer` is a reverb that climbs an octave each time around, and `lfo` gets two random shapes, `steps` and `drift`:
 
 <!-- prettier-ignore -->
 ```js

@@ -64,15 +64,15 @@ for (const [code, from, to, expected] of CASES)
     expect(problems).toEqual([])
   })
 
-test('an LFO of random steps holds each value, follows a knob, and leaves the others alone', async ({ strudel }) => {
+test('the random LFOs hold a value or glide, follow a knob, and leave the others alone', async ({ strudel }) => {
   await strudel.page.evaluate(() => {
     const g = globalThis as any
     g.lfos = {}
     g.AudioWorkletNode = class extends AudioWorkletNode {
       constructor(...args: ConstructorParameters<typeof AudioWorkletNode>) {
         super(...args)
-        const name = args[1].replace(/^steps-.*/, 'steps')
-        if (this.numberOfInputs && /^steps$|^lfo-/.test(name)) (g.lfos[name] ??= []).push(this)
+        const name = args[1].replace(/^random-lfo-.*/, args[2]?.processorOptions.shape)
+        if (this.numberOfInputs && /^(steps|drift|lfo-processor)$/.test(name)) (g.lfos[name] ??= []).push(this)
       }
     }
   })
@@ -92,7 +92,8 @@ test('an LFO of random steps holds each value, follows a knob, and leaves the ot
       return { held: [...counts.values()].filter((n) => n > 500).length, from: Math.min(...x), to: Math.max(...x) }
     }, name)
   await strudel.hold(`a: note("c3").s("sawtooth").lpf(800)
-    .lfo({ c: "lpf", shape: "steps", r: knob('a.rate', 5, 1, 50), da: 600 }).lfo({ c: "s", r: 5, da: 4 }).slow(64)`)
+    .lfo({ c: "lpf", shape: "steps", r: knob('a.rate', 5, 1, 50), da: 600 }).lfo({ c: "s", r: 5, da: 4 })
+    .lfo({ c: "lpq", shape: "drift", r: 5, da: 10 }).slow(64)`)
   const slow = await hear('steps')
   expect(slow.held).toBeGreaterThanOrEqual(3)
   expect(slow.held).toBeLessThanOrEqual(5)
@@ -102,4 +103,7 @@ test('an LFO of random steps holds each value, follows a knob, and leaves the ot
   await strudel.mixer((m) => m.set('a.rate', 30))
   await expect.poll(async () => (await hear('steps')).held).toBeGreaterThan(12)
   expect((await hear('lfo-processor')).held).toBe(0) // a triangle
+  const drift = await hear('drift')
+  expect(drift.held).toBe(0)
+  expect(drift.to - drift.from).toBeGreaterThan(2)
 })

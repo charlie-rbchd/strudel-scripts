@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createSteps, type StepsParams } from '../../src/effects/steps'
+import { createRandomLfo, type RandomParams, type RandomShape } from '../../src/effects/random-lfo'
 
 const RATE = 48000
 const BLOCK = 128
-const run = (seconds: number, params: Partial<StepsParams> = {}, from = 0) => {
-  const p: StepsParams = {
+const run = (seconds: number, params: Partial<RandomParams> = {}, from = 0, shape: RandomShape = 'steps') => {
+  const p: RandomParams = {
     begin: from,
     end: 1e9,
     time: from,
@@ -17,7 +17,7 @@ const run = (seconds: number, params: Partial<StepsParams> = {}, from = 0) => {
     dcoffset: [0],
     ...params,
   }
-  const steps = createSteps(RATE)
+  const steps = createRandomLfo(RATE, shape)
   const out: number[] = []
   for (let frame = Math.round(from * RATE) + BLOCK; out.length < seconds * RATE; frame += BLOCK) {
     const output = [new Float32Array(BLOCK)]
@@ -30,7 +30,7 @@ const run = (seconds: number, params: Partial<StepsParams> = {}, from = 0) => {
 const values = (out: number[], hz = 8) =>
   Array.from({ length: Math.floor((out.length / RATE) * hz) }, (_, i) => out[Math.round(((i + 0.5) / hz) * RATE)])
 
-describe('steps', () => {
+describe('the random LFOs', () => {
   it('holds a value for each step, and jumps to the next', () => {
     const out = run(1)
     const jumps = out.filter((x, i) => i && Math.abs(x - out[i - 1]) > 1e-4).length
@@ -54,6 +54,16 @@ describe('steps', () => {
     const [first] = run(0.01, { time: 1.9999 }, 2)
     expect(first).toBeCloseTo(all[16], 5)
     values(run(1, { phaseoffset: 16 })).forEach((x, i) => expect(x).toBeCloseTo(all[16 + i], 5))
+  })
+
+  it('glides from one value to the next, without a jump', () => {
+    const [steps, drift] = [run(3), run(3, {}, 0, 'drift')]
+    // it leaves from the value that the steps hold
+    const starts = values(steps).map((_, i) => drift[Math.round((i / 8) * RATE)])
+    values(steps).forEach((x, i) => i && expect(starts[i]).toBeCloseTo(x, 1))
+    drift.forEach((x, i) => i && Math.abs(x - drift[i - 1]) > (1.5 * 8) / RATE + 1e-6 && expect.fail('it jumps'))
+    const later = run(1, {}, 2, 'drift')
+    later.forEach((x, i) => i % 1000 || expect(x).toBeCloseTo(drift[2 * RATE + i], 4))
   })
 
   it('ends with its note', () => {
