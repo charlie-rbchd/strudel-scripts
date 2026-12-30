@@ -283,6 +283,8 @@ try {
     grainjitter: [0, 0, 1],
     graintime: [0, 0, 1e3],
     // cycles
+    grainseek: [-1, -1, 1],
+    // in the loop. Below 0, it goes by graintime.
     grainsize: [0.25, -1e3, 1e3],
     // cycles
     grainpitch: [0, -48, 48],
@@ -301,10 +303,10 @@ try {
     const [otherwise, from, to] = SETTINGS[control];
     return Number.isFinite(value) ? Math.min(to, Math.max(from, value)) : otherwise;
   };
-  var EACH = ["graintime", "grainsize", "grainpitch", "grainshape"];
+  var EACH = ["graintime", "grainseek", "grainsize", "grainpitch", "grainshape"];
   var grainClock = () => {
     const cycle = 1 / cps();
-    const many = 64 * cycle;
+    const many = 192 * cycle;
     return { cycle, origin: ((startOf(0) ?? 0) % many + many) % many, playing: scheduler() ? 1 : 0 };
   };
   function createGrains(rate, parts, ask2 = (_) => {
@@ -323,6 +325,7 @@ try {
     const EARLY = 5e-3 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let head = 0;
+    let until = 0;
     let there = SIZE;
     let stopped = 0;
     let isFrozen = false;
@@ -399,7 +402,8 @@ try {
     };
     const start = (settings, number) => {
       const p = { ...settings };
-      for (const name of ["graintime", "grainsize", "grainpitch", "grainshape"]) p[name] = own(p, name, number);
+      for (const name of ["graintime", "grainseek", "grainsize", "grainpitch", "grainshape"])
+        p[name] = own(p, name, number);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
       if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
@@ -409,6 +413,12 @@ try {
       let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
       if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
       let delay = EDGE + p.graintime * cycle;
+      if (p.grainseek >= 0) {
+        const size = loop.length();
+        const ago = until - 1 - p.origin * rate - p.grainseek * size;
+        delay = ago - Math.floor(ago / size) * size;
+        if (delay < EDGE + latency + Math.max(0, length * closer)) delay += size;
+      }
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
       delay = Math.max(delay, EDGE + latency + Math.max(0, length * closer));
       if (delay - Math.max(0, length * speed) > there) return;
@@ -487,7 +497,8 @@ try {
       const size = Math.min(LONGEST, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
       const played = EDGE + (shortest < 0 ? time + covers : Math.max(time, covers));
-      return Math.min(FARTHEST, Math.max(played, p.overdub > 0 ? loop.length() : 0));
+      const isSeeking = range(p, "grainseek")[1] >= 0;
+      return Math.min(FARTHEST, Math.max(played, p.overdub > 0 || isSeeking ? loop.length() : 0));
     };
     const freeze = (p, samples) => {
       if (p.playing < 0.5) silent = Infinity;
@@ -510,7 +521,7 @@ try {
       const interval = cycle / p.graindensity;
       const numberAt = (sample) => Math.floor((sample - p.origin * rate) / interval + 1e-6);
       update(p, frame + output[0].length, numberAt(frame));
-      spread = p.grainjitter + varies(p, "graintime") + varies(p, "grainsize");
+      spread = p.grainjitter + varies(p, "graintime") + varies(p, "grainseek") + varies(p, "grainsize");
       spread += varies(p, "grainpitch") / 24 + varies(p, "grainshape");
       loop.set(p.overdubtime * cycle);
       freeze(p, output[0].length);
@@ -577,6 +588,7 @@ try {
             record(at, tape2[0][at] + inLeft, tape2[1][at] + inRight, limitEarlier);
           } else record(head, l + inLeft, r + inRight, limitInput);
           head = head + 1 & SIZE - 1;
+          until = frame + i + 1;
           there = Math.min(SIZE, there + 1);
         }
         since++;

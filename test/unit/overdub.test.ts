@@ -185,6 +185,37 @@ describe('sound on sound', () => {
     })
     return (2 * Math.hypot(re, im)) / x.length
   }
+  describe('with a place in it', () => {
+    // each quarter of the loop has a pitch of its own
+    const HZ = [300, 500, 700, 1100]
+    const input = sound(12, (t) => (t < 2 ? 0.2 * Math.sin(2 * Math.PI * HZ[Math.floor(t * 2)] * t) : 0))
+    const loop = { ...GRAINS, overdubtime: 2, graindensity: 4, grainsize: 1 / 4 }
+    const heard = (x: Float32Array, from: number) => {
+      const levels = HZ.map((hz) => level(x.subarray((from + 0.03) * RATE, (from + 0.2) * RATE), hz))
+      return HZ[levels.indexOf(Math.max(...levels))]
+    }
+    const everywhere = [4, 4.25, 5.5, 6.75, 7, 9.25]
+    it('stays there while the loop goes around', () => {
+      HZ.forEach((hz, i) => {
+        const output = run(input, { ...loop, grainseek: i / 4 })
+        expect(everywhere.map((time) => heard(output, time))).toEqual(everywhere.map(() => hz))
+      })
+    })
+
+    it('stays there while it is frozen, after that, and backwards', () => {
+      const frozen = run(input, (t) => ({ ...loop, grainseek: 0.5, grainfreeze: t > 4.3 && t < 7.1 ? 1 : 0 }))
+      expect(everywhere.map((time) => heard(frozen, time))).toEqual(everywhere.map(() => 700))
+      const backwards = run(input, { ...loop, grainseek: 0.5, grainsize: -1 / 4 })
+      expect(everywhere.map((time) => heard(backwards, time))).toEqual(everywhere.map(() => 500))
+    })
+
+    it('counts from the beat, and works with an octave', () => {
+      const output = run(input, { ...loop, grainseek: 0.25, origin: 0.5, grainpitch: 12, grainsize: 1 / 8 })
+      const x = output.subarray(6.01 * RATE, 6.11 * RATE)
+      expect(level(x, 1400)).toBeGreaterThan(5 * level(x, 1000))
+    })
+  })
+
   it('records the grains, so that they climb each time around', () => {
     const input = sound(4, (t) => (t < 1 ? 0.2 * Math.sin(2 * Math.PI * 200 * t) : 0))
     const climb = { ...GRAINS, overdub: 0.5, grainpitch: 12, graintime: 1, grainfeedback: 0.6 }

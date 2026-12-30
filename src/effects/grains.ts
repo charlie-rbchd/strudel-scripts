@@ -13,6 +13,7 @@ const SETTINGS = {
   graindensity: [16, 0, 256], // in a cycle
   grainjitter: [0, 0, 1],
   graintime: [0, 0, 1000], // cycles
+  grainseek: [-1, -1, 1], // in the loop. Below 0, it goes by graintime.
   grainsize: [0.25, -1000, 1000], // cycles
   grainpitch: [0, -48, 48], // semitones
   grainshape: [0.5, 0, 1],
@@ -37,7 +38,7 @@ export const grainLimits = (control: GrainControl, value: number) => {
   return Number.isFinite(value) ? Math.min(to, Math.max(from, value)) : otherwise
 }
 // what can be different for each grain, see per-grain.ts
-export const EACH = ['graintime', 'grainsize', 'grainpitch', 'grainshape'] as const
+export const EACH = ['graintime', 'grainseek', 'grainsize', 'grainpitch', 'grainshape'] as const
 export type EachGrain = (typeof EACH)[number]
 // their values for the grains that are still to come
 export interface GrainValues {
@@ -46,11 +47,11 @@ export interface GrainValues {
   density: number // that they were made for
   values: Partial<Record<EachGrain, number[]>>
 }
-// Where the beat is. Many cycles at a time, for grains that are more than one apart, but not from the very first: a
-// parameter is only exact with small numbers.
+// Where the beat is. Many cycles at a time, for grains that are more than one apart and loops of 3 or 4 cycles and the
+// like, but not from the very first: a parameter is only exact with small numbers.
 export const grainClock = () => {
   const cycle = 1 / strudel.cps()
-  const many = 64 * cycle
+  const many = 192 * cycle
   return { cycle, origin: (((strudel.startOf(0) ?? 0) % many) + many) % many, playing: strudel.scheduler() ? 1 : 0 }
 }
 
@@ -87,6 +88,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
 
   const tape = [new Float32Array(SIZE), new Float32Array(SIZE)]
   let head = 0 // where it records next
+  let until = 0 // the audio time of that, in samples
   let there = SIZE // samples behind it that can be played
   let stopped = 0 // samples since Strudel was
   let isFrozen = false
@@ -170,7 +172,8 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
 
   const start = (settings: GrainSettings, number: number) => {
     const p = { ...settings }
-    for (const name of ['graintime', 'grainsize', 'grainpitch', 'grainshape'] as const) p[name] = own(p, name, number)
+    for (const name of ['graintime', 'grainseek', 'grainsize', 'grainpitch', 'grainshape'] as const)
+      p[name] = own(p, name, number)
     const cycle = p.cycle * rate
     const playing = grains.filter(({ leaving }) => leaving === 1)
     if (playing.length >= MOST) playing.reduce((a, b) => (b.left < a.left ? b : a)).leaving -= FADE
@@ -181,6 +184,12 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     let length = Math.min(LONGEST, Math.max(0.005 * rate, Math.abs(p.grainsize) * cycle))
     if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer))
     let delay = EDGE + p.graintime * cycle
+    if (p.grainseek >= 0) {
+      const size = loop.length()
+      const ago = until - 1 - p.origin * rate - p.grainseek * size
+      delay = ago - Math.floor(ago / size) * size
+      if (delay < EDGE + latency + Math.max(0, length * closer)) delay += size // that isn't there yet, or not for long enough
+    }
     delay = Math.min(delay, FARTHEST + Math.min(0, length * closer))
     delay = Math.max(delay, EDGE + latency + Math.max(0, length * closer))
     if (delay - Math.max(0, length * speed) > there) return // from before Strudel stopped
@@ -265,7 +274,8 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     const size = Math.min(LONGEST, Math.max(-shortest, longest) * cycle)
     const covers = size * 2 ** (range(p, 'grainpitch')[1] / 12)
     const played = EDGE + (shortest < 0 ? time + covers : Math.max(time, covers))
-    return Math.min(FARTHEST, Math.max(played, p.overdub > 0 ? loop.length() : 0))
+    const isSeeking = range(p, 'grainseek')[1] >= 0
+    return Math.min(FARTHEST, Math.max(played, p.overdub > 0 || isSeeking ? loop.length() : 0))
   }
   // It doesn't freeze silence, such as when it is on from the start. Then it waits for a sound, and records it first.
   const freeze = (p: GrainSettings, samples: number) => {
@@ -292,7 +302,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     const numberAt = (sample: number) => Math.floor((sample - p.origin * rate) / interval + 1e-6)
     update(p, frame + output[0].length, numberAt(frame))
     // grains go to the sides once something about them differs
-    spread = p.grainjitter + varies(p, 'graintime') + varies(p, 'grainsize')
+    spread = p.grainjitter + varies(p, 'graintime') + varies(p, 'grainseek') + varies(p, 'grainsize')
     spread += varies(p, 'grainpitch') / 24 + varies(p, 'grainshape')
     loop.set(p.overdubtime * cycle)
     freeze(p, output[0].length)
@@ -365,6 +375,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
           record(at, tape[0][at] + inLeft, tape[1][at] + inRight, limitEarlier)
         } else record(head, l + inLeft, r + inRight, limitInput)
         head = (head + 1) & (SIZE - 1)
+        until = frame + i + 1
         there = Math.min(SIZE, there + 1)
       }
 
