@@ -1234,13 +1234,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (tracks.length) {
         const mix = audioController()?.output?.channelMerger;
         if (!mix || !scheduler()) throw new Error("nothing plays");
-        return { source: mix, late: 0, channels: 2 };
+        return { source: mix, latency: 0, channels: 2 };
       }
       await turnOn();
       const { gain } = L;
       if (!gain) throw new Error("the live input is not running");
-      const late = (gain.context.outputLatency || 0) + (latency() ?? 0);
-      return { source: gain, late, channels: 1 };
+      return { source: gain, latency: latency(), channels: 1 };
     };
     const record = async (n, cycles = length()) => {
       if (!slotOf(n)) return console.warn("live input: takes go from 1 to 9");
@@ -1250,7 +1249,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const r = { n, tracks: soloed(), start: Infinity, end: Infinity, canceled: false };
       recording = r;
       try {
-        const { source, late, channels } = await sourceOf(r);
+        const { source, latency: latency2, channels } = await sourceOf(r);
         const context = r.context = source.context;
         await prepareCapture(context);
         if (r.canceled) return;
@@ -1259,8 +1258,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         r.start = s ? heardAt(s, first) : context.currentTime + 0.05;
         r.end = r.start + cycles / cps();
         const blocks = [];
-        r.capture = capture(source, { channels, start: r.start + late, onSamples: (block) => blocks.push(block) });
-        await r.capture.stopAt(r.end + late);
+        r.capture = capture(source, { channels, start: r.start + latency2, onSamples: (block) => blocks.push(block) });
+        await r.capture.stopAt(r.end + latency2);
         if (r.canceled) return;
         recording = null;
         const rate = context.sampleRate;
@@ -1562,7 +1561,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       release();
       remember(false);
     };
-    const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
+    const inputLatency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
+    const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0);
     const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
     installFollow({ rt, tuner });
     installVocoder({ rt, L, tuner });
@@ -1579,7 +1579,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         starting: !!starting,
         boost: L.boost,
         gate: L.gate ?? NO_GATE,
-        latency: latency()
+        latency: inputLatency()
       }),
       devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label })),
       ...takes.api
@@ -1599,7 +1599,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },
         live: tuner.live,
-        diag: () => ({ inputLatency: latency() })
+        latency: (v) => running() && (v.s === "liveinput" || v.vocoder && v.vocoderbus === void 0) ? latency() : 0,
+        diag: () => ({ inputLatency: inputLatency() })
       })
     );
     rt.onCleanup(() => {

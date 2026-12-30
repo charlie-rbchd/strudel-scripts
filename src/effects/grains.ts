@@ -28,6 +28,7 @@ export type GrainSettings = Record<GrainControl, number> & {
   origin: number // the audio time at which some cycle starts, so that the grains are on the beat
   open: number // 0 while the track is muted
   playing: number // 0 while Strudel is stopped
+  latency: number // seconds by which the sound comes later than it was played
 }
 export const GRAIN_CONTROLS = Object.keys(SETTINGS) as GrainControl[]
 export const grainDefault = (control: GrainControl) => SETTINGS[control][0]
@@ -111,6 +112,10 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
   const old = [0, 0] // what comes back of it
   const oldDull = [0, 0]
   const offset = [0, 0]
+  // What was sung is recorded where it belongs, which is before what plays now. `enter` is 0 while that moves.
+  let latency = 0 // samples
+  let enter = 1
+  const limitEarlier = parts.createLimiter(1 / rate, 0.95)
   const limitLoop = parts.createLimiter(1 / rate, 0.95)
   const limitInput = parts.createLimiter(1 / rate, 0.95)
   const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9)
@@ -177,7 +182,7 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer))
     let delay = EDGE + p.graintime * cycle
     delay = Math.min(delay, FARTHEST + Math.min(0, length * closer))
-    delay = Math.max(delay, EDGE + Math.max(0, length * closer))
+    delay = Math.max(delay, EDGE + latency + Math.max(0, length * closer))
     if (delay - Math.max(0, length * speed) > there) return // from before Strudel stopped
     const same = playing.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 0.002 * rate)
     alike = same.length / Math.max(1, playing.length)
@@ -275,6 +280,12 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     }
   }
 
+  const record = (at: number, left: number, right: number, limit: typeof limitInput) => {
+    const level = limit(left, right)
+    tape[0][at] = left * level
+    tape[1][at] = right * level
+  }
+
   const play = (input: Float32Array[], output: Float32Array[], p: GrainSettings, frame: number) => {
     const cycle = p.cycle * rate
     const interval = cycle / p.graindensity // samples
@@ -292,6 +303,10 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
     const empty = reach(p)
     const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0
     if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub]
+    const wantedLatency = Math.round(p.latency * rate)
+    if (isNew) latency = wantedLatency
+    // it isn't measured the same each time
+    const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 0.003 * rate : 0)
     isNew = false
     const isOn = p.grains > 0 && p.graindensity > 0
     const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0
@@ -334,15 +349,21 @@ export function createGrains(rate: number, parts: Parts, ask = (_: { grain: numb
       offset[1] += (right - offset[1]) * OFFSET
       if (recording > 0) {
         const gain = feedback * feedback * 3
-        const l = (left - offset[0] + back[0] * gain) * recording + old[0] * (keep + whole)
-        const r = (right - offset[1] + back[1] * gain) * recording + old[1] * (keep + whole)
-        const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4
+        if (isMoving && enter === 0) latency = wantedLatency
+        enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE : FADE)))
+        const inLeft = (left - offset[0]) * recording * enter
+        const inRight = (right - offset[1]) * recording * enter
+        const l = back[0] * gain * recording + old[0] * (keep + whole)
+        const r = back[1] * gain * recording + old[1] * (keep + whole)
+        const isHeard = Math.abs(l + inLeft) > 1e-4 || Math.abs(r + inRight) > 1e-4
         if (isHeard && silent >= empty) age = 0
         silent = isHeard ? 0 : silent + 1
         age++
-        const level = limitInput(l, r)
-        tape[0][head] = l * level
-        tape[1][head] = r * level
+        if (latency > 0) {
+          record(head, l, r, limitInput)
+          const at = (head - latency) & (SIZE - 1)
+          record(at, tape[0][at] + inLeft, tape[1][at] + inRight, limitEarlier)
+        } else record(head, l + inLeft, r + inRight, limitInput)
         head = (head + 1) & (SIZE - 1)
         there = Math.min(SIZE, there + 1)
       }
@@ -410,6 +431,7 @@ export const grains = defineWorklet(
     param('origin', [0, 0, 100000]),
     param('open', [1, 0, 1]),
     param('playing', [1, 0, 1]),
+    param('latency', [0, 0, 1]),
   ],
   { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
   `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`,

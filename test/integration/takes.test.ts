@@ -40,8 +40,8 @@ test('lands where it was sung', async ({ strudel }) => {
     // someone who sings along with what they hear
     const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
     const orbit = (globalThis as any).mixer.diag().orbitOf.a
-    const late = audioContext.outputLatency + (liveInput.status().latency ?? 0)
-    nodes[orbit].output.connect(new DelayNode(audioContext, { delayTime: late })).connect(gain!)
+    const latency = audioContext.outputLatency + (liveInput.status().latency ?? 0)
+    nodes[orbit].output.connect(new DelayNode(audioContext, { delayTime: latency })).connect(gain!)
     await liveInput.recordTake(3, 1)
   })
   const downloading = strudel.page.waitForEvent('download')
@@ -52,6 +52,56 @@ test('lands where it was sung', async ({ strudel }) => {
   expect(take.seconds).toBeCloseTo(1, 3)
   const first = take.samples.findIndex((x) => Math.abs(x) > 0.005) / take.rate
   expect(Math.abs(first - 0.5)).toBeLessThan(0.015)
+})
+
+test('loops the voice where it was sung', async ({ strudel }) => {
+  await strudel.page.evaluate(async () => {
+    await liveInput.start()
+    const { source, gateNode } = globalThis.__liveInput!
+    source!.disconnect(gateNode!)
+    // as with a slower output than that of the test
+    const { audioContext } = (globalThis as any).getSuperdoughAudioController()
+    Object.defineProperty(audioContext, 'outputLatency', { value: audioContext.outputLatency + 0.03 })
+  })
+  await strudel.evaluate(
+    'setcps(1)\na: s("~ sawtooth").decay(.1).sustain(0).pan(0)\n' +
+      'voice: s("liveinput").pan(1).overdub(1).overdubtime(1)',
+  )
+  await strudel.expectAudible('a')
+  const latency = await strudel.page.evaluate(async () => {
+    const { gain } = globalThis.__liveInput!
+    // someone who sings along with what they hear, for a while
+    const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+    const { output } = nodes[(globalThis as any).mixer.diag().orbitOf.a]
+    const latency = audioContext.outputLatency + (liveInput.status().latency ?? 0)
+    const delay = new DelayNode(audioContext, { delayTime: latency })
+    output.connect(delay).connect(gain!)
+    await new Promise((resolve) => setTimeout(resolve, 1100))
+    output.disconnect(delay)
+    return latency as number
+  })
+  expect(latency).toBeGreaterThan(0.03)
+  await strudel.page.waitForTimeout(500)
+  await strudel.alt('KeyC')
+  await strudel.page.waitForTimeout(2500)
+  const downloading = strudel.page.waitForEvent('download')
+  await strudel.alt('KeyC')
+  const { samples, rate } = await readWav(await downloading)
+  // when each side starts to sound, after a silence
+  const starts = (side: number) => {
+    const found: number[] = []
+    let heard = 0
+    for (let i = side; i < samples.length; i += 2) {
+      if (Math.abs(samples[i]) < 0.01) continue
+      const time = i / 2 / rate
+      if (time - heard > 0.3) found.push(time)
+      heard = time
+    }
+    return found
+  }
+  const [beat, voice] = [starts(0), starts(1)]
+  expect(voice.length).toBeGreaterThanOrEqual(2)
+  for (const time of voice) expect(Math.min(...beat.map((x) => Math.abs(x - time)))).toBeLessThan(0.015)
 })
 
 test('records what is soloed, in time and in stereo, without the microphone', async ({ strudel }) => {

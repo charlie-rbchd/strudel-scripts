@@ -11,7 +11,7 @@ interface Effect {
   on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
   controls: Record<string, Control>
-  also?(): Record<string, number> // parameters that aren't controls
+  also?(v: Controls): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
   follow?: RunningEffect['follow']
   end?: RunningEffect['end']
@@ -147,7 +147,7 @@ export function createChain(context: BaseAudioContext): Chain {
       last.set(param, value)
     }
     if (node instanceof AudioWorkletNode) follow?.(node, v, at)
-    for (const [name, value] of Object.entries(also?.() ?? {})) {
+    for (const [name, value] of Object.entries(also?.(v) ?? {})) {
       const param = params[name]
       if (!param || value === last.get(param)) continue
       param.setValueAtTime(value, at)

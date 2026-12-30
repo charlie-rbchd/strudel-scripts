@@ -1567,13 +1567,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (tracks.length) {
         const mix = audioController()?.output?.channelMerger;
         if (!mix || !scheduler()) throw new Error("nothing plays");
-        return { source: mix, late: 0, channels: 2 };
+        return { source: mix, latency: 0, channels: 2 };
       }
       await turnOn();
       const { gain: gain2 } = L;
       if (!gain2) throw new Error("the live input is not running");
-      const late = (gain2.context.outputLatency || 0) + (latency() ?? 0);
-      return { source: gain2, late, channels: 1 };
+      return { source: gain2, latency: latency(), channels: 1 };
     };
     const record = async (n, cycles = length()) => {
       if (!slotOf(n)) return console.warn("live input: takes go from 1 to 9");
@@ -1583,7 +1582,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const r = { n, tracks: soloed(), start: Infinity, end: Infinity, canceled: false };
       recording = r;
       try {
-        const { source, late, channels } = await sourceOf2(r);
+        const { source, latency: latency2, channels } = await sourceOf2(r);
         const context = r.context = source.context;
         await prepareCapture(context);
         if (r.canceled) return;
@@ -1592,8 +1591,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         r.start = s ? heardAt(s, first2) : context.currentTime + 0.05;
         r.end = r.start + cycles / cps();
         const blocks = [];
-        r.capture = capture(source, { channels, start: r.start + late, onSamples: (block) => blocks.push(block) });
-        await r.capture.stopAt(r.end + late);
+        r.capture = capture(source, { channels, start: r.start + latency2, onSamples: (block) => blocks.push(block) });
+        await r.capture.stopAt(r.end + latency2);
         if (r.canceled) return;
         recording = null;
         const rate = context.sampleRate;
@@ -1895,7 +1894,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       release();
       remember(false);
     };
-    const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
+    const inputLatency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
+    const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0);
     const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
     installFollow({ rt, tuner });
     installVocoder({ rt, L, tuner });
@@ -1912,7 +1912,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         starting: !!starting,
         boost: L.boost,
         gate: L.gate ?? NO_GATE,
-        latency: latency()
+        latency: inputLatency()
       }),
       devices: async () => (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === "audioinput").map((d) => ({ id: d.deviceId, label: d.label })),
       ...takes.api
@@ -1932,7 +1932,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },
         live: tuner.live,
-        diag: () => ({ inputLatency: latency() })
+        latency: (v) => running() && (v.s === "liveinput" || v.vocoder && v.vocoderbus === void 0) ? latency() : 0,
+        diag: () => ({ inputLatency: inputLatency() })
       })
     );
     rt.onCleanup(() => {
@@ -7660,6 +7661,9 @@ try {
     const old = [0, 0];
     const oldDull = [0, 0];
     const offset = [0, 0];
+    let latency = 0;
+    let enter = 1;
+    const limitEarlier = parts.createLimiter(1 / rate, 0.95);
     const limitLoop = parts.createLimiter(1 / rate, 0.95);
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
@@ -7719,7 +7723,7 @@ try {
       if (closer) length = Math.min(length, (FARTHEST - EDGE2) / Math.abs(closer));
       let delay = EDGE2 + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
-      delay = Math.max(delay, EDGE2 + Math.max(0, length * closer));
+      delay = Math.max(delay, EDGE2 + latency + Math.max(0, length * closer));
       if (delay - Math.max(0, length * speed) > there) return;
       const same2 = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
       alike = same2.length / Math.max(1, playing2.length);
@@ -7809,6 +7813,11 @@ try {
         else isFrozen = true;
       }
     };
+    const record = (at, left, right, limit) => {
+      const level = limit(left, right);
+      tape2[0][at] = left * level;
+      tape2[1][at] = right * level;
+    };
     const play = (input, output, p, frame) => {
       const cycle = p.cycle * rate;
       const interval = cycle / p.graindensity;
@@ -7823,6 +7832,9 @@ try {
       const empty = reach(p);
       const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0;
       if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub];
+      const wantedLatency = Math.round(p.latency * rate);
+      if (isNew) latency = wantedLatency;
+      const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 3e-3 * rate : 0);
       isNew = false;
       const isOn2 = p.grains > 0 && p.graindensity > 0;
       const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
@@ -7862,15 +7874,21 @@ try {
         offset[1] += (right - offset[1]) * OFFSET;
         if (recording > 0) {
           const gain2 = feedback * feedback * 3;
-          const l = (left - offset[0] + back[0] * gain2) * recording + old[0] * (keep + whole);
-          const r = (right - offset[1] + back[1] * gain2) * recording + old[1] * (keep + whole);
-          const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4;
+          if (isMoving && enter === 0) latency = wantedLatency;
+          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE4 : FADE4)));
+          const inLeft = (left - offset[0]) * recording * enter;
+          const inRight = (right - offset[1]) * recording * enter;
+          const l = back[0] * gain2 * recording + old[0] * (keep + whole);
+          const r = back[1] * gain2 * recording + old[1] * (keep + whole);
+          const isHeard = Math.abs(l + inLeft) > 1e-4 || Math.abs(r + inRight) > 1e-4;
           if (isHeard && silent >= empty) age = 0;
           silent = isHeard ? 0 : silent + 1;
           age++;
-          const level = limitInput(l, r);
-          tape2[0][head] = l * level;
-          tape2[1][head] = r * level;
+          if (latency > 0) {
+            record(head, l, r, limitInput);
+            const at = head - latency & SIZE - 1;
+            record(at, tape2[0][at] + inLeft, tape2[1][at] + inRight, limitEarlier);
+          } else record(head, l + inLeft, r + inRight, limitInput);
           head = head + 1 & SIZE - 1;
           there = Math.min(SIZE, there + 1);
         }
@@ -7929,7 +7947,8 @@ try {
       param5("cycle", [2, 0.01, 1e3]),
       param5("origin", [0, 0, 1e5]),
       param5("open", [1, 0, 1]),
-      param5("playing", [1, 0, 1])
+      param5("playing", [1, 0, 1]),
+      param5("latency", [0, 0, 1])
     ],
     { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
     `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`
@@ -8835,13 +8854,15 @@ try {
     channelCountMode: "explicit",
     outputChannelCount: [2]
   };
+  var latencyOf = (v) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0));
   var RUNNING = [
     {
       on: ["overdub", "grains"],
       controls: Object.fromEntries(
         GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
       ),
-      also: grainClock,
+      // only for the loop: grains on their own play what you sing as soon as it is there
+      also: (v) => ({ ...grainClock(), latency: v.overdub === void 0 ? 0 : latencyOf(v) }),
       endless: ["grainfreeze", "grainfeedback", "overdub"],
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare,
@@ -9045,7 +9066,7 @@ try {
         slot.since = has2 ? null : start;
         if (has2) {
           slot.latest = start;
-          Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value));
+          Object.entries(effect.also?.(v) ?? {}).forEach(([name, value]) => set(name, value));
           effect.follow?.(slot.node, v, start);
         }
         for (const [name, control] of Object.entries(effect.controls)) {
@@ -9326,7 +9347,7 @@ try {
         last.set(param6, value);
       }
       if (node instanceof AudioWorkletNode) follow?.(node, v, at);
-      for (const [name, value] of Object.entries(also?.() ?? {})) {
+      for (const [name, value] of Object.entries(also?.(v) ?? {})) {
         const param6 = params[name];
         if (!param6 || value === last.get(param6)) continue;
         param6.setValueAtTime(value, at);

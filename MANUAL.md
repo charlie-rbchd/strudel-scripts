@@ -469,6 +469,7 @@ The controls of the grains work on the loop:
 To play it:
 
 - **Put a knob on it:** `overdub(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around. Turn it back up halfway, and only that part is gone.
+- **Your voice loops in time.** `s("liveinput").overdub(1)` corrects the delay of the microphone, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
 - **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `overdub`, as 0 does.
 - **At another tempo,** what is in it is no longer on the beat.

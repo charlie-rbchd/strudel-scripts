@@ -14,6 +14,7 @@ const DEFAULTS = {
   origin: 0,
   open: 1,
   playing: 1,
+  latency: 0,
 } as GrainSettings
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
   const play = createGrains(RATE, { ...parts, createLoop })
@@ -145,6 +146,26 @@ describe('sound on sound', () => {
       const steps = output.subarray(1.36 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
       expect(peak(steps)).toBeLessThan(0.02)
     })
+  })
+
+  it('puts what comes in late where it was played', () => {
+    // sung at 0.5 and 1.25, and heard 60 ms later
+    const input = notes(4, [0.56, 1.31])
+    const wobbly = (t: number) => ({ overdub: 1, latency: 0.06 + 0.001 * Math.sin(40 * t) })
+    const output = run(input, wobbly)
+    const start = (x: Float32Array, from: number) =>
+      from + x.subarray(from * RATE).findIndex((v) => Math.abs(v) > 0.05) / RATE
+    expect(start(output, 0.3)).toBeCloseTo(0.56, 2)
+    expect(start(output, 1.45)).toBeCloseTo(1.5, 2)
+    for (const n of [2, 3]) {
+      expect(start(output, n)).toBeCloseTo(n + 0.25, 2)
+      expect(start(output, n + 0.4)).toBeCloseTo(n + 0.5, 2)
+      expect(at(output, n + 0.5)).toBeCloseTo(1, 1)
+    }
+    // the grains wait until it is there
+    const grains = run(input, { ...GRAINS, latency: 0.06 })
+    expect(start(grains, 0.3)).toBeCloseTo(0.57, 1)
+    expect(peak(grains.subarray(0.55 * RATE, 0.7 * RATE))).toBeGreaterThan(0.1)
   })
 
   const GRAINS = { overdub: 1, grains: 1, graindensity: 8, grainsize: 1 / 8, grainshape: 0 }

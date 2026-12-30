@@ -18,6 +18,7 @@ const DEFAULTS = {
   origin: 0,
   open: 1,
   playing: 1,
+  latency: 0,
 } as GrainSettings
 type Settings = Partial<GrainSettings>
 const run = (input: Float32Array[], settings: Settings | ((time: number) => Settings)) => {

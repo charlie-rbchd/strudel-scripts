@@ -1,4 +1,5 @@
 import type { Controls } from '../shared/controls'
+import { extensions } from '../shared/extensions'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
@@ -23,7 +24,7 @@ export interface Control {
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
   controls: Record<string, Control>
-  also?(): Record<string, number> // parameters that aren't controls
+  also?(v: Controls): Record<string, number> // parameters that aren't controls
   endless?: string[] // the controls that keep it going when nothing plays, until they are at their default
   make(context: BaseAudioContext, v: Controls, start: number): AudioWorkletNode // `start` is when it is first heard
   prepare(context: BaseAudioContext): Promise<void>
@@ -43,13 +44,15 @@ export const STEREO: AudioWorkletNodeOptions = {
   channelCountMode: 'explicit',
   outputChannelCount: [2],
 }
+const latencyOf = (v: Controls) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0))
 export const RUNNING: RunningEffect[] = [
   {
     on: ['overdub', 'grains'],
     controls: Object.fromEntries(
       GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
     ),
-    also: grainClock,
+    // only for the loop: grains on their own play what you sing as soon as it is there
+    also: (v) => ({ ...grainClock(), latency: v.overdub === undefined ? 0 : latencyOf(v) }),
     endless: ['grainfreeze', 'grainfeedback', 'overdub'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,

@@ -42,7 +42,7 @@ export function createTakes({
   L: Input
   tuner: ReturnType<typeof import('./tuner').createTuner>
   turnOn: () => Promise<void> // the live input
-  latency: () => number | undefined // of the input
+  latency: () => number // seconds by which the live input is behind what you hear
   save: () => void // the settings
 }) {
   const takes = new Map<number, Blob>()
@@ -126,14 +126,12 @@ export function createTakes({
     if (tracks.length) {
       const mix = strudel.audioController()?.output?.channelMerger
       if (!mix || !strudel.scheduler()) throw new Error('nothing plays')
-      return { source: mix, late: 0, channels: 2 }
+      return { source: mix, latency: 0, channels: 2 }
     }
     await turnOn()
     const { gain } = L
     if (!gain) throw new Error('the live input is not running')
-    // what you sing goes with what you hear, which is late, and then takes a moment to come in
-    const late = ((gain.context as AudioContext).outputLatency || 0) + (latency() ?? 0)
-    return { source: gain, late, channels: 1 }
+    return { source: gain, latency: latency(), channels: 1 }
   }
   // from the next cycle that is a multiple of its length, so that it plays where it was sung
   const record = async (n: number, cycles = length()) => {
@@ -144,7 +142,7 @@ export function createTakes({
     const r: Recording = { n, tracks: soloed(), start: Infinity, end: Infinity, canceled: false }
     recording = r
     try {
-      const { source, late, channels } = await sourceOf(r)
+      const { source, latency, channels } = await sourceOf(r)
       const context = (r.context = source.context)
       await prepareCapture(context)
       if (r.canceled) return
@@ -153,8 +151,8 @@ export function createTakes({
       r.start = s ? strudel.heardAt(s, first!) : context.currentTime + 0.05
       r.end = r.start + cycles / strudel.cps()
       const blocks: Float32Array[] = []
-      r.capture = capture(source, { channels, start: r.start + late, onSamples: (block) => blocks.push(block) })
-      await r.capture.stopAt(r.end + late)
+      r.capture = capture(source, { channels, start: r.start + latency, onSamples: (block) => blocks.push(block) })
+      await r.capture.stopAt(r.end + latency)
       if (r.canceled) return
       recording = null
       const rate = context.sampleRate

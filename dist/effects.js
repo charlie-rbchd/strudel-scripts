@@ -337,6 +337,9 @@ try {
     const old = [0, 0];
     const oldDull = [0, 0];
     const offset = [0, 0];
+    let latency = 0;
+    let enter = 1;
+    const limitEarlier = parts.createLimiter(1 / rate, 0.95);
     const limitLoop = parts.createLimiter(1 / rate, 0.95);
     const limitInput = parts.createLimiter(1 / rate, 0.95);
     const limitGrains = parts.createLimiter(1 / (4 * rate), 0.9);
@@ -396,7 +399,7 @@ try {
       if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer));
       let delay = EDGE + p.graintime * cycle;
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
-      delay = Math.max(delay, EDGE + Math.max(0, length * closer));
+      delay = Math.max(delay, EDGE + latency + Math.max(0, length * closer));
       if (delay - Math.max(0, length * speed) > there) return;
       const same = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
       alike = same.length / Math.max(1, playing2.length);
@@ -486,6 +489,11 @@ try {
         else isFrozen = true;
       }
     };
+    const record = (at, left, right, limit) => {
+      const level = limit(left, right);
+      tape2[0][at] = left * level;
+      tape2[1][at] = right * level;
+    };
     const play = (input, output, p, frame) => {
       const cycle = p.cycle * rate;
       const interval = cycle / p.graindensity;
@@ -500,6 +508,9 @@ try {
       const empty = reach(p);
       const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0;
       if (isNew) [amount, feedback, keep] = [p.grains, p.grainfeedback, p.overdub];
+      const wantedLatency = Math.round(p.latency * rate);
+      if (isNew) latency = wantedLatency;
+      const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 3e-3 * rate : 0);
       isNew = false;
       const isOn = p.grains > 0 && p.graindensity > 0;
       const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
@@ -539,15 +550,21 @@ try {
         offset[1] += (right - offset[1]) * OFFSET;
         if (recording > 0) {
           const gain = feedback * feedback * 3;
-          const l = (left - offset[0] + back[0] * gain) * recording + old[0] * (keep + whole);
-          const r = (right - offset[1] + back[1] * gain) * recording + old[1] * (keep + whole);
-          const isHeard = Math.abs(l) > 1e-4 || Math.abs(r) > 1e-4;
+          if (isMoving && enter === 0) latency = wantedLatency;
+          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE2 : FADE2)));
+          const inLeft = (left - offset[0]) * recording * enter;
+          const inRight = (right - offset[1]) * recording * enter;
+          const l = back[0] * gain * recording + old[0] * (keep + whole);
+          const r = back[1] * gain * recording + old[1] * (keep + whole);
+          const isHeard = Math.abs(l + inLeft) > 1e-4 || Math.abs(r + inRight) > 1e-4;
           if (isHeard && silent >= empty) age = 0;
           silent = isHeard ? 0 : silent + 1;
           age++;
-          const level = limitInput(l, r);
-          tape2[0][head] = l * level;
-          tape2[1][head] = r * level;
+          if (latency > 0) {
+            record(head, l, r, limitInput);
+            const at = head - latency & SIZE - 1;
+            record(at, tape2[0][at] + inLeft, tape2[1][at] + inRight, limitEarlier);
+          } else record(head, l + inLeft, r + inRight, limitInput);
           head = head + 1 & SIZE - 1;
           there = Math.min(SIZE, there + 1);
         }
@@ -606,7 +623,8 @@ try {
       param("cycle", [2, 0.01, 1e3]),
       param("origin", [0, 0, 1e5]),
       param("open", [1, 0, 1]),
-      param("playing", [1, 0, 1])
+      param("playing", [1, 0, 1]),
+      param("latency", [0, 0, 1])
     ],
     { createEnvelope, createLimiter, createLoop, randomPan, createGrains },
     `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, randomPan }, (m) => this.port.postMessage(m))`
@@ -723,6 +741,16 @@ try {
     node.perGrain?.stop();
     delete node.perGrain;
   };
+
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
 
   // src/effects/haze.ts
   var SETTINGS2 = {
@@ -1512,13 +1540,15 @@ try {
     channelCountMode: "explicit",
     outputChannelCount: [2]
   };
+  var latencyOf = (v) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0));
   var RUNNING = [
     {
       on: ["overdub", "grains"],
       controls: Object.fromEntries(
         GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
       ),
-      also: grainClock,
+      // only for the loop: grains on their own play what you sing as soon as it is there
+      also: (v) => ({ ...grainClock(), latency: v.overdub === void 0 ? 0 : latencyOf(v) }),
       endless: ["grainfreeze", "grainfeedback", "overdub"],
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare,
@@ -1593,16 +1623,6 @@ try {
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls));
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
-  function extend(name, extension) {
-    all().set(name, extension);
-    return () => {
-      if (all().get(name) === extension) all().delete(name);
-    };
-  }
 
   // src/effects/bypass.ts
   var FADE = 0.01;
@@ -1735,7 +1755,7 @@ try {
         slot.since = has ? null : start;
         if (has) {
           slot.latest = start;
-          Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value));
+          Object.entries(effect.also?.(v) ?? {}).forEach(([name, value]) => set(name, value));
           effect.follow?.(slot.node, v, start);
         }
         for (const [name, control] of Object.entries(effect.controls)) {

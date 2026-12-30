@@ -125,7 +125,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       slot.since = has ? null : start
       if (has) {
         slot.latest = start
-        Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value))
+        Object.entries(effect.also?.(v) ?? {}).forEach(([name, value]) => set(name, value))
         effect.follow?.(slot.node, v, start)
       }
       for (const [name, control] of Object.entries(effect.controls)) {

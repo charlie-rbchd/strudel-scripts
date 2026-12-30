@@ -218,7 +218,9 @@ export function installLiveInput(rt: FeatureContext) {
     release()
     remember(false)
   }
-  const latency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency // seconds
+  const inputLatency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency // seconds
+  // What you sing goes with what you hear, which is late, and then takes a moment to come in
+  const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0)
   const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) })
 
   installFollow({ rt, tuner })
@@ -239,7 +241,7 @@ export function installLiveInput(rt: FeatureContext) {
       starting: !!starting,
       boost: L.boost,
       gate: L.gate ?? NO_GATE,
-      latency: latency(),
+      latency: inputLatency(),
     }),
     devices: async () =>
       (await navigator.mediaDevices.enumerateDevices())
@@ -264,7 +266,8 @@ export function installLiveInput(rt: FeatureContext) {
         KeyL: { label: 'L', doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() },
       },
       live: tuner.live,
-      diag: () => ({ inputLatency: latency() }),
+      latency: (v) => (running() && (v.s === 'liveinput' || (v.vocoder && v.vocoderbus === undefined)) ? latency() : 0),
+      diag: () => ({ inputLatency: inputLatency() }),
     }),
   )
 
