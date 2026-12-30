@@ -401,7 +401,7 @@ As with `haze`, notes can send different amounts. It comes after `grains` and `h
 
 ```js
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).shimmer(.3)
-rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graintime("<.25 .5>")
+rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graindelay("<.25 .5>")
 ```
 
 | Control | Default | What it does |
@@ -409,8 +409,8 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grains` | | How much of it you hear, from 0 (only the sound) to 1 (only the grains) |
 | `graindensity` | 16 | How many there are in a cycle, up to 256 |
 | `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
-| `graintime` | 0 | How long ago they play from, in cycles, up to 40 seconds |
-| `grainseek` | | Where they play from in a [loop](#sound-on-sound), from 0 to 1, instead of `graintime` |
+| `graindelay` | 0 | How long ago they play from, in cycles, up to 40 seconds |
+| `grainseek` | | Where they play from in a [loop](#sound-on-sound), from 0 to 1, instead of `graindelay` |
 | `grainsize` | 0.25 | How long they are, in cycles, up to 4 seconds. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
@@ -428,10 +428,10 @@ With `.perGrain()` at the end of a pattern, every grain takes a value of its own
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.7).graindensity(32).grainjitter(1)
   .grainpitch("0 7 12".perGrain())           // the next step for each grain
   .grainsize(rand.range(.1, .4).perGrain())  // random
-  .graintime(sine.slow(4).perGrain())        // where the sine is when the grain starts
+  .graindelay(sine.slow(4).perGrain())       // where the sine is when the grain starts
 ```
 
-It works on `graintime`, `grainseek`, `grainsize`, `grainpitch` and `grainshape`. Steps are taken in turn, whatever their rhythm, and knobs in the pattern move the next grains at once.
+It works on `graindelay`, `grainseek`, `grainsize`, `grainpitch` and `grainshape`. Steps are taken in turn, whatever their rhythm, and knobs in the pattern move the next grains at once.
 
 #### As a delay, and as a loop
 
@@ -439,14 +439,14 @@ Grains that are as long as the time between them join up. That is a delay, of wh
 
 ```js
 echo: s("bd*2, hh*8").grains(.5).graindensity(16).grainsize(1/16).grainshape(0)
-  .graintime(3/16).grainfeedback(.6).grainpitch(12)
+  .graindelay(3/16).grainfeedback(.6).grainpitch(12)
 ```
 
 Frozen, they loop a piece of the sound, or play its parts in any order:
 
 ```js
 loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
-  .graintime(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
+  .graindelay(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
 ```
 
 ### Sound on sound
@@ -458,10 +458,10 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).overdub(.85)
 // a cloud out of all of the loop
 cloud: n(irand(8).segment(2)).scale("C:minor").s("sawtooth").lpf(900).gain(.4).overdub(.8)
-  .grains(.6).graintime(rand.range(0, 4).perGrain()).grainpitch("0 12".perGrain())
+  .grains(.6).graindelay(rand.range(0, 4).perGrain()).grainpitch("0 12".perGrain())
 // the grains are added to the loop too, an octave higher each time around
 climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).overdub(.6).overdubtime(2)
-  .grains(.5).graintime(2).grainpitch(12).grainfeedback(.5)
+  .grains(.5).graindelay(2).grainpitch(12).grainfeedback(.5)
 ```
 
 | Control | Default | What it does |
@@ -475,7 +475,7 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).overdub(.6
 The controls of the grains work on the loop:
 
 - **`grainseek`** plays from one place in it, from 0, where the loop starts, to 1. A knob slides through it: `grainseek(knob('cloud.seek', 0, 0, 1))`. With a value for each grain, its parts play in another order: `graindensity(8).grainsize(1/8).grainshape(0).grainseek("0 .5 .25 .75".perGrain())`.
-- **`graintime`** counts back from now instead, so it moves along with the loop.
+- **`graindelay`** counts back from now instead, so it moves along with the loop.
 - **`grainfeedback`** records the grains into it.
 - **`grainfreeze`** stops recording. The loop plays on as it is, without fading, and goes on in time when you turn that off.
 - **`grainwear`** makes it duller each time around.

@@ -14,8 +14,8 @@ const SETTINGS = {
   grains: [0, 0, 1], // default, from, to
   graindensity: [16, 0, 256], // in a cycle
   grainjitter: [0, 0, 1],
-  graintime: [0, 0, 1000], // cycles
-  grainseek: [-1, -1, 1], // in the loop. Below 0, it goes by graintime.
+  graindelay: [0, 0, 1000], // cycles
+  grainseek: [-1, -1, 1], // in the loop. Below 0, it goes by graindelay.
   grainsize: [0.25, -1000, 1000], // cycles
   grainpitch: [0, -48, 48], // semitones
   grainshape: [0.5, 0, 1],
@@ -42,7 +42,7 @@ export const grainLimits = (control: GrainControl, value: number) => {
   return Number.isFinite(value) ? Math.min(to, Math.max(from, value)) : otherwise
 }
 // what can be different for each grain, see per-grain.ts
-export const EACH = ['graintime', 'grainseek', 'grainsize', 'grainpitch', 'grainshape'] as const
+export const EACH = ['graindelay', 'grainseek', 'grainsize', 'grainpitch', 'grainshape'] as const
 export type EachGrain = (typeof EACH)[number]
 // their values for the grains that are still to come
 export interface GrainValues {
@@ -203,7 +203,7 @@ export function createGrains(
 
   const start = (settings: GrainSettings, number: number) => {
     const p = { ...settings }
-    for (const name of ['graintime', 'grainseek', 'grainsize', 'grainpitch', 'grainshape'] as const)
+    for (const name of ['graindelay', 'grainseek', 'grainsize', 'grainpitch', 'grainshape'] as const)
       p[name] = own(p, name, number)
     const cycle = p.cycle * rate
     const playing = grains.filter(({ leaving }) => leaving === 1)
@@ -214,7 +214,7 @@ export function createGrains(
     const closer = speed - (recording > 0 ? 1 : 0)
     let length = Math.min(LONGEST, Math.max(0.005 * rate, Math.abs(p.grainsize) * cycle))
     if (closer) length = Math.min(length, (FARTHEST - EDGE) / Math.abs(closer))
-    let delay = EDGE + p.graintime * cycle
+    let delay = EDGE + p.graindelay * cycle
     if (p.grainseek >= 0) {
       const size = loop.length()
       const ago = until - 1 - p.origin * rate - p.grainseek * size
@@ -301,7 +301,7 @@ export function createGrains(
   const reach = (p: GrainSettings) => {
     const cycle = p.cycle * rate
     const [shortest, longest] = range(p, 'grainsize')
-    const time = range(p, 'graintime')[1] * cycle
+    const time = range(p, 'graindelay')[1] * cycle
     const size = Math.min(LONGEST, Math.max(-shortest, longest) * cycle)
     const covers = size * 2 ** (range(p, 'grainpitch')[1] / 12)
     const played = EDGE + (shortest < 0 ? time + covers : Math.max(time, covers))
@@ -362,7 +362,7 @@ export function createGrains(
     const numberAt = (sample: number) => Math.floor((sample - p.origin * rate) / interval + 1e-6)
     update(p, frame + output[0].length, numberAt(frame))
     // grains go to the sides once something about them differs
-    spread = p.grainjitter + varies(p, 'graintime') + varies(p, 'grainseek') + varies(p, 'grainsize')
+    spread = p.grainjitter + varies(p, 'graindelay') + varies(p, 'grainseek') + varies(p, 'grainsize')
     spread += varies(p, 'grainpitch') / 24 + varies(p, 'grainshape')
     loop.set(p.overdubtime * cycle)
     const place = { head, until: until || frame, origin: p.origin * rate, there, length: loop.length() }

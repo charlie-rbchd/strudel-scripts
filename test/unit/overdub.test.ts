@@ -434,7 +434,7 @@ describe('sound on sound', () => {
 
   const GRAINS = { overdub: 1, grains: 1, graindensity: 8, grainsize: 1 / 8, grainshape: 0 }
   it('lets grains play from anywhere in a long loop', () => {
-    const settings = { ...GRAINS, overdubtime: 16, cycle: 2, graintime: 12 }
+    const settings = { ...GRAINS, overdubtime: 16, cycle: 2, graindelay: 12 }
     const output = run(notes(26, [1]), settings)
     expect(peak(output.subarray(2 * RATE, 24.9 * RATE))).toBeLessThan(0.01)
     expect(peak(output.subarray(25 * RATE, 25.1 * RATE))).toBeGreaterThan(0.1)
@@ -482,7 +482,7 @@ describe('sound on sound', () => {
 
   it('records the grains, so that they climb each time around', () => {
     const input = sound(4, (t) => (t < 1 ? 0.2 * Math.sin(2 * Math.PI * 200 * t) : 0))
-    const climb = { ...GRAINS, overdub: 0.5, grainpitch: 12, graintime: 1, grainfeedback: 0.6 }
+    const climb = { ...GRAINS, overdub: 0.5, grainpitch: 12, graindelay: 1, grainfeedback: 0.6 }
     const output = run(input, climb)
     const part = (n: number) => output.subarray((n + 0.3) * RATE, (n + 0.7) * RATE)
     expect(level(part(1), 400)).toBeGreaterThan(5 * level(part(1), 800))
@@ -494,7 +494,7 @@ describe('sound on sound', () => {
   it('stays within full scale with all of it at 1', () => {
     const input = sound(12, (t) => 0.8 * Math.sin(2 * Math.PI * 100 * t))
     for (const grains of [0, 0.5, 1])
-      expect(peak(run(input, { ...GRAINS, grains, grainfeedback: 1, graintime: 1 }))).toBeLessThan(1.2)
+      expect(peak(run(input, { ...GRAINS, grains, grainfeedback: 1, graindelay: 1 }))).toBeLessThan(1.2)
   })
 
   it('gets duller each time around with wear', () => {
@@ -509,7 +509,7 @@ describe('sound on sound', () => {
     expect(peak(muted.subarray(1.6 * RATE))).toBe(0)
     const stopped = run(notes(5, [0.5]), (t) => {
       const isStopped = t > 1 && t < 2.2
-      return { ...GRAINS, graintime: 2, overdubtime: 2, overdub: isStopped ? 0 : 1, playing: isStopped ? 0 : 1 }
+      return { ...GRAINS, graindelay: 2, overdubtime: 2, overdub: isStopped ? 0 : 1, playing: isStopped ? 0 : 1 }
     })
     expect(peak(stopped.subarray(1.1 * RATE))).toBeLessThan(0.001)
   })

@@ -142,7 +142,7 @@ for (const [name, controls] of [
   ['a tape that plays backwards', 'tapespeed(-1)'],
   ['a haze that goes on forever', 'haze(1).hazedecay(1).hazetime(.05).hazeq(1)'],
   ['a loop that keeps everything', 'overdub(1).overdubtime(1)'],
-  ['frozen grains', 'grains(1).graintime(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
+  ['frozen grains', 'grains(1).graindelay(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
 ])
   test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {
     const code = `setcps(1)\na: note("a4*4").s("sine").${controls}\nb: note("a5").s("sine").gain(0)`
@@ -161,7 +161,7 @@ for (const [name, controls] of [
 test('loops one track, which a knob erases, and the grains play from it', async ({ strudel }) => {
   // a single short note, and then nothing for a long time
   const NOTE = 'note("<a4 ~!63>").s("sine").clip(.3)'
-  const grains = `.grains(knob('a.grains', 0, 0, 1)).graindensity(8).grainsize(1/2).graintime(rand.perGrain())`
+  const grains = `.grains(knob('a.grains', 0, 0, 1)).graindensity(8).grainsize(1/2).graindelay(rand.perGrain())`
   await strudel.evaluate(`setcps(1)\na: ${NOTE}.overdub(knob('a.keep', 1, 0, 1)).overdubtime(1)${grains}\nb: ${NOTE}`)
   const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
   await strudel.waitForCycle(3, 3.5, 64)

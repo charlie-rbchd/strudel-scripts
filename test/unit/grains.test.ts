@@ -61,7 +61,7 @@ describe('the grains', () => {
   it('start on the beat, each with a piece of what was heard', () => {
     // a click at the start of each quarter, and grains that are shorter than the time between them
     const clicks = sound(3, (_, i) => (i % (RATE / 4) === 0 ? 1 : 0))
-    const [left] = run([clicks, clicks], { ...WET, graindensity: 4, grainsize: 0.1, graintime: 0.26, grainshape: 0 })
+    const [left] = run([clicks, clicks], { ...WET, graindensity: 4, grainsize: 0.1, graindelay: 0.26, grainshape: 0 })
     const heard = [...between(left, 1, 3)].flatMap((x, i) => (Math.abs(x) > 0.1 ? [i / RATE] : []))
     expect(heard.length).toBeGreaterThan(0)
     // each grain starts just before the click of the quarter before
@@ -111,7 +111,7 @@ describe('the grains', () => {
     const rises = sound(4, (t) => 0.3 * Math.sin(2 * Math.PI * (300 * t + 100 * t * t)))
     const crossings = (x: Float32Array) => x.reduce((n, v, i) => n + (i && x[i - 1] <= 0 && v > 0 ? 1 : 0), 0)
     const pitches = (grainsize: number) => {
-      const [left] = run([rises], { grains: 1, graindensity: 1, grainsize, graintime: 0.6, grainshape: 0 })
+      const [left] = run([rises], { grains: 1, graindensity: 1, grainsize, graindelay: 0.6, grainshape: 0 })
       return [crossings(between(left, 2.02, 2.22)), crossings(between(left, 2.25, 2.45))]
     }
     const [first, second] = pitches(0.5)
@@ -121,7 +121,7 @@ describe('the grains', () => {
   })
 
   it('are as long ago as the time says', () => {
-    const [left] = run([sine(4, 440, 1)], { ...WET, graintime: 1, grainshape: 0 })
+    const [left] = run([sine(4, 440, 1)], { ...WET, graindelay: 1, grainshape: 0 })
     expect(rms(between(left, 0.1, 0.9))).toBeLessThan(0.001)
     expect(rms(between(left, 1.4, 1.9))).toBeGreaterThan(0.05)
     expect(rms(between(left, 2.6, 4))).toBeLessThan(0.001)
@@ -129,7 +129,7 @@ describe('the grains', () => {
 
   it('keep playing what they have when frozen, until the track is muted', () => {
     const input = [sine(8, 440, 2)]
-    const frozen = (time: number) => ({ ...WET, graintime: 0.25, grainfreeze: time > 1.5 ? 1 : 0 })
+    const frozen = (time: number) => ({ ...WET, graindelay: 0.25, grainfreeze: time > 1.5 ? 1 : 0 })
     const [left] = run(input, frozen)
     expect(level(between(left, 6, 8), 440)).toBeGreaterThan(0.05)
     expect(steepest(between(left, 2, 8))).toBeLessThan(0.1)
@@ -138,12 +138,12 @@ describe('the grains', () => {
   })
 
   it('freeze once there is something, when it begins just before', () => {
-    const [left] = run([sine(4, 440)], (t) => ({ ...WET, graintime: 0.5, grainfreeze: t > 0.01 ? 1 : 0 }))
+    const [left] = run([sine(4, 440)], (t) => ({ ...WET, graindelay: 0.5, grainfreeze: t > 0.01 ? 1 : 0 }))
     expect(level(between(left, 2, 4), 440)).toBeGreaterThan(0.05)
   })
 
   it('freeze once there is something, when that is on from the start or after a stop', () => {
-    const settings = { ...WET, graintime: 0.5, grainfreeze: 1 }
+    const settings = { ...WET, graindelay: 0.5, grainfreeze: 1 }
     const [first] = run([sound(6, (t) => (t > 1 && t < 2 ? 0.3 * Math.sin(2 * Math.PI * 440 * t) : 0))], settings)
     expect(level(between(first, 4, 6), 440)).toBeGreaterThan(0.05)
     // stopped between 1 and 1.2 s, too short for the recording to run out
@@ -163,12 +163,12 @@ describe('the grains', () => {
 
   it('stay within full scale with a lot of feedback', () => {
     const input = [sine(8, 220).map((v) => 2 * v)]
-    const [left] = run(input, { ...WET, graindensity: 20, grainjitter: 1, graintime: 0.25, grainfeedback: 1 })
+    const [left] = run(input, { ...WET, graindensity: 20, grainjitter: 1, graindelay: 0.25, grainfeedback: 1 })
     expect(between(left, 3, 8).reduce((max, v) => Math.max(max, Math.abs(v)), 0)).toBeLessThan(1.1) // the limiter lets short peaks through
   })
 
   it('climb with feedback, and never get out of hand', () => {
-    const settings = { ...WET, grainpitch: 12, graintime: 0.25 }
+    const settings = { ...WET, grainpitch: 12, graindelay: 0.25 }
     const heard = (grainfeedback: number) => between(run([sine(6, 220)], { ...settings, grainfeedback })[0], 4, 6)
     expect(level(heard(0.7), 880)).toBeGreaterThan(5 * level(heard(0), 880))
     const loud = run([sine(20, 220)], { ...settings, grainpitch: 0, graindensity: 64, grainfeedback: 1 })
@@ -182,7 +182,7 @@ describe('the grains', () => {
     for (const grainpitch of [0, 12, -12]) {
       const heard = (grainwear: number) => {
         const [left] = run(input, (time) => ({
-          ...{ ...WET, graintime: 0.5, grainpitch, grainwear },
+          ...{ ...WET, graindelay: 0.5, grainpitch, grainwear },
           grainfreeze: time > 1.5 ? 1 : 0,
         }))
         expect(steepest(between(left, 2, 24))).toBeLessThan(0.6)
@@ -201,7 +201,7 @@ describe('the grains', () => {
   it('get duller each time around with wear', () => {
     const heard = (grainwear: number) => {
       const input = [sound(6, (t) => (t < 1 ? 0.3 * Math.sin(2 * Math.PI * 5000 * t) : 0))]
-      return rms(between(run(input, { ...WET, graintime: 0.5, grainfeedback: 0.6, grainwear })[0], 3, 5))
+      return rms(between(run(input, { ...WET, graindelay: 0.5, grainfeedback: 0.6, grainwear })[0], 3, 5))
     }
     expect(heard(1)).toBeLessThan(0.3 * heard(0))
   })
@@ -224,7 +224,7 @@ describe('the grains', () => {
       [64, 1],
     ] as const)
       for (const amount of [0.5, 1]) {
-        const settings = { grains: amount, graindensity, grainsize, graintime: 0.5, grainjitter: 1 }
+        const settings = { grains: amount, graindensity, grainsize, graindelay: 0.5, grainjitter: 1 }
         const ratio = rms(between(run([noise], settings)[0], 3, 6)) / rms(noise)
         expect(ratio).toBeGreaterThan(0.6)
         expect(ratio).toBeLessThan(1.8)
@@ -235,8 +235,8 @@ describe('the grains', () => {
     const input = [sine(6, 440)]
     for (const grainpitch of [-24, 0, 24])
       for (const grainsize of [-4, 0.01, 4])
-        for (const graintime of [0, 100]) {
-          const [left] = run(input, { ...WET, grainpitch, grainsize, graintime, graindensity: 32 })
+        for (const graindelay of [0, 100]) {
+          const [left] = run(input, { ...WET, grainpitch, grainsize, graindelay, graindensity: 32 })
           expect(left.every(Number.isFinite)).toBe(true)
           expect(steepest(left)).toBeLessThan(0.5)
         }
@@ -322,7 +322,7 @@ describe('the grains', () => {
       const tones = [300, 500, 700, 900] // one for each quarter of a second
       const input = sound(4, (t) => 0.3 * Math.sin(2 * Math.PI * tones[Math.floor(t * 4) % 4] * t))
       const grains = createGrains(RATE, { ...parts, createLoop, createReel })
-      grains.receive(list({ graintime: [0.25, 0.75, 0.5, 1] }))
+      grains.receive(list({ graindelay: [0.25, 0.75, 0.5, 1] }))
       const output = new Float32Array(input.length)
       for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
         const block = input.subarray(i, i + BLOCK)
