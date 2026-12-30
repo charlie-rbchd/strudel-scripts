@@ -104,9 +104,13 @@ test('the random LFOs hold a value or glide, follow a knob, and leave the others
   await strudel.mixer((m) => m.set('a.rate', 30))
   await expect.poll(async () => (await hear('steps')).held).toBeGreaterThan(12)
   expect((await hear('lfo-processor')).held).toBe(0) // a triangle
-  const drift = await hear('drift')
-  expect(drift.held).toBe(0)
-  expect(drift.to - drift.from).toBeGreaterThan(2)
+  expect((await hear('drift')).held).toBe(0)
+  // it can stay near the same value for a while
+  const moves = async () => {
+    const { from, to } = await hear('drift')
+    return to - from
+  }
+  await expect.poll(moves, { timeout: 15_000 }).toBeGreaterThan(2)
 })
 
 test('all controls that take a shape have the random ones too', async ({ strudel }) => {
