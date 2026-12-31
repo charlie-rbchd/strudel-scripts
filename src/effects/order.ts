@@ -1,5 +1,6 @@
 import { NAMES, RUNNING } from './running'
-import type { Bypass } from './bypass'
+import type { Bypass, Entry } from './bypass'
+import { createWire } from './wire'
 
 // The order of the running effects, which fxorder("haze:peaks") changes: the first one stays where it is, and each of
 // the others comes right after the one before it. The rest keep their order.
@@ -29,37 +30,77 @@ export function orderOf(value: unknown): Order {
   return order
 }
 
-// Effects in a row, from one node to another
-const pairs = (from: AudioNode, row: Bypass[], to: AudioNode) =>
-  [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i]?.input ?? to] as const)
-
-// Puts those that play in another order. They can't be in both at once, as that would be a loop, so they close for a
-// moment. `rows` is asked again when they are closed, as effects may come and go until then. Returns how to stop it.
+// Puts effects that play in another order, without a gap: all that changes fades over at once. For that moment, both
+// orders are there, which would be a loop, so what goes back up the row takes a wire. Then it fades over to the same row
+// without the wires. Returns how to finish it right away.
 export function rearrange(
   context: BaseAudioContext,
-  rows: () => [from: AudioNode, now: Bypass[], then: Bypass[], to: AudioNode],
+  [from, now, then, to]: [from: AudioNode, now: Bypass[], then: Bypass[], to: Entry],
   done: () => void,
 ) {
-  const SOON = 0.005 // seconds
-  const FADE = 0.01
-  const all = (value: number, at: number) => rows()[1].forEach(({ gate }) => gate(value, at, FADE))
-  const closed = context.currentTime + SOON + FADE
-  all(0, closed - FADE)
-  const move = () => {
-    if (context.state === 'running' && context.currentTime < closed) {
-      timer = setTimeout(move, 5)
-      return
-    }
-    const [from, now, then, to] = rows()
-    pairs(from, now, to).forEach(([a, b]) => {
-      try {
-        a.disconnect(b)
-      } catch (_) {} // Strudel let go of it already
-    })
-    pairs(from, then, to).forEach(([a, b]) => a.connect(b))
-    all(1, context.currentTime + SOON)
-    done()
+  const SOON = 0.01 // seconds
+  const FADE = 0.008
+  const SHORT = 0.003 // for the same sound with and without a wire, as some tones cancel each other out halfway
+  const pairs = (row: Bypass[]) =>
+    [from, ...row.map(({ output }) => output)].map((node, i): [AudioNode, Entry] => [node, row[i] ?? to])
+  const without = (all: [AudioNode, Entry][], others: [AudioNode, Entry][]) =>
+    all.filter(([a, b]) => !others.some(([c, d]) => a === c && b === d))
+  const [old, fresh] = [without(pairs(now), pairs(then)), without(pairs(then), pairs(now))]
+  const placeOf = (node: AudioNode | Entry) => now.findIndex((x) => x === node || x.output === node)
+  const wires = fresh.map(([a, b]) => {
+    if (b === to || placeOf(a) < placeOf(b)) return
+    const wire = createWire(context)
+    a.connect(wire.start)
+    return wire
+  })
+  const cut = (a: AudioNode, b: AudioNode) => {
+    try {
+      a.disconnect(b)
+    } catch (_) {} // Strudel let go of it already
   }
-  let timer = setTimeout(move, (SOON + FADE) * 1000 + 5)
-  return () => clearTimeout(timer)
+
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let end = 0
+  const fade = (toSecond: boolean, isAtOnce: boolean) => {
+    const at = context.currentTime + SOON
+    end = at + (toSecond ? FADE : SHORT)
+    for (const [, { input, second }] of fresh)
+      for (const [{ gain }, value] of [[input, toSecond ? 0 : 1] as const, [second, toSecond ? 1 : 0] as const]) {
+        if (isAtOnce) gain.cancelScheduledValues(0)
+        gain.setValueAtTime(isAtOnce ? value : 1 - value, isAtOnce ? context.currentTime : at)
+        if (!isAtOnce) gain.linearRampToValueAtTime(value, end)
+      }
+  }
+  // each is done while what it changes is silent
+  const steps = [
+    () => fresh.forEach(([a, { second }], i) => (wires[i]?.out ?? a).connect(second)),
+    (isAtOnce: boolean) => fade(true, isAtOnce),
+    (isAtOnce: boolean) => {
+      old.forEach(([a, { input }]) => cut(a, input))
+      fresh.forEach(([a, { input }]) => a.connect(input))
+      fade(false, isAtOnce)
+    },
+    () => {
+      fresh.forEach(([a, { second }], i) => {
+        const wire = wires[i]
+        cut(a, wire?.start ?? second)
+        wire?.remove()
+      })
+      done()
+    },
+  ]
+  const next = () => {
+    // either may take longer than usual
+    const isBusy = context.currentTime < end || (steps.length === 3 && wires.some((wire) => wire && !wire.isRunning))
+    if (context.state === 'running' && isBusy) timer = setTimeout(next, 5)
+    else {
+      steps.shift()!(false)
+      if (steps.length) timer = setTimeout(next, 5)
+    }
+  }
+  next()
+  return () => {
+    clearTimeout(timer)
+    while (steps.length) steps.shift()!(true)
+  }
 }

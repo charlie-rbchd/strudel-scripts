@@ -665,3 +665,24 @@ test('fxorder changes the order of the effects of a track and the mix while they
   await strudel.evaluate(code('.fxorder("tapestop:haze")', 'master'))
   await strudel.expectAudible('a')
 })
+
+test('fxorder changes the order without a gap or a click', async ({ strudel }) => {
+  // the same sound in both orders, as the effects are at 0
+  const effects = 'haze(0).peaks(0).shimmer(0).sway(0).fxorder("<sway shimmer:haze:sway:peaks>")'
+  await strudel.hold(`setcps(2)\na: note("a3").s("sine").slow(64)\nmaster(x => x.${effects})`)
+  await strudel.alt('KeyC')
+  await strudel.page.waitForTimeout(3000)
+  const downloading = strudel.page.waitForEvent('download')
+  await strudel.alt('KeyC')
+  const { samples, rate } = await readWav(await downloading)
+  const left = samples.filter((_, i) => i % 2 === 0).subarray(0.2 * rate, -0.1 * rate) // without the ends of the recording
+  const period = Math.round(rate / 220)
+  const levels = Array.from({ length: Math.floor(left.length / period) }, (_, i) =>
+    left.subarray(i * period, (i + 1) * period).reduce((max, x) => Math.max(max, Math.abs(x)), 0),
+  )
+  const usual = [...levels].sort((a, b) => a - b)[levels.length >> 1]
+  expect(Math.min(...levels) / usual).toBeGreaterThan(0.1)
+  // a click is a step that a tone doesn't have
+  const steepest = left.reduce((max, x, i) => (i ? Math.max(max, Math.abs(x - left[i - 1])) : 0), 0)
+  expect(steepest).toBeLessThan((2 * usual * 2 * Math.PI * 220) / rate)
+})

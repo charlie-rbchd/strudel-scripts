@@ -353,7 +353,7 @@ master(x => x.shimmer(.2).glow(.3).fxorder("shimmer:glow"))
 - **Those that share a place** above move together, whichever of them you name.
 - **It moves only these effects,** not Strudel's own or `lpg`. The browser's console tells which names it doesn't know.
 - **A track has one order,** from its latest note with one of these effects. Its layers share it.
-- **When it changes while they play,** the track is silent for about 25 ms, so change it now and then, not on every note.
+- **It can change while they play,** also in a fill: `x.fill(x => x.fxorder("haze:peaks"))` puts the filter over the echoes that ring for as long as you hold Alt+F.
 
 ### Glow
 

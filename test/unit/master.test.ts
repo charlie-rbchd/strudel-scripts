@@ -23,6 +23,7 @@ class Param {
     this.value = v
   }
   linearRampToValueAtTime = this.setValueAtTime
+  cancelScheduledValues() {}
 }
 class Node {
   to = new Set<Node>()
@@ -117,7 +118,11 @@ beforeEach(() => {
   })
   const { Pattern, signal, silence, registerControl } = core
   Object.assign(g, { Pattern, signal, silence, registerControl, GainNode: Gain, BiquadFilterNode: Filter })
-  Object.assign(g, { DynamicsCompressorNode: Compressor, ConstantSourceNode: Node, AudioWorkletNode: Worklet })
+  Object.assign(g, {
+    DynamicsCompressorNode: Compressor,
+    ConstantSourceNode: Node,
+    AudioWorkletNode: Worklet,
+  })
   Object.assign(g, { ChannelSplitterNode: Splitter, ChannelMergerNode: Merger, OfflineAudioContext: class {} })
   // one cycle per second, heard when it is played
   scheduler = { started: true, cps: 1, latency: 0, now: () => time, getTime: () => time }

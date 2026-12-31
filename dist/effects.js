@@ -177,10 +177,10 @@ try {
     const cues = [];
     for (let at = 12; at + 8 <= file.byteLength; ) {
       const [name, size] = [text(at), view.getUint32(at + 4, true)];
-      const [start, end] = [at + 8, Math.min(at + 8 + size, file.byteLength)];
-      if (name === "fmt " && end - start >= 16) frame = view.getUint16(start + 12, true);
-      if (name === "data" && frame) frames = Math.floor((end - start) / frame);
-      if (name === "cue ") for (let cue = start + 4; cue + 24 <= end; cue += 24) cues.push(view.getUint32(cue + 20, true));
+      const [start, end2] = [at + 8, Math.min(at + 8 + size, file.byteLength)];
+      if (name === "fmt " && end2 - start >= 16) frame = view.getUint16(start + 12, true);
+      if (name === "data" && frame) frames = Math.floor((end2 - start) / frame);
+      if (name === "cue ") for (let cue = start + 4; cue + 24 <= end2; cue += 24) cues.push(view.getUint32(cue + 20, true));
       at = start + size + size % 2;
     }
     return frames ? cues.map((cue) => cue / frames) : [];
@@ -453,8 +453,8 @@ try {
       if (!reel) return "";
       const size = reel.samples[0].length;
       const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size];
-      const count = edges.length > 2 ? edges.length : 1;
-      const splice = (n % count + count) % count;
+      const count2 = edges.length > 2 ? edges.length : 1;
+      const splice = (n % count2 + count2) % count2;
       const waves = await wavesOf(reel, splice ? edges[splice - 1] : 0, splice ? edges[splice] : size);
       return URL.createObjectURL(wav(waves, { channels: 1, rate: 48e3 }));
     };
@@ -622,8 +622,8 @@ try {
       const before = await reels.setMarkers(name, markers2);
       if (!before) return say(`${name}: no such reel`);
       last = { at: performance.now(), name, markers: before };
-      const count = ((await reels.load(name))?.markers ?? []).length + 1;
-      say(`${name}: ${count} splice${count > 1 ? "s" : ""} · alt+z to undo`);
+      const count2 = ((await reels.load(name))?.markers ?? []).length + 1;
+      say(`${name}: ${count2} splice${count2 > 1 ? "s" : ""} · alt+z to undo`);
     };
     const undoMarkers = async () => {
       const { name, markers: markers2 } = last;
@@ -984,19 +984,19 @@ try {
       pass: () => void ran++,
       // Puts what it played since then on the tape, so that recording goes on in time. Returns how far that is.
       resume(head, there, isOn) {
-        const count = isOn ? ran % length : 0;
+        const count2 = isOn ? ran % length : 0;
         ran = joined = 0;
-        for (let done = 0; done < count; ) {
+        for (let done = 0; done < count2; ) {
           const from = head - length + done & SIZE - 1;
           const to = head + done & SIZE - 1;
-          const size = Math.min(count - done, SIZE - from, SIZE - to);
+          const size = Math.min(count2 - done, SIZE - from, SIZE - to);
           for (const data of tape2) data.copyWithin(to, from, from + size);
           done += size;
         }
         const empty = length - there;
-        for (let i = 0; i < Math.min(count, empty + EDGE); i++)
+        for (let i = 0; i < Math.min(count2, empty + EDGE); i++)
           for (const data of tape2) data[head + i & SIZE - 1] *= Math.max(0, i - empty) / EDGE;
-        return count;
+        return count2;
       }
     };
   }
@@ -1030,8 +1030,8 @@ try {
       if (!saving) return;
       const { head, there, length, samples, done, name: name2 } = saving;
       const start = startOf2(saving);
-      const end = Math.min(length, done + most);
-      for (let i = Math.max(done, length - there); i < end; i++) {
+      const end2 = Math.min(length, done + most);
+      for (let i = Math.max(done, length - there); i < end2; i++) {
         const at = head - length + i;
         const left = length - i;
         const other = left < FADE3 && there > length + FADE3 ? 1 - left / FADE3 : 0;
@@ -1040,8 +1040,8 @@ try {
           samples[c][(start + i) % length] = x + (other && (tape2[c][at - length & SIZE - 1] - x) * other);
         }
       }
-      saving.done = end;
-      if (end < length) return;
+      saving.done = end2;
+      if (end2 < length) return;
       saving = void 0;
       send({ reel: name2, samples });
     };
@@ -1051,9 +1051,9 @@ try {
       const start = startOf2(loading);
       const size = samples[0].length;
       const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
-      const end = Math.min(length, done + PART);
+      const end2 = Math.min(length, done + PART);
       const isTwice = 2 * length + FADE3 < SIZE;
-      for (let i = done; i < end; i++) {
+      for (let i = done; i < end2; i++) {
         const place = (start + i) % length * speed;
         const whole = Math.floor(place);
         const part = place - whole;
@@ -1072,8 +1072,8 @@ try {
           if (isTwice) tape2[c][at - length & SIZE - 1] = x;
         }
       }
-      loading.done = end;
-      if (end === length) loading = void 0;
+      loading.done = end2;
+      if (end2 === length) loading = void 0;
     };
     return {
       receive(message) {
@@ -1301,13 +1301,13 @@ try {
       } else if ("reel" in message || "load" in message || "save" in message || "mark" in message) reel.receive(message);
       else coming.push(message);
     };
-    const update = (p, end, number2) => {
+    const update = (p, end2, number2) => {
       for (const list of coming)
-        if (list.at * rate < end) {
+        if (list.at * rate < end2) {
           lists = list;
           isAsked = false;
         }
-      coming = coming.filter(({ at }) => at * rate >= end);
+      coming = coming.filter(({ at }) => at * rate >= end2);
       if (!lists || isAsked || !(p.graindensity > 0)) return;
       const least = Math.min(...Object.values(lists.values).map((list) => list.length));
       if (least === Infinity) return;
@@ -1332,7 +1332,7 @@ try {
       const cycle = p.cycle * rate;
       const playing3 = grains2.filter(({ leaving }) => leaving === 1);
       if (playing3.length >= MOST3) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE3;
-      const count = Math.min(MOST3, playing3.length + 1);
+      const count2 = Math.min(MOST3, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -1354,8 +1354,8 @@ try {
         speed,
         left: length,
         envelope: parts.createEnvelope(rate, length, p.grainshape),
-        pan: parts.randomPan(0.5 * count * Math.min(1, spread)),
-        gain: 1 / Math.sqrt(count),
+        pan: parts.randomPan(0.5 * count2 * Math.min(1, spread)),
+        gain: 1 / Math.sqrt(count2),
         leaving: 1,
         worn: NaN
       });
@@ -1720,7 +1720,7 @@ try {
     };
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "perGrain"));
   }
-  var ask2 = (pat, begin, end) => pat.queryArc(begin, end, { heard: true });
+  var ask2 = (pat, begin, end2) => pat.queryArc(begin, end2, { heard: true });
   var stepsIn = (pat, cycle) => ask2(pat, cycle, cycle + 1).filter(({ whole, part }) => whole && whole.begin.valueOf() === part.begin.valueOf()).sort((a, b) => a.part.begin.valueOf() - b.part.begin.valueOf()).map(({ value }) => Number(value));
   var counts = /* @__PURE__ */ new WeakMap();
   var countsOf = (pat) => {
@@ -1737,7 +1737,7 @@ try {
         const at = (from + i) * apart + later;
         return Number(ask2(pat, at, at)[0]?.value);
       });
-    const all2 = steps.reduce((sum, count) => sum + count, 0);
+    const all2 = steps.reduce((sum, count2) => sum + count2, 0);
     if (!all2) return [];
     let skip = from - Math.floor(from / all2) * all2;
     let cycle = 0;
@@ -1969,7 +1969,7 @@ try {
       const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
       if (isNew) makeup = fuller;
       sway2 += 0.7 * size / rate;
-      const count = blend > 0 || mix.blend > 1e-9 ? 8 : 4;
+      const count2 = blend > 0 || mix.blend > 1e-9 ? 8 : 4;
       LINES.forEach((line, n) => {
         const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster));
         if (isNew) line.keep = keep;
@@ -2004,7 +2004,7 @@ try {
             times[side] += Math.min(FASTEST, Math.max(-FASTEST, (wanted[side] - times[side]) * MOVE));
           const hides = most === 1 && (isDrone || silent < rate / 2);
           floor += ((hides ? 1 : 0) - floor) * (2 / rate);
-          for (let n = 0; n < count; n++) {
+          for (let n = 0; n < count2; n++) {
             const line = LINES[n];
             const time2 = times[n % 2];
             const whole = time2 * line.echo;
@@ -2045,19 +2045,19 @@ try {
             line.out = y;
             now[n] = y * line.keep;
           }
-          for (let n = 0; n < count; n += 4) {
+          for (let n = 0; n < count2; n += 4) {
             turnPair(n, n + 1, cos, sin);
             turnPair(n + 2, n + 3, cos, sin);
             turnPair(n, n + 2, cos, sin);
             turnPair(n + 1, n + 3, cos, sin);
           }
-          if (count > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin);
+          if (count2 > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin);
           let loudest = 0;
-          empty = count > 4 ? 0 : empty + 1;
+          empty = count2 > 4 ? 0 : empty + 1;
           for (let n = 0; n < (empty > SIZE ? 4 : 8); n++) {
             const line = LINES[n];
             const { first, data, smears } = line;
-            if (n >= count) {
+            if (n >= count2) {
               line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0;
               data[head & SIZE - 1] = 0;
               for (const old of smears) old[head & old.length - 1] = 0;
@@ -2122,7 +2122,7 @@ try {
   function createModes(rate) {
     const COUNT = 60;
     const [g, r, h, a, b, gain] = Array.from({ length: 6 }, () => new Float64Array(COUNT));
-    let count = COUNT;
+    let count2 = COUNT;
     let [was, at] = ["", NaN];
     const stretch = (structure) => {
       if (structure < 0.25) return (structure - 0.25) * 0.25;
@@ -2137,7 +2137,7 @@ try {
       const brightness = light * light * (1 - 0.2 * (1 - structure) ** 8);
       let loss = brightness * (2 - brightness) * 0.85 + 0.15;
       const less = structure * (2 - structure) * 0.1;
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < count2; i++) {
         const partial = f * (i + 1) * factor;
         if (partial >= 0.49) {
           gain[i] = a[i] = b[i] = 0;
@@ -2157,14 +2157,14 @@ try {
       set(f, structure, brightness, seconds, position) {
         const now = [f, structure, brightness, seconds].join();
         if (now !== was || position !== at) {
-          for (let i = 0; i < count; i++) gain[i] = (i % 2 ? -0.5 : 0.5) * (1 + Math.cos(2 * Math.PI * position * i));
+          for (let i = 0; i < count2; i++) gain[i] = (i % 2 ? -0.5 : 0.5) * (1 + Math.cos(2 * Math.PI * position * i));
           at = position;
         }
         if (now !== was) tune(f, structure, brightness, seconds);
         was = now;
       },
       add(input, output, length, isStruck) {
-        for (let i = 0; i < count; i++) {
+        for (let i = 0; i < count2; i++) {
           if (!g[i]) continue;
           const [gi, ri, hi, level] = [g[i], r[i], h[i], gain[i]];
           let [x, y] = [a[i], b[i]];
@@ -2178,7 +2178,7 @@ try {
           a[i] = x;
           b[i] = y;
         }
-        if (!isStruck) while (count && Math.abs(a[count - 1]) + Math.abs(b[count - 1]) < 1e-7) count--;
+        if (!isStruck) while (count2 && Math.abs(a[count2 - 1]) + Math.abs(b[count2 - 1]) < 1e-7) count2--;
       }
     };
   }
@@ -3505,17 +3505,22 @@ try {
 
   // src/effects/bypass.ts
   var FADE2 = 0.01;
+  var STEREO2 = { channelCount: 2, channelCountMode: "explicit" };
+  function createEntry(context, ...to) {
+    const input = new GainNode(context, STEREO2);
+    const second = new GainNode(context, { ...STEREO2, gain: 0 });
+    for (const node of to) for (const way of [input, second]) way.connect(node);
+    return { input, second };
+  }
   function createBypass(context, node) {
-    const stereo = { channelCount: 2, channelCountMode: "explicit" };
-    const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo));
-    const through = new GainNode(context, { ...stereo, gain: 0 });
-    input.connect(node);
+    const [output, around] = [0, 1].map(() => new GainNode(context, STEREO2));
+    const through = new GainNode(context, { ...STEREO2, gain: 0 });
+    const entry = createEntry(context, node, around);
     node.connect(through);
     through.connect(output);
-    input.connect(around);
     around.connect(output);
     return {
-      input,
+      ...entry,
       output,
       // returns when it is done
       turn(on, at) {
@@ -3525,14 +3530,9 @@ try {
         }
         return at + FADE2;
       },
-      // closes and opens it as a whole, with what goes in
-      gate(value, at, fade) {
-        for (const { gain } of [input, output]) {
-          gain.setValueAtTime(1 - value, at);
-          gain.linearRampToValueAtTime(value, at + fade);
-        }
-      },
-      remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
+      remove: () => [entry.input, entry.second, node, around, through, output].forEach((x) => {
+        x.disconnect();
+      })
     };
   }
 
@@ -3548,7 +3548,7 @@ try {
       if (pat !== pattern) isDone = false;
       if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
       pattern = pat;
-      for (const end = performance.now() + MOST2; next < now + AHEAD && performance.now() < end; ) {
+      for (const end2 = performance.now() + MOST2; next < now + AHEAD && performance.now() < end2; ) {
         const from = next;
         next += STEP;
         for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
@@ -3556,6 +3556,57 @@ try {
       isDone ||= next >= now + AHEAD;
       return isDone;
     };
+  }
+
+  // src/effects/wire.ts
+  function createWireEnd(wires, id, isStart, tell2) {
+    const blocks = wires.get(id) ?? [];
+    if (wires.has(id)) wires.delete(id);
+    else wires.set(id, blocks);
+    let isRunning = false;
+    return function play(input, output, _, frame) {
+      if (isStart) {
+        blocks.push({ frame, sides: output.map((silence, c) => (input[c] ?? input[0] ?? silence).slice()) });
+        if (blocks.length > 3) blocks.shift();
+        return;
+      }
+      const block = blocks.find((x) => x.frame === frame - output[0].length);
+      if (!block) return;
+      output.forEach((side, c) => side.set(block.sides[c]));
+      if (!isRunning) tell2();
+      isRunning = true;
+    };
+  }
+  var end = defineWorklet(
+    "wire",
+    [],
+    { createWireEnd },
+    `createWireEnd(globalThis.__wires ??= new Map(), options.id, options.isStart, () => this.port.postMessage(1))`
+  );
+  var prepareWire = end.prepare;
+  var count = 0;
+  function createWire(context) {
+    const id = `${Date.now()}-${count++}`;
+    const [start, out] = [true, false].map(
+      (isStart) => end.create(context, {
+        channelCount: 2,
+        channelCountMode: "explicit",
+        outputChannelCount: [2],
+        processorOptions: { id, isStart }
+      })
+    );
+    start.connect(context.destination);
+    const wire = {
+      start,
+      out,
+      isRunning: false,
+      remove: () => [start, out].forEach((node) => {
+        node.disconnect();
+        node.port.postMessage(0);
+      })
+    };
+    out.port.onmessage = () => wire.isRunning = true;
+    return wire;
   }
 
   // src/effects/order.ts
@@ -3581,31 +3632,68 @@ try {
     orders.set(key, order);
     return order;
   }
-  var pairs = (from, row, to) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i]?.input ?? to]);
-  function rearrange(context, rows, done) {
-    const SOON = 5e-3;
-    const FADE3 = 0.01;
-    const all2 = (value, at) => rows()[1].forEach(({ gate: gate2 }) => gate2(value, at, FADE3));
-    const closed = context.currentTime + SOON + FADE3;
-    all2(0, closed - FADE3);
-    const move = () => {
-      if (context.state === "running" && context.currentTime < closed) {
-        timer = setTimeout(move, 5);
-        return;
+  function rearrange(context, [from, now, then, to], done) {
+    const SOON = 0.01;
+    const FADE3 = 8e-3;
+    const SHORT = 3e-3;
+    const pairs = (row) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i] ?? to]);
+    const without = (all2, others) => all2.filter(([a, b]) => !others.some(([c, d]) => a === c && b === d));
+    const [old, fresh] = [without(pairs(now), pairs(then)), without(pairs(then), pairs(now))];
+    const placeOf = (node) => now.findIndex((x) => x === node || x.output === node);
+    const wires = fresh.map(([a, b]) => {
+      if (b === to || placeOf(a) < placeOf(b)) return;
+      const wire = createWire(context);
+      a.connect(wire.start);
+      return wire;
+    });
+    const cut2 = (a, b) => {
+      try {
+        a.disconnect(b);
+      } catch (_) {
       }
-      const [from, now, then, to] = rows();
-      pairs(from, now, to).forEach(([a, b]) => {
-        try {
-          a.disconnect(b);
-        } catch (_) {
-        }
-      });
-      pairs(from, then, to).forEach(([a, b]) => a.connect(b));
-      all2(1, context.currentTime + SOON);
-      done();
     };
-    let timer = setTimeout(move, (SOON + FADE3) * 1e3 + 5);
-    return () => clearTimeout(timer);
+    let timer;
+    let end2 = 0;
+    const fade = (toSecond, isAtOnce) => {
+      const at = context.currentTime + SOON;
+      end2 = at + (toSecond ? FADE3 : SHORT);
+      for (const [, { input, second }] of fresh)
+        for (const [{ gain }, value] of [[input, toSecond ? 0 : 1], [second, toSecond ? 1 : 0]]) {
+          if (isAtOnce) gain.cancelScheduledValues(0);
+          gain.setValueAtTime(isAtOnce ? value : 1 - value, isAtOnce ? context.currentTime : at);
+          if (!isAtOnce) gain.linearRampToValueAtTime(value, end2);
+        }
+    };
+    const steps = [
+      () => fresh.forEach(([a, { second }], i) => (wires[i]?.out ?? a).connect(second)),
+      (isAtOnce) => fade(true, isAtOnce),
+      (isAtOnce) => {
+        old.forEach(([a, { input }]) => cut2(a, input));
+        fresh.forEach(([a, { input }]) => a.connect(input));
+        fade(false, isAtOnce);
+      },
+      () => {
+        fresh.forEach(([a, { second }], i) => {
+          const wire = wires[i];
+          cut2(a, wire?.start ?? second);
+          wire?.remove();
+        });
+        done();
+      }
+    ];
+    const next = () => {
+      const isBusy = context.currentTime < end2 || steps.length === 3 && wires.some((wire) => wire && !wire.isRunning);
+      if (context.state === "running" && isBusy) timer = setTimeout(next, 5);
+      else {
+        steps.shift()(false);
+        if (steps.length) timer = setTimeout(next, 5);
+      }
+    };
+    next();
+    return () => {
+      clearTimeout(timer);
+      while (steps.length) steps.shift()(true);
+    };
   }
 
   // src/effects/track.ts
@@ -3618,38 +3706,34 @@ try {
     const row = ({ slots }, order) => order.flatMap((i) => slots[i]?.bypass ?? []);
     const first = (orbit) => orbit.djfNode ?? orbit.summingNode;
     const before = (orbit, insert, i) => row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? first(orbit);
-    const after = (orbit, insert, i) => row(insert, insert.order.slice(i === void 0 ? 0 : insert.order.indexOf(i) + 1))[0]?.input ?? orbit.output;
+    const after = (insert, i) => row(insert, insert.order.slice(i === void 0 ? 0 : insert.order.indexOf(i) + 1))[0]?.input ?? insert.end.input;
     const arrange = (orbit, insert, context, order) => {
       insert.wanted = order;
-      if (insert.stopMoving) return;
-      const next = row(insert, order);
-      if (row(insert, insert.order).every((bypass, i) => bypass === next[i])) {
+      if (insert.finish) return;
+      const [now, then] = [row(insert, insert.order), row(insert, order)];
+      if (now.every((bypass, i) => bypass === then[i])) {
         insert.order = order;
         return;
       }
-      insert.stopMoving = rearrange(
-        context,
-        () => {
-          const [now, then] = [row(insert, insert.order), row(insert, insert.wanted)];
-          return [first(orbit), now, then, orbit.output];
-        },
-        () => {
-          insert.order = insert.wanted;
-          insert.stopMoving = void 0;
-        }
-      );
+      insert.finish = rearrange(context, [first(orbit), now, then, insert.end], () => {
+        insert.order = order;
+        insert.finish = void 0;
+        arrange(orbit, insert, context, insert.wanted);
+      });
     };
     const addInsert = (orbit) => {
-      const insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, isResting: false };
+      const end2 = createEntry(orbit.output.context, orbit.output);
+      const insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, end: end2, isResting: false };
+      first(orbit).disconnect(orbit.output);
+      first(orbit).connect(end2.input);
       if (orbit.getDjf) {
         insert.own = orbit.getDjf;
         orbit.getDjf = function(...args) {
           const isNew = !orbit.djfNode;
           const djf = insert.own.apply(orbit, args);
-          const next = after(orbit, insert);
-          if (isNew && next !== orbit.output) {
+          if (isNew) {
             djf.disconnect(orbit.output);
-            djf.connect(next);
+            djf.connect(after(insert));
           }
           return djf;
         };
@@ -3664,7 +3748,8 @@ try {
       awake.connect(node);
       awake.start();
       bypass.turn(true, context.currentTime + 0.02);
-      const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)];
+      while (insert.finish) insert.finish();
+      const [from, to] = [before(orbit, insert, i), after(insert, i)];
       from.disconnect(to);
       from.connect(bypass.input);
       bypass.output.connect(to);
@@ -3675,7 +3760,8 @@ try {
     const removeSlot = (orbit, insert, i) => {
       const { bypass, awake, node } = insert.slots[i];
       RUNNING[i].end?.(node);
-      const [from, to] = [before(orbit, insert, i), after(orbit, insert, i)];
+      while (insert.finish) insert.finish();
+      const [from, to] = [before(orbit, insert, i), after(insert, i)];
       delete insert.slots[i];
       try {
         from.connect(to);
@@ -3687,8 +3773,13 @@ try {
       bypass.remove();
     };
     const remove = (orbit, insert) => {
-      insert.stopMoving?.();
       insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i));
+      try {
+        first(orbit).disconnect(insert.end.input);
+        first(orbit).connect(orbit.output);
+      } catch (_) {
+      }
+      Object.values(insert.end).forEach((node) => node.disconnect());
       if (insert.own) orbit.getDjf = insert.own;
       inserts.delete(orbit);
     };
@@ -3703,10 +3794,6 @@ try {
       if (!isReady(context)) return;
       insert ??= addInsert(orbit);
       insert.isResting = false;
-      if (hasAny && (v.fxorder !== void 0 || start > insert.ordered + SAME)) {
-        if (v.fxorder !== void 0) insert.ordered = start;
-        arrange(orbit, insert, context, orderOf(v.fxorder));
-      }
       RUNNING.forEach((effect, i) => {
         let slot = insert.slots[i];
         const has = isOn(effect, v);
@@ -3726,6 +3813,10 @@ try {
           if (to) set(control.param, paramValue(control, to, has ? v[name] : void 0));
         }
       });
+      if (hasAny && (v.fxorder !== void 0 || start > insert.ordered + SAME)) {
+        if (v.fxorder !== void 0) insert.ordered = start;
+        arrange(orbit, insert, context, orderOf(v.fxorder));
+      }
     };
     rt.onCleanup(watchNotes(see));
     const endless = (slot, i) => {
@@ -3844,7 +3935,7 @@ try {
     RUNNING_CONTROLS.forEach((name) => globalThis.registerControl(name, ...ALIASES[name] ?? []));
     installPerGrain(rt);
     if (globalThis.registerChainEffect) installLowPassGate(rt);
-    const nodeOn = installTrackEffects(rt, preload(rt, "effects", RUNNING));
+    const nodeOn = installTrackEffects(rt, preload(rt, "effects", [...RUNNING, { prepare: prepareWire }]));
     installLoops(rt, (orbit) => nodeOn(orbit, "looper"));
     rt.onCleanup(() => {
       RUNNING_CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => {

@@ -1,7 +1,8 @@
 import type { Controls } from '../shared/controls'
-import { createBypass, type Bypass } from '../effects/bypass'
+import { createBypass, createEntry, type Bypass } from '../effects/bypass'
 import { orderOf, rearrange, USUAL, type Order } from '../effects/order'
 import { RUNNING, RUNNING_CONTROLS, STEREO, type Control, type RunningEffect } from '../effects/running'
+import { prepareWire } from '../effects/wire'
 import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
@@ -78,7 +79,8 @@ export const OWN_NAMES = OWN.flatMap(({ on }) => on)
 export const OWN_CONTROLS = [
   ...new Set([...RUNNING_CONTROLS, ...OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())]),
 ]
-export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
+export const prepareOwn = (context: BaseAudioContext) =>
+  Promise.all([prepareWire, ...OWN.map(({ prepare }) => prepare)].map((prepare) => prepare(context)))
 const KNOWN = new Set([
   ...OWN_CONTROLS,
   ...EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]),
@@ -111,14 +113,15 @@ interface Link {
 export function createChain(context: BaseAudioContext): Chain {
   const stereo = { channelCount: 2, channelCountMode: 'explicit' } as const
   const [input, output] = [0, 1].map(() => new GainNode(context, stereo))
-  input.connect(output)
+  const last = createEntry(context, output)
+  input.connect(last.input)
   // the distortion stops for good when nothing comes in, such as between two notes
   const awake = new ConstantSourceNode(context, { offset: 0 })
   awake.connect(input)
   awake.start()
   let links: Link[] = [] // in order
   let [order, wanted] = [USUAL, USUAL]
-  let stopMoving: (() => void) | undefined
+  let finish: (() => void) | undefined // of the change to another order, right away
   const sorted = (all: Link[], order: Order) => {
     // only those that run all the time can move
     const at = ({ place }: Link) => {
@@ -130,9 +133,10 @@ export function createChain(context: BaseAudioContext): Chain {
 
   const around = (link: Link) => {
     const i = links.indexOf(link)
-    return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output]
+    return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? last.input]
   }
   const add = (link: Link) => {
+    while (finish) finish()
     links = sorted([...links, link], order)
     const [from, to] = around(link)
     from.connect(link.bypass.input)
@@ -142,6 +146,7 @@ export function createChain(context: BaseAudioContext): Chain {
   const end = ({ effect, node }: Link) => node instanceof AudioWorkletNode && effect.end?.(node)
   const drop = (link: Link) => {
     clearTimeout(link.leaving)
+    while (finish) finish()
     const [from, to] = around(link)
     links = links.filter((x) => x !== link)
     from.connect(to)
@@ -152,21 +157,19 @@ export function createChain(context: BaseAudioContext): Chain {
 
   const arrange = (next: Order) => {
     wanted = next
-    if (stopMoving) return // it is about to, and takes the latest
-    if (sorted(links, next).every((link, i) => link === links[i])) {
+    if (finish) return // it goes on to this one
+    const then = sorted(links, next)
+    if (then.every((link, i) => link === links[i])) {
       order = next
       return
     }
     const row = (all: Link[]) => all.map(({ bypass }) => bypass)
-    stopMoving = rearrange(
-      context,
-      () => [input, row(links), row(sorted(links, wanted)), output],
-      () => {
-        order = wanted
-        links = sorted(links, order)
-        stopMoving = undefined
-      },
-    )
+    finish = rearrange(context, [input, row(links), row(then), last], () => {
+      order = next
+      links = then
+      finish = undefined
+      arrange(wanted)
+    })
   }
 
   const setLink = ({ effect: { controls, also, follow }, node, last }: Link, v: Controls, at: number) => {
@@ -200,7 +203,6 @@ export function createChain(context: BaseAudioContext): Chain {
       const soon = () => Math.max(at, context.currentTime + 0.01)
       const start = soon()
       const stays = new Set<Link>()
-      arrange(orderOf(v.fxorder))
       const added: Link[] = []
       EFFECTS.forEach((effect, place) => {
         if (!isOn(v)(effect)) return
@@ -212,6 +214,7 @@ export function createChain(context: BaseAudioContext): Chain {
       })
       const gone = links.filter((link) => !link.leaving && !stays.has(link))
       added.forEach(add)
+      arrange(orderOf(v.fxorder))
       const turn = soon() // from when all are there, so that none fades by itself
       added.forEach(({ bypass }) => bypass.turn(true, turn))
       gone.forEach((link) => {
@@ -223,13 +226,13 @@ export function createChain(context: BaseAudioContext): Chain {
     nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
     dispose() {
       awake.stop()
-      stopMoving?.()
+      while (finish) finish()
       links.forEach((link) => {
         clearTimeout(link.leaving)
         end(link)
         link.bypass.remove()
       })
-      ;[awake, input, output].forEach((node) => node.disconnect())
+      ;[awake, input, last.input, last.second, output].forEach((node) => node.disconnect())
     },
   }
 }
