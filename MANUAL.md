@@ -397,7 +397,7 @@ As with `haze`, notes can send different amounts. It comes after `grains` and `h
 
 ### Grains
 
-`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
+`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It shares its tape with the [looper](#looper). It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
 
 ```js
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).shimmer(.3)
@@ -451,7 +451,9 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 
 ### Looper
 
-`looper` is for sound on sound. It turns the tape of the [grains](#grains) into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Morphagene by Make Noise. It also works without grains:
+`looper` is for sound on sound. It turns the tape into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Morphagene by Make Noise.
+
+**The looper and the [grains](#grains) of a track share one tape.** So the grains can play from the loop, and be recorded in it, and what stops the recording or empties the tape does so for both. The looper also works without grains:
 
 ```js
 // a few random notes at a time become a texture
@@ -493,6 +495,13 @@ voice: s("liveinput").looper(1)
 - **Your voice loops in time.** The delay of the microphone is corrected, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **`grainfreeze` stops recording too,** but if there is nothing in the loop yet, it records the first time around. So it suits grains, and `looprecord` a looper.
 
+#### What is recorded
+
+- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`. When you turn one of these, only what is new changes.
+- **Not in the loop:** the other [effects](#effects), such as `haze`, `wow`, `tapespeed` and `wear`. They come after it, whatever the order in the code, so they work on all of the loop.
+- **To filter what is in the loop already,** use `master`, which filters the whole mix, or record a [take](#takes) of it.
+- **In `master`,** the loop has the whole mix, after the filters, the compressor and all else that is above the looper in [its table](#master-effects).
+
 #### With grains
 
 With `grains`, these play from the loop:
@@ -501,7 +510,7 @@ With `grains`, these play from the loop:
 - **`graindelay`** counts back from now instead, so it moves along with the loop.
 - **`grainfeedback`** records the grains into it.
 
-Both use the same tape, so `grainfreeze` stops the loop from recording too. For a cloud that you can freeze while the loop goes on, give it a track of its own, which gets the notes through a bus:
+As they share the tape, `grainfreeze` stops the loop from recording too. For a cloud that you can freeze while the loop goes on, give it a track of its own, which gets the notes through a bus:
 
 ```js
 keys: note("c3 eb3 g3 bb3").s("triangle").looper(.85).bus(1)
