@@ -10,6 +10,8 @@ import type { KnobKeys } from './knob-keys'
 import { followingView, type Mixer } from './types'
 import type { Fills } from './fills'
 import type { Quantize } from './quantize'
+import { faderView, isFaderSelected } from './fader'
+import { clamp01 } from '../shared/range'
 
 // Actions: what a key does, and what a pad would do
 // These follow the mode and launch quantization, so a control only has to say what was pressed.
@@ -69,6 +71,18 @@ export function createActions({
     const { params, presses } = (!momentary() && M.staged) || { params: null, presses: {} }
     switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }), source)
   }
+  // the clock lets go of a morph as soon as it is moved by hand
+  const moveFader = (pos: number) => {
+    quantize.land()
+    if (!M.fader) store.takeOver(pos)
+    const land = store.moveFader(clamp01(pos))
+    if (land)
+      change(
+        () => land(store.lasting()),
+        () => store.queue(land),
+      )
+  }
+  mixer.setFader = moveFader
   const goTo = (queue: () => void) => change(() => store.now(queue), queue)
 
   // what was picked applies: alt was released, or another key was pressed
@@ -117,7 +131,8 @@ export function createActions({
     // a morph has its own boundaries
     morphScene(n: number, source: string) {
       quantize.land()
-      if (momentary()) scenes.hold(source, n, morph.enter)
+      if (momentary() && M.morphLen)
+        scenes.hold(source, n, morph.enter) // the fader stays
       else if (M.preparing) store.queueScene(n, M.morphLen)
       else mixer.morphScene(n)
     },
@@ -150,13 +165,16 @@ export function createActions({
       if (buttons.is(name)) press(name, source)
       else M.selected = name
     },
+    moveFader,
     turnKnob(by: number, source: string) {
+      if (isFaderSelected(M)) return moveFader(faderView(M)!.pos + by)
       const name = knobs.selected()
       if (!name) return
       if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source)
       else mixer.nudgePos(name, by)
     },
     snapKnob(source: string) {
+      if (isFaderSelected(M)) return moveFader(0)
       const name = knobs.selected()
       if (!name) return
       if (buttons.is(name)) switchTo(name, knobs.saved(name), source)

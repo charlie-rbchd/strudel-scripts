@@ -116,7 +116,7 @@ export function createKeyboard({
         KeyE: () => mixer.exportScenes(),
         KeyI: () => mixer.importScenes(),
       },
-      queued: () => (M.staged?.scene ? (M.staged.over ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
+      queued: () => (M.staged?.scene ? (M.staged.over !== null ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
       ...clearing.scenes.hooks,
       toast() {
         const n = scenes.notice()
@@ -131,17 +131,17 @@ export function createKeyboard({
         ['+1-9', 'glide to a scene'],
         ['+R', 'back to the active one'],
         ['+Shift+R', 'restore'],
-        ['- =', 'how many cycles'],
+        ['- =', 'how many cycles, or by hand'],
       ],
       hint: () =>
-        `<b>MORPH</b> ${holds() ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
+        `<b>MORPH</b> ${holds() && M.morphLen ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · ${M.morphLen ? `over ${M.morphLen} cycles` : 'by hand'}, - = to change`,
       digit(n, e) {
         if (n > 0) actions.morphScene(n, e.code)
       },
       keys: {
         KeyR: (e) => (e.shiftKey ? actions.morphRestore() : actions.morphBack()),
-        Minus: () => mixer.setMorphLen(M.morphLen / 2),
-        Equal: () => mixer.setMorphLen(M.morphLen * 2),
+        Minus: () => mixer.setMorphLen(M.morphLen > 1 ? M.morphLen / 2 : 0),
+        Equal: () => mixer.setMorphLen(M.morphLen * 2 || 1),
       },
     },
     {
@@ -214,7 +214,7 @@ export function createKeyboard({
       queued() {
         const s = M.staged
         return s?.params && !s.scene
-          ? (s.over ? 'morph ' : '') + (s.restore ? 'restore' : s.over ? 'back' : 'revert')
+          ? (s.over !== null ? 'morph ' : '') + (s.restore ? 'restore' : s.over !== null ? 'back' : 'revert')
           : null
       },
     },
@@ -267,14 +267,14 @@ export function createKeyboard({
   }
   const bracketKey: KeyBinding = {
     label: '[ ]',
-    doc: 'previous / next knob',
+    doc: 'previous / next knob, or the fader',
     repeat: true,
     run: (e) => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1),
   }
   KEYS.BracketLeft = KEYS.BracketRight = bracketKey
   const nudgeKey: KeyBinding = {
     label: '- =',
-    doc: 'nudge the selected knob',
+    doc: 'nudge the selected knob, or the fader',
     more: [['+Ctrl', 'fine']],
     repeat: true,
     run: (e) => {

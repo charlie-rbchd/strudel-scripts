@@ -5,6 +5,7 @@ import type { Knobs } from '../knobs'
 import type { Buttons } from '../buttons'
 import type { Actions } from '../actions'
 import { morphOf } from '../morph'
+import { faderGoal } from '../fader'
 
 export const DIAL_WIDTH = 58 // pixels, whatever its name, so that groups with as many knobs are as wide
 
@@ -76,7 +77,7 @@ export function createDials({
   const changeOf = (name: string) => {
     const now = live(name)
     const was = saved(name)
-    const next = M.staged?.params ?? morphOf(M)?.to.params
+    const next = M.staged?.params ?? morphOf(M)?.to.params ?? faderGoal(M)?.mix.params
     const target = M.staged?.presses[name] ?? (next ? (next[name] ?? def(name)) : now)
     return { now, was, target, pending: target !== now, dirty: now !== was }
   }

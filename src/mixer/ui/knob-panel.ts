@@ -1,3 +1,4 @@
+import { isFaderSelected } from '../fader'
 import { type Component, type Ui, viewOf } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
@@ -140,7 +141,7 @@ export function createKnobPanel({
         key,
         draw() {
           const dial = ensure(knobDials, key, () => (buttons.is(name) ? dials.button(name) : dials.knob(name)))
-          dial.render({ number: knobKeys.numberOf(name), selected: name === selected })
+          dial.render({ number: knobKeys.numberOf(name), selected: name === selected && !isFaderSelected(M) })
           return dial.el
         },
       }

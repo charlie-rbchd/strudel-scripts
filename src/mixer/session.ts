@@ -35,7 +35,7 @@ export function createSession({
   // the queue is complete: apply it, or let it wait for its boundary
   const launch = () => {
     if (store.queueChangesNothing()) store.cancel()
-    else if (M.staged!.over) morph.launch()
+    else if (M.staged!.over !== null) morph.launch()
     else if (!quantize.active()) store.apply()
     else if (M.staged!.at === null) store.landOn(quantize.next())
   }
@@ -48,7 +48,7 @@ export function createSession({
   }
 
   Object.assign(mixer, {
-    commit: () => (M.staged?.over ? morph.launch() : store.apply()), // applies whatever is queued, now
+    commit: () => (M.staged && M.staged.over !== null ? morph.launch() : store.apply()), // applies whatever is queued, now
     revert: () => store.now(() => store.queueRevert()),
     restore: () => store.now(() => store.queueRestore()),
     prepareRevert: () => store.queueRevert(),

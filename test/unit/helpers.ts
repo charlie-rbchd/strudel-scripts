@@ -137,8 +137,8 @@ export function dock() {
   const el = document.querySelector<HTMLElement>('#mixer-dock')!
   const [panels, bar] = [...el.children] as HTMLElement[]
   const [knobs, help] = [...panels.children] as HTMLElement[]
-  const [scenes, mode] = [...bar.children] as HTMLElement[]
-  return { el, help, knobs, scenes, mode, cells: [...knobs.querySelectorAll<HTMLElement>('[data-r=track]')] }
+  const [scenes, fader, mode] = [...bar.children] as HTMLElement[]
+  return { el, help, knobs, scenes, fader, mode, cells: [...knobs.querySelectorAll<HTMLElement>('[data-r=track]')] }
 }
 
 // a fresh page with the mixer installed, for every test of the file that calls this

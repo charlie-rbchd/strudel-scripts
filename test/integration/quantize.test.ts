@@ -94,6 +94,42 @@ all(x => x.pan(knob('pan', 0.1, 0, 1)))`)
   expect(new Set(asked).size).toBe(asked.length)
 })
 
+test('the fader between two scenes moves a note that rings, and is dragged with the mouse', async ({ strudel }) => {
+  await strudel.hold(`a: note("c3").s("sawtooth").clip(1).slow(64).gain(knob('a.gain', .8, 0, 1))\n${drone('c')}`, {
+    tracks: ['a', 'c'],
+  })
+  await strudel.mixer((m) => {
+    m.set('a.gain', 0)
+    m.mute('c')
+    m.storeScene(2)
+    m.set('a.gain', 0.8)
+    m.unmute('c')
+    m.storeScene(1)
+    m.setMorphLen(0)
+  })
+  await strudel.alt('KeyW', 'Digit2')
+  const track = strudel.dock().locator('[data-r=fader] [data-r=track]')
+  await track.waitFor()
+  const { x, y, width, height } = (await track.boundingBox())!
+  const drag = async (from: number, to: number) => {
+    await strudel.page.mouse.move(x + from * width, y + height / 2)
+    await strudel.page.mouse.down()
+    await strudel.page.mouse.move(x + to * width, y + height / 2)
+    await strudel.page.mouse.up()
+  }
+  const gain = () => strudel.page.evaluate(() => (globalThis as any).__mixerState.live.params['a.gain'] as number)
+  await drag(0, 0.5)
+  expect(await gain()).toBeCloseTo(0.4, 1)
+  await strudel.expectAudible('c')
+  await drag(0.5, 1.2)
+  expect(await gain()).toBe(0)
+  await strudel.expectSilent('a')
+  await strudel.expectSilent('c')
+  await drag(1, -0.2)
+  await strudel.expectAudible('a')
+  await strudel.expectAudible('c')
+})
+
 test('morphs to a scene: each note at its own time, and one that rings along with them', async ({ strudel }) => {
   const code = `setcps(1)
 a: s("sine*8").gain(0.1).lpf(knob('x', 1000, 0, 4000))

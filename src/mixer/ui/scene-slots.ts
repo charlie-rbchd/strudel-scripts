@@ -9,9 +9,10 @@ export function createSceneSlots({ ui, M }: { ui: Ui; M: State }): Component {
   const setHtml = ui.htmlSetter(el)
 
   const slot = (i: number) => {
+    const otherEnd = M.fader && (M.fader.at === 0 ? M.fader.scene : M.fader.active.scene)
     const filled = !!M.scenes[i]
     const outline =
-      (M.staged?.restore?.scene ?? M.staged?.scene) === i || (M.morph?.scene === i && !M.morph.landed)
+      (M.staged?.restore?.scene ?? M.staged?.scene) === i || (M.morph?.scene === i && !M.morph.landed) || otherEnd === i
         ? '2px dashed var(--mx-fg)'
         : i === M.scene
           ? '2px solid var(--mx-fg)'

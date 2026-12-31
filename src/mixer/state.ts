@@ -52,6 +52,18 @@ export interface Morph {
   landed: boolean // whether it has its mutes and solos
 }
 
+// The same, moved by hand
+export interface Fader {
+  scene: number // on the right
+  restore: Active | null
+  to: Mix
+  active: Active // on the left
+  from: Mix
+  moves: string[] // the knobs it moves
+  pos: number // from 0, on the left, to 1
+  at: 0 | 1 // the end it was at last, whose mutes and solos you hear
+}
+
 export interface State {
   tracks: string[] // track keys in order of appearance (alt+1 = first)
   knobs: Record<string, KnobSpec & { def: number }> // by name
@@ -68,7 +80,9 @@ export interface State {
   prev: (Mix & { active: Active }) | null // what was there just before the last recall, revert or restore
   staged: Staged | null
   morph: Morph | null
-  selected: string | null // name of the knob the keyboard controls
+  fader: Fader | null // instead of a morph
+  selected: string | null // name of the knob the keyboard controls, or the fader
+  lastKnob: string | null // that was selected before the fader
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
@@ -78,7 +92,7 @@ export interface State {
   picked: Picked // with alt+B, alt+G and alt+H, until alt is released
   preparing: boolean // alt+P was pressed, and alt is still held: changes wait for its release
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
-  morphLen: number // cycles
+  morphLen: number // cycles, 0 = by hand
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   view: View // what the dock shows
@@ -105,7 +119,9 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     prev: null,
     staged: null,
     morph: null,
+    fader: null,
     selected: null,
+    lastKnob: null,
     scenes: {},
     scene: 1,
     bankId: null,

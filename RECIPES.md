@@ -20,7 +20,7 @@ Hardware to rebuild with Strudel and these features together. Each recipe is a p
 **Desks and tape**
 
 - [Dub mixing desk](#dub-mixing-desk): single hits thrown into an echo
-- [Octatrack crossfader](#octatrack-crossfader), by Elektron: one knob from one sound of everything to another
+- [Octatrack crossfader](#octatrack-crossfader), by Elektron: a fader from one sound of everything to another
 - [Tape & Microsound Music Machine](#tape--microsound-music-machine), by Make Noise: layers on a tape, and clouds out of them
 
 All of them need the [mixer](MANUAL.md#performance-mixer) for their knobs. Hold Alt and press / to see the keys.
@@ -317,26 +317,27 @@ master(x => x.limit(-1))
 
 ## Octatrack crossfader
 
-The Octatrack's fader goes from one scene to another, and moves any number of settings on all tracks at once. Here that is a single knob, which the others follow with [`knobLink`](MANUAL.md#functions), each in its own range:
+The Octatrack's fader goes from one scene to another, and moves any number of settings on all tracks at once. The mixer has [the same](MANUAL.md#crossfader), so all that the code needs is a knob on everything that should move:
 
 ```js
 setcps(.5)
-const ab = (atA, atB, curve) => knobLink('scene.fader', atA, atB, curve)
-knob('scene.fader', 0, 0, 1)
-
-kick: s("sbd*4").decay(.3).gain(.7).level(ab(1, 0))
+kick: s("sbd*4").decay(.3).gain(.7).level(knob('kick.level', 1, 0, 1))
 hats: s("white*16").decay(.04).sustain(0).hpf(6000).velocity("[1 .4 .7 .4]*4").gain(.5)
-  .grains(ab(0, .9)).graindensity(24).grainsize(.2).grainpitch(-12).grainjitter(1)
+  .grains(knob('hats.grains', 0, 0, 1)).graindensity(24).grainsize(.2).grainpitch(-12).grainjitter(1)
 bass: note("c2 c2 [~ c3] eb2 c2 c2 [~ g2] bb1").s("sawtooth")
-  .peaks(1).peakstype("lp").peaksfreq(ab(300, 3000, 'log')).peaksspread(ab(1, 4)).haze(ab(0, .6))
+  .peaks(1).peakstype("lp").peaksfreq(knob('bass.freq', 300, 100, 5000, 'log')).peaksspread(knob('bass.spread', 1, 0, 5))
+  .haze(knob('bass.haze', 0, 0, 1))
 pad: note("<[c4,eb4,g4] [bb3,d4,f4]>").s("dco").attack(.2).release(.4).lpf(1500)
-  .level(ab(.3, 1)).sway(.5).shimmer(ab(0, .5))
-master(x => x.djf(ab(.5, .62)).limit(-1))
+  .sway(.5).shimmer(knob('pad.shimmer', 0, 0, 1)).level(knob('pad.level', .3, 0, 1))
+master(x => x.djf(knob('master.djf', .5, 0, 1)).limit(-1))
 ```
 
-- **To play it,** drag the knob, or select it and use the keys. At 0 is scene A, a dry groove, and at 1 is scene B, a cloud without a kick.
-- **The two ends are in the code,** the two numbers of each `ab`. On an Octatrack you set them by turning knobs.
-- **For ends that you set with knobs,** the mixer has [scenes](MANUAL.md#scenes), and a [morph](MANUAL.md#morphing) goes from one to the other. That takes a number of cycles, so you can't stop halfway.
+1. **Store the groove as it is** in scene 1: Alt+Q, Shift and 1.
+2. **Turn it into something else,** such as a cloud without a kick: `kick.level` to 0, and `hats.grains`, `bass.freq`, `bass.haze`, `pad.shimmer` and `pad.level` up. Store that in scene 2, and go back to 1.
+3. **Put up the fader:** hold Alt+W, press - until it says "by hand", and then 2. Drag it, or use - and =.
+
+- **All knobs that differ move,** where the Octatrack only moves the ones that you locked in a scene. To leave one out, give it the same value in both.
+- **Mutes change at the ends.** That is why the kick has a `level`, to fade it.
 
 ## Tape & Microsound Music Machine
 

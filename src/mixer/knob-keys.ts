@@ -1,6 +1,7 @@
 import type { State } from './state'
 import type { Mixer } from './types'
 import type { Knobs } from './knobs'
+import { isFaderSelected } from './fader'
 import { createPatternStore, NO_ID } from './pattern-store'
 
 type Keys = Record<number, string> // the name of the knob, by its number
@@ -34,7 +35,7 @@ export function createKnobKeys({ M, mixer, knobs }: { M: State; mixer: Mixer; kn
   Object.assign(mixer, {
     assignKnob(n) {
       const selected = knobs.selected()
-      if (!selected || !Number.isInteger(n) || n < 1 || n > 9) return
+      if (!selected || isFaderSelected(M) || !Number.isInteger(n) || n < 1 || n > 9) return
       change({ ...without((_, name) => name === selected), [n]: selected })
     },
     clearKnobKey: (n) => change(without((other) => other === n)),

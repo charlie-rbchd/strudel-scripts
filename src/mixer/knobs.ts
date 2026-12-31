@@ -5,6 +5,7 @@ import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import type { LiveKnobs } from './live-knobs'
 import { clamp01, posIn, valIn } from '../shared/range'
+import { FADER, hasFader, isFaderSelected, selectFader } from './fader'
 
 // the closest value that the knob can have
 export const snapTo = ({ min, max, step }: KnobSpec, v: number) =>
@@ -60,7 +61,11 @@ export function createKnobs({
     return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g)! }))
   }
   const order = () => groups().flatMap((g) => g.names) // also on screen: from left to right, and down in each group
-  const selected = () => (M.selected !== null && M.knobs[M.selected] ? M.selected : (order()[0] ?? null))
+  // without the fader, the one that was selected before it
+  const selected = () => {
+    const name = M.selected === FADER ? M.lastKnob : M.selected
+    return name !== null && M.knobs[name] ? name : (order()[0] ?? null)
+  }
 
   // knobs the code no longer declares are dropped once an evaluation has finished
   let seen = new Set<string>()
@@ -145,10 +150,12 @@ export function createKnobs({
       mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least))
     },
     selectKnob(dir) {
-      const names = order()
+      const names = [...order(), ...(hasFader(M) ? [FADER] : [])]
       if (!names.length) return
-      const i = Math.max(0, names.indexOf(selected()))
-      M.selected = names[(i + dir + names.length) % names.length]
+      const i = Math.max(0, names.indexOf(isFaderSelected(M) ? FADER : (selected() ?? '')))
+      const next = names[(i + dir + names.length) % names.length]
+      if (next === FADER) selectFader(M)
+      else M.selected = next
     },
   } satisfies Partial<Mixer>)
 

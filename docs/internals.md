@@ -39,7 +39,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createPrefs` | Settings saved across page reloads |
 | `createEvaluation` | The start, ready, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
-| `createMorph` | Glides to a scene |
+| `createMorph` | Glides to a scene, by the clock, or puts up the fader. `fader.ts` tells where that is. |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |

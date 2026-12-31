@@ -74,12 +74,12 @@ Hold Alt for all of them.
 | 0 | | Clear all mutes. With Shift, all solos. |
 | . | | Mute everything |
 | Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
-| W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes. |
+| W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
 | R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
 | G | grid | Choose the fill grid |
-| \[ and \] | | Select the previous or next knob |
+| \[ and \] | | Select the previous or next knob, or the [fader](#crossfader) |
 | K, then 1-9 | knob | Select the knob with that number, or press it if it is a [button](#buttons). With Shift, give the number to the selected knob. |
 | - and = | | Turn the selected knob. Ctrl makes the steps fine. |
 | Backspace | | Put the selected knob back to its saved value |
@@ -150,11 +150,24 @@ Store a scene with `part` at 0 and another at 1. The last `1` makes the knob mov
 
 Alt+W then a digit goes to a scene over a number of cycles, for a build-up: the knobs glide, and the mutes and solos land at the end, as the drop.
 
-- **Length.** 4 cycles, until you change it with - and = while you hold W, from 1 to 64.
+- **Length.** 4 cycles, until you change it with - and = while you hold W, from 1 to 64. Below 1, you move it [by hand](#crossfader).
 - **It ends on the beat,** and starts there too with launch quantization.
 - **You can go on playing.** What you change by hand stays, also after the end. Another morph takes over without stopping the knobs, and keeps the time of the drop.
 - **Ending it early.** Esc stops the knobs where they are, and Alt+Shift+R goes back to before the morph.
 - **In momentary mode,** it lasts for as long as you hold the digit, and letting go brings back at once what you had.
+
+#### Crossfader
+
+The dock shows a morph as a fader between two scenes. Drag it, and the clock lets go of it, so it is yours.
+
+To move it by hand from the start, hold Alt+W and press - until it says "by hand". Then a digit puts up a fader from what you hear to that scene:
+
+- **To move it,** drag it, with Shift for fine steps, or use - and =. It is selected as it comes up, and \[ and \] go back to the knobs.
+- **The knobs** move with it, and the mutes and solos change when you get to an end. With [launch quantization](#launch-quantization), they land on the beat.
+- **A muted track can't fade in,** as its mute only changes at the end. Give it a knob for its [`level`](#level) instead.
+- **It stays,** so you can go back and forth, until you go to a scene, start a morph or press Esc. Esc leaves the knobs where they are, and Alt+Shift+R goes back to before the fader.
+- **What you change by hand** is yours. A knob that you turn no longer follows the fader.
+- **In momentary mode,** it stays as well.
 
 ### Fills
 
@@ -254,7 +267,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)`, `clearKnobKey(number)`, `clearKnobKeys` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)`, where 0 is off, `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`. `setFillQuant('step', 3)` sets any number of slots in a cycle. |
 | Dock | `setView('full')`, `'tracks'` or `'hidden'`, `cycleView` |

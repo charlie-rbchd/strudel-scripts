@@ -59,6 +59,7 @@ export interface Mixer {
   morphBack(cycles?: number): void
   morphRestore(cycles?: number): void
   setMorphLen(cycles: number): void
+  setFader(position: number): void // from 0 to 1
   storeScene(n: number): void
   prepareScene(n: number): void
   clearScene(n: number): void
