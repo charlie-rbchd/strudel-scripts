@@ -69,7 +69,7 @@ export function createKnobPanel({
     const show = (isNeeded: boolean, hidden: string[]) => {
       const isChanged = hidden.some(dials.isChanged)
       edge.style.display = isNeeded ? 'flex' : 'none'
-      edge.style.visibility = hidden.length ? 'visible' : 'hidden' // keeps its place, so that nothing moves
+      edge.style.visibility = hidden.length ? '' : 'hidden' // keeps its place, so that nothing moves
       edge.style.color = isChanged ? ui.CHANGED : 'var(--mx-fg)'
       edge.style.fontWeight = isChanged ? 'bold' : ''
     }

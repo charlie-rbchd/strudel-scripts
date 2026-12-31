@@ -179,12 +179,13 @@ describe('the rest of the dock', () => {
     expect(dock().scenes.children).toHaveLength(6)
   })
 
-  it('shows the help panel while / is held', () => {
-    expect(dock().help.style.display).toBe('none')
+  it('shows the help panel in place of the knobs while / is held', () => {
+    const shown = () => [dock().help.style.display, dock().knobs.style.visibility]
+    expect(shown()).toEqual(['none', ''])
     key('keydown', 'Slash')
-    expect(dock().help.style.display).toBe('grid')
+    expect(shown()).toEqual(['grid', 'hidden'])
     key('keyup', 'Slash')
-    expect(dock().help.style.display).toBe('none')
+    expect(shown()).toEqual(['none', ''])
   })
 
   it('shows only the tracks, then nothing, then everything', () => {

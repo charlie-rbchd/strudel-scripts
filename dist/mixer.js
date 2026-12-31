@@ -3680,12 +3680,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createHelpPanel({ ui, keyboard }) {
     const { esc, mix } = ui;
     const el = ui.box(`
-    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:600px; box-sizing:border-box; text-align:left; padding:8px 12px;
+    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:min(600px, 100% - 24px); box-sizing:border-box; text-align:left; padding:8px 12px;
     border-radius:8px; color:var(--mx-fg);
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
   `);
     const key = (label) => `<b style="font-weight:500">${esc(label)}</b>`;
-    const more = ([label, doc]) => `<span style="white-space:nowrap">${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`;
+    const more = ([label, doc]) => `<span>${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`;
     const row = (b) => `
     ${key(b.label)}
     <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
@@ -3954,7 +3954,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const show = (isNeeded, hidden) => {
         const isChanged = hidden.some(dials.isChanged);
         edge.style.display = isNeeded ? "flex" : "none";
-        edge.style.visibility = hidden.length ? "visible" : "hidden";
+        edge.style.visibility = hidden.length ? "" : "hidden";
         edge.style.color = isChanged ? ui.CHANGED : "var(--mx-fg)";
         edge.style.fontWeight = isChanged ? "bold" : "";
       };
@@ -4140,7 +4140,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     dock.id = "mixer-dock";
     const panels = ui.box("position:relative; align-self:stretch; padding:8px 12px 0;");
-    Object.assign(components.help.el.style, { position: "absolute", left: "12px", bottom: "0" });
+    Object.assign(components.help.el.style, { position: "absolute", right: "12px", bottom: "0" });
     panels.append(components.knobs.el, components.help.el);
     const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
@@ -4188,6 +4188,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (dock.style.display === "none") return makeRoom(0);
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
       for (const name in components) attempt(name, components[name].render);
+      components.knobs.el.style.visibility = keyboard.helpShown() ? "hidden" : "";
       makeRoom(dock.offsetHeight);
     };
     rt.onCleanup(() => cancelAnimationFrame(raf));

@@ -65,7 +65,7 @@ export function createDock({
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
   // tracks with their knobs
   const panels = ui.box('position:relative; align-self:stretch; padding:8px 12px 0;')
-  Object.assign(components.help.el.style, { position: 'absolute', left: '12px', bottom: '0' }) // on top of the rest
+  Object.assign(components.help.el.style, { position: 'absolute', right: '12px', bottom: '0' }) // where the code is shortest
   panels.append(components.knobs.el, components.help.el)
   const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
@@ -121,6 +121,7 @@ export function createDock({
     if (dock.style.display === 'none') return makeRoom(0)
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
     for (const name in components) attempt(name, components[name].render)
+    components.knobs.el.style.visibility = keyboard.helpShown() ? 'hidden' : '' // keeps its room, so the code stays put
     makeRoom(dock.offsetHeight)
   }
   rt.onCleanup(() => cancelAnimationFrame(raf))
