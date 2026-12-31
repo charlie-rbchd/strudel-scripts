@@ -13,7 +13,7 @@
 - 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, and movement that never repeats.
 - 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
 
-Take all of it, or only the parts that you like. The [manual](MANUAL.md) has the details.
+Take all of it, or only the parts that you like. The [manual](MANUAL.md) has the details, and there are [recipes](RECIPES.md) to start from.
 
 ## Install
 

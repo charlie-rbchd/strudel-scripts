@@ -93,9 +93,11 @@ test('trail plays the notes before each one, as many as a knob says', async ({ s
   expect(strudel.problems).toEqual([])
 })
 
-test('the examples of the manual play', async ({ strudel }) => {
-  const manual = readFileSync(new URL('../../MANUAL.md', import.meta.url), 'utf8')
-  const [, part] = /\n## Patterns\n([^]*?)\n## /.exec(manual)!
+test('the examples of the manual and the recipes play', async ({ strudel }) => {
+  const [manual, recipes] = ['MANUAL.md', 'RECIPES.md'].map((name) =>
+    readFileSync(new URL('../../' + name, import.meta.url), 'utf8'),
+  )
+  const part = /\n## Patterns\n([^]*?)\n## /.exec(manual)![1] + recipes
   const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
   expect(examples).toHaveLength(8)
   await strudel.evaluate(examples.join('\n'))
