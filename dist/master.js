@@ -2962,7 +2962,12 @@ try {
   var ALIASES = {
     loopwear: ["grainwear"]
   };
-  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]);
+  var NAMES = RUNNING.flatMap(({ on }) => on);
+  var RUNNING_CONTROLS = [
+    ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
+    "fxorder"
+    // see order.ts
+  ];
 
   // src/effects/bypass.ts
   var FADE = 0.01;
@@ -2986,8 +2991,65 @@ try {
         }
         return at + FADE;
       },
+      // closes and opens it as a whole, with what goes in
+      gate(value, at, fade) {
+        for (const { gain: gain2 } of [input, output]) {
+          gain2.setValueAtTime(1 - value, at);
+          gain2.linearRampToValueAtTime(value, at + fade);
+        }
+      },
       remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
     };
+  }
+
+  // src/effects/order.ts
+  var USUAL = RUNNING.map((_, i) => i);
+  var orders = /* @__PURE__ */ new Map();
+  function orderOf(value) {
+    if (value === void 0) return USUAL;
+    const words = String(value).split(/[\s:,]+/);
+    const key = words.join(":");
+    const known = orders.get(key);
+    if (known) return known;
+    let order = USUAL;
+    const named = [];
+    for (const word of words.filter((word2) => word2)) {
+      const i = RUNNING.findIndex(({ on }) => [on].flat().includes(word));
+      if (i < 0) console.warn(`fxorder: can't move "${word}", only ${NAMES.join(", ")}`);
+      if (i < 0 || named.includes(i)) continue;
+      if (named.length) {
+        order = order.filter((x) => x !== i).flatMap((x) => x === named.at(-1) ? [x, i] : [x]);
+      }
+      named.push(i);
+    }
+    orders.set(key, order);
+    return order;
+  }
+  var pairs = (from, row, to) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i]?.input ?? to]);
+  function rearrange(context, rows, done) {
+    const SOON = 5e-3;
+    const FADE2 = 0.01;
+    const all2 = (value, at) => rows()[1].forEach(({ gate }) => gate(value, at, FADE2));
+    const closed = context.currentTime + SOON + FADE2;
+    all2(0, closed - FADE2);
+    const move = () => {
+      if (context.state === "running" && context.currentTime < closed) {
+        timer = setTimeout(move, 5);
+        return;
+      }
+      const [from, now, then, to] = rows();
+      pairs(from, now, to).forEach(([a, b]) => {
+        try {
+          a.disconnect(b);
+        } catch (_) {
+        }
+      });
+      pairs(from, then, to).forEach(([a, b]) => a.connect(b));
+      all2(1, context.currentTime + SOON);
+      done();
+    };
+    let timer = setTimeout(move, (SOON + FADE2) * 1e3 + 5);
+    return () => clearTimeout(timer);
   }
 
   // src/master/limiter.ts
@@ -3084,15 +3146,17 @@ try {
       prepare: limiter.prepare
     }
   ];
+  var FIRST_OWN = EFFECTS.length;
   EFFECTS.push(...OWN);
   var OWN_NAMES = OWN.flatMap(({ on }) => on);
   var OWN_CONTROLS = [
-    ...new Set(OWN.flatMap(({ on, controls, names = [] }) => [on, Object.keys(controls), names].flat()))
+    .../* @__PURE__ */ new Set([...RUNNING_CONTROLS, ...OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())])
   ];
   var prepareOwn = (context) => Promise.all(OWN.map(({ prepare }) => prepare(context)));
-  var KNOWN = new Set(
-    EFFECTS.flatMap(({ is, controls, names = [] }) => [...Object.keys(controls), ...names, ...is ? [is] : []])
-  );
+  var KNOWN = /* @__PURE__ */ new Set([
+    ...OWN_CONTROLS,
+    ...EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []])
+  ]);
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;
@@ -3104,12 +3168,21 @@ try {
     awake.connect(input);
     awake.start();
     let links = [];
+    let [order, wanted] = [USUAL, USUAL];
+    let stopMoving;
+    const sorted = (all2, order2) => {
+      const at = ({ place }) => {
+        const i = order2.indexOf(place - FIRST_OWN);
+        return i < 0 ? place : FIRST_OWN + i;
+      };
+      return [...all2].sort((a, b) => at(a) - at(b));
+    };
     const around = (link) => {
       const i = links.indexOf(link);
       return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output];
     };
     const add = (link) => {
-      links = [...links, link].sort((a, b) => a.place - b.place);
+      links = sorted([...links, link], order);
       const [from, to] = around(link);
       from.connect(link.bypass.input);
       link.bypass.output.connect(to);
@@ -3124,6 +3197,24 @@ try {
       from.disconnect(link.bypass.input);
       end(link);
       link.bypass.remove();
+    };
+    const arrange = (next) => {
+      wanted = next;
+      if (stopMoving) return;
+      if (sorted(links, next).every((link, i) => link === links[i])) {
+        order = next;
+        return;
+      }
+      const row = (all2) => all2.map(({ bypass }) => bypass);
+      stopMoving = rearrange(
+        context,
+        () => [input, row(links), row(sorted(links, wanted)), output],
+        () => {
+          order = wanted;
+          links = sorted(links, order);
+          stopMoving = void 0;
+        }
+      );
     };
     const setLink = ({ effect: { controls, also, follow }, node, last }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
@@ -3155,6 +3246,7 @@ try {
         const soon = () => Math.max(at, context.currentTime + 0.01);
         const start = soon();
         const stays = /* @__PURE__ */ new Set();
+        arrange(orderOf(v.fxorder));
         const added = [];
         EFFECTS.forEach((effect, place) => {
           if (!isOn(v)(effect)) return;
@@ -3177,6 +3269,7 @@ try {
       nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
       dispose() {
         awake.stop();
+        stopMoving?.();
         links.forEach((link) => {
           clearTimeout(link.leaving);
           end(link);

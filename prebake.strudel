@@ -10570,7 +10570,12 @@ try {
   var ALIASES = {
     loopwear: ["grainwear"]
   };
-  var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]);
+  var NAMES2 = RUNNING.flatMap(({ on }) => on);
+  var RUNNING_CONTROLS = [
+    ...RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]),
+    "fxorder"
+    // see order.ts
+  ];
 
   // src/effects/bypass.ts
   var FADE4 = 0.01;
@@ -10593,6 +10598,13 @@ try {
           gain2.linearRampToValueAtTime(value, at + FADE4);
         }
         return at + FADE4;
+      },
+      // closes and opens it as a whole, with what goes in
+      gate(value, at, fade) {
+        for (const { gain: gain2 } of [input, output]) {
+          gain2.setValueAtTime(1 - value, at);
+          gain2.linearRampToValueAtTime(value, at + fade);
+        }
       },
       remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
     };
@@ -10620,6 +10632,56 @@ try {
     };
   }
 
+  // src/effects/order.ts
+  var USUAL = RUNNING.map((_, i) => i);
+  var orders = /* @__PURE__ */ new Map();
+  function orderOf(value) {
+    if (value === void 0) return USUAL;
+    const words = String(value).split(/[\s:,]+/);
+    const key = words.join(":");
+    const known = orders.get(key);
+    if (known) return known;
+    let order = USUAL;
+    const named = [];
+    for (const word of words.filter((word2) => word2)) {
+      const i = RUNNING.findIndex(({ on }) => [on].flat().includes(word));
+      if (i < 0) console.warn(`fxorder: can't move "${word}", only ${NAMES2.join(", ")}`);
+      if (i < 0 || named.includes(i)) continue;
+      if (named.length) {
+        order = order.filter((x) => x !== i).flatMap((x) => x === named.at(-1) ? [x, i] : [x]);
+      }
+      named.push(i);
+    }
+    orders.set(key, order);
+    return order;
+  }
+  var pairs = (from, row, to) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i]?.input ?? to]);
+  function rearrange(context, rows, done) {
+    const SOON = 5e-3;
+    const FADE5 = 0.01;
+    const all3 = (value, at) => rows()[1].forEach(({ gate: gate2 }) => gate2(value, at, FADE5));
+    const closed = context.currentTime + SOON + FADE5;
+    all3(0, closed - FADE5);
+    const move = () => {
+      if (context.state === "running" && context.currentTime < closed) {
+        timer = setTimeout(move, 5);
+        return;
+      }
+      const [from, now, then, to] = rows();
+      pairs(from, now, to).forEach(([a, b]) => {
+        try {
+          a.disconnect(b);
+        } catch (_) {
+        }
+      });
+      pairs(from, then, to).forEach(([a, b]) => a.connect(b));
+      all3(1, context.currentTime + SOON);
+      done();
+    };
+    let timer = setTimeout(move, (SOON + FADE5) * 1e3 + 5);
+    return () => clearTimeout(timer);
+  }
+
   // src/effects/track.ts
   var IDLE2 = 30;
   var SAME = 1e-3;
@@ -10627,19 +10689,41 @@ try {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
     const param8 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
-    const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.bypass.output ?? orbit.djfNode ?? orbit.summingNode;
-    const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output;
+    const row = ({ slots }, order) => order.flatMap((i) => slots[i]?.bypass ?? []);
+    const first2 = (orbit) => orbit.djfNode ?? orbit.summingNode;
+    const before = (orbit, insert, i) => row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? first2(orbit);
+    const after = (orbit, insert, i) => row(insert, insert.order.slice(i === void 0 ? 0 : insert.order.indexOf(i) + 1))[0]?.input ?? orbit.output;
+    const arrange = (orbit, insert, context, order) => {
+      insert.wanted = order;
+      if (insert.stopMoving) return;
+      const next = row(insert, order);
+      if (row(insert, insert.order).every((bypass, i) => bypass === next[i])) {
+        insert.order = order;
+        return;
+      }
+      insert.stopMoving = rearrange(
+        context,
+        () => {
+          const [now, then] = [row(insert, insert.order), row(insert, insert.wanted)];
+          return [first2(orbit), now, then, orbit.output];
+        },
+        () => {
+          insert.order = insert.wanted;
+          insert.stopMoving = void 0;
+        }
+      );
+    };
     const addInsert = (orbit) => {
-      const insert = { slots: [], isResting: false };
+      const insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, isResting: false };
       if (orbit.getDjf) {
         insert.own = orbit.getDjf;
         orbit.getDjf = function(...args) {
           const isNew = !orbit.djfNode;
           const djf = insert.own.apply(orbit, args);
-          const first2 = after(orbit, insert, -1);
-          if (isNew && first2 !== orbit.output) {
+          const next = after(orbit, insert);
+          if (isNew && next !== orbit.output) {
             djf.disconnect(orbit.output);
-            djf.connect(first2);
+            djf.connect(next);
           }
           return djf;
         };
@@ -10677,6 +10761,7 @@ try {
       bypass.remove();
     };
     const remove = (orbit, insert) => {
+      insert.stopMoving?.();
       insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i));
       if (insert.own) orbit.getDjf = insert.own;
       inserts.delete(orbit);
@@ -10687,10 +10772,15 @@ try {
       const orbit = nodesOf()[v.orbit ?? 1];
       if (!orbit) return;
       let insert = inserts.get(orbit);
-      if (!insert && !RUNNING.some((effect) => isOn2(effect, v))) return;
+      const hasAny = RUNNING.some((effect) => isOn2(effect, v));
+      if (!insert && !hasAny) return;
       if (!isReady(context)) return;
       insert ??= addInsert(orbit);
       insert.isResting = false;
+      if (hasAny && (v.fxorder !== void 0 || start > insert.ordered + SAME)) {
+        if (v.fxorder !== void 0) insert.ordered = start;
+        arrange(orbit, insert, context, orderOf(v.fxorder));
+      }
       RUNNING.forEach((effect, i) => {
         let slot = insert.slots[i];
         const has2 = isOn2(effect, v);
@@ -10934,15 +11024,17 @@ try {
       prepare: limiter.prepare
     }
   ];
+  var FIRST_OWN = EFFECTS.length;
   EFFECTS.push(...OWN2);
   var OWN_NAMES = OWN2.flatMap(({ on }) => on);
   var OWN_CONTROLS = [
-    ...new Set(OWN2.flatMap(({ on, controls, names: names2 = [] }) => [on, Object.keys(controls), names2].flat()))
+    .../* @__PURE__ */ new Set([...RUNNING_CONTROLS, ...OWN2.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())])
   ];
   var prepareOwn = (context) => Promise.all(OWN2.map(({ prepare }) => prepare(context)));
-  var KNOWN = new Set(
-    EFFECTS.flatMap(({ is, controls, names: names2 = [] }) => [...Object.keys(controls), ...names2, ...is ? [is] : []])
-  );
+  var KNOWN = /* @__PURE__ */ new Set([
+    ...OWN_CONTROLS,
+    ...EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []])
+  ]);
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
   var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
   var SMOOTH = 0.01;
@@ -10954,12 +11046,21 @@ try {
     awake.connect(input);
     awake.start();
     let links = [];
+    let [order, wanted] = [USUAL, USUAL];
+    let stopMoving;
+    const sorted = (all3, order2) => {
+      const at = ({ place }) => {
+        const i = order2.indexOf(place - FIRST_OWN);
+        return i < 0 ? place : FIRST_OWN + i;
+      };
+      return [...all3].sort((a, b) => at(a) - at(b));
+    };
     const around = (link) => {
       const i = links.indexOf(link);
       return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output];
     };
     const add = (link) => {
-      links = [...links, link].sort((a, b) => a.place - b.place);
+      links = sorted([...links, link], order);
       const [from, to] = around(link);
       from.connect(link.bypass.input);
       link.bypass.output.connect(to);
@@ -10974,6 +11075,24 @@ try {
       from.disconnect(link.bypass.input);
       end(link);
       link.bypass.remove();
+    };
+    const arrange = (next) => {
+      wanted = next;
+      if (stopMoving) return;
+      if (sorted(links, next).every((link, i) => link === links[i])) {
+        order = next;
+        return;
+      }
+      const row = (all3) => all3.map(({ bypass }) => bypass);
+      stopMoving = rearrange(
+        context,
+        () => [input, row(links), row(sorted(links, wanted)), output],
+        () => {
+          order = wanted;
+          links = sorted(links, order);
+          stopMoving = void 0;
+        }
+      );
     };
     const setLink = ({ effect: { controls, also, follow }, node, last }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
@@ -11005,6 +11124,7 @@ try {
         const soon = () => Math.max(at, context.currentTime + 0.01);
         const start = soon();
         const stays = /* @__PURE__ */ new Set();
+        arrange(orderOf(v.fxorder));
         const added = [];
         EFFECTS.forEach((effect, place) => {
           if (!isOn(v)(effect)) return;
@@ -11027,6 +11147,7 @@ try {
       nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
       dispose() {
         awake.stop();
+        stopMoving?.();
         links.forEach((link) => {
           clearTimeout(link.leaving);
           end(link);

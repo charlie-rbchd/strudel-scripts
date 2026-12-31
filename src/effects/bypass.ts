@@ -22,6 +22,13 @@ export function createBypass(context: BaseAudioContext, node: AudioNode) {
       }
       return at + FADE
     },
+    // closes and opens it as a whole, with what goes in
+    gate(value: number, at: number, fade: number) {
+      for (const { gain } of [input, output]) {
+        gain.setValueAtTime(1 - value, at)
+        gain.linearRampToValueAtTime(value, at + fade)
+      }
+    },
     remove: () => [input, node, around, through, output].forEach((node) => node.disconnect()),
   }
 }

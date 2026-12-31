@@ -245,6 +245,22 @@ describe('master', () => {
     expect([effects()[0], effects()[2]]).toEqual([low, gain])
   })
 
+  it('changes the order of its own effects while they play, with nothing else in between', async () => {
+    const withOrder = (order: string) => () =>
+      master((x: any) => x.tapestop(0.5).stutter(8).peaks(1).lpf(800).limit(-1).fxorder(order))
+    evaluate(withOrder('peaks'))
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    const nodes = effects()
+    const own = (nodes.slice(1) as Worklet[]).map(({ name }) => name)
+    expect(own.map((name) => name.replace(/-[^-]*$/, ''))).toEqual(['peaks', 'stutter', 'tape-stop', 'limiter'])
+    evaluate(withOrder('tapestop:peaks'))
+    const [filter, peaks, stutter, tapestop, limiter] = nodes
+    expect(effects()).toEqual([filter, stutter, tapestop, peaks, limiter])
+    evaluate(() => master((x: any) => x.peaks(1).stutter(8)))
+    expect(effects()).toEqual([peaks, stutter])
+  })
+
   it('has what a fill can bring in from the start, at a value that does nothing', async () => {
     const fills = (make: () => unknown, controls: Set<string>) => {
       const pat = make()

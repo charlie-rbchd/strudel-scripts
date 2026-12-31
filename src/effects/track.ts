@@ -4,6 +4,7 @@ import { extend, extensions, type LiveControl } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { createBypass, type Bypass } from './bypass'
 import { createLookAhead } from './look-ahead'
+import { orderOf, rearrange, USUAL, type Order } from './order'
 import { NEUTRAL, paramValue, RUNNING, turnsOn, type RunningEffect } from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
@@ -23,7 +24,11 @@ interface Slot {
 }
 // what is between the notes of an orbit and its output
 interface Insert {
-  slots: (Slot | undefined)[] // in the order of RUNNING
+  slots: (Slot | undefined)[] // by their place in RUNNING
+  order: Order // how they are connected
+  wanted: Order // and how they will be, in a moment
+  ordered: number // when the latest note that has an order of its own starts
+  stopMoving?: () => void
   own?: Strudel.Orbit['getDjf']
   isResting: boolean
   isMuted?: boolean
@@ -36,28 +41,45 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   const nodesOf = () => strudel.audioController()?.nodes ?? {}
 
   // the nodes around a place in the row of effects
-  const before = (orbit: Strudel.Orbit, { slots }: Insert, i: number) =>
-    slots
-      .slice(0, i)
-      .filter((slot) => slot)
-      .at(-1)?.bypass.output ??
-    orbit.djfNode ??
-    orbit.summingNode
-  const after = (orbit: Strudel.Orbit, { slots }: Insert, i: number) =>
-    slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output
+  const row = ({ slots }: Insert, order: Order) => order.flatMap((i) => slots[i]?.bypass ?? [])
+  const first = (orbit: Strudel.Orbit) => orbit.djfNode ?? orbit.summingNode
+  const before = (orbit: Strudel.Orbit, insert: Insert, i: number) =>
+    row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? first(orbit)
+  const after = (orbit: Strudel.Orbit, insert: Insert, i?: number) =>
+    row(insert, insert.order.slice(i === undefined ? 0 : insert.order.indexOf(i) + 1))[0]?.input ?? orbit.output
+  const arrange = (orbit: Strudel.Orbit, insert: Insert, context: BaseAudioContext, order: Order) => {
+    insert.wanted = order
+    if (insert.stopMoving) return // it is about to, and takes the latest
+    const next = row(insert, order)
+    if (row(insert, insert.order).every((bypass, i) => bypass === next[i])) {
+      insert.order = order
+      return
+    }
+    insert.stopMoving = rearrange(
+      context,
+      () => {
+        const [now, then] = [row(insert, insert.order), row(insert, insert.wanted)]
+        return [first(orbit), now, then, orbit.output]
+      },
+      () => {
+        insert.order = insert.wanted
+        insert.stopMoving = undefined
+      },
+    )
+  }
 
   const addInsert = (orbit: Strudel.Orbit) => {
-    const insert: Insert = { slots: [], isResting: false }
+    const insert: Insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, isResting: false }
     // superdough puts it right in front of the output, and takes away all that was there
     if (orbit.getDjf) {
       insert.own = orbit.getDjf
       orbit.getDjf = function (...args) {
         const isNew = !orbit.djfNode
         const djf = insert.own!.apply(orbit, args)
-        const first = after(orbit, insert, -1)
-        if (isNew && first !== orbit.output) {
+        const next = after(orbit, insert)
+        if (isNew && next !== orbit.output) {
           djf.disconnect(orbit.output)
-          djf.connect(first)
+          djf.connect(next)
         }
         return djf
       }
@@ -101,6 +123,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     bypass.remove()
   }
   const remove = (orbit: Strudel.Orbit, insert: Insert) => {
+    insert.stopMoving?.()
     insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i))
     if (insert.own) orbit.getDjf = insert.own
     inserts.delete(orbit)
@@ -112,10 +135,16 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     const orbit = nodesOf()[v.orbit ?? 1]
     if (!orbit) return
     let insert = inserts.get(orbit)
-    if (!insert && !RUNNING.some((effect) => isOn(effect, v))) return
+    const hasAny = RUNNING.some((effect) => isOn(effect, v))
+    if (!insert && !hasAny) return
     if (!isReady(context)) return
     insert ??= addInsert(orbit)
     insert.isResting = false
+    // notes without effects leave it, for what rings out
+    if (hasAny && (v.fxorder !== undefined || start > insert.ordered + SAME)) {
+      if (v.fxorder !== undefined) insert.ordered = start
+      arrange(orbit, insert, context, orderOf(v.fxorder))
+    }
     RUNNING.forEach((effect, i) => {
       let slot = insert.slots[i]
       const has = isOn(effect, v)

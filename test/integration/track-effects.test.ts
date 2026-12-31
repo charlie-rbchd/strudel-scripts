@@ -644,3 +644,24 @@ test('sway pulls the sides of a track and the mix apart, and a knob brings it in
   await strudel.evaluate(`a: s("sawtooth*4").note("c2")\nmaster(x => x.sway(1).swayrate("<4 6>"))`)
   await strudel.expectAudible('a')
 })
+
+test('fxorder changes the order of the effects of a track and the mix while they play', async ({ strudel }) => {
+  // once the tape stands still, you only hear echoes if they come after it
+  const code = (order: string, on = 'a') => {
+    const effects = `.haze(.7).hazedecay(.97).tapestop("<0 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1>")${order}`
+    const note = 'a: note("a4").s("sawtooth")'
+    return `setcps(1)\n${on === 'a' ? note + effects : `${note}\nmaster(x => x${effects})`}`
+  }
+  const level = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await strudel.evaluate(code(''))
+  await listen(level, TIME).toBeGreaterThan(0.02)
+  await listen(level, TIME).toBeLessThan(0.0001)
+  await strudel.evaluate(code('.fxorder("tapestop:haze")'))
+  await listen(level, TIME).toBeGreaterThan(0.02) // what is left in the echoes, which the tape no longer holds
+  await strudel.page.waitForTimeout(1500)
+  expect(await level()).toBeGreaterThan(0.005)
+  await strudel.evaluate(code(''))
+  await listen(level, TIME).toBeLessThan(0.0001)
+  await strudel.evaluate(code('.fxorder("tapestop:haze")', 'master'))
+  await strudel.expectAudible('a')
+})

@@ -118,6 +118,7 @@ For a track or the whole mix, but for `lpg`, which is for tracks:
 - **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
+- **`fxorder`** changes their order: `fxorder("haze:peaks")` filters the echoes too.
 
 <!-- prettier-ignore -->
 ```js

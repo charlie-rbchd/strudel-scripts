@@ -1,6 +1,7 @@
 import type { Controls } from '../shared/controls'
 import { createBypass, type Bypass } from '../effects/bypass'
-import { RUNNING, STEREO, type Control, type RunningEffect } from '../effects/running'
+import { orderOf, rearrange, USUAL, type Order } from '../effects/order'
+import { RUNNING, RUNNING_CONTROLS, STEREO, type Control, type RunningEffect } from '../effects/running'
 import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
@@ -11,7 +12,6 @@ interface Effect {
   on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
   controls: Record<string, Control>
-  names?: string[]
   also?(v: Controls): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
   follow?: RunningEffect['follow']
@@ -72,15 +72,17 @@ const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = 
     prepare: limiter.prepare,
   },
 ]
+const FIRST_OWN = EFFECTS.length
 EFFECTS.push(...OWN)
 export const OWN_NAMES = OWN.flatMap(({ on }) => on)
 export const OWN_CONTROLS = [
-  ...new Set(OWN.flatMap(({ on, controls, names = [] }) => [on, Object.keys(controls), names].flat())),
+  ...new Set([...RUNNING_CONTROLS, ...OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())]),
 ]
 export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
-const KNOWN = new Set(
-  EFFECTS.flatMap(({ is, controls, names = [] }) => [...Object.keys(controls), ...names, ...(is ? [is] : [])]),
-)
+const KNOWN = new Set([
+  ...OWN_CONTROLS,
+  ...EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]),
+])
 
 const isOn = (v: Controls) => (effect: Effect) => [effect.on].flat().some((control) => v[control] !== undefined)
 export const unknownIn = (v: Controls) => Object.keys(v).filter((control) => !KNOWN.has(control))
@@ -115,13 +117,23 @@ export function createChain(context: BaseAudioContext): Chain {
   awake.connect(input)
   awake.start()
   let links: Link[] = [] // in order
+  let [order, wanted] = [USUAL, USUAL]
+  let stopMoving: (() => void) | undefined
+  const sorted = (all: Link[], order: Order) => {
+    // only those that run all the time can move
+    const at = ({ place }: Link) => {
+      const i = order.indexOf(place - FIRST_OWN)
+      return i < 0 ? place : FIRST_OWN + i
+    }
+    return [...all].sort((a, b) => at(a) - at(b))
+  }
 
   const around = (link: Link) => {
     const i = links.indexOf(link)
     return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output]
   }
   const add = (link: Link) => {
-    links = [...links, link].sort((a, b) => a.place - b.place)
+    links = sorted([...links, link], order)
     const [from, to] = around(link)
     from.connect(link.bypass.input)
     link.bypass.output.connect(to)
@@ -136,6 +148,25 @@ export function createChain(context: BaseAudioContext): Chain {
     from.disconnect(link.bypass.input)
     end(link)
     link.bypass.remove()
+  }
+
+  const arrange = (next: Order) => {
+    wanted = next
+    if (stopMoving) return // it is about to, and takes the latest
+    if (sorted(links, next).every((link, i) => link === links[i])) {
+      order = next
+      return
+    }
+    const row = (all: Link[]) => all.map(({ bypass }) => bypass)
+    stopMoving = rearrange(
+      context,
+      () => [input, row(links), row(sorted(links, wanted)), output],
+      () => {
+        order = wanted
+        links = sorted(links, order)
+        stopMoving = undefined
+      },
+    )
   }
 
   const setLink = ({ effect: { controls, also, follow }, node, last }: Link, v: Controls, at: number) => {
@@ -169,6 +200,7 @@ export function createChain(context: BaseAudioContext): Chain {
       const soon = () => Math.max(at, context.currentTime + 0.01)
       const start = soon()
       const stays = new Set<Link>()
+      arrange(orderOf(v.fxorder))
       const added: Link[] = []
       EFFECTS.forEach((effect, place) => {
         if (!isOn(v)(effect)) return
@@ -191,6 +223,7 @@ export function createChain(context: BaseAudioContext): Chain {
     nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
     dispose() {
       awake.stop()
+      stopMoving?.()
       links.forEach((link) => {
         clearTimeout(link.leaving)
         end(link)

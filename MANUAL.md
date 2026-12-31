@@ -276,7 +276,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')).limit(-1))
 ```
 
-It goes on a line of its own, anywhere in the code. They always go in this order, whatever the order in the code:
+It goes on a line of its own, anywhere in the code. They go in this order, whatever the order in the code:
 
 | Effect | Controls |
 | --- | --- |
@@ -289,6 +289,8 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | DJ filter | `djf` |
 | [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
+
+[`fxorder`](#order) moves the effects of the second to last row among themselves.
 
 Other controls do nothing, and the browser's console tells which ones.
 
@@ -333,6 +335,25 @@ master(x => x.wow(.3).hiss(.3))
 - **What came before is there to play,** so `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, also the first time.
 - **`wow` delays the sound** by a few milliseconds, up to 30 with a slow `wowrate`.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#recording) does.
+
+### Order
+
+The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay`, `room` and `djf`, and then these:
+
+`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop`
+
+`fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
+
+```js
+pad: note("c3 eb3 g3 bb3").s("sawtooth").haze(.5).peaks(1).peaksfreq(sine.range(300, 2000).slow(8)).fxorder("haze:peaks") // filters the echoes too
+stop: s("bd*2, hh*8").haze(.4).fill(x => x.tapestop(1)).fxorder("tapestop:haze") // the echoes go on when the tape stops
+master(x => x.shimmer(.2).glow(.3).fxorder("shimmer:glow"))
+```
+
+- **Those that share a place** above move together, whichever of them you name.
+- **It moves only these effects,** not Strudel's own or `lpg`. The browser's console tells which names it doesn't know.
+- **A track has one order,** from its latest note with one of these effects. Its layers share it.
+- **When it changes while they play,** the track is silent for about 25 ms, so change it now and then, not on every note.
 
 ### Glow
 
