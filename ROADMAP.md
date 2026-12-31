@@ -8,11 +8,10 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                               | For     | Size   | Builds on |
-| --- | ----------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)               | Mixer   | Large  |           |
-| 2   | [Bowed strings](#2-bowed-strings)                     | Synths  | Medium |           |
-| 3   | [Resonators as an effect](#3-resonators-as-an-effect) | Effects | Medium |           |
+| #   | Feature                                 | For    | Size   | Builds on |
+| --- | --------------------------------------- | ------ | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers) | Mixer  | Large  |           |
+| 2   | [Bowed strings](#2-bowed-strings)       | Synths | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -40,17 +39,6 @@ A sound that lasts for as long as its note, from a cello to a string that is kep
 **In the way:** a bow can jump to another octave, or not get the string going at all, when it presses too hard or too softly for the note. It has to follow the pitch.
 
 **To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
-
-## 3. Resonators as an effect
-
-Drums that ring in tune: the resonators of [strings and bells](MANUAL.md#strings-and-bells), struck by whatever plays on a track, as Rings does with the sound that goes into it.
-
-- All three can be used: `modal` turns a drum loop into bells and plates, `string` into plucks, and `sympathetic` into a chord that rings along.
-- `structure`, `brightness`, `damping` and `position` mean the same as on the sounds.
-- Loud hits pull a slack `string` further from its pitch, so that it bends with the drums.
-- One resonator goes on for the whole track, so hits add up in it instead of each starting a new one.
-
-**To decide:** where its notes come from, since those of a drum pattern choose the drum, and the names of its controls. Which of the three are worth keeping is best heard on the same drum loop.
 
 ## To propose to Strudel
 
