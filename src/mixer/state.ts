@@ -75,6 +75,12 @@ export interface Playing {
   at: number | null // the cycle on which the next one starts, or null while nothing plays
 }
 
+// where a scene that you arrived in was heard first
+export interface Landing {
+  at: Strudel.Time
+  n: number // how many came before it
+}
+
 export interface State {
   tracks: string[] // track keys in order of appearance (alt+1 = first)
   knobs: Record<string, KnobSpec & { def: number }> // by name
@@ -93,6 +99,8 @@ export interface State {
   morph: Morph | null
   fader: Fader | null // instead of a morph
   chain: Playing | null
+  arrived: boolean // in another scene, which perScene() has yet to see
+  landings: Landing[]
   selected: string | null // name of the knob the keyboard controls, or the fader
   lastKnob: string | null // that was selected before the fader
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
@@ -133,6 +141,8 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     morph: null,
     fader: null,
     chain: null,
+    arrived: false,
+    landings: [],
     selected: null,
     lastKnob: null,
     scenes: {},

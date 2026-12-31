@@ -110,6 +110,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   // the scene itself is the baseline, not the live state with extra toggles on top
   const settle = (scene: number, before?: Active | null) => {
     if (scene === M.scene && !M.scenes[scene]) return // it was never stored
+    if (scene !== M.scene) M.arrived = true
     M.scene = scene
     M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting())
   }

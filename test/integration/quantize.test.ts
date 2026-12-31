@@ -183,6 +183,40 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
   await step.waitFor({ state: 'hidden' })
 })
 
+test('perScene plays a sound where a scene lands, and only once', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)\na: s("sine").perScene()\nb: s("sine*4").gain(.1).clip(knob('x', .1, 0, .2))`)
+  await strudel.mixer((m) => {
+    m.set('x', 0.2)
+    m.storeScene(2)
+    m.set('x', 0.1)
+    m.storeScene(1)
+    m.setLaunchQuant(2)
+  })
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    const { scheduler } = g.strudelMirror.repl
+    const { pattern } = scheduler
+    g.events = []
+    scheduler.pattern = {
+      queryArc(begin: number, end: number, controls?: { cyclist?: string }) {
+        const haps = pattern.queryArc(begin, end, controls)
+        if (controls?.cyclist)
+          for (const h of haps) if (h.hasOnset()) g.events.push([+h.whole.begin, h.value.clip ?? 'sound'])
+        return haps
+      },
+    }
+  })
+  await strudel.expectSilent('a')
+  await strudel.alt('KeyQ', 'Digit2')
+  await strudel.expectAudible('a')
+  await strudel.expectSilent('a')
+  const events: [number, number | string][] = await strudel.page.evaluate(() => (globalThis as any).events)
+  const sounds = events.filter(([, what]) => what === 'sound')
+  const [landed] = events.find(([, clip]) => clip === 0.2)!
+  expect(landed % 2).toBe(0)
+  expect(sounds.map(([at]) => at)).toEqual([landed])
+})
+
 test('morphs to a scene: each note at its own time, and one that rings along with them', async ({ strudel }) => {
   const code = `setcps(1)
 a: s("sine*8").gain(0.1).lpf(knob('x', 1000, 0, 4000))

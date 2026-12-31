@@ -14,6 +14,7 @@ import { createButtons } from './buttons'
 import { createMorph } from './morph'
 import { createChain } from './chain'
 import { createAll } from './all'
+import { createPerScene } from './per-scene'
 import { createSession } from './session'
 import { createKeep } from './keep'
 import { createScenes } from './scenes'
@@ -72,8 +73,9 @@ export function installPerformanceMixer(rt: FeatureContext) {
       inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)])),
     }),
   )
-  const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize })
-  evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))))
+  const perScene = createPerScene({ rt, M, fills })
+  const tracks = createTracks({ M, mixer, store, mutes, audio, fills, perScene, evaluation, quantize })
+  evaluation.hookPlaying((pat) => perScene.decide(fills.decide(liveKnobs.apply(tracks.mute(pat)))))
   const actions = createActions({
     M,
     mixer,

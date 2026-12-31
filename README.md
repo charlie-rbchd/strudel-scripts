@@ -84,7 +84,7 @@ Press play, and hold Alt for all of these:
 
 ### Performance mixer
 
-Every `name:` in your code becomes a track. Mute, solo, fills, scenes and knobs are on the keyboard, and on screen under your code. Changes can land on the next bar, or glide there over several, by the clock or by hand. Scenes can also follow each other in a chain, and one key turns the same knob of every track. Alt+C records what you play.
+Every `name:` in your code becomes a track. Mute, solo, fills, scenes and knobs are on the keyboard, and on screen under your code. Changes can land on the next bar, or glide there over several, by the clock or by hand. Scenes can also follow each other in a chain, with a crash on each if you like, and one key turns the same knob of every track. Alt+C records what you play.
 
 <!-- prettier-ignore -->
 ```js

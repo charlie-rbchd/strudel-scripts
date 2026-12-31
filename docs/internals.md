@@ -11,7 +11,7 @@ Every feature is set up with `installFeature`, and undoes what it changed on tea
 | Where | What |
 | --- | --- |
 | `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
-| `Pattern.prototype.fill`, `fillAdd`, `fillSet`, `perFill` | Added, and removed on teardown |
+| `Pattern.prototype.fill`, `fillAdd`, `fillSet`, `perFill`, `perScene` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
 | `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
@@ -52,6 +52,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |
+| `createPerScene` | Where the scenes land, and `perScene()`, which plays from there |
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |

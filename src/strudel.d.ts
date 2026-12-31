@@ -154,6 +154,7 @@ declare class Pattern {
   fillAdd(extra: unknown): Pattern // the same
   fillSet(locks: unknown): Pattern
   perFill(): Pattern
+  perScene(): Pattern
   perGrain(): Pattern
   lpg(ring: unknown): Pattern
   strum(seconds: unknown): Pattern

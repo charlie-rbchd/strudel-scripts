@@ -149,6 +149,10 @@
     perFill: {
       text: "Moves a pattern on with each fill, rather than with each cycle.",
       example: 's("hh*8").fill(x => x.ply("<2 4>".perFill()))'
+    },
+    perScene: {
+      text: "Plays one cycle of a pattern for each scene that you arrive in, from where it lands: the first one for the first scene, the second for the next. It is silent the rest of the time.",
+      example: 's("<cr sbd>").perScene()'
     }
   };
 
@@ -681,6 +685,7 @@
     };
     const settle = (scene, before) => {
       if (scene === M.scene && !M.scenes[scene]) return;
+      if (scene !== M.scene) M.arrived = true;
       M.scene = scene;
       M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting());
     };
@@ -844,6 +849,8 @@
       morph: null,
       fader: null,
       chain: null,
+      arrived: false,
+      landings: [],
       selected: null,
       lastKnob: null,
       scenes: {},
@@ -1468,6 +1475,107 @@
       turn,
       snap
     };
+  }
+
+  // src/shared/define-method.ts
+  function defineMethod(rt, name, fn) {
+    const before = Object.getOwnPropertyDescriptor(Pattern.prototype, name);
+    Object.assign(Pattern.prototype, { [name]: fn });
+    rt.onCleanup(
+      () => before ? Object.defineProperty(Pattern.prototype, name, before) : Reflect.deleteProperty(Pattern.prototype, name)
+    );
+  }
+
+  // src/mixer/per-scene.ts
+  var LASTS = 1;
+  var HISTORY = 16;
+  function createPerScene({ rt, M, fills }) {
+    const last = { begin: 0, t: -Infinity };
+    let announced = null;
+    const upcoming = (isInside) => {
+      const { staged, morph } = M;
+      const queued = staged?.restore?.scene ?? staged?.scene;
+      if (staged && staged.at !== null && queued && isInside(staged.at)) return { scene: queued, at: staged.at };
+      const isReplaced = staged?.params && staged.at !== null && staged.at <= (morph?.end ?? 0);
+      if (!morph || morph.landed || isReplaced || !isInside(morph.end)) return null;
+      return { scene: morph.scene, at: morph.end };
+    };
+    const decideIn = (begin, end) => {
+      const now = performance.now();
+      const [from, to] = [begin.valueOf(), end.valueOf()];
+      if (now - last.t > 1e3 || from < last.begin - 1) {
+        M.landings = [];
+        M.arrived = false;
+        announced = null;
+      }
+      Object.assign(last, { begin: from, t: now });
+      const isInside = (cycle) => cycle >= from && cycle < to;
+      const land = (at) => {
+        M.landings = [...M.landings, { at, n: (M.landings.at(-1)?.n ?? -1) + 1 }].slice(-HISTORY);
+      };
+      const time = (cycle) => begin.sub(begin).add(cycle);
+      if (announced && !M.arrived && from > announced.at + 1) announced = null;
+      if (M.arrived && announced?.scene === M.scene) {
+        M.arrived = false;
+        announced = null;
+      }
+      if (M.arrived) {
+        const steps = fills.steps();
+        const at = M.fader && M.staged && M.staged.at !== null ? time(M.staged.at) : time(Math.ceil(from * steps - 1e-9)).div(steps);
+        if (isInside(at.valueOf())) {
+          land(at);
+          M.arrived = false;
+        }
+      }
+      const next = upcoming(isInside);
+      if (!next || next.scene === M.scene || next.at === announced?.at) return;
+      land(time(next.at));
+      announced = next;
+    };
+    const decide = (pat) => new Pattern((state) => {
+      if (state.controls?.cyclist) decideIn(state.span.begin, state.span.end);
+      return pat.query(state);
+    });
+    const landingAt = (cycle) => {
+      const landing = M.landings.filter(({ at }) => at.valueOf() <= cycle).at(-1);
+      return landing && cycle < landing.at.valueOf() + LASTS ? landing : null;
+    };
+    const split = (span) => {
+      const { begin, end } = span;
+      const edges = M.landings.flatMap(({ at }) => [at, at.add(LASTS)]).filter((t) => t.valueOf() > begin.valueOf() && t.valueOf() < end.valueOf()).sort((a, b) => a.valueOf() - b.valueOf());
+      return [begin, ...edges].map((from, i) => ({
+        span: span.withTime((t) => t === begin ? from : edges[i] ?? end),
+        landing: landingAt(from.valueOf())
+      }));
+    };
+    let playing = null;
+    const apply = (pat) => new Pattern((state) => {
+      if (!state.controls?.cyclist) return pat.query(state);
+      return split(state.span).flatMap(({ span, landing }) => {
+        playing = { landing };
+        try {
+          return pat.query(state.setSpan(span));
+        } finally {
+          playing = null;
+        }
+      });
+    });
+    defineMethod(rt, "perScene", function() {
+      return new Pattern(
+        (state) => (playing ? [{ span: state.span, ...playing }] : split(state.span)).flatMap(({ span, landing }) => {
+          if (!landing) return [];
+          const late = landing.at.sub(landing.at.sam());
+          return span.withTime((t) => t.sub(late)).spanCycles.flatMap((cycle) => {
+            const by = cycle.begin.sam().sub(landing.n);
+            const there = cycle.withTime((t) => t.sub(by));
+            return this.query(state.setSpan(there)).map(
+              (h) => h.withSpan((s) => s.withTime((t) => t.add(by).add(late)))
+            );
+          });
+        })
+      );
+    });
+    return { decide, apply };
   }
 
   // src/mixer/session.ts
@@ -2843,26 +2951,19 @@
       }
       return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
     }).withValue(strip);
-    const defineMethod = (name, fn) => {
-      const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name);
-      Pattern.prototype[name] = fn;
-      rt.onCleanup(
-        () => prev ? Object.defineProperty(Pattern.prototype, name, prev) : Reflect.deleteProperty(Pattern.prototype, name)
-      );
-    };
-    defineMethod("fill", function(alt) {
+    defineMethod(rt, "fill", function(alt) {
       pending = true;
       return stack(mark(this, "main"), mark(from(this, alt), "alt"));
     });
-    defineMethod("fillAdd", function(extra) {
+    defineMethod(rt, "fillAdd", function(extra) {
       pending = true;
       return stack(this, mark(from(this, extra), "alt"));
     });
-    defineMethod("fillSet", function(locks2) {
+    defineMethod(rt, "fillSet", function(locks2) {
       pending = true;
       return this.set(asPattern(locks2).withValue((v) => ({ _fillSet: v })));
     });
-    defineMethod("perFill", function() {
+    defineMethod(rt, "perFill", function() {
       count.used = true;
       return new Pattern(
         (state) => state.span.spanCycles.flatMap((span) => {
@@ -2934,6 +3035,8 @@
       }
     });
     return {
+      steps: stepsNow,
+      // of the grid, in a cycle
       followingGrid,
       press,
       release,
@@ -3119,6 +3222,7 @@
     mutes,
     audio,
     fills,
+    perScene,
     evaluation,
     quantize
   }) {
@@ -3177,7 +3281,10 @@
       fills.declare(key);
       if (!M.tracks.includes(key)) M.tracks.push(key);
       marks2.push([key, mark]);
-      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? "$" : name);
+      return register.call(
+        quantize.track(audio.tag(fills.apply(perScene.apply(this), key), key)),
+        anonymous ? "$" : name
+      );
     };
     evaluation.hookP(wrap);
     return { mute };
@@ -5048,8 +5155,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
     );
-    const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
-    evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
+    const perScene = createPerScene({ rt, M, fills });
+    const tracks = createTracks({ M, mixer, store, mutes, audio, fills, perScene, evaluation, quantize });
+    evaluation.hookPlaying((pat) => perScene.decide(fills.decide(liveKnobs.apply(tracks.mute(pat)))));
     const actions = createActions({
       M,
       mixer,
