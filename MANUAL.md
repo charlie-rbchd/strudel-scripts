@@ -501,12 +501,25 @@ With `grains`, these play from the loop:
 - **`graindelay`** counts back from now instead, so it moves along with the loop.
 - **`grainfeedback`** records the grains into it.
 
+Both use the same tape, so `grainfreeze` stops the loop from recording too. For a cloud that you can freeze while the loop goes on, give it a track of its own, which gets the notes through a bus:
+
+```js
+keys: note("c3 eb3 g3 bb3").s("triangle").looper(.85).bus(1)
+cloud: s("bus:1").grains(1).grainfreeze(knob('cloud.hold', 0, 0, 1, 1))
+```
+
+It only hears the notes, without the loop and the other effects of `keys`. To put grains in a loop just as you hear them, use the looper in [`master`](#master-effects), which records the whole mix, or a [take](#takes) of the track.
+
+#### Looper or take?
+
+Use the looper to build something up in layers, on its own track. Use a [take](#takes) to keep something as it is, and play it as a sound: chopped, at other notes, or on several tracks. To go from one to the other, solo the track and record a take of the loop, or put a take on the tape with `s("take1").slow(4).looper(1)`.
+
 #### More about it
 
 - **Put a knob on how much stays:** `looper(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around and records. Turn it back up halfway, and only that part is gone.
 - **To turn it around or slow it down,** use `tapespeed`, with pieces as long as the loop: `tapespeed(-1).tapelength(4)`. That goes for the new sound too, and isn't recorded in the loop.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
-- **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `looper`, as 0 does. Give it [a name](#reels) to keep it.
+- **Muting** silences the loop, which goes on, and is there again when you unmute. Nothing new is recorded until then. Stopping erases it, and so does a note without `looper`, as 0 does. Give it [a name](#reels) to keep it.
 - **At another tempo,** what is in it is no longer on the beat.
 
 #### Reels
@@ -884,7 +897,7 @@ choir: s("take1").slow(4).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
 pieces: s("take2").slice(8, "0 3 5 2 <6 1> 3 7 4").clip(1)
 ```
 
-**To record a track,** solo it first. While something is soloed, a take records that instead of the live input, and the mode line shows its name. So you can build a texture with [`looper`](#looper) and grains, and then play it as a new sound.
+**To record a track,** solo it first. While something is soloed, a take records that instead of the live input, and the mode line shows its name. So you can build a texture with [`looper`](#looper) and grains, and then play it as a new sound. See [which of the two to use](#looper-or-take).
 
 | Keys | Console | What it does |
 | --- | --- | --- |
