@@ -140,6 +140,7 @@ test('the recipes play, each by itself', async ({ strudel }) => {
   const recipes = examplesIn(read('RECIPES.md'))
   const tracks = [
     ['walk', 'cross'],
+    ['ctrl'],
     ['kick', 'snare', 'hats'],
     ['kick', 'snare', 'high', 'low'],
     ['maze', 'folds'],

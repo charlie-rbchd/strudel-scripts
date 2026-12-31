@@ -5,6 +5,7 @@ Hardware to rebuild with Strudel and these features together. Each recipe is a p
 **Sequencers**
 
 - [René](#rené), by Make Noise: melodies that walk over a grid
+- [0-Ctrl](#0-ctrl), by Make Noise: eight steps, each with its own pitch, strength and time
 - [Grids](#grids), by Mutable Instruments: drums with a knob for how busy they are
 - [Trig conditions](#trig-conditions), by Elektron: steps that only play now and then
 - [Labyrinth](#labyrinth), by Moog: two random loops that change bit by bit
@@ -43,6 +44,37 @@ cross: "0 1 2 3".add.mix("0 4 8 12 8").pickOut(cells).note().s("triangle")
 ```
 
 A `~` in the path is a rest. A path can also walk through a scale: `n(snake.slow(2)).scale("D:dorian").open(5)`, with [`open`](MANUAL.md#open).
+
+## 0-Ctrl
+
+Three rows of eight knobs: the pitch of each step, its strength, and its time. The last row is what sets it apart, as each step lasts as long as you like, with [`lengths`](MANUAL.md#lengths). And under each step is a plate to touch, which is a [button](MANUAL.md#buttons) here:
+
+```js
+setcps(.5)
+// a row for each kind of knob, and a column for each step
+const pitches   = [0, 3, 7, 2, 10, 5, 12, 7]
+const strengths = [1, .4, .7, .3, .9, .5, 1, .6]
+const times     = [.25, .125, .125, .5, .25, .125, .375, .25]
+
+// the plates: while you hold one, the sequence stays on its step
+const plates = pitches.map((_, i) => knob('plate.' + (i + 1), 0, 0, 1, 1))
+const held = plates.reduce((held, plate, i) => held.fmap(h => on => on > .5 ? i : h).appLeft(plate), pure(-1))
+const step = "0 1 2 3 4 5 6 7".fmap(i => h => h < 0 ? i : h).appLeft(held)
+
+// from even steps, at 0, through the times as they are, at 1, to twice as uneven
+const uneven = knob('ctrl.time', 1, 0, 2)
+const lengths = step.pickOut(times).fmap(t => k => .2 * (t / .2) ** k).appLeft(uneven)
+
+ctrl: n(step.pickOut(pitches)).velocity(step.pickOut(strengths)).lengths(lengths)
+  .scale("C2:minor")
+  .s("dco").dcosub(.5).warp(.2).lpf(2500)
+  .lpg(knob('ctrl.ring', .4, 0, 1))
+```
+
+- **To play the plates,** give them [numbers](MANUAL.md#knobs) from 1 to 8 and switch to momentary [mode](MANUAL.md#modes). Then Alt+K and a digit holds the sequence on that step, with its pitch, its strength and its time.
+- **`ctrl.time`** isn't on the real one: it goes from even steps to very uneven ones. The rows are in the code, as 24 knobs would fill the dock.
+- **Strength** makes a step louder and brighter, and lets it ring longer, as the [low-pass gate](MANUAL.md#low-pass-gate) follows it.
+- **A plate waits for the note that plays,** and doesn't feel how hard you press. When you let go, the sequence is where it would have been without you.
 
 ## Grids
 
