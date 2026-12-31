@@ -74,7 +74,10 @@ export const reels = {
   clear: (name: string) =>
     use('readwrite', (store) => {
       store.delete(name)
-      return () => tell(name)
+      return () => {
+        tell(name)
+        replace(name, null)
+      }
     }),
   // returns those it had, or nothing without a reel of that name
   async setMarkers(name: string, markers: number[]) {
@@ -102,8 +105,10 @@ export const reels = {
       const markers = inOrder(cuesOf(data)) // before it is decoded, which takes the data away
       const buffer = await context!.decodeAudioData(data)
       const samples = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice())
-      added.push(file.name.replace(/\.\w+$/, ''))
-      await saveReel(added.at(-1)!, { samples, rate: buffer.sampleRate, markers })
+      const name = file.name.replace(/\.\w+$/, '')
+      added.push(name)
+      await saveReel(name, { samples, rate: buffer.sampleRate, markers })
+      replace(name, samples)
     }
     return added
   },
@@ -113,9 +118,14 @@ export const reels = {
 interface Kept {
   name: string | undefined
   set(name: string | undefined, at: number): void
+  replace(samples: Float32Array[] | null): void // with what was imported, or nothing
   end(): void
 }
 type Node = AudioWorkletNode & { reel?: Kept }
+// those that play, also in the file for the whole mix
+const playing = () => (globalThis.__reels ??= new Set<Kept>())
+const replace = (name: string, samples: Float32Array[] | null) =>
+  playing().forEach((kept) => kept.name === name && kept.replace(samples))
 const createKept = (node: Node): Kept => {
   const post = (message: ReelMessage) => node.port.postMessage(message)
   node.port.addEventListener('message', ({ data }: MessageEvent<LoopAnswer | object>) => {
@@ -126,11 +136,13 @@ const createKept = (node: Node): Kept => {
   // the page may be about to close
   const hide = () => document.visibilityState === 'hidden' && post({ save: true })
   document.addEventListener('visibilitychange', hide)
+  let since = 0 // the audio time from which it has its name
   const kept: Kept = {
     name: undefined,
     set(name, at) {
       if (name === kept.name) return
       kept.name = name
+      since = at
       post({ reel: name ?? null, at })
       if (name === undefined) return
       loadReel(name).then(
@@ -139,11 +151,16 @@ const createKept = (node: Node): Kept => {
         (err) => console.warn(`looper: could not load the reel "${name}":`, err),
       )
     },
+    replace(samples) {
+      if (kept.name !== undefined) post({ load: kept.name, at: Math.max(since, node.context.currentTime), samples })
+    },
     end() {
+      playing().delete(kept)
       document.removeEventListener('visibilitychange', hide)
       post({ save: true })
     },
   }
+  playing().add(kept)
   return kept
 }
 export const reelOf = (node: Node) => node.reel?.name
@@ -157,4 +174,8 @@ export const setReel = (node: Node, v: Controls, at: number) => {
 export const endReel = (node: Node) => {
   node.reel?.end()
   delete node.reel
+}
+
+declare global {
+  var __reels: Set<Kept> | undefined
 }

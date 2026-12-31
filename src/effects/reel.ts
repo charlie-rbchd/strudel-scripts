@@ -4,7 +4,7 @@ import type { LoopAnswer } from './loops'
 // runs in the audio worklet (see worklet.ts), which is also why it can't use anything from outside the function.
 export type ReelMessage =
   | { reel: string | null; at: number } // the name of the loop from then on, or none
-  | { load: string; at: number; samples: Float32Array[] | null } // what was saved with that name, if it was
+  | { load: string; at: number; samples: Float32Array[] | null } // what was saved with that name, if it was. Again when that is replaced.
   | { save: true } // at once
   | { mark: number } // asks where in the loop it is at an audio time
 
@@ -138,9 +138,16 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
           name = message.reel
           isWaiting = name !== null
         } else if (name !== null && message.load === name) {
+          const isReplaced = !isWaiting
           isWaiting = false
           const { samples } = message
-          if (!samples) isChanged = true
+          // or what it had would be saved over it
+          if (isReplaced && saving?.name === name) saving = undefined
+          if (!samples && isReplaced) {
+            loading = undefined
+            there = 0
+            isChanged = false
+          } else if (!samples) isChanged = true
           else {
             const fresh = Math.max(0, Math.ceil(place.until - message.at * rate))
             loading = { ...place, name, done: 0, samples, fresh }

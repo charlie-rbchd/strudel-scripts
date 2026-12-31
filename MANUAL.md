@@ -560,7 +560,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 - **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.
 - **It is a sound too,** as it was last saved: `s("pads").loopAt(4)` plays all of it in 4 cycles, and `s("pads").loopAt(4).chop(8).rev()` plays it in pieces. So it can be cut, pitched and layered as any other sound. A name that is already a sound, such as `piano`, stays that sound.
 - **Use each name once at a time.** Two tracks with the same one overwrite each other.
-- **To get them out of the browser,** press Alt+L and then E: each one becomes a `.wav` file. Alt+L and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one.
+- **To get them out of the browser,** press Alt+L and then E: each one becomes a `.wav` file. Alt+L and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one. A loop with that name that is playing changes to what you import, or becomes empty.
 
 ##### Splices
 

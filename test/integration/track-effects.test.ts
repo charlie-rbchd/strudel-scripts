@@ -336,6 +336,43 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
   await expect.poll(() => strudel.page.evaluate(() => (globalThis as any).soundMap.get().pads)).toBeUndefined()
 })
 
+const SILENCE = Buffer.from(new Uint8Array(44 + 96_000)) // a second of it, as a WAV file
+SILENCE.write('RIFF', 0)
+SILENCE.writeUInt32LE(36 + 96_000, 4)
+SILENCE.write('WAVEfmt ', 8)
+SILENCE.writeUInt32LE(16, 16)
+SILENCE.writeUInt16LE(1, 20) // whole numbers
+SILENCE.writeUInt16LE(1, 22) // channel
+SILENCE.writeUInt32LE(48_000, 24)
+SILENCE.writeUInt32LE(96_000, 28)
+SILENCE.writeUInt16LE(2, 32)
+SILENCE.writeUInt16LE(16, 34)
+SILENCE.write('data', 36)
+SILENCE.writeUInt32LE(96_000, 40)
+test('plays what is imported over a reel, and nothing once it is deleted', async ({ strudel }) => {
+  const { page } = strudel
+  const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
+  const loop = (note: string) => `setcps(1)\na: note("${note}").s("sine").looper(1).looptime(1).loopreel("pads")`
+  await strudel.evaluate(loop('<a4 ~!63>'))
+  await strudel.expectAudible('a')
+  await strudel.waitForCycle(1.5, 2, 64)
+  expect(await loudest()).toBeGreaterThan(0.05)
+  const choosing = page.waitForEvent('filechooser')
+  await strudel.alt('KeyL', 'KeyI')
+  await (await choosing).setFiles({ name: 'pads.wav', mimeType: 'audio/wav', buffer: SILENCE })
+  await listen(loudest, TIME).toBeLessThan(0.001)
+  // and back to something
+  await strudel.evaluate(loop('a4'))
+  await listen(loudest, TIME).toBeGreaterThan(0.05)
+  await strudel.evaluate(loop('~') + '.looprecord(0)')
+  expect(await loudest()).toBeGreaterThan(0.05)
+  await page.evaluate(() => (globalThis as any).loops.clearReel('pads'))
+  await listen(loudest, TIME).toBeLessThan(0.001)
+  await page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await page.waitForTimeout(500)
+  expect(await page.evaluate(() => (globalThis as any).loops.reels())).toEqual([])
+})
+
 test('cuts a reel into splices with a key, and takes them to a file and back', async ({ strudel }) => {
   const { page } = strudel
   const markers = () => page.evaluate(() => (globalThis as any).loops.markers('pads') as Promise<number[]>)

@@ -419,19 +419,19 @@ try {
       // For each block, before it plays. `start` is the audio time of its start: only then the
       // rest of what a note sets is there too, such as how long the loop is. Returns how much there is to play when
       // that changes, and whether that is a loop that was saved.
-      step(place, start, size, on, playing2) {
+      step(place, start, size, on, playing3) {
         last = place;
         let there;
         let isLoaded = false;
         let isOnTime = false;
         if (isOn2 && !on) save(place);
         isOn2 = on;
-        if (wasPlaying && !playing2) {
+        if (wasPlaying && !playing3) {
           name = null;
           coming = [];
           send({ stopped: true });
         }
-        wasPlaying = playing2;
+        wasPlaying = playing3;
         const isDue = ({ at }) => at <= start / rate;
         for (const message of coming.filter(isDue)) {
           if ("reel" in message) {
@@ -441,9 +441,15 @@ try {
             name = message.reel;
             isWaiting = name !== null;
           } else if (name !== null && message.load === name) {
+            const isReplaced = !isWaiting;
             isWaiting = false;
             const { samples } = message;
-            if (!samples) isChanged = true;
+            if (isReplaced && saving?.name === name) saving = void 0;
+            if (!samples && isReplaced) {
+              loading = void 0;
+              there = 0;
+              isChanged = false;
+            } else if (!samples) isChanged = true;
             else {
               const fresh = Math.max(0, Math.ceil(place.until - message.at * rate));
               loading = { ...place, name, done: 0, samples, fresh };
@@ -651,9 +657,9 @@ try {
       for (const name of ["graindelay", "grainseek", "grainsize", "grainpitch", "grainshape"])
         p[name] = own(p, name, number);
       const cycle = p.cycle * rate;
-      const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
-      const count = Math.min(MOST2, playing2.length + 1);
+      const playing3 = grains2.filter(({ leaving }) => leaving === 1);
+      if (playing3.length >= MOST2) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
+      const count = Math.min(MOST2, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -668,8 +674,8 @@ try {
       delay = Math.min(delay, FARTHEST + Math.min(0, length * closer));
       delay = Math.max(delay, EDGE + latency + Math.max(0, length * closer));
       if (delay - Math.max(0, length * speed) > there) return;
-      const same = playing2.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
-      alike = same.length / Math.max(1, playing2.length);
+      const same = playing3.filter((g) => g.speed === speed && Math.abs(g.delay - delay) < 2e-3 * rate);
+      alike = same.length / Math.max(1, playing3.length);
       grains2.push({
         delay,
         speed,
@@ -1486,6 +1492,7 @@ try {
     const request = store.get(name);
     return () => request.result;
   });
+  var playing2 = () => globalThis.__reels ??= /* @__PURE__ */ new Set();
   var createKept = (node) => {
     const post = (message) => node.port.postMessage(message);
     node.port.addEventListener("message", ({ data }) => {
@@ -1495,11 +1502,13 @@ try {
     node.port.start();
     const hide = () => document.visibilityState === "hidden" && post({ save: true });
     document.addEventListener("visibilitychange", hide);
+    let since = 0;
     const kept = {
       name: void 0,
       set(name, at) {
         if (name === kept.name) return;
         kept.name = name;
+        since = at;
         post({ reel: name ?? null, at });
         if (name === void 0) return;
         loadReel(name).then(
@@ -1508,11 +1517,16 @@ try {
           (err) => console.warn(`looper: could not load the reel "${name}":`, err)
         );
       },
+      replace(samples) {
+        if (kept.name !== void 0) post({ load: kept.name, at: Math.max(since, node.context.currentTime), samples });
+      },
       end() {
+        playing2().delete(kept);
         document.removeEventListener("visibilitychange", hide);
         post({ save: true });
       }
     };
+    playing2().add(kept);
     return kept;
   };
   var setReel = (node, v, at) => {
@@ -2423,9 +2437,9 @@ try {
     installPerGrain(rt);
     const M = globalThis.__master ??= { effects: null, declared: null, coming: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
-      const playing2 = playing();
-      if (playing2 !== M.playing) {
-        M.playing = playing2;
+      const playing3 = playing();
+      if (playing3 !== M.playing) {
+        M.playing = playing3;
         M.effects = M.declared;
         M.declared = null;
         warned.clear();
