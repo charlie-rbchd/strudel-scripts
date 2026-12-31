@@ -27,7 +27,7 @@ export function createFaderSlot({
   const LINE = 'position:absolute; left:0; top:8px; height:2px; border-radius:1px;'
   el.innerHTML = `
     <span data-r="left"></span>
-    <div data-r="track" style="position:relative; width:${WIDTH}px; height:18px; cursor:ew-resize; touch-action:none">
+    <div data-r="rail" style="position:relative; width:${WIDTH}px; height:18px; cursor:ew-resize; touch-action:none">
       <div style="${LINE} width:100%; background:var(--mx-dim)"></div>
       <div data-r="done" style="${LINE} background:var(--mx-fg)"></div>
       <div data-r="handle" style="
@@ -35,29 +35,29 @@ export function createFaderSlot({
       "></div>
     </div>
     <span data-r="right"></span>`
-  const r = ui.refs(el, 'left', 'track', 'done', 'handle', 'right')
+  const r = ui.refs(el, 'left', 'rail', 'done', 'handle', 'right')
 
   let drag: { x: number; pos: number } | null = null
   const end = () => {
     drag = null
   }
-  r.track.addEventListener('pointerdown', (e) => {
+  r.rail.addEventListener('pointerdown', (e) => {
     const view = faderView(M)
     if (e.button !== 0 || !view) return
-    r.track.setPointerCapture(e.pointerId)
+    r.rail.setPointerCapture(e.pointerId)
     selectFader(M)
     drag = { x: e.clientX, pos: view.pos }
     actions.moveFader(view.pos) // the clock lets go of it
   })
-  r.track.addEventListener('pointermove', (e) => {
+  r.rail.addEventListener('pointermove', (e) => {
     if (!(e.buttons & 1)) end() // the release can go elsewhere
     if (!drag || !M.fader) return
     const width = e.shiftKey ? WIDTH * 10 : WIDTH // shift for fine, as for a dial
     actions.moveFader(clamp01(drag.pos + (e.clientX - drag.x) / width))
   })
-  r.track.addEventListener('pointerup', end)
-  r.track.addEventListener('pointercancel', end)
-  r.track.addEventListener('dblclick', () => actions.moveFader(0)) // snap back
+  r.rail.addEventListener('pointerup', end)
+  r.rail.addEventListener('pointercancel', end)
+  r.rail.addEventListener('dblclick', () => actions.moveFader(0)) // snap back
 
   const render = () => {
     const view = chain.view() ? null : faderView(M)

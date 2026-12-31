@@ -247,7 +247,7 @@ describe('in the dock', () => {
   })
   it('is dragged with the mouse, and back to its start with a double click', () => {
     morph()
-    const track = dock().fader.querySelector<HTMLElement>('[data-r=track]')!
+    const track = dock().fader.querySelector<HTMLElement>('[data-r=rail]')!
     track.setPointerCapture = () => {}
     const move = (type: string, clientX: number, shiftKey = false) =>
       track.dispatchEvent(new MouseEvent(type, { clientX, shiftKey, buttons: 1 }))

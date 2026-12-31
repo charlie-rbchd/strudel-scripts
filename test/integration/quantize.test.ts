@@ -108,7 +108,7 @@ test('the fader between two scenes moves a note that rings, and is dragged with 
     m.setMorphLen(0)
   })
   await strudel.alt('KeyW', 'Digit2')
-  const track = strudel.dock().locator('[data-r=fader] [data-r=track]')
+  const track = strudel.dock().locator('[data-r=fader] [data-r=rail]')
   await track.waitFor()
   const { x, y, width, height } = (await track.boundingBox())!
   const drag = async (from: number, to: number) => {
