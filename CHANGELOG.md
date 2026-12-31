@@ -2,6 +2,44 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 4.0.0 (2026-12-30)
+
+A looper that builds a track up in layers, and loops that you can keep, cut and take to a Morphagene.
+
+**Change your code**, if you use `graintime`: it is now `graindelay`.
+
+**Some keys moved**, so that their letters are easier to remember:
+
+|                      | Now   | Before |
+| -------------------- | ----- | ------ |
+| Tracks 10-18         | Alt+X | Alt+T  |
+| Takes                | Alt+T | Alt+V  |
+| Live input           | Alt+M | Alt+L  |
+| Looper, which is new | Alt+L |        |
+
+**Effects**
+
+- **Looper:** `looper` turns the sound of a track, or of the whole mix, into a loop that everything new is added to. `looprecord` and `loopclear` play it like a pedal, `looprounds` stops the recording by itself, and Alt+L and a digit undo the last layer. See [Looper](MANUAL.md#looper).
+- **Reels:** a loop with a name, by `loopreel`, stays in your browser for all patterns, and is a sound too: `s("pads").loopAt(4).chop(8)`. See [Reels](MANUAL.md#reels).
+- **Splices:** markers cut a reel into sounds with a number, such as `s("pads:2")`. Reels go to and from Make Noise's Morphagene as files, with their splices. See [Splices](MANUAL.md#splices).
+- `grainseek` plays the grains from one place in the loop. See [With grains](MANUAL.md#with-grains).
+- Grains can go back 40 seconds instead of 10.
+- `grainfreeze` no longer freezes silence: it waits for a sound, and records it first.
+- `grainwear` is now called `loopwear`, as it wears out the loop too. The old name still works.
+
+**Mixer**
+
+- **Buttons:** a knob with only two values is now a button, which you click, or press with Alt+K and its number. It lands on the beat with launch quantization, and in momentary mode it lasts for as long as you hold it. See [Buttons](MANUAL.md#buttons).
+- The help is now at the right, in place of the knobs, so you see more of your code next to it.
+
+**Live input**
+
+- **Takes of your tracks:** while something is soloed, Alt+T and a digit record that instead of the live input, in stereo and with its effects. See [Takes](MANUAL.md#takes).
+
+**Manual**
+
+- There is a new file with [recipes](RECIPES.md), to start from.
+
 ## 3.3.0 (2026-12-30)
 
 A new place for the mixer, and melodies that open, hold and follow themselves.
