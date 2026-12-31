@@ -383,7 +383,7 @@ dirt: s("bus:1").attack(.01).distort(2).lpf(800).haze(.5)
 - **`fxbus` or `bus`?** Strudel's own `bus` takes each note before `glow`, `haze` and the other effects here. `fxbus` takes the track after all of them, but before [`level`](#level).
 - **To hear only the second track,** put `level(0)` on the first one. In between, it sets how much you hear of it directly.
 - **To several buses:** `fxbus("1:2")`. So one track can go through different effects side by side, or through the same one twice.
-- **`fxbusgain`** is how much goes to the bus, 1 unless you set it. So several tracks can share one, each with its own amount:
+- **`fxbusgain`,** or `fxbgain` for short, is how much goes to the bus, 1 unless you set it. So several tracks can share one, each with its own amount:
   ```js
   hats: s("hh*8").haze(.3).fxbus(1).fxbusgain(.3)
   keys: note("c3 eb3 g3 bb3").s("triangle").fxbus(1).fxbusgain(knob('keys.room', .8, 0, 1))

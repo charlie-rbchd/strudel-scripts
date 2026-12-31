@@ -3569,7 +3569,10 @@ try {
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
   var ALIASES = {
+    fxbusgain: ["fxbgain"],
+    // as Strudel has bgain
     loopwear: ["grainwear"]
+    // what it was before
   };
   var RUNNING_CONTROLS = [
     ...RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]),

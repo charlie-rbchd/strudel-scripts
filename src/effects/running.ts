@@ -205,9 +205,10 @@ export const turnsOn = ({ on }: RunningEffect, names: Set<string>) => [on].flat(
 export const NEUTRAL = Object.fromEntries(
   RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def])),
 )
-// the names that some had before
+// other names for some
 export const ALIASES: Record<string, string[] | undefined> = {
-  loopwear: ['grainwear'],
+  fxbusgain: ['fxbgain'], // as Strudel has bgain
+  loopwear: ['grainwear'], // what it was before
 }
 export const RUNNING_CONTROLS = [
   ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
