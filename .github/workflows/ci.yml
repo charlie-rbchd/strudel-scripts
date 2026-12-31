@@ -2,6 +2,7 @@ name: CI
 
 on:
   push:
+    branches: ['**'] # not the tags, as a release is tagged once its commit has passed
   workflow_dispatch:
 
 permissions:
