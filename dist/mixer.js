@@ -2926,8 +2926,8 @@
         }
       },
       {
-        code: "KeyT",
-        label: "T",
+        code: "KeyX",
+        label: "X",
         doc: "tracks 10-18",
         more: [
           ["+1-9", "mute"],
@@ -3706,7 +3706,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/track-status.ts
-  var trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
+  var trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `X${i - 8}` : "·";
   function trackStatus(M, mutes, track) {
     const target = M.staged ?? morphOf(M)?.to ?? M.live;
     const heard = mutes.status(track, M.live);

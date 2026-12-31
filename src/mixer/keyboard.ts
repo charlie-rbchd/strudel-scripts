@@ -145,8 +145,8 @@ export function createKeyboard({
       },
     },
     {
-      code: 'KeyT',
-      label: 'T',
+      code: 'KeyX',
+      label: 'X',
       doc: 'tracks 10-18',
       more: [
         ['+1-9', 'mute'],

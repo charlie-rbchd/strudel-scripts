@@ -40,9 +40,9 @@ describe('mute and solo', () => {
     press('Digit0')
     press('Digit0', { shiftKey: true })
     expect(live()).toEqual({ muted: [], soloed: [] })
-    key('keydown', 'KeyT') // T, then a digit: tracks 10-18
+    key('keydown', 'KeyX') // X, then a digit: tracks 10-18
     press('Digit2')
-    key('keyup', 'KeyT')
+    key('keyup', 'KeyX')
     expect(live().muted).toEqual(['t11'])
   })
 })

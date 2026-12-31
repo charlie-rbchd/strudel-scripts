@@ -1330,8 +1330,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       clears = false;
     };
     const arm = {
-      code: "KeyV",
-      label: "V",
+      code: "KeyT",
+      label: "T",
       doc: "takes",
       more: [
         ["+1-9", "record the input or what is soloed, again to cancel"],

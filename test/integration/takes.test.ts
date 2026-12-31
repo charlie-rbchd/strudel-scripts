@@ -16,8 +16,8 @@ const record = async (strudel: Strudel, n = 1) => {
 test('records a take with the keyboard, and keeps it after a reload', async ({ strudel }) => {
   await strudel.evaluate('setcps(1)\na: s("sine*8")')
   await strudel.expectAudible('a')
-  await strudel.alt('KeyV', 'Minus') // half of 4 cycles. This also starts the microphone.
-  await strudel.alt('KeyV', 'Digit1')
+  await strudel.alt('KeyT', 'Minus') // half of 4 cycles. This also starts the microphone.
+  await strudel.alt('KeyT', 'Digit1')
   await expect(mode(strudel)).toContainText(/take 1( in|:)/)
   await expect(mode(strudel)).toContainText(/take 1: \d\.\d left/)
   await expect(mode(strudel)).toContainText('s("take1") is ready')
@@ -45,7 +45,7 @@ test('lands where it was sung', async ({ strudel }) => {
     await liveInput.recordTake(3, 1)
   })
   const downloading = strudel.page.waitForEvent('download')
-  await strudel.alt('KeyV', 'KeyE')
+  await strudel.alt('KeyT', 'KeyE')
   const download = await downloading
   expect(download.suggestedFilename()).toBe('take3.wav')
   const take = await readWav(download, 1)
@@ -110,15 +110,15 @@ test('records what is soloed, in time and in stereo, without the microphone', as
     `setcps(1)\na: s("~ square").note("a4").pan(0).decay(.1).sustain(0)\nb: s("sine").note("a6")\n${master}`,
   )
   await strudel.expectAudible('a')
-  await strudel.alt('KeyV', 'Minus')
-  await strudel.alt('KeyV', 'Minus') // one cycle
+  await strudel.alt('KeyT', 'Minus')
+  await strudel.alt('KeyT', 'Minus') // one cycle
   await strudel.alt('Shift+Digit1')
-  await strudel.alt('KeyV', 'Digit2')
+  await strudel.alt('KeyT', 'Digit2')
   await expect(mode(strudel)).toContainText(/take 2 of a( in|:)/)
   await expect(mode(strudel)).toContainText('s("take2") is ready')
   expect(await strudel.page.evaluate(() => liveInput.status().running)).toBe(false)
   const downloading = strudel.page.waitForEvent('download')
-  await strudel.alt('KeyV', 'KeyE')
+  await strudel.alt('KeyT', 'KeyE')
   const take = await readWav(await downloading)
   expect(take.seconds).toBeCloseTo(1, 3)
   const [left, right] = [0, 1].map((side) => take.samples.filter((_, i) => i % 2 === side))
@@ -172,10 +172,10 @@ test('brings back the take it replaced', async ({ strudel }) => {
 test('cancels a take', async ({ strudel }) => {
   await strudel.evaluate('a: s("sine*8")')
   await strudel.expectAudible('a')
-  await strudel.alt('KeyV', 'Digit2')
+  await strudel.alt('KeyT', 'Digit2')
   await strudel.alt('KeyC')
   await expect(mode(strudel)).toContainText(/take 2.*mic.*rec 0/s)
-  await strudel.alt('KeyV', 'Digit2')
+  await strudel.alt('KeyT', 'Digit2')
   await expect(mode(strudel)).toContainText('take 2 canceled')
   await strudel.alt('KeyC', 'Delete')
   await strudel.page.waitForTimeout(300)
@@ -184,13 +184,13 @@ test('cancels a take', async ({ strudel }) => {
 
 test('imports audio files as takes, and exports them', async ({ strudel }) => {
   const choosing = strudel.page.waitForEvent('filechooser')
-  await strudel.alt('KeyV', 'KeyI')
+  await strudel.alt('KeyT', 'KeyI')
   const file = (name: string) => ({ name, mimeType: 'audio/wav', buffer: toneWav() })
   await (await choosing).setFiles([file('Take4.wav'), file('hum.wav')])
   await expect.poll(() => strudel.page.evaluate(() => liveInput.takes())).toEqual([1, 4])
   const names: string[] = []
   strudel.page.on('download', (download) => names.push(download.suggestedFilename()))
-  await strudel.alt('KeyV', 'KeyE')
+  await strudel.alt('KeyT', 'KeyE')
   await expect.poll(() => names.sort()).toEqual(['take1.wav', 'take4.wav'])
   await strudel.evaluate('setcps(1)\na: s("take4").note("c3")') // without the microphone
   await isAt(strudel, 523.25, 'corrected')
@@ -200,7 +200,7 @@ test('clears takes, and brings them back', async ({ strudel }) => {
   const takes = () => strudel.page.evaluate(() => liveInput.takes())
   const isThere = () => strudel.page.evaluate(() => !!getSound!('take2'))
   const choosing = strudel.page.waitForEvent('filechooser')
-  await strudel.alt('KeyV', 'KeyI')
+  await strudel.alt('KeyT', 'KeyI')
   const files = ['take1.wav', 'take2.wav', 'take3.wav'].map((name) => ({
     name,
     mimeType: 'audio/wav',
@@ -208,20 +208,20 @@ test('clears takes, and brings them back', async ({ strudel }) => {
   }))
   await (await choosing).setFiles(files)
   await expect.poll(takes).toEqual([1, 2, 3])
-  await strudel.alt('KeyV', 'Delete', 'Digit2')
+  await strudel.alt('KeyT', 'Delete', 'Digit2')
   await expect(mode(strudel)).toContainText('take 2 cleared')
   expect(await takes()).toEqual([1, 3])
   expect(await isThere()).toBe(false)
   await strudel.reload()
   await expect.poll(takes).toEqual([1, 3])
-  await strudel.alt('KeyV', 'Delete', 'Backspace')
+  await strudel.alt('KeyT', 'Delete', 'Backspace')
   await expect.poll(takes).toEqual([])
   await strudel.alt('KeyZ')
   await expect.poll(takes).toEqual([1, 3])
   // the latest change first, of the takes or the scenes
   const scenes = () => strudel.page.evaluate(() => Object.keys(globalThis.__mixerState.scenes).length)
   await strudel.mixer((m) => m.storeScene(1))
-  await strudel.alt('KeyV', 'Delete', 'Digit1')
+  await strudel.alt('KeyT', 'Delete', 'Digit1')
   await expect.poll(takes).toEqual([3])
   await strudel.alt('KeyZ')
   await expect.poll(takes).toEqual([1, 3])

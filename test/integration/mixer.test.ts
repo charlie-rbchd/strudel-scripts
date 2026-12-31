@@ -241,7 +241,7 @@ test('the numbers of tracks out of sight are in line with the arrows', async ({ 
     return new Set(boxes.map((box) => Math.round(box!.x + box!.width / 2))).size
   }
   await strudel.page.setViewportSize({ width: 1400, height: 800 }) // from the ninth on
-  await expect(away).toHaveText(['T1', 'T2', 'T3'])
+  await expect(away).toHaveText(['X1', 'X2', 'X3'])
   expect(await middles()).toBe(1)
   const { height } = (await strudel.dock().boundingBox())!
   await strudel.page.setViewportSize({ width: 850, height: 800 }) // more than fit in a column
@@ -375,9 +375,9 @@ test('prepares changes that land together, also in momentary mode', async ({ str
   await keyboard.press('KeyP')
   await expect(strudel.dock()).toContainText('PREPARE')
   await keyboard.press('Digit1')
-  await keyboard.down('KeyT')
+  await keyboard.down('KeyX')
   await keyboard.press('Digit2')
-  await keyboard.up('KeyT')
+  await keyboard.up('KeyX')
   await expect(strudel.dock()).toContainText('RELEASE to apply')
   await strudel.expectAudible('t1')
   await strudel.expectAudible('t11')

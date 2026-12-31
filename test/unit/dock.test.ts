@@ -14,7 +14,7 @@ describe('tracks', () => {
       knob('volume', 1)
       many(10)()
     })
-    expect(text(dock().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'T1 t10'])
+    expect(text(dock().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'X1 t10'])
   })
 
   it('marks tracks that differ from the scene, and queued changes', () => {
@@ -245,7 +245,7 @@ describe('keyboard', () => {
   it('only takes alt shortcuts it knows', () => {
     evaluate(tracks('a'))
     expect(key('keydown', 'Digit1', { altKey: false }).defaultPrevented).toBe(false)
-    expect(key('keydown', 'KeyX').defaultPrevented).toBe(false)
+    expect(key('keydown', 'KeyV').defaultPrevented).toBe(false)
     expect(key('keydown', 'Digit1').defaultPrevented).toBe(true)
   })
 })

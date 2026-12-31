@@ -65,35 +65,37 @@ A fill gets what comes before it in the code, and what comes after it applies to
 
 Hold Alt for all of them.
 
-| Keys | Action |
-| --- | --- |
-| 1-9 | Mute a track. With Shift, solo it. |
-| T, then 1-9 | The same for tracks 10-18 |
-| 0 | Clear all mutes. With Shift, all solos. |
-| . | Mute everything |
-| Q, then 1-9 | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
-| W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes. |
-| R | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
-| S | Save what you hear into the active scene |
-| F | Tap for one [fill](#fills), hold for as long as you hold it |
-| G | Choose the fill grid |
-| \[ and \] | Select the previous or next knob |
-| K, then 1-9 | Select the knob with that number, or press it if it is a [button](#buttons). With Shift, give the number to the selected knob. |
-| - and = | Turn the selected knob. Ctrl makes the steps fine. |
-| Backspace | Put the selected knob back to its saved value |
-| P | [Prepare](#preparing-changes) several changes, which land when you release Alt |
-| B | Choose the [launch quantization](#launch-quantization) |
-| Tab | Switch between immediate and momentary [mode](#modes) |
-| Esc | Cancel what is waiting, and stop a morph |
-| Z | Undo the last change to the scenes or the [takes](#takes), or save a [recording](#recording) that you just deleted |
-| C | Start or stop [recording](#recording) |
-| H | Show only the tracks, hide the [dock](#dock), or show all of it |
-| M | Turn the [live input](#live-input) on or off |
-| V, then 1-9 | Record a [take](#takes) |
-| L, then 1-9 | Undo the last layer of a track's [loop](#looper). E exports the [reels](#reels), and I imports them. |
-| / | Show all shortcuts for as long as you hold it |
+| Keys | Think of | Action |
+| --- | --- | --- |
+| 1-9 | | Mute a track. With Shift, solo it. |
+| X, then 1-9 | X is ten in Roman numbers | The same for tracks 10-18 |
+| 0 | | Clear all mutes. With Shift, all solos. |
+| . | | Mute everything |
+| Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
+| W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes. |
+| R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
+| S | save | Save what you hear into the active scene |
+| F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
+| G | grid | Choose the fill grid |
+| \[ and \] | | Select the previous or next knob |
+| K, then 1-9 | knob | Select the knob with that number, or press it if it is a [button](#buttons). With Shift, give the number to the selected knob. |
+| - and = | | Turn the selected knob. Ctrl makes the steps fine. |
+| Backspace | | Put the selected knob back to its saved value |
+| P | prepare | [Prepare](#preparing-changes) several changes, which land when you release Alt |
+| B | beat | Choose the [launch quantization](#launch-quantization) |
+| Tab | | Switch between immediate and momentary [mode](#modes) |
+| Esc | | Cancel what is waiting, and stop a morph |
+| Z | as in Cmd+Z | Undo the last change to the scenes or the [takes](#takes), or save a [recording](#recording) that you just deleted |
+| C | capture | Start or stop [recording](#recording) |
+| H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
+| M | microphone | Turn the [live input](#live-input) on or off |
+| T, then 1-9 | take | Record a [take](#takes) |
+| L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper). E exports the [reels](#reels), and I imports them. |
+| / | | Show all shortcuts for as long as you hold it |
 
-**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and V for takes. Delete twice clears all of them.
+**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
+
+**Three of these do something else in Strudel.** There, Alt+. stops the music, and Alt+Q and Alt+W jump to the previous and next `$` in the code. With the mixer, use Ctrl+. to stop.
 
 #### Modes
 
@@ -102,7 +104,7 @@ Hold Alt for all of them.
 
 #### Preparing changes
 
-To change several things at the same moment, hold Alt, press P, and then the changes: P, 1, 3, T, 2 changes tracks 1, 3 and 11 when you release Alt. It works for mutes, solos, buttons, scenes, morphs, revert and restore, in both modes. Esc cancels them.
+To change several things at the same moment, hold Alt, press P, and then the changes: P, 1, 3, X, 2 changes tracks 1, 3 and 11 when you release Alt. It works for mutes, solos, buttons, scenes, morphs, revert and restore, in both modes. Esc cancels them.
 
 #### Launch quantization
 
@@ -910,12 +912,12 @@ pieces: s("take2").slice(8, "0 3 5 2 <6 1> 3 7 4").clip(1)
 
 | Keys | Console | What it does |
 | --- | --- | --- |
-| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take, of what is soloed or else the live input. The same again cancels it. |
-| Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64 |
-| Alt+V, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
+| Alt+T, then 1-9 | `liveInput.recordTake(1)` | Records a take, of what is soloed or else the live input. The same again cancels it. |
+| Alt+T, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64 |
+| Alt+T, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
 | Alt+Z | `liveInput.undoTake()` | Undoes the last change |
-| Alt+V, then E | `liveInput.exportTakes()` | Downloads the takes as files |
-| Alt+V, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take. |
+| Alt+T, then E | `liveInput.exportTakes()` | Downloads the takes as files |
+| Alt+T, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take. |
 | | `liveInput.takes()` | The takes there are, by number |
 
 - **In time.** Recording starts at the next cycle that is a multiple of its length, and the mode line counts down to it.

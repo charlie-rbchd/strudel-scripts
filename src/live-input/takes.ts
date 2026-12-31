@@ -233,8 +233,8 @@ export function createTakes({
     clears = false
   }
   const arm: ArmBinding = {
-    code: 'KeyV',
-    label: 'V',
+    code: 'KeyT',
+    label: 'T',
     doc: 'takes',
     more: [
       ['+1-9', 'record the input or what is soloed, again to cancel'],
