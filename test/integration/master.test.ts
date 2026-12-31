@@ -41,6 +41,21 @@ test('filters the whole mix, and a knob moves it while a note rings', async ({ s
   await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
 })
 
+test('sends the buttons of a loop on the whole mix back by themselves', async ({ strudel }) => {
+  await strudel.evaluate(
+    `setcps(1)\na: note("c7*4").s("sine").clip(.5)\nmaster(x => x.looper(1).looptime(1).looprounds(1)` +
+      `.looprecord(knob('rec', 0, 0, 1, 1)).loopclear(knob('clear', 0, 0, 1, 1)))`,
+  )
+  await strudel.expectAudible('a')
+  const [rec, clear] = [0, 1]
+  for (const i of [rec, rec, clear]) {
+    const value = strudel.dock().locator('[data-r=val]').nth(i)
+    await strudel.dock().locator('[data-r=button]').nth(i).click()
+    await expect(value).toHaveText('on')
+    await expect(value).toHaveText('off')
+  }
+})
+
 test('fills the whole mix with the fill key, also when no track has a fill', async ({ strudel }) => {
   const { keyboard } = strudel.page
   await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x.fill(x => x.lpf(50)))\nmaster(x => x.limit(0))`)

@@ -1906,9 +1906,12 @@
     }
     return marks[control];
   };
-  var knobOf = (v, control, mix) => {
+  var markIn = (v, control) => {
     const mark = markOf(control);
-    const from = mark && v[mark];
+    return mark && v[mark];
+  };
+  var knobOf = (v, control, mix) => {
+    const from = markIn(v, control);
     const value = v[control];
     return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
   };
@@ -2118,7 +2121,7 @@
         const from = ready2?.(v) === false ? null : find(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
-          following.set(id, { orbit: v.orbit, control, key: from.key, read: from.read, last });
+          following.set(id, { orbit: v.orbit, control, read: from.read, last });
         } else if (v[control] !== void 0 || resets2?.(v)) {
           following.delete(id);
         }
@@ -2192,8 +2195,8 @@
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    const on = (orbit, control) => following.get(orbit + ":" + control)?.key;
-    return { mark, apply, on };
+    const nameOf = (v, control) => markIn(v, control)?.key;
+    return { mark, apply, nameOf };
   }
 
   // src/mixer/fills.ts
@@ -4400,8 +4403,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] };
         },
         tracksOn: audio.tracksOn,
-        sendBack(orbit, control) {
-          const name = liveKnobs.on(orbit, control);
+        sendBack(v, control) {
+          const name = liveKnobs.nameOf(v, control);
           if (name !== void 0) buttons.sendBack(name);
         },
         soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),

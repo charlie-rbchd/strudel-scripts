@@ -406,14 +406,14 @@ try {
   var watchLayers = (node) => {
     node.port.addEventListener("message", ({ data }) => {
       if ("layer" in data) node.layer = data.layer;
-      if ("over" in data && node.orbit !== void 0) extensions().forEach((x) => x.sendBack?.(node.orbit, "looprecord"));
+      if ("over" in data && node.values) extensions().forEach((x) => x.sendBack?.(node.values, "looprecord"));
     });
     node.port.start();
     return node;
   };
   var setByHand = (node, v) => {
     node.isByHand = v.looprecord !== void 0 || Number(v.looprounds) > 0;
-    node.orbit = v.orbit;
+    node.values = v;
   };
   var ask = (node, message, answer) => new Promise((resolve) => {
     const hear = ({ data }) => {

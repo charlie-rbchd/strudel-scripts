@@ -3614,9 +3614,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     }
     return marks[control];
   };
-  var knobOf = (v, control, mix) => {
+  var markIn = (v, control) => {
     const mark = markOf(control);
-    const from = mark && v[mark];
+    return mark && v[mark];
+  };
+  var knobOf = (v, control, mix) => {
+    const from = markIn(v, control);
     const value = v[control];
     return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
   };
@@ -3826,7 +3829,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const from = ready2?.(v) === false ? null : find(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
-          following.set(id, { orbit: v.orbit, control, key: from.key, read: from.read, last });
+          following.set(id, { orbit: v.orbit, control, read: from.read, last });
         } else if (v[control] !== void 0 || resets2?.(v)) {
           following.delete(id);
         }
@@ -3900,8 +3903,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    const on = (orbit, control) => following.get(orbit + ":" + control)?.key;
-    return { mark, apply, on };
+    const nameOf4 = (v, control) => markIn(v, control)?.key;
+    return { mark, apply, nameOf: nameOf4 };
   }
 
   // src/mixer/fills.ts
@@ -5998,8 +6001,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] };
         },
         tracksOn: audio.tracksOn,
-        sendBack(orbit, control) {
-          const name = liveKnobs.on(orbit, control);
+        sendBack(v, control) {
+          const name = liveKnobs.nameOf(v, control);
           if (name !== void 0) buttons.sendBack(name);
         },
         soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),
@@ -7828,14 +7831,14 @@ try {
   var watchLayers = (node) => {
     node.port.addEventListener("message", ({ data }) => {
       if ("layer" in data) node.layer = data.layer;
-      if ("over" in data && node.orbit !== void 0) extensions().forEach((x) => x.sendBack?.(node.orbit, "looprecord"));
+      if ("over" in data && node.values) extensions().forEach((x) => x.sendBack?.(node.values, "looprecord"));
     });
     node.port.start();
     return node;
   };
   var setByHand = (node, v) => {
     node.isByHand = v.looprecord !== void 0 || Number(v.looprounds) > 0;
-    node.orbit = v.orbit;
+    node.values = v;
   };
   var ask = (node, message, answer) => new Promise((resolve) => {
     const hear = ({ data }) => {
