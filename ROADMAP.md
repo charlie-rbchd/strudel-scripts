@@ -8,7 +8,12 @@ What may come next for the mixer, and what won't. Nothing here is built yet.
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-## MIDI controllers
+| #   | Feature                                           | Size   | Builds on |
+| --- | ------------------------------------------------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)           | Large  |           |
+| 2   | [Recording every track](#2-recording-every-track) | Medium | Recording |
+
+## 1. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -22,7 +27,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## Recording every track
+## 2. Recording every track
 
 A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 
@@ -40,5 +45,4 @@ A file for each track from one performance, to mix it afterwards, as Elektron's 
 - **Track levels in the dock** (a meter and a volume per track). A volume set in the mixer isn't reflected in the code. Use a knob instead: `.gain(knob('bass.gain', 0.8, 0, 1))`.
 - **Recognizing unnamed and renamed tracks by their code**, so that they keep their mutes and scenes. It took a lot of code, and naming a track already solves it. [How tracks are named](MANUAL.md#tracks) is the expected behavior.
 - **Code changes that wait for the launch boundary.** They would change what evaluating does in Strudel.
-- **Chains of scenes written in the code.** The mixer is played, not programmed.
 - **Fills that wait for a launch or the end of a morph.** Tapping Alt+F would mean something different while a change is waiting. Fills stay playable at any time, also during a morph.
