@@ -113,7 +113,7 @@ test('grains that are frozen from the start wait for a sound, also after a stop'
 
 test('frozen grains wear out as they play', async ({ strudel }) => {
   const code = (freeze: number) =>
-    `setcps(1)\na: note("a7*4").s("sine").grains(1).graindelay(.25).grainfreeze(${freeze}).loopwear(1)`
+    `setcps(1)\na: note("a7*4").s("sine").grains(1).graindelay(.25).grainfreeze(${freeze}).grainwear(1)`
   await strudel.evaluate(code(0))
   await strudel.expectAudible('a')
   await strudel.page.waitForTimeout(1500)

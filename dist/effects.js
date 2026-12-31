@@ -2095,7 +2095,10 @@ try {
   var NEUTRAL = Object.fromEntries(
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
-  var ALIASES = { loopfreeze: ["grainfreeze"] };
+  var ALIASES = {
+    loopfreeze: ["grainfreeze"],
+    loopwear: ["grainwear"]
+  };
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]);
 
   // src/effects/bypass.ts

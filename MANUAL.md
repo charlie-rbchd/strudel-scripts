@@ -420,8 +420,10 @@ These two also work on the [looper](#looper), as both use the same tape:
 
 | Control | Default | What it does |
 | --- | --- | --- |
-| `loopfreeze` | 0 | At 1, it stops recording. The grains go on with what is there, and a loop plays on as it is, without fading. `grainfreeze` is the same. |
+| `loopfreeze` | 0 | At 1, it stops recording. The grains go on with what is there, and a loop plays on as it is, without fading |
 | `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or `looper` each time around |
+
+Their old names, `grainfreeze` and `grainwear`, still work.
 
 Muting a track lets its grains ring out, but silences frozen ones. When you stop playing, freeze and feedback end.
 

@@ -138,5 +138,8 @@ export const NEUTRAL = Object.fromEntries(
   RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def])),
 )
 // the names that some had before
-export const ALIASES: Record<string, string[] | undefined> = { loopfreeze: ['grainfreeze'] }
+export const ALIASES: Record<string, string[] | undefined> = {
+  loopfreeze: ['grainfreeze'],
+  loopwear: ['grainwear'],
+}
 export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names])
