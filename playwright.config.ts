@@ -16,7 +16,7 @@ export default defineConfig({
     baseURL: url,
     viewport: { width: 1400, height: 900 },
     serviceWorkers: 'block',
-    trace: 'retain-on-failure',
+    trace: 'on-first-retry', // it takes as much of the processor as the test itself
     launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
   },
   webServer: {
