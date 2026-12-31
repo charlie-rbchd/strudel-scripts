@@ -50,16 +50,16 @@ export const STEREO: AudioWorkletNodeOptions = {
 const latencyOf = (v: Controls) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0))
 export const RUNNING: RunningEffect[] = [
   {
-    on: ['overdub', 'grains'],
+    on: ['looper', 'grains'],
     controls: Object.fromEntries(
       GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
     ),
     // only for the loop: grains on their own play what you sing as soon as it is there
-    also: (v) => ({ ...grainClock(), latency: v.overdub === undefined ? 0 : latencyOf(v) }),
-    endless: ['grainfreeze', 'grainfeedback', 'overdub'],
+    also: (v) => ({ ...grainClock(), latency: v.looper === undefined ? 0 : latencyOf(v) }),
+    endless: ['loopfreeze', 'grainfeedback', 'looper'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
-    names: ['overdubreel'],
+    names: ['loopreel'],
     follow(node, v, at) {
       feedGrains(node, v, at)
       setReel(node, v, at)
@@ -137,4 +137,6 @@ export const turnsOn = ({ on }: RunningEffect, names: Set<string>) => [on].flat(
 export const NEUTRAL = Object.fromEntries(
   RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def])),
 )
+// the names that some had before
+export const ALIASES: Record<string, string[] | undefined> = { loopfreeze: ['grainfreeze'] }
 export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names])

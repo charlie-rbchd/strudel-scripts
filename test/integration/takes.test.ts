@@ -65,7 +65,7 @@ test('loops the voice where it was sung', async ({ strudel }) => {
   })
   await strudel.evaluate(
     'setcps(1)\na: s("~ sawtooth").decay(.1).sustain(0).pan(0)\n' +
-      'voice: s("liveinput").pan(1).overdub(1).overdubtime(1)',
+      'voice: s("liveinput").pan(1).looper(1).looptime(1)',
   )
   await strudel.expectAudible('a')
   const latency = await strudel.page.evaluate(async () => {

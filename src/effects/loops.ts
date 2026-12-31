@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import { extend, extensions, type ArmBinding } from '../shared/extensions'
 import { reels } from './reels'
 
-// What you can do to the loops of overdub() while they play, from the keyboard and the console
+// What you can do to the loops of looper() while they play, from the keyboard and the console
 
 export interface Loops {
   undo(track: number | string): Promise<void>
@@ -55,7 +55,7 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
   const arm: ArmBinding = {
     code: 'KeyO',
     label: 'O',
-    doc: 'loops of overdub()',
+    doc: 'loops of looper()',
     more: [
       ['+1-9', 'undo the last layer of a track'],
       ['+E', 'export the reels'],

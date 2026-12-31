@@ -82,7 +82,7 @@ test('grains of a note that rings follow a knob, and the next notes turn them of
 
 test('frozen grains go on after the notes, but not on a muted track, or once it stops', async ({ strudel }) => {
   const frozen = (gain: number, freeze: number) =>
-    `setcps(1)\na: note("a4*4").s("sine").gain(${gain}).grains(1).graindelay(.25).grainfreeze(${freeze})`
+    `setcps(1)\na: note("a4*4").s("sine").gain(${gain}).grains(1).graindelay(.25).loopfreeze(${freeze})`
   await strudel.evaluate(frozen(0.8, 0))
   await strudel.expectAudible('a')
   await strudel.page.waitForTimeout(1500)
@@ -100,7 +100,7 @@ test('frozen grains go on after the notes, but not on a muted track, or once it 
 })
 
 test('grains that are frozen from the start wait for a sound, also after a stop', async ({ strudel }) => {
-  const code = 'setcps(1)\na: note("a4*4").s("sine").grains(1).graindensity(8).graindelay(.25).grainfreeze(1)'
+  const code = 'setcps(1)\na: note("a4*4").s("sine").grains(1).graindensity(8).graindelay(.25).loopfreeze(1)'
   for (let i = 0; i < 2; i++) {
     await strudel.evaluate(code)
     await strudel.expectAudible('a')
@@ -113,7 +113,7 @@ test('grains that are frozen from the start wait for a sound, also after a stop'
 
 test('frozen grains wear out as they play', async ({ strudel }) => {
   const code = (freeze: number) =>
-    `setcps(1)\na: note("a7*4").s("sine").grains(1).graindelay(.25).grainfreeze(${freeze}).grainwear(1)`
+    `setcps(1)\na: note("a7*4").s("sine").grains(1).graindelay(.25).grainfreeze(${freeze}).loopwear(1)`
   await strudel.evaluate(code(0))
   await strudel.expectAudible('a')
   await strudel.page.waitForTimeout(1500)

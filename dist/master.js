@@ -468,13 +468,13 @@ try {
     // semitones
     grainshape: [0.5, 0, 1],
     grainfeedback: [0, 0, 1],
-    grainfreeze: [0, 0, 1],
-    grainwear: [0, 0, 1],
-    overdub: [0, 0, 1],
-    overdubtime: [4, 0, 1e3],
+    loopfreeze: [0, 0, 1],
+    loopwear: [0, 0, 1],
+    looper: [0, 0, 1],
+    looptime: [4, 0, 1e3],
     // cycles
-    overdublevel: [1, 0, 2],
-    overdubclear: [0, 0, 1]
+    looplevel: [1, 0, 2],
+    loopclear: [0, 0, 1]
     // from 0.5, the loop stays empty
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
@@ -637,7 +637,7 @@ try {
         worn: NaN
       });
       const apart = p.cycle / p.graindensity;
-      if (wearing > 0 && !flake && Math.random() < apart * p.grainwear ** 2) {
+      if (wearing > 0 && !flake && Math.random() < apart * p.loopwear ** 2) {
         const size = Math.round((0.01 + 0.05 * Math.random()) * rate);
         const middle = head - 1 - delay + Math.random() * length * speed;
         flake = { from: Math.round(middle - size / 2), size, depth: 0.4 + 0.5 * Math.random(), steps: FLAKE_STEPS };
@@ -700,11 +700,11 @@ try {
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
       const played = EDGE + (shortest < 0 ? time + covers : Math.max(time, covers));
       const isSeeking = range(p, "grainseek")[1] >= 0;
-      return Math.min(FARTHEST, Math.max(played, p.overdub > 0 || isSeeking ? loop.length() : 0));
+      return Math.min(FARTHEST, Math.max(played, p.looper > 0 || isSeeking ? loop.length() : 0));
     };
     const freeze = (p, samples) => {
       if (p.playing < 0.5) silent = Infinity;
-      if (p.grainfreeze <= 0.5) {
+      if (p.loopfreeze <= 0.5) {
         isFrozen = false;
         wait = 0;
       } else if (!isFrozen) {
@@ -723,7 +723,7 @@ try {
       for (const grain of grains2) grain.delay += moved;
     };
     const clear = (p) => {
-      const wanted = p.overdubclear > 0.5;
+      const wanted = p.loopclear > 0.5;
       if (wanted === wasClear) return;
       wasClear = wanted;
       if (wanted === isClear) return;
@@ -750,10 +750,10 @@ try {
       update(p, frame + output[0].length, numberAt(frame));
       spread = p.grainjitter + varies(p, "graindelay") + varies(p, "grainseek") + varies(p, "grainsize");
       spread += varies(p, "grainpitch") / 24 + varies(p, "grainshape");
-      loop.set(p.overdubtime * cycle);
+      loop.set(p.looptime * cycle);
       const place = { head, until: until || frame, origin: p.origin * rate, there, length: loop.length() };
       if (reel.isBusy()) loop.leave(head, there);
-      const change = reel.step(place, frame, output[0].length, p.overdub > 0, p.playing > 0.5);
+      const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
       if (change.there !== void 0) {
         there = change.there;
         isAdded = false;
@@ -766,22 +766,22 @@ try {
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
       if (stopped > 0) cleared = null;
-      const kept = isClear ? 0 : p.overdub;
+      const kept = isClear ? 0 : p.looper;
       const empty = reach(p);
-      const isOpen = p.open > 0.5 || !(isFrozen || p.overdub > 0) ? 1 : 0;
-      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.overdublevel];
+      const isOpen = p.open > 0.5 || !(isFrozen || p.looper > 0) ? 1 : 0;
+      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.looplevel];
       const wantedLatency = Math.round(p.latency * rate);
       if (isNew) latency = wantedLatency;
       const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 3e-3 * rate : 0);
       isNew = false;
       const isOn2 = p.grains > 0 && p.graindensity > 0;
-      const isWearing = isFrozen && recording === 0 && p.grainwear > 0 && p.graindensity > 0;
-      wearing = isWearing ? Math.min(0.5, 3 * p.grainwear ** 2 * p.cycle / p.graindensity) : 0;
+      const isWearing = isFrozen && recording === 0 && p.loopwear > 0 && p.graindensity > 0;
+      wearing = isWearing ? Math.min(0.5, 3 * p.loopwear ** 2 * p.cycle / p.graindensity) : 0;
       if (!isWearing) flake = null;
       else if (Math.floor(frame / rate / 0.02) !== Math.floor((frame + output[0].length) / rate / 0.02)) flakeOff();
-      const drive = 4 * Math.max(p.grainwear, 1e-3);
-      const highs = 1 - Math.exp(-2 * Math.PI * 18e3 * 0.1 ** p.grainwear / rate);
-      const worn = Math.min(1, p.grainwear * 20);
+      const drive = 4 * Math.max(p.loopwear, 1e-3);
+      const highs = 1 - Math.exp(-2 * Math.PI * 18e3 * 0.1 ** p.loopwear / rate);
+      const worn = Math.min(1, p.loopwear * 20);
       for (let i = 0; i < output[0].length; i++) {
         amount += (p.grains - amount) * SMOOTH2;
         if (p.grains === 0 && amount < 1e-5) amount = 0;
@@ -791,7 +791,7 @@ try {
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         keep += (kept - keep) * SMOOTH2;
         if (Math.abs(kept - keep) < 1e-5) keep = kept;
-        volume += (p.overdublevel - volume) * SMOOTH2;
+        volume += (p.looplevel - volume) * SMOOTH2;
         if (recording === 0 && !isFrozen) thaw();
         recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE2 : FADE2)));
         if (keep > 0) {
@@ -1338,12 +1338,12 @@ try {
   };
 
   // src/effects/reels.ts
-  var use = database("overdub", "reels");
+  var use = database("looper", "reels");
   var saveReel = (name, reel) => use("readwrite", (store) => {
     store.put(reel, name);
     return () => {
     };
-  }).catch((err) => console.warn(`overdub: could not save the reel "${name}":`, err));
+  }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err));
   var loadReel = (name) => use("readonly", (store) => {
     const request = store.get(name);
     return () => request.result;
@@ -1367,7 +1367,7 @@ try {
         loadReel(name).then(
           (reel) => post({ load: name, at, samples: reel?.samples ?? null }),
           // then it isn't saved either, or that would replace what is there
-          (err) => console.warn(`overdub: could not load the reel "${name}":`, err)
+          (err) => console.warn(`looper: could not load the reel "${name}":`, err)
         );
       },
       end() {
@@ -1378,8 +1378,8 @@ try {
     return kept;
   };
   var setReel = (node, v, at) => {
-    const isNamed = v.overdub !== void 0 && v.overdubreel !== void 0;
-    const name = isNamed ? [v.overdubreel].flat().join(":") : void 0;
+    const isNamed = v.looper !== void 0 && v.loopreel !== void 0;
+    const name = isNamed ? [v.loopreel].flat().join(":") : void 0;
     if (name !== void 0 || node.reel) (node.reel ??= createKept(node)).set(name, at);
   };
   var endReel = (node) => {
@@ -1894,16 +1894,16 @@ try {
   var latencyOf = (v) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0));
   var RUNNING = [
     {
-      on: ["overdub", "grains"],
+      on: ["looper", "grains"],
       controls: Object.fromEntries(
         GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
       ),
       // only for the loop: grains on their own play what you sing as soon as it is there
-      also: (v) => ({ ...grainClock(), latency: v.overdub === void 0 ? 0 : latencyOf(v) }),
-      endless: ["grainfreeze", "grainfeedback", "overdub"],
+      also: (v) => ({ ...grainClock(), latency: v.looper === void 0 ? 0 : latencyOf(v) }),
+      endless: ["loopfreeze", "grainfeedback", "looper"],
       make: (context) => grains.create(context, STEREO),
       prepare: grains.prepare,
-      names: ["overdubreel"],
+      names: ["loopreel"],
       follow(node, v, at) {
         feedGrains(node, v, at);
         setReel(node, v, at);
@@ -1980,6 +1980,7 @@ try {
   var NEUTRAL = Object.fromEntries(
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
+  var ALIASES = { loopfreeze: ["grainfreeze"] };
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]);
 
   // src/effects/bypass.ts
@@ -2260,7 +2261,7 @@ try {
     ]);
   };
   function installMaster(rt) {
-    OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name));
+    OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name, ...ALIASES[name] ?? []));
     installPerGrain(rt);
     const M = globalThis.__master ??= { effects: null, declared: null, coming: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
@@ -2377,7 +2378,9 @@ try {
       clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
-      OWN_CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+      OWN_CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach(
+        (name) => Reflect.deleteProperty(Pattern.prototype, name)
+      );
       Reflect.deleteProperty(globalThis, "__master");
     });
   }

@@ -5,18 +5,18 @@ import * as strudel from '../shared/strudel'
 import type { LoopAnswer } from './loops'
 import type { ReelMessage } from './reel'
 
-// The loops that have a name, by overdubreel(). They are in IndexedDB, for all patterns, as the takes are.
+// The loops that have a name, by loopreel(). They are in IndexedDB, for all patterns, as the takes are.
 
 interface Reel {
   samples: Float32Array[]
   rate: number
 }
-const use = database('overdub', 'reels')
+const use = database('looper', 'reels')
 const saveReel = (name: string, reel: Reel) =>
   use('readwrite', (store) => {
     store.put(reel, name)
     return () => {}
-  }).catch((err) => console.warn(`overdub: could not save the reel "${name}":`, err))
+  }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err))
 const loadReel = (name: string) =>
   use('readonly', (store) => {
     const request = store.get(name) as IDBRequest<Reel | undefined>
@@ -86,7 +86,7 @@ const createKept = (node: Node): Kept => {
       loadReel(name).then(
         (reel) => post({ load: name, at, samples: reel?.samples ?? null }),
         // then it isn't saved either, or that would replace what is there
-        (err) => console.warn(`overdub: could not load the reel "${name}":`, err),
+        (err) => console.warn(`looper: could not load the reel "${name}":`, err),
       )
     },
     end() {
@@ -97,8 +97,8 @@ const createKept = (node: Node): Kept => {
   return kept
 }
 export const setReel = (node: Node, v: Controls, at: number) => {
-  const isNamed = v.overdub !== undefined && v.overdubreel !== undefined
-  const name = isNamed ? [v.overdubreel].flat().join(':') : undefined
+  const isNamed = v.looper !== undefined && v.loopreel !== undefined
+  const name = isNamed ? [v.loopreel].flat().join(':') : undefined
   if (name !== undefined || node.reel) (node.reel ??= createKept(node)).set(name, at)
 }
 export const endReel = (node: Node) => {

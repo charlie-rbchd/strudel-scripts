@@ -141,7 +141,7 @@ for (const [name, controls] of [
   ['a stutter', 'stutter(8)'],
   ['a tape that plays backwards', 'tapespeed(-1)'],
   ['a haze that goes on forever', 'haze(1).hazedecay(1).hazetime(.05).hazeq(1)'],
-  ['a loop that keeps everything', 'overdub(1).overdubtime(1)'],
+  ['a loop that keeps everything', 'looper(1).looptime(1)'],
   ['frozen grains', 'grains(1).graindelay(.25).grainfreeze("<0 1 1 1 1 1 1 1>")'],
 ])
   test(`${name} ends when it stops, and when the track is deleted`, async ({ strudel }) => {
@@ -162,7 +162,7 @@ test('loops one track, which a knob erases, and the grains play from it', async 
   // a single short note, and then nothing for a long time
   const NOTE = 'note("<a4 ~!63>").s("sine").clip(.3)'
   const grains = `.grains(knob('a.grains', 0, 0, 1)).graindensity(8).grainsize(1/2).graindelay(rand.perGrain())`
-  await strudel.evaluate(`setcps(1)\na: ${NOTE}.overdub(knob('a.keep', 1, 0, 1)).overdubtime(1)${grains}\nb: ${NOTE}`)
+  await strudel.evaluate(`setcps(1)\na: ${NOTE}.looper(knob('a.keep', 1, 0, 1)).looptime(1)${grains}\nb: ${NOTE}`)
   const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
   await strudel.waitForCycle(3, 3.5, 64)
   const loop = await loudest('a')
@@ -185,8 +185,8 @@ test('loops one track, which a knob erases, and the grains play from it', async 
 test('takes the last layer out of a loop with a key', async ({ strudel }) => {
   // each has a single note, in the first cycle
   await strudel.evaluate(
-    `setcps(1)\nb: silence\na: note("<a4 ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1)\n` +
-      `c: note("<[~ a4] ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1)`,
+    `setcps(1)\nb: silence\na: note("<a4 ~!63>").s("sine").clip(.2).looper(1).looptime(1)\n` +
+      `c: note("<[~ a4] ~!63>").s("sine").clip(.2).looper(1).looptime(1)`,
   )
   const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
   await strudel.waitForCycle(3, 3.5, 64)
@@ -202,7 +202,7 @@ test('takes the last layer out of a loop with a key', async ({ strudel }) => {
 
 test('empties a loop with a knob, and brings it back', async ({ strudel }) => {
   await strudel.evaluate(
-    `setcps(1)\na: note("<a4 ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1).overdubclear(knob('a.clear', 0, 0, 1, 1))`,
+    `setcps(1)\na: note("<a4 ~!63>").s("sine").clip(.2).looper(1).looptime(1).loopclear(knob('a.clear', 0, 0, 1, 1))`,
   )
   const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
   await strudel.waitForCycle(2, 2.5, 64)
@@ -217,10 +217,10 @@ test('empties a loop with a knob, and brings it back', async ({ strudel }) => {
 
 test('keeps a loop with a name for other patterns, also after a reload', async ({ strudel }) => {
   const reels = () => strudel.page.evaluate(() => (globalThis as any).loops.reels())
-  const silent = 'note("a4").s("sine").gain(.01).overdub(1).overdubtime(1)'
+  const silent = 'note("a4").s("sine").gain(.01).looper(1).looptime(1)'
   const stop = () => strudel.page.evaluate(() => (globalThis as any).strudelMirror.stop())
   await strudel.evaluate(
-    'setcps(1)\nfirst: note("<[~ a4] ~!63>").s("sine").clip(.2).overdub(1).overdubtime(1).overdubreel("pads")',
+    'setcps(1)\nfirst: note("<[~ a4] ~!63>").s("sine").clip(.2).looper(1).looptime(1).loopreel("pads")',
   )
   await strudel.expectAudible('first')
   await strudel.waitForCycle(1.6, 2.5, 64)
@@ -236,7 +236,7 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
   expect(loud(0, 0.45)).toBeLessThan(0.001)
 
   await strudel.reload()
-  await strudel.evaluate(`setcps(1)\nother: ${silent}.overdubreel("pads")\nnone: ${silent}`)
+  await strudel.evaluate(`setcps(1)\nother: ${silent}.loopreel("pads")\nnone: ${silent}`)
   const loudest = async (track: string) => strudel.peak(await strudel.orbitOf(track), 1300)
   await listen(() => loudest('other'), TIME).toBeGreaterThan(0.05)
   expect(await loudest('none')).toBeLessThan(0.001)
@@ -244,7 +244,7 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
   await stop()
   await strudel.page.waitForTimeout(500)
   await strudel.evaluate(
-    `setcps(1)\na: note("a4").s("sine").gain(0)\nmaster(x => x.overdub(1).overdubtime(1).overdubreel("pads"))`,
+    `setcps(1)\na: note("a4").s("sine").gain(0)\nmaster(x => x.looper(1).looptime(1).loopreel("pads"))`,
   )
   await listen(async () => {
     const { page } = strudel

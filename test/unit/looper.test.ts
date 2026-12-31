@@ -10,7 +10,7 @@ type Settings = Partial<GrainSettings>
 // a loop of a second, unless the test says otherwise
 const DEFAULTS = {
   ...Object.fromEntries(GRAIN_CONTROLS.map((name) => [name, grainDefault(name)])),
-  overdubtime: 1,
+  looptime: 1,
   cycle: 1,
   origin: 0,
   open: 1,
@@ -50,14 +50,14 @@ const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)
 const at = (x: Float32Array, time: number) =>
   rms(x.subarray((time + 0.01) * RATE, (time + 0.09) * RATE)) / (0.2 * Math.SQRT1_2)
 
-describe('sound on sound', () => {
+describe('looper', () => {
   it('passes the sound as it is at 0, also when it is loud', () => {
     const input = notes(2, [0, 0.5, 1], 1.5)
-    expect(run(input, { overdub: 0 })).toEqual(input)
+    expect(run(input, { looper: 0 })).toEqual(input)
   })
 
   it('keeps all of it at 1, and adds what is new', () => {
-    const output = run(notes(9, [0, 1.25, 2.5]), { overdub: 1 })
+    const output = run(notes(9, [0, 1.25, 2.5]), { looper: 1 })
     expect(at(output, 1)).toBeCloseTo(1, 1)
     for (const time of [8, 8.25, 8.5]) expect(at(output, time)).toBeCloseTo(1, 1)
     expect(at(output, 8.75)).toBeLessThan(0.001)
@@ -65,22 +65,22 @@ describe('sound on sound', () => {
   })
 
   it('loses a part of the old sound each time around', () => {
-    const output = run(notes(5, [0]), { overdub: 0.5 })
+    const output = run(notes(5, [0]), { looper: 0.5 })
     for (const n of [1, 2, 3]) expect(at(output, n)).toBeCloseTo(0.5 ** n, 1)
   })
 
   it('can be softer than what is new, without fading any faster', () => {
-    const output = run(notes(6, [0, 3.5]), (t) => ({ overdub: 1, overdublevel: t < 4.2 ? 0.5 : 1 }))
+    const output = run(notes(6, [0, 3.5]), (t) => ({ looper: 1, looplevel: t < 4.2 ? 0.5 : 1 }))
     for (const n of [1, 2, 3, 4]) expect(at(output, n)).toBeCloseTo(0.5, 1)
     expect(at(output, 3.5)).toBeCloseTo(1, 1)
     expect(at(output, 5)).toBeCloseTo(1, 1)
-    expect(peak(run(notes(4, [0]), { overdub: 1, overdublevel: 0 }).subarray(0.5 * RATE))).toBe(0)
+    expect(peak(run(notes(4, [0]), { looper: 1, looplevel: 0 }).subarray(0.5 * RATE))).toBe(0)
   })
 
   it('stays on the beat, to the sample', () => {
     const input = new Float32Array(8 * BLOCK * Math.ceil(RATE / BLOCK))
     input[100] = 0.5
-    const output = run(input, { overdub: 1, cycle: 0.4, overdubtime: 2 })
+    const output = run(input, { looper: 1, cycle: 0.4, looptime: 2 })
     const loudest = (from: number) => {
       const part = Array.from(output.subarray(from, from + RATE / 2), Math.abs)
       return from + part.indexOf(Math.max(...part))
@@ -89,38 +89,38 @@ describe('sound on sound', () => {
   })
 
   it('plays what came before it was turned up', () => {
-    const output = run(notes(2, [0.5]), (t) => ({ overdub: t < 1.2 ? 0 : 1 }))
+    const output = run(notes(2, [0.5]), (t) => ({ looper: t < 1.2 ? 0 : 1 }))
     expect(at(output, 1.5)).toBeCloseTo(1, 1)
   })
 
   it('is empty after one time around at 0', () => {
-    const output = run(notes(5, [0.5]), (t) => ({ overdub: t > 2 && t < 3.1 ? 0 : 1 }))
+    const output = run(notes(5, [0.5]), (t) => ({ looper: t > 2 && t < 3.1 ? 0 : 1 }))
     expect(at(output, 1.5)).toBeCloseTo(1, 1)
     expect(peak(output.subarray(2.1 * RATE))).toBeLessThan(0.001)
   })
 
   it('does not get too loud when the same thing piles up', () => {
     const input = sound(20, (t) => 0.5 * Math.sin(2 * Math.PI * 100 * t))
-    const output = run(input, { overdub: 1 })
+    const output = run(input, { looper: 1 })
     expect(peak(output)).toBeLessThan(1.05)
     expect(peak(output.subarray(19 * RATE))).toBeGreaterThan(0.8)
   })
 
   it('does not pile up an offset', () => {
     const input = sound(20, (t) => 0.2 + 0.01 * Math.sin(2 * Math.PI * 500 * t))
-    const output = run(input, { overdub: 1 }).subarray(19 * RATE)
+    const output = run(input, { looper: 1 }).subarray(19 * RATE)
     expect(output.reduce((sum, x) => sum + x, 0) / output.length).toBeLessThan(0.3)
   })
 
   it('goes to another length without a click', () => {
     const input = sound(3, (t) => (t < 1.5 ? 0.3 * Math.sin(2 * Math.PI * 100 * t) : 0))
-    const output = run(input, (t) => ({ overdub: 1, overdubtime: t < 2.2025 ? 1 : 0.755 }))
+    const output = run(input, (t) => ({ looper: 1, looptime: t < 2.2025 ? 1 : 0.755 }))
     const steps = output.subarray(2.1 * RATE, 2.4 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
     expect(peak(steps)).toBeLessThan(0.05)
   })
 
   it('goes on in silence on a muted track', () => {
-    const output = run(notes(5, [0]), (t) => ({ overdub: 1, open: t > 1.5 && t < 3.5 ? 0 : 1 }))
+    const output = run(notes(5, [0]), (t) => ({ looper: 1, open: t > 1.5 && t < 3.5 ? 0 : 1 }))
     expect(peak(output.subarray(1.6 * RATE, 3.4 * RATE))).toBeLessThan(0.001)
     expect(at(output, 4)).toBeCloseTo(1, 1)
   })
@@ -128,24 +128,24 @@ describe('sound on sound', () => {
   it('starts over after a stop, and hears what plays before it is needed', () => {
     const output = run(notes(8, [0, 2.05, 5.5]), (t) => {
       const playing = t < 2 || t > 5.9 ? 1 : 0
-      return { overdub: t > 2 && t < 5.9 ? 0 : 1, playing }
+      return { looper: t > 2 && t < 5.9 ? 0 : 1, playing }
     })
     expect(at(output, 6.5)).toBeCloseTo(1, 1)
     expect(peak(output.subarray(5.7 * RATE, 6.4 * RATE))).toBeLessThan(0.001)
     const quick = run(notes(5, [0.5]), (t) => ({
-      overdub: t > 1 && t < 1.2 ? 0 : 1,
+      looper: t > 1 && t < 1.2 ? 0 : 1,
       playing: t > 1 && t < 1.2 ? 0 : 1,
     }))
     expect(peak(quick.subarray(1.1 * RATE))).toBeLessThan(0.001)
   })
 
   it('halves a loop that is too long, so that it stays in rhythm', () => {
-    const output = run(notes(33, [0]), { overdub: 1, overdubtime: 32, cycle: 2 })
+    const output = run(notes(33, [0]), { looper: 1, looptime: 32, cycle: 2 })
     expect(at(output, 32)).toBeCloseTo(1, 1)
   })
 
   describe('while frozen', () => {
-    const frozen = (t: number): Settings => ({ overdub: 0.8, grainfreeze: t > 1.3 && t < 4.6 ? 1 : 0 })
+    const frozen = (t: number): Settings => ({ looper: 0.8, loopfreeze: t > 1.3 && t < 4.6 ? 1 : 0 })
     it('plays on without fading, takes nothing new, and stays on the beat after it', () => {
       const output = run(notes(7, [0.5, 1.05, 2.25]), frozen)
       const [first, second] = [at(output, 1.5), at(output, 2.05)]
@@ -170,7 +170,7 @@ describe('sound on sound', () => {
   it('puts what comes in late where it was played', () => {
     // sung at 0.5 and 1.25, and heard 60 ms later
     const input = notes(4, [0.56, 1.31])
-    const wobbly = (t: number) => ({ overdub: 1, latency: 0.06 + 0.001 * Math.sin(40 * t) })
+    const wobbly = (t: number) => ({ looper: 1, latency: 0.06 + 0.001 * Math.sin(40 * t) })
     const output = run(input, wobbly)
     const start = (x: Float32Array, from: number) =>
       from + x.subarray(from * RATE).findIndex((v) => Math.abs(v) > 0.05) / RATE
@@ -189,8 +189,8 @@ describe('sound on sound', () => {
 
   describe('clear', () => {
     const between = (from: number, to: number) => (t: number) => ({
-      overdub: 1,
-      overdubclear: t >= from && t < to ? 1 : 0,
+      looper: 1,
+      loopclear: t >= from && t < to ? 1 : 0,
     })
 
     it('empties the loop at once, which then builds up again', () => {
@@ -229,12 +229,12 @@ describe('sound on sound', () => {
     })
 
     it('records something new when it is frozen', () => {
-      const output = run(notes(8, [0.25, 3.6, 6.1]), (t) => ({ ...between(3.3, 3.4)(t), grainfreeze: t > 1.5 ? 1 : 0 }))
+      const output = run(notes(8, [0.25, 3.6, 6.1]), (t) => ({ ...between(3.3, 3.4)(t), loopfreeze: t > 1.5 ? 1 : 0 }))
       expect(at(output, 2.25)).toBeCloseTo(1, 1)
       for (const time of [5.6, 6.6, 7.6]) expect(at(output, time)).toBeCloseTo(1, 1)
       for (const time of [4.25, 7.1, 7.25]) expect(at(output, time)).toBeLessThan(0.01)
       // undone, it is what it was
-      const undone = run(notes(8, [0.25]), (t) => ({ ...between(3.3, 3.4)(t), grainfreeze: t > 1.5 ? 1 : 0 }), [3.7])
+      const undone = run(notes(8, [0.25]), (t) => ({ ...between(3.3, 3.4)(t), loopfreeze: t > 1.5 ? 1 : 0 }), [3.7])
       for (const time of [4.25, 5.25, 7.25]) expect(at(undone, time)).toBeCloseTo(1, 1)
     })
   })
@@ -242,7 +242,7 @@ describe('sound on sound', () => {
   describe('undo', () => {
     it('takes out the last layer, however long ago it was added', () => {
       for (const time of [2.4, 3.1, 3.24, 5.6]) {
-        const output = run(notes(10, [0, 0.6, 2.25]), { overdub: 1 }, [time])
+        const output = run(notes(10, [0, 0.6, 2.25]), { looper: 1 }, [time])
         expect(answers).toEqual([{ undone: true }])
         for (const n of [6, 7, 8]) {
           expect(at(output, n)).toBeCloseTo(1, 1)
@@ -253,7 +253,7 @@ describe('sound on sound', () => {
     })
 
     it('takes out a layer that crosses the end of the loop, but not those before it', () => {
-      const output = run(notes(9, [0.3, 1.5, 3.8, 4.1]), { overdub: 1 }, [5.45])
+      const output = run(notes(9, [0.3, 1.5, 3.8, 4.1]), { looper: 1 }, [5.45])
       for (const n of [6, 7]) {
         for (const time of [0.3, 0.5]) expect(at(output, n + time)).toBeCloseTo(1, 1)
         for (const time of [0.1, 0.8]) expect(at(output, n + time)).toBeLessThan(0.001)
@@ -261,26 +261,26 @@ describe('sound on sound', () => {
     })
 
     it('empties the loop when it was the first', () => {
-      const output = run(notes(6, [0.2]), { overdub: 1 }, [2.7])
+      const output = run(notes(6, [0.2]), { looper: 1 }, [2.7])
       expect(peak(output.subarray(2.8 * RATE))).toBeLessThan(0.001)
     })
 
     it('does it once, until there is something new, and only when the tape still has it', () => {
-      run(notes(8, [0, 1.3, 5.2]), { overdub: 1 }, [3, 3.5, 6])
+      run(notes(8, [0, 1.3, 5.2]), { looper: 1 }, [3, 3.5, 6])
       expect(answers).toEqual([{ undone: true }, { undone: false }, { undone: true }])
-      run(notes(4, [0]), { overdub: 0 }, [1])
+      run(notes(4, [0]), { looper: 0 }, [1])
       expect(answers).toEqual([{ undone: false }])
-      run(notes(4, [0]), { overdub: 1, overdubtime: 32 }, [1])
+      run(notes(4, [0]), { looper: 1, looptime: 32 }, [1])
       expect(answers).toEqual([{ undone: false }])
     })
 
     it('works on a frozen loop, and with an older layer that fades', () => {
-      const frozen = run(notes(9, [0, 1.3]), (t) => ({ overdub: 1, grainfreeze: t > 2.6 && t < 6.7 ? 1 : 0 }), [4.4])
+      const frozen = run(notes(9, [0, 1.3]), (t) => ({ looper: 1, loopfreeze: t > 2.6 && t < 6.7 ? 1 : 0 }), [4.4])
       for (const n of [5, 6, 7, 8]) {
         expect(at(frozen, n)).toBeCloseTo(1, 1)
         expect(at(frozen, n - 0.7 + 1)).toBeLessThan(0.001)
       }
-      const fading = run(notes(5, [0, 1.3]), { overdub: 0.8 }, [2.5])
+      const fading = run(notes(5, [0, 1.3]), { looper: 0.8 }, [2.5])
       expect(at(fading, 3)).toBeGreaterThan(0.5)
       expect(at(fading, 3.3)).toBeLessThan(0.001)
     })
@@ -289,8 +289,8 @@ describe('sound on sound', () => {
       const tone = (from: number, to: number, hz: number) => (t: number) =>
         t > from && t < to ? 0.2 * Math.sin(2 * Math.PI * hz * t) * Math.min(1, (t - from) * 50, (to - t) * 50) : 0
       const [first, layer] = [tone(0.1, 0.9, 200), tone(1.7, 2.4, 330)]
-      const frozen = (t: number): Settings => ({ overdub: 1, grainfreeze: t > 2.65 && t < 5.2 ? 1 : 0 })
-      for (const settings of [{ overdub: 1 }, frozen]) {
+      const frozen = (t: number): Settings => ({ looper: 1, loopfreeze: t > 2.65 && t < 5.2 ? 1 : 0 })
+      for (const settings of [{ looper: 1 }, frozen]) {
         const without = run(sound(8, first), settings)
         for (const time of [2.41, 2.7, 2.99, 3, 3.41, 3.695, 4.1, 4.38, 4.65, 5.7]) {
           const output = run(
@@ -312,7 +312,7 @@ describe('sound on sound', () => {
             ? 0.2 * Math.sin(2 * Math.PI * 130 * (t - 2.0525)) * Math.min(1, (3.6 - t) * 20)
             : 0,
       )
-      const output = run(input, { overdub: 1 }, [4.333])
+      const output = run(input, { looper: 1 }, [4.333])
       const steps = output.subarray(4.2 * RATE).map((x, i, all) => (i ? x - all[i - 1] : 0))
       expect(peak(steps)).toBeLessThan(0.02)
     })
@@ -327,7 +327,7 @@ describe('sound on sound', () => {
     const saved = () => answers.filter((x): x is { reel: string; samples: Float32Array[] } => 'reel' in x)
     // a loop of a second with a note at 0.25
     const stored = [0, 1].map(() => notes(1, [0.25]).slice(0, RATE))
-    const stopAt = (time: number) => (t: number) => ({ overdub: t < time ? 1 : 0, playing: t < time ? 1 : 0 })
+    const stopAt = (time: number) => (t: number) => ({ looper: t < time ? 1 : 0, playing: t < time ? 1 : 0 })
 
     it('is saved when it stops, as it was, and goes on with what was saved', () => {
       run(notes(4, [0.1, 1.6]), stopAt(3.35), [named('a', 0), loaded('a', 0, null)])
@@ -338,7 +338,7 @@ describe('sound on sound', () => {
       expect(at(samples[0], 0.6)).toBeCloseTo(1, 1)
       expect(at(samples[0], 0.4)).toBeLessThan(0.001)
       // it starts somewhere else in the loop, and still is where it was
-      const output = run(notes(6, [2.8]), (t) => ({ overdub: t < 0.5 ? 0 : 1 }), [
+      const output = run(notes(6, [2.8]), (t) => ({ looper: t < 0.5 ? 0 : 1 }), [
         named('a', 0.5),
         loaded('a', 0.5, samples),
       ])
@@ -349,12 +349,12 @@ describe('sound on sound', () => {
     })
 
     it('adds what played before it was there, and comes in without a click', () => {
-      const output = run(notes(4, [0.1]), { overdub: 1 }, [named('a', 0), loaded('a', 0, stored, 0.32)])
+      const output = run(notes(4, [0.1]), { looper: 1 }, [named('a', 0), loaded('a', 0, stored, 0.32)])
       for (const n of [1, 2, 3]) for (const time of [0.1, 0.25]) expect(at(output, n + time)).toBeCloseTo(1, 1)
       const tone = [0, 1].map(() => sound(1, (t) => 0.2 * Math.cos(2 * Math.PI * 100 * t)).slice(0, RATE))
       const late = run(
         sound(3, () => 0),
-        { overdub: 1 },
+        { looper: 1 },
         [named('a', 0), loaded('a', 0, tone, 0.32)],
       )
       expect(peak(late.map((x, i) => (i ? x - late[i - 1] : 0)))).toBeLessThan(0.01)
@@ -365,7 +365,7 @@ describe('sound on sound', () => {
       const from = 0.501 // within a block
       const output = run(
         sound(4, () => 0),
-        (t) => (t < from ? { overdub: 0, overdubtime: 4, cycle: 2 } : { overdub: 1 }),
+        (t) => (t < from ? { looper: 0, looptime: 4, cycle: 2 } : { looper: 1 }),
         [named('a', from), loaded('a', from, stored)],
       )
       expect(peak(output.subarray(0, 0.5 * RATE))).toBe(0)
@@ -375,7 +375,7 @@ describe('sound on sound', () => {
     it('fills the loop at another tempo', () => {
       const output = run(
         sound(5, () => 0),
-        { overdub: 1, cycle: 1.5 },
+        { looper: 1, cycle: 1.5 },
         [named('a', 0), loaded('a', 0, stored)],
       )
       expect(at(output, 1.5 + 0.375)).toBeCloseTo(1, 1)
@@ -383,11 +383,11 @@ describe('sound on sound', () => {
     })
 
     it('can be undone back to what was saved, and frozen', () => {
-      const output = run(notes(6, [0.6]), { overdub: 1 }, [named('a', 0), loaded('a', 0, stored), 0.9])
+      const output = run(notes(6, [0.6]), { looper: 1 }, [named('a', 0), loaded('a', 0, stored), 0.9])
       expect(answers).toContainEqual({ undone: true })
       expect(at(output, 2.25)).toBeCloseTo(1, 1)
       expect(at(output, 2.6)).toBeLessThan(0.001)
-      const frozen = run(notes(4, [0.6]), { overdub: 1, grainfreeze: 1 }, [named('a', 0), loaded('a', 0, stored)])
+      const frozen = run(notes(4, [0.6]), { looper: 1, loopfreeze: 1 }, [named('a', 0), loaded('a', 0, stored)])
       expect(at(frozen, 2.25)).toBeCloseTo(1, 1)
       expect(at(frozen, 2.6)).toBeLessThan(0.01)
     })
@@ -411,7 +411,7 @@ describe('sound on sound', () => {
       run(notes(3, [0.1]), stopAt(2), [named('a', 0)])
       expect(saved()).toEqual([])
       // the note at 2 doesn't have the effect, and the page is hidden after that
-      const settings = (t: number) => ({ overdub: t < 2 ? 1 : 0 })
+      const settings = (t: number) => ({ looper: t < 2 ? 1 : 0 })
       const messages: Message[] = [named('a', 0), loaded('a', 0, stored), named(null, 2), [4, { save: true }]]
       run(notes(5, [0.6, 3]), settings, messages)
       for (const { samples } of saved()) expect(at(samples[0], 0.25)).toBeCloseTo(1, 1)
@@ -419,9 +419,9 @@ describe('sound on sound', () => {
     })
 
     it('is saved now and then, and at once when asked', () => {
-      run(notes(33, [0.1, 20.6]), { overdub: 1 }, [named('a', 0), loaded('a', 0, null)])
+      run(notes(33, [0.1, 20.6]), { looper: 1 }, [named('a', 0), loaded('a', 0, null)])
       expect(saved()).toHaveLength(1)
-      run(notes(2, [0.1]), { overdub: 1 }, [
+      run(notes(2, [0.1]), { looper: 1 }, [
         named('a', 0),
         loaded('a', 0, null),
         [1.5, { save: true }],
@@ -432,9 +432,9 @@ describe('sound on sound', () => {
     })
   })
 
-  const GRAINS = { overdub: 1, grains: 1, graindensity: 8, grainsize: 1 / 8, grainshape: 0 }
+  const GRAINS = { looper: 1, grains: 1, graindensity: 8, grainsize: 1 / 8, grainshape: 0 }
   it('lets grains play from anywhere in a long loop', () => {
-    const settings = { ...GRAINS, overdubtime: 16, cycle: 2, graindelay: 12 }
+    const settings = { ...GRAINS, looptime: 16, cycle: 2, graindelay: 12 }
     const output = run(notes(26, [1]), settings)
     expect(peak(output.subarray(2 * RATE, 24.9 * RATE))).toBeLessThan(0.01)
     expect(peak(output.subarray(25 * RATE, 25.1 * RATE))).toBeGreaterThan(0.1)
@@ -453,7 +453,7 @@ describe('sound on sound', () => {
     // each quarter of the loop has a pitch of its own
     const HZ = [300, 500, 700, 1100]
     const input = sound(12, (t) => (t < 2 ? 0.2 * Math.sin(2 * Math.PI * HZ[Math.floor(t * 2)] * t) : 0))
-    const loop = { ...GRAINS, overdubtime: 2, graindensity: 4, grainsize: 1 / 4 }
+    const loop = { ...GRAINS, looptime: 2, graindensity: 4, grainsize: 1 / 4 }
     const heard = (x: Float32Array, from: number) => {
       const levels = HZ.map((hz) => level(x.subarray((from + 0.03) * RATE, (from + 0.2) * RATE), hz))
       return HZ[levels.indexOf(Math.max(...levels))]
@@ -467,7 +467,7 @@ describe('sound on sound', () => {
     })
 
     it('stays there while it is frozen, after that, and backwards', () => {
-      const frozen = run(input, (t) => ({ ...loop, grainseek: 0.5, grainfreeze: t > 4.3 && t < 7.1 ? 1 : 0 }))
+      const frozen = run(input, (t) => ({ ...loop, grainseek: 0.5, loopfreeze: t > 4.3 && t < 7.1 ? 1 : 0 }))
       expect(everywhere.map((time) => heard(frozen, time))).toEqual(everywhere.map(() => 700))
       const backwards = run(input, { ...loop, grainseek: 0.5, grainsize: -1 / 4 })
       expect(everywhere.map((time) => heard(backwards, time))).toEqual(everywhere.map(() => 500))
@@ -482,7 +482,7 @@ describe('sound on sound', () => {
 
   it('records the grains, so that they climb each time around', () => {
     const input = sound(4, (t) => (t < 1 ? 0.2 * Math.sin(2 * Math.PI * 200 * t) : 0))
-    const climb = { ...GRAINS, overdub: 0.5, grainpitch: 12, graindelay: 1, grainfeedback: 0.6 }
+    const climb = { ...GRAINS, looper: 0.5, grainpitch: 12, graindelay: 1, grainfeedback: 0.6 }
     const output = run(input, climb)
     const part = (n: number) => output.subarray((n + 0.3) * RATE, (n + 0.7) * RATE)
     expect(level(part(1), 400)).toBeGreaterThan(5 * level(part(1), 800))
@@ -499,7 +499,7 @@ describe('sound on sound', () => {
 
   it('gets duller each time around with wear', () => {
     const input = sound(6, (t) => (t < 0.5 ? 0.2 * Math.sin(2 * Math.PI * 5000 * t) : 0))
-    const loud = (grainwear: number) => rms(run(input, { overdub: 1, grainwear }).subarray(5.1 * RATE, 5.4 * RATE))
+    const loud = (loopwear: number) => rms(run(input, { looper: 1, loopwear }).subarray(5.1 * RATE, 5.4 * RATE))
     expect(loud(0.5)).toBeLessThan(0.3 * loud(0))
     expect(loud(0)).toBeCloseTo(0.2 * Math.SQRT1_2, 1)
   })
@@ -509,7 +509,7 @@ describe('sound on sound', () => {
     expect(peak(muted.subarray(1.6 * RATE))).toBe(0)
     const stopped = run(notes(5, [0.5]), (t) => {
       const isStopped = t > 1 && t < 2.2
-      return { ...GRAINS, graindelay: 2, overdubtime: 2, overdub: isStopped ? 0 : 1, playing: isStopped ? 0 : 1 }
+      return { ...GRAINS, graindelay: 2, looptime: 2, looper: isStopped ? 0 : 1, playing: isStopped ? 0 : 1 }
     })
     expect(peak(stopped.subarray(1.1 * RATE))).toBeLessThan(0.001)
   })
