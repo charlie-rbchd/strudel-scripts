@@ -122,6 +122,8 @@ export function createGrains(
   let keep = 0 // how much of the loop stays
   let isAdded = false // whether there is something in it that can be undone
   let quiet = 0 // samples that were recorded since then
+  let resumed: number | null = null // how long ago recording went on after it was frozen, in samples that were recorded
+  let begun: number | null = null // the same, for the time that something was last added
   let isClear = false
   let wasClear = false // by its control
   let cleared: { there: number; since: number } | null = null // what there was to play, and how long ago, for undo
@@ -166,7 +168,11 @@ export function createGrains(
         if (undone) there = before
         if (undone) isClear = false // also while it is still at 1
         if (undone) cleared = null
-      } else undone = keep > 0 && isAdded && loop.undo(head, there, layer)
+      } else {
+        // all that was added since recording went on, or only the last time around when that is too long ago
+        const undo = (since: number) => loop.undo(head, there, since)
+        undone = keep > 0 && isAdded && ((begun !== null && undo(begun + latency)) || undo(layer))
+      }
       if (undone) isAdded = false
       if (undone) reel.changed()
       if (undone) enter = 0 // a note that goes on is added again, from here
@@ -329,6 +335,8 @@ export function createGrains(
     there = Math.min(SIZE, there + moved)
     quiet += moved
     if (cleared) cleared.since += moved
+    if (begun !== null) begun += moved
+    resumed = 0
     for (const grain of grains) grain.delay += moved
   }
   // It is empty at once, and again when it goes on, without what came in until then
@@ -344,6 +352,7 @@ export function createGrains(
     there = 0
     loop.arrive(head, there)
     isAdded = false
+    resumed = begun = null
     reel.changed()
     // when it is frozen, it first records something new
     isFrozen = false
@@ -371,7 +380,7 @@ export function createGrains(
     if (change.there !== undefined) {
       there = change.there
       isAdded = false
-      cleared = null
+      cleared = resumed = begun = null
       if (!change.isOnTime) loop.arrive(head, there)
       // it is a sound that can be frozen
       if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0]
@@ -382,7 +391,7 @@ export function createGrains(
     // to need it.
     stopped = p.playing > 0.5 ? 0 : stopped + output[0].length
     if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY)
-    if (stopped > 0) cleared = null
+    if (stopped > 0) cleared = resumed = begun = null
     const kept = isClear ? 0 : p.looper
     const empty = reach(p)
     const isOpen = p.open > 0.5 || !(isFrozen || p.looper > 0) ? 1 : 0
@@ -442,6 +451,7 @@ export function createGrains(
           Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3
         quiet = isAdding ? 0 : quiet + 1
         isAdded ||= isAdding
+        if (isAdding) begun = resumed
         if (isAdding || (isHeard && keep < 1)) reel.changed()
         if (latency > 0) {
           record(head, l, r, limitInput)
@@ -452,6 +462,8 @@ export function createGrains(
         until = frame + i + 1
         there = Math.min(SIZE, there + 1)
         if (cleared) cleared.since++
+        if (resumed !== null) resumed++
+        if (begun !== null) begun++
       }
 
       since++

@@ -274,6 +274,32 @@ describe('looper', () => {
       expect(answers).toEqual([{ undone: false }])
     })
 
+    it('takes out all that was added since it was frozen', () => {
+      const frozenUntil = (from: number, to: number) => (t: number) => ({
+        looper: 1,
+        loopfreeze: t > 1.5 && (t < from || t > to) ? 1 : 0,
+      })
+      // for less than the loop, and for almost three times around
+      for (const [to, more] of [
+        [3.9, []],
+        [6.2, [4.7, 5.8]],
+      ] as [number, number[]][])
+        for (const time of [to - 0.05, to + 0.5, 20.1]) {
+          const output = run(notes(23, [0.25, 3.6, ...more]), frozenUntil(3.5, to), [time])
+          expect(answers).toEqual([{ undone: true }])
+          expect(at(output, 22.25)).toBeCloseTo(1, 1)
+          expect(peak(output.subarray(21.36 * RATE, 22.24 * RATE))).toBeLessThan(0.002) // the end of the first note
+        }
+      // nothing was added since then, so it is the layer before that
+      const before = run(notes(9, [0.25, 1.4]), frozenUntil(3.5, 3.9), [4.5])
+      expect(at(before, 7.25)).toBeCloseTo(1, 1)
+      expect(at(before, 7.4)).toBeLessThan(0.01)
+      // too long ago for the tape
+      const long = run(notes(56, [0.25, 3.6, 49.7]), frozenUntil(3.5, 51), [52.1])
+      for (const time of [54.25, 54.6]) expect(at(long, time)).toBeCloseTo(1, 1)
+      expect(at(long, 54.7)).toBeLessThan(0.01) // the end of the note before it
+    })
+
     it('works on a frozen loop, and with an older layer that fades', () => {
       const frozen = run(notes(9, [0, 1.3]), (t) => ({ looper: 1, loopfreeze: t > 2.6 && t < 6.7 ? 1 : 0 }), [4.4])
       for (const n of [5, 6, 7, 8]) {
