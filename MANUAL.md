@@ -287,7 +287,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `resonate`, `talk`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `resonate`, `peaks`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -313,7 +313,7 @@ master(x => x.wow(.3).hiss(.3))
 | **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
 | | [`looper`](#looper) | A loop that everything new is added to |
 | **Another instrument** | [`resonate`](#resonate) | Bells, strings and chords that ring when the sound strikes them |
-| **A filter** | [`talk`](#talk) | Four peaks that turn into a voice |
+| **A filter** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
@@ -360,29 +360,31 @@ chords: s("hh*8").resonate(.9).resonatemodel("sympathetic").resonatenote("<c3:eb
 - **It comes before the other effects** here. So a [`looper`](#looper) records the notes that ring, and `shimmer` puts them in a room.
 - **What rings is in mono,** in the middle.
 
-### Talk
+### Peaks
 
-`talk` is a filter with four peaks that turns into a voice, after the QPAS by Make Noise. A vowel is such a filter too: what makes it an "a" or an "o" is where its peaks are, and how loud each one is.
+`peaks` is a stereo filter with two peaks on each side, after the QPAS by Make Noise. The distance between them is a control of its own, so the filter can do more than open and close:
 
 ```js
-robot: note("<c2 c2 eb2 f2>*2").s("sawtooth").talk(1).talkvowel(knob('robot.vowel', 0, 0, 1))
-wah: note("c2*8").s("sawtooth").lpf(3000).talk(.9).talkvowel("0 .25 .5 .75 1 .75 .5 .25")
-sweep: s("white*8").decay(.1).sustain(0).talk(1).talkblend(0).talkfreq(knob('sweep.freq', 400, 50, 5000, 'log')).talkq(.8)
+acid: note("c2 c2 eb2 c3 c2 g2 bb1 c2").s("sawtooth").peaks(1).peakstype("lp")
+  .peaksfreq(knob('acid.freq', 400, 50, 8000, 'log')).peaksspread(knob('acid.spread', 2, 0, 6)).peaksq(knob('acid.q', .6, 0, 1))
+wide: s("white*8").decay(.15).sustain(0).peaks(1).peaksq(.8).peakswidth(.6).peaksfreq("<600 900 1400 2100>")
+// a vowel is mostly two peaks. These are a, e, i, o and u.
+vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")
 ```
 
 | Control | Default | What it does |
 | --- | --- | --- |
-| `talk` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
-| `talkblend` | 1 | From a filter (0), with its peaks evenly spaced and equally loud, to a voice (1) |
-| `talkvowel` | 0 | From "a" through "e" at .25, "i" at .5 and "o" at .75 to "u" at 1. It does nothing with a `talkblend` of 0. |
-| `talkfreq` | 500 | Where the lowest peak of the filter is, in Hz. For a voice, it is the size of the throat: 500 for a grown-up, higher for a child, and lower for a giant. |
-| `talkspread` | .5 | How far apart the peaks are. At 0 they are all in one place, at .5 a filter has them an octave apart, and at 1 two octaves. Above .5, those on the left and on the right differ as well. |
-| `talkq` | .5 | From a soft color to peaks that ring |
+| `peaks` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
+| `peaksfreq` | 800 | The frequency halfway between the two peaks, in Hz |
+| `peaksspread` | 1 | How far they are from each other, in octaves. At 0 they are one. |
+| `peakswidth` | 0 | How different left and right are. The peaks get closer on the left and move further apart on the right, up to 1. |
+| `peaksq` | .5 | From a soft color to peaks that ring, from 0 to 1 |
+| `peakstype` | `"bp"` | What else gets through: `"bp"` for what is between the peaks, `"lp"` for all that is below too, `"hp"` for all that is above, or `"smile"` for what is below and above, but not between |
 
 - **It needs a sound with many partials,** such as a sawtooth, `complex`, noise or drums. A sine only gets louder and softer.
-- **Low notes speak best.** From about `c4`, the partials are too far apart to tell the vowels from each other.
-- **Move `talkvowel`,** as a voice that stands still sounds like a filter. A knob or [`levelOf`](#following-other-sounds) moves it while a note rings, and a pattern when a note starts.
-- **It comes after [`resonate`](#resonate) and before the others,** so strings can speak, and a loop records what they say.
+- **For vowels,** use `"bp"` and low notes, and keep it moving. `peaksfreq` alone makes the voice bigger or smaller, from a giant to a child.
+- **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
+- **It comes after [`resonate`](#resonate) and before the others,** so a loop records what it does.
 
 ### Tape speed
 

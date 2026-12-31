@@ -9,7 +9,7 @@ import { endReel, setReel } from './reels'
 import { resonate, RESONATE_CONTROLS, resonateDefault, resonatorOf } from './resonate'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
-import { talk, TALK_CONTROLS, talkDefault } from './talk'
+import { peaks, PEAKS_CONTROLS, peaksDefault, typeOf } from './peaks'
 import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
 import { tapeSpeed } from './tape-speed'
 import { tapeStop } from './tape-stop'
@@ -64,12 +64,14 @@ export const RUNNING: RunningEffect[] = [
     prepare: resonate.prepare,
   },
   {
-    on: 'talk',
+    on: 'peaks',
     controls: Object.fromEntries(
-      TALK_CONTROLS.map((name) => [name, { param: name, def: talkDefault(name), jumps: true }]),
+      PEAKS_CONTROLS.map((name) => [name, { param: name, def: peaksDefault(name), jumps: true }]),
     ),
-    make: (context) => talk.create(context, STEREO),
-    prepare: talk.prepare,
+    names: ['peakstype'],
+    also: typeOf,
+    make: (context) => peaks.create(context, STEREO),
+    prepare: peaks.prepare,
   },
   {
     on: ['looper', 'grains'],

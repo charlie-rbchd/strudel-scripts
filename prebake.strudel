@@ -251,7 +251,7 @@
     if (!(node instanceof AudioWorkletNode)) return;
     const [depth, offset, min, max] = ["depth", "dcoffset", "min", "max"].map((name) => node.parameters.get(name));
     if (!depth || !offset || !min || !max) return;
-    const isAt = (param7, value) => Math.abs(param7.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
+    const isAt = (param8, value) => Math.abs(param8.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
     if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return;
     const free = () => {
       min.value = -1e9;
@@ -260,8 +260,8 @@
     lfos.set(depth, free);
     lfos.set(offset, free);
   }
-  var freeLfo = (param7) => lfos.get(param7)?.();
-  var partOf = (name, param7) => ({ parameters: /* @__PURE__ */ new Map([[name, param7]]) });
+  var freeLfo = (param8) => lfos.get(param8)?.();
+  var partOf = (name, param8) => ({ parameters: /* @__PURE__ */ new Map([[name, param8]]) });
   var watched = /* @__PURE__ */ new WeakSet();
   function watchSound(name, see) {
     const sound = globalThis.getSound?.(name);
@@ -1637,8 +1637,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const clearAll = () => clear(...takes.keys());
     const exportAll = () => {
       if (!takes.size) return say("no takes to export");
-      const typeOf = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
-      takes.forEach((file, n) => download(nameOf2(n) + typeOf(file), file));
+      const typeOf2 = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
+      takes.forEach((file, n) => download(nameOf2(n) + typeOf2(file), file));
       say("takes exported");
     };
     const importFiles = async () => {
@@ -3152,7 +3152,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return v0 + (v1 - v0) * (time - t0) / (t1 - t0);
   };
   var GLIDE = 0.02;
-  function createDrawing(param7, begin) {
+  function createDrawing(param8, begin) {
     let points = [];
     return (curve, now, at = now) => {
       const change2 = Math.max(now, at);
@@ -3162,9 +3162,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       points = [[now, valueAt(heard, now)], ...before];
       if (change2 > now && change2 > begin) points.push([change2, valueAt(heard, change2)]);
       points.push(...trace(curve, start - begin).map(([t, v]) => [begin + t, v]));
-      param7.cancelScheduledValues(now);
-      param7.setValueAtTime(points[0][1], now);
-      points.slice(1).forEach(([t, v]) => param7.linearRampToValueAtTime(v, t));
+      param8.cancelScheduledValues(now);
+      param8.setValueAtTime(points[0][1], now);
+      points.slice(1).forEach(([t, v]) => param8.linearRampToValueAtTime(v, t));
     };
   }
 
@@ -3253,9 +3253,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return source instanceof OscillatorNode ? source.frequency : void 0;
   };
   var fmNodes = (handle, v, { from, to }, { inputOf, inputsOf }) => {
-    const param7 = pitchOf(handle, to);
+    const param8 = pitchOf(handle, to);
     const others = fmEdges(v).filter((e) => e.to === to);
-    const frequency = param7 && inputsOf(param7, others.length)[others.findIndex((e) => e.from === from)];
+    const frequency = param8 && inputsOf(param8, others.length)[others.findIndex((e) => e.from === from)];
     return { frequency, amount: inputOf(frequency) };
   };
   var modulatorPitch = (v, i, times) => {
@@ -3860,9 +3860,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         });
       });
     };
-    const glide = (param7, target, now, at) => {
-      param7.cancelScheduledValues(now);
-      param7.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
+    const glide = (param8, target, now, at) => {
+      param8.cancelScheduledValues(now);
+      param8.setTargetAtTime(target, Math.max(now, at ?? 0), at === void 0 ? DRAG : LAND);
     };
     const sync = (at) => {
       const ctrl = audioController();
@@ -3882,10 +3882,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const target = orbitTargets()[f.control];
         const orbit = ctrl?.nodes[f.orbit];
         if (!orbit || !target) return;
-        target.params(orbit, f.orbit).forEach((param7) => {
+        target.params(orbit, f.orbit).forEach((param8) => {
           const [to, now] = [target.scale(value), ctrl.audioContext.currentTime];
-          if (param7 && target.jumps) param7.cancelScheduledValues(now).setValueAtTime(to, Math.max(now, at ?? 0));
-          else if (param7) glide(param7, to, now, at);
+          if (param8 && target.jumps) param8.cancelScheduledValues(now).setValueAtTime(to, Math.max(now, at ?? 0));
+          else if (param8) glide(param8, to, now, at);
         });
       });
     };
@@ -4281,7 +4281,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const inputs = /* @__PURE__ */ new WeakMap();
     const inputOf = (node) => node && inputs.get(node);
     const paramInputs = /* @__PURE__ */ new WeakMap();
-    const inputsOf = (param7, count) => count ? (paramInputs.get(param7) ?? []).slice(-count) : [];
+    const inputsOf = (param8, count) => count ? (paramInputs.get(param8) ?? []).slice(-count) : [];
     const connectFns = [];
     const connect = function(dest, ...rest) {
       connectFns.forEach((fn) => fn(this, dest));
@@ -6032,7 +6032,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param7 }) => ({ ...param7, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param8 }) => ({ ...param8, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -6414,7 +6414,7 @@ try {
   function createGlide() {
     const REMEMBERED = 8;
     const orbits = /* @__PURE__ */ new Map();
-    return (param7, v, hz, time, length) => {
+    return (param8, v, hz, time, length) => {
       let chords = orbits.get(v.orbit) ?? [];
       if ((chords.at(-1)?.time ?? 0) > time + 10) chords = [];
       orbits.set(v.orbit, chords);
@@ -6431,8 +6431,8 @@ try {
       if (from && seconds > 0 && hz > 0) {
         const left = from.cents ? from.cents * Math.exp(-(time - last.time) / from.speed) : 0;
         note.cents = 1200 * Math.log2(from.hz / hz) + left;
-        param7.setValueAtTime(note.cents, time);
-        param7.setTargetAtTime(0, time, note.speed);
+        param8.setValueAtTime(note.cents, time);
+        param8.setTargetAtTime(0, time, note.speed);
       }
       chord.notes.push(note);
     };
@@ -6587,22 +6587,22 @@ try {
           ...hasPulse && { pulsewidth: number2(v.pw, 0.5) },
           warp: number2(v.warp, 0),
           ...Object.fromEntries(
-            Object.entries(controls).map(([control, [param8, otherwise]]) => [param8, number2(v[control], otherwise)])
+            Object.entries(controls).map(([control, [param9, otherwise]]) => [param9, number2(v[control], otherwise)])
           )
         }
       });
-      const param7 = (name2) => source.parameters.get(name2);
+      const param8 = (name2) => source.parameters.get(name2);
       const level = new GainNode(context, { gain: 0 });
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
-      getPitchEnvelope(param7("detune"), v, time, held);
-      glide(param7("glide"), v, hz, time, v.duration);
-      const vibrato = getVibratoOscillator(param7("detune"), v, time);
-      const fm = applyFM(param7("frequency"), v, time);
+      getPitchEnvelope(param8("detune"), v, time, held);
+      glide(param8("glide"), v, hz, time, v.duration);
+      const vibrato = getVibratoOscillator(param8("detune"), v, time);
+      const fm = applyFM(param8("frequency"), v, time);
       const lfos2 = {
         pw_lfo: hasPulse && applyParameterModulators(
           context,
-          param7("pulsewidth"),
+          param8("pulsewidth"),
           time,
           end,
           { offset: number2(v.pw, 0.5), values: [], holdEnd: held, defaultValues: [] },
@@ -6610,7 +6610,7 @@ try {
         ),
         warp_lfo: applyParameterModulators(
           context,
-          param7("warp"),
+          param8("warp"),
           time,
           end,
           {
@@ -6646,7 +6646,7 @@ try {
       );
       const parts = Object.entries(controls).map(([control, [name2]]) => [
         partName(control),
-        [partOf("gain", param7(name2))]
+        [partOf("gain", param8(name2))]
       ]);
       return {
         node: level,
@@ -7100,16 +7100,16 @@ try {
           structure: Number(v.structure ?? STRUCTURE[model])
         }
       });
-      const param7 = (name) => source.parameters.get(name);
+      const param8 = (name) => source.parameters.get(name);
       const level = new GainNode(context, { gain: 0 });
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
-      getPitchEnvelope(param7("detune"), v, time, held);
-      const vibrato = getVibratoOscillator(param7("detune"), v, time);
-      glide(param7("glide"), v, hz, time, v.duration);
+      getPitchEnvelope(param8("detune"), v, time, held);
+      const vibrato = getVibratoOscillator(param8("detune"), v, time);
+      glide(param8("glide"), v, hz, time, v.duration);
       const orbit = `${model}:${v.orbit}`;
       const others = ringing.get(orbit) ?? [];
-      const voice = { time, level: param7("level") };
+      const voice = { time, level: param8("level") };
       others.push(voice);
       ringing.set(orbit, others);
       if (others.length > RINGING[model]) others.shift().level.setTargetAtTime(0, time, FADE2);
@@ -7133,7 +7133,7 @@ try {
         nodes: {
           source: [source],
           ...Object.fromEntries(
-            CONTROLS3.map((name) => [partName(name), [partOf("gain", param7(name))]])
+            CONTROLS3.map((name) => [partName(name), [partOf("gain", param8(name))]])
           ),
           ...vibrato?.nodes
         },
@@ -9867,128 +9867,131 @@ try {
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
   );
 
-  // src/effects/talk.ts
+  // src/effects/peaks.ts
   var SETTINGS5 = {
-    talk: [0, 0, 1],
+    peaks: [0, 0, 1],
     // default, from, to
-    talkblend: [1, 0, 1],
-    talkvowel: [0, 0, 1],
-    talkfreq: [500, 50, 5e3],
-    // Hz
-    talkspread: [0.5, 0, 1],
-    talkq: [0.5, 0, 1]
+    peaksfreq: [800, 20, 2e4],
+    // Hz, halfway between the two
+    peaksspread: [1, 0, 8],
+    // octaves
+    peakswidth: [0, 0, 1],
+    peaksq: [0.5, 0, 1]
   };
-  var TALK_CONTROLS = Object.keys(SETTINGS5);
-  var talkDefault = (control) => SETTINGS5[control][0];
-  var VOWELS = [
-    [
-      [660, 1120, 2750, 3e3],
-      [1, 0.5012, 0.0708, 0.0631]
-    ],
-    [
-      [440, 1800, 2700, 3e3],
-      [1, 0.1995, 0.1259, 0.1]
-    ],
-    [
-      [270, 1850, 2900, 3350],
-      [1, 0.0631, 0.0631, 0.0158]
-    ],
-    [
-      [430, 820, 2700, 3e3],
-      [1, 0.3162, 0.0501, 0.0794]
-    ],
-    [
-      [370, 630, 2750, 3e3],
-      [1, 0.1, 0.0708, 0.0316]
-    ]
-  ];
-  function createTalk(rate, vowels) {
+  var PEAKS_CONTROLS = Object.keys(SETTINGS5);
+  var peaksDefault = (control) => SETTINGS5[control][0];
+  var TYPES = ["bp", "lp", "hp", "smile"];
+  function createPeaks(rate) {
     const BLOCK = 32;
-    const PEAKS = 4;
     const CEILING = 0.9;
-    const THROAT = 500;
-    const TILT = 0.5;
-    const WIDER = [1, 1.3, 1.8, 1.8];
-    const APART = 0.35;
-    const [Q_FROM, Q_TO] = [1.5, 60];
-    const LEVEL2 = 1.8;
+    const [Q_FROM, Q_TO] = [0.8, 40];
+    const [LEVEL2, BAND_LEVEL] = [1.2, 1.4];
     const SMOOTH2 = 1 - Math.exp(-BLOCK / (8e-3 * rate));
     const FADE5 = 1 - Math.exp(-1 / (0.01 * rate));
     const LET_GO = Math.exp(-1 / (0.2 * rate));
-    const places = vowels.map(([hz]) => hz.map((f) => Math.log2(f / THROAT)));
-    const levels = vowels.map(([hz, gains]) => gains.map((gain2, i) => Math.log(gain2 * (hz[i] / hz[0]) ** TILT)));
-    const now = { talkblend: 0, talkvowel: 0, talkfreq: 0, talkspread: 0, talkq: 0 };
-    const names2 = Object.keys(now);
-    const peaks = [0, 1].map(() => Array.from({ length: PEAKS }, () => ({ g: 0, k: 0, a: 0, level: 0, one: 0, two: 0 })));
-    let last;
-    let amount = 0;
-    let loudest = 0;
+    const QUIET = 1e-15;
+    const createCore = () => {
+      let [one, two] = [0, 0];
+      const core = {
+        low: 0,
+        band: 0,
+        // 1 at its peak
+        high: 0,
+        run(x, g, k2, a) {
+          core.high = a * (x - (g + k2) * one - two);
+          const v = g * core.high + one;
+          one = g * core.high + v;
+          core.low = g * v + two;
+          two = g * v + core.low;
+          core.band = k2 * v;
+        },
+        settle(isOff) {
+          if (isOff || Math.abs(one) < QUIET) one = 0;
+          if (isOff || Math.abs(two) < QUIET) two = 0;
+        }
+      };
+      return core;
+    };
+    const sides = [0, 1].map(() => ({
+      lower: { core: createCore(), g: 0, a: 0 },
+      upper: { core: createCore(), g: 0, a: 0 },
+      last: createCore(),
+      // the second one of a row, for the band between the peaks
+      band: 0
+      // its level
+    }));
+    const now = { freq: 0, spread: 0, width: 0, q: 0 };
+    const types = [0, 0, 0, 0];
     const wet = [0, 0];
-    const tune = () => {
-      const at = now.talkvowel * (vowels.length - 1);
-      const from = Math.min(vowels.length - 2, Math.floor(at));
-      const mix = (a, b, x) => a + (b - a) * x;
-      const q = Q_FROM * (Q_TO / Q_FROM) ** now.talkq;
-      const isApart = Math.max(0, 2 * now.talkspread - 1);
-      peaks.forEach(
-        (side, c) => side.forEach((peak, i) => {
-          const place = mix(i, mix(places[from][i], places[from + 1][i], at - from), now.talkblend);
-          const loud = mix(0, mix(levels[from][i], levels[from + 1][i], at - from), now.talkblend);
-          const octaves2 = place * 2 * now.talkspread + (c - 0.5) * isApart * APART;
-          const f = Math.min(0.45 * rate, Math.max(20, 2 ** (now.talkfreq + octaves2)));
-          peak.g = Math.tan(Math.PI * f / rate);
-          peak.k = 1 / (q * mix(1, WIDER[i], now.talkblend));
-          peak.a = 1 / (1 + peak.g * (peak.g + peak.k));
-          peak.level = (i % 2 ? -1 : 1) * LEVEL2 * Math.sqrt(q) * Math.exp(loud) * peak.k;
-        })
-      );
+    let last;
+    let [amount, loudest, k, boost, level] = [0, 0, 1, 0, 0];
+    const tune = (p, isNew) => {
+      const by = isNew ? 1 : SMOOTH2;
+      now.freq += (Math.log2(p.peaksfreq) - now.freq) * by;
+      now.spread += (p.peaksspread - now.spread) * by;
+      now.width += (p.peakswidth - now.width) * by;
+      now.q += (p.peaksq - now.q) * by;
+      types.forEach((share, i) => types[i] += ((i === p.type ? 1 : 0) - share) * by);
+      const q = Q_FROM * (Q_TO / Q_FROM) ** now.q;
+      k = 1 / q;
+      boost = Math.max(0, q - 1);
+      level = LEVEL2 / Math.sqrt(Math.max(1, q));
+      sides.forEach((side, c) => {
+        const half = now.spread * (1 + (c ? 1 : -1) * now.width) / 2;
+        const [low, high] = [now.freq - half, now.freq + half].map(
+          (octave) => Math.min(0.45 * rate, Math.max(20, 2 ** octave))
+        );
+        [side.lower, side.upper].forEach((peak, i) => {
+          peak.g = Math.tan(Math.PI * (i ? high : low) / rate);
+          peak.a = 1 / (1 + peak.g * (peak.g + k));
+        });
+        const ratio2 = low / high;
+        const both = q / Math.hypot(1 - ratio2 ** 2, ratio2 * k);
+        side.band = BAND_LEVEL / Math.sqrt(Math.max(1, both));
+      });
+    };
+    const filter3 = (x, { lower, upper, last: last2, band }) => {
+      lower.core.run(x, lower.g, k, lower.a);
+      upper.core.run(x, upper.g, k, upper.a);
+      last2.run(lower.core.high, upper.g, k, upper.a);
+      return types[0] * band * last2.low + types[1] * level * (upper.core.low + boost * lower.core.band) + types[2] * level * (lower.core.high + boost * upper.core.band) + types[3] * level * (lower.core.low + upper.core.high);
     };
     return function play(input, output, p) {
-      if (p.talk > 0) last = { ...p };
-      const isOff = p.talk === 0 && amount === 0;
+      if (p.peaks > 0) last = { ...p };
       const size = output[0].length;
       for (let start = 0; start < size; start += BLOCK) {
-        if (last && !isOff) {
-          for (const name of names2) {
-            const to = name === "talkfreq" ? Math.log2(last[name]) : last[name];
-            now[name] = amount === 0 ? to : now[name] + (to - now[name]) * SMOOTH2;
-          }
-          tune();
-        }
+        if (last && (p.peaks > 0 || amount > 0)) tune(last, amount === 0);
         for (let i = start; i < Math.min(size, start + BLOCK); i++) {
-          amount += (p.talk - amount) * FADE5;
-          if (p.talk === 0 && amount < 1e-5) amount = 0;
-          const dry = [input[0]?.[i] ?? 0, (input[1] ?? input[0])?.[i] ?? 0];
-          if (amount === 0) {
-            output.forEach((channel, c) => channel[i] = dry[c]);
-            continue;
+          amount += (p.peaks - amount) * FADE5;
+          if (p.peaks === 0 && amount < 1e-5) amount = 0;
+          const left = input[0]?.[i] ?? 0;
+          const right = (input[1] ?? input[0])?.[i] ?? 0;
+          if (amount > 0) {
+            wet[0] = filter3(left, sides[0]);
+            wet[1] = filter3(right, sides[1]);
+            loudest = Math.max(Math.abs(wet[0]), Math.abs(wet[1]), loudest * LET_GO);
           }
-          for (let c = 0; c < 2; c++) {
-            wet[c] = 0;
-            for (const peak of peaks[c]) {
-              const band = peak.a * (peak.one + peak.g * (dry[c] - peak.two));
-              const low = peak.two + peak.g * band;
-              peak.one = 2 * band - peak.one;
-              peak.two = 2 * low - peak.two;
-              wet[c] += band * peak.level;
-            }
-          }
-          loudest = Math.max(Math.abs(wet[0]), Math.abs(wet[1]), loudest * LET_GO);
           const limit = 1 / Math.max(1, loudest / CEILING);
-          output.forEach((channel, c) => channel[i] = dry[c] + (wet[c] * limit - dry[c]) * amount);
+          output[0][i] = amount > 0 ? left + (wet[0] * limit - left) * amount : left;
+          if (output[1]) output[1][i] = amount > 0 ? right + (wet[1] * limit - right) * amount : right;
         }
       }
-      if (amount === 0) peaks.flat().forEach((peak) => peak.one = peak.two = 0);
+      for (const { lower, upper, last: last2 } of sides)
+        for (const core of [lower.core, upper.core, last2]) core.settle(amount === 0);
     };
   }
-  var talk = defineWorklet(
-    "talk",
-    TALK_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
-      return { name, defaultValue, minValue, maxValue };
-    }),
-    { createTalk },
-    `createTalk(sampleRate, ${JSON.stringify(VOWELS)})`
+  var typeOf = ({ peakstype }) => ({ type: Math.max(0, TYPES.indexOf(String(peakstype))) });
+  var param7 = (name, [defaultValue, minValue, maxValue]) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue
+  });
+  var peaks = defineWorklet(
+    "peaks",
+    [...PEAKS_CONTROLS.map((name) => param7(name, SETTINGS5[name])), param7("type", [0, 0, TYPES.length - 1])],
+    { createPeaks },
+    `createPeaks(sampleRate)`
   );
 
   // src/effects/line.ts
@@ -10344,9 +10347,9 @@ try {
   );
 
   // src/effects/running.ts
-  var paramValue = ({ def, to = (x) => x }, param7, value) => {
+  var paramValue = ({ def, to = (x) => x }, param8, value) => {
     const given = Number(value ?? def);
-    return Math.min(param7.maxValue, Math.max(param7.minValue, to(Number.isFinite(given) ? given : def)));
+    return Math.min(param8.maxValue, Math.max(param8.minValue, to(Number.isFinite(given) ? given : def)));
   };
   var STEREO = {
     channelCount: 2,
@@ -10366,12 +10369,14 @@ try {
       prepare: resonate.prepare
     },
     {
-      on: "talk",
+      on: "peaks",
       controls: Object.fromEntries(
-        TALK_CONTROLS.map((name) => [name, { param: name, def: talkDefault(name), jumps: true }])
+        PEAKS_CONTROLS.map((name) => [name, { param: name, def: peaksDefault(name), jumps: true }])
       ),
-      make: (context) => talk.create(context, STEREO),
-      prepare: talk.prepare
+      names: ["peakstype"],
+      also: typeOf,
+      make: (context) => peaks.create(context, STEREO),
+      prepare: peaks.prepare
     },
     {
       on: ["looper", "grains"],
@@ -10523,7 +10528,7 @@ try {
   var SAME = 1e-3;
   function installTrackEffects(rt, isReady) {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
-    const param7 = (slot, name) => slot?.node.parameters.get(name);
+    const param8 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
     const before = (orbit, { slots }, i) => slots.slice(0, i).filter((slot) => slot).at(-1)?.bypass.output ?? orbit.djfNode ?? orbit.summingNode;
     const after = (orbit, { slots }, i) => slots.slice(i + 1).find((slot) => slot)?.bypass.input ?? orbit.output;
@@ -10557,7 +10562,7 @@ try {
       from.connect(bypass.input);
       bypass.output.connect(to);
       const slot = { context, bypass, node, awake, latest: start, since: null };
-      if (insert.isMuted) param7(slot, "open")?.setValueAtTime(0, 0);
+      if (insert.isMuted) param8(slot, "open")?.setValueAtTime(0, 0);
       return insert.slots[i] = slot;
     };
     const removeSlot = (orbit, insert, i) => {
@@ -10594,7 +10599,7 @@ try {
         const has2 = isOn2(effect, v);
         if (!has2 && (!slot || slot.since !== null || start <= slot.latest + SAME)) return;
         slot ??= addSlot(orbit, insert, i, context, v, start);
-        const set = (name, value) => param7(slot, name)?.setValueAtTime(value, start);
+        const set = (name, value) => param8(slot, name)?.setValueAtTime(value, start);
         if (!has2 && slot.since === null) effect.off?.(slot.node, start);
         slot.since = has2 ? null : start;
         if (has2) {
@@ -10604,7 +10609,7 @@ try {
         }
         for (const [name, control] of Object.entries(effect.controls)) {
           if (!has2 && control.def !== 0 && name !== effect.on) continue;
-          const to = param7(slot, control.param);
+          const to = param8(slot, control.param);
           if (to) set(control.param, paramValue(control, to, has2 ? v[name] : void 0));
         }
       });
@@ -10612,17 +10617,17 @@ try {
     rt.onCleanup(watchNotes(see));
     const endless = (slot, i) => {
       const { endless: endless2 = [], controls } = RUNNING[i];
-      return endless2.map((name) => ({ param: param7(slot, controls[name].param), rest: controls[name].def }));
+      return endless2.map((name) => ({ param: param8(slot, controls[name].param), rest: controls[name].def }));
     };
     const rest = (insert) => {
       insert.isResting = true;
       insert.slots.forEach((slot, i) => {
         const now = slot.context.currentTime;
-        endless(slot, i).forEach(({ param: param8, rest: rest2 }) => param8?.cancelScheduledValues(now).setValueAtTime(rest2, now));
-        if (!scheduler()) param7(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
+        endless(slot, i).forEach(({ param: param9, rest: rest2 }) => param9?.cancelScheduledValues(now).setValueAtTime(rest2, now));
+        if (!scheduler()) param8(slot, "playing")?.cancelScheduledValues(now).setValueAtTime(0, now);
       });
     };
-    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param8, rest: rest2 }) => param8 && param8.value !== rest2));
+    const isEndless = ({ slots }) => slots.some((slot, i) => endless(slot, i).some(({ param: param9, rest: rest2 }) => param9 && param9.value !== rest2));
     const look = createLookAhead();
     let playing3;
     let coming = /* @__PURE__ */ new Map();
@@ -10690,7 +10695,7 @@ try {
           name,
           {
             scale: control.to ?? ((value) => value),
-            params: (orbit) => [param7(inserts.get(orbit)?.slots[i], control.param)],
+            params: (orbit) => [param8(inserts.get(orbit)?.slots[i], control.param)],
             resets: () => true,
             jumps: control.jumps,
             springs: control.springs
@@ -10706,7 +10711,7 @@ try {
           if (!insert || insert.isMuted === isMuted) return;
           insert.isMuted = isMuted;
           insert.slots.forEach(
-            (slot) => param7(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
+            (slot) => param8(slot, "open")?.setValueAtTime(isMuted ? 0 : 1, Math.max(at ?? 0, slot.context.currentTime))
           );
         }
       })
@@ -10790,9 +10795,9 @@ try {
     controls: { [on]: { param: "gain", def: 1, curved: true } },
     make: (context) => new GainNode(context)
   });
-  var worklet = (on, name, param7, def) => ({
+  var worklet = (on, name, param8, def) => ({
     on,
-    controls: { [on]: { param: param7, def } },
+    controls: { [on]: { param: param8, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
   var EFFECTS = [
@@ -10875,23 +10880,23 @@ try {
     const setLink = ({ effect: { controls, also, follow }, node, last }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
       for (const [control, { param: name, def, curved: curved2, to = (x) => x, jumps }] of Object.entries(controls)) {
-        const param7 = params[name];
+        const param8 = params[name];
         const given = Number(v[control] ?? def);
-        if (!param7 || !Number.isFinite(given)) continue;
+        if (!param8 || !Number.isFinite(given)) continue;
         const curve = curved2 ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-        const value = Math.min(param7.maxValue, Math.max(param7.minValue, curve(to(given))));
-        if (value === last.get(param7)) continue;
-        if (last.has(param7) && jumps) param7.setValueAtTime(value, at);
-        else if (last.has(param7)) param7.setTargetAtTime(value, at, SMOOTH);
-        else param7.value = value;
-        last.set(param7, value);
+        const value = Math.min(param8.maxValue, Math.max(param8.minValue, curve(to(given))));
+        if (value === last.get(param8)) continue;
+        if (last.has(param8) && jumps) param8.setValueAtTime(value, at);
+        else if (last.has(param8)) param8.setTargetAtTime(value, at, SMOOTH);
+        else param8.value = value;
+        last.set(param8, value);
       }
       if (node instanceof AudioWorkletNode) follow?.(node, v, at);
       for (const [name, value] of Object.entries(also?.(v) ?? {})) {
-        const param7 = params[name];
-        if (!param7 || value === last.get(param7)) continue;
-        param7.setValueAtTime(value, at);
-        last.set(param7, value);
+        const param8 = params[name];
+        if (!param8 || value === last.get(param8)) continue;
+        param8.setValueAtTime(value, at);
+        last.set(param8, value);
       }
     };
     return {

@@ -59,7 +59,7 @@
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param4 }) => ({ ...param4, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param5 }) => ({ ...param5, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -2263,128 +2263,131 @@ try {
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
   );
 
-  // src/effects/talk.ts
+  // src/effects/peaks.ts
   var SETTINGS5 = {
-    talk: [0, 0, 1],
+    peaks: [0, 0, 1],
     // default, from, to
-    talkblend: [1, 0, 1],
-    talkvowel: [0, 0, 1],
-    talkfreq: [500, 50, 5e3],
-    // Hz
-    talkspread: [0.5, 0, 1],
-    talkq: [0.5, 0, 1]
+    peaksfreq: [800, 20, 2e4],
+    // Hz, halfway between the two
+    peaksspread: [1, 0, 8],
+    // octaves
+    peakswidth: [0, 0, 1],
+    peaksq: [0.5, 0, 1]
   };
-  var TALK_CONTROLS = Object.keys(SETTINGS5);
-  var talkDefault = (control) => SETTINGS5[control][0];
-  var VOWELS = [
-    [
-      [660, 1120, 2750, 3e3],
-      [1, 0.5012, 0.0708, 0.0631]
-    ],
-    [
-      [440, 1800, 2700, 3e3],
-      [1, 0.1995, 0.1259, 0.1]
-    ],
-    [
-      [270, 1850, 2900, 3350],
-      [1, 0.0631, 0.0631, 0.0158]
-    ],
-    [
-      [430, 820, 2700, 3e3],
-      [1, 0.3162, 0.0501, 0.0794]
-    ],
-    [
-      [370, 630, 2750, 3e3],
-      [1, 0.1, 0.0708, 0.0316]
-    ]
-  ];
-  function createTalk(rate, vowels) {
+  var PEAKS_CONTROLS = Object.keys(SETTINGS5);
+  var peaksDefault = (control) => SETTINGS5[control][0];
+  var TYPES = ["bp", "lp", "hp", "smile"];
+  function createPeaks(rate) {
     const BLOCK = 32;
-    const PEAKS = 4;
     const CEILING = 0.9;
-    const THROAT = 500;
-    const TILT = 0.5;
-    const WIDER = [1, 1.3, 1.8, 1.8];
-    const APART = 0.35;
-    const [Q_FROM, Q_TO] = [1.5, 60];
-    const LEVEL = 1.8;
+    const [Q_FROM, Q_TO] = [0.8, 40];
+    const [LEVEL, BAND_LEVEL] = [1.2, 1.4];
     const SMOOTH2 = 1 - Math.exp(-BLOCK / (8e-3 * rate));
     const FADE2 = 1 - Math.exp(-1 / (0.01 * rate));
     const LET_GO = Math.exp(-1 / (0.2 * rate));
-    const places = vowels.map(([hz]) => hz.map((f) => Math.log2(f / THROAT)));
-    const levels = vowels.map(([hz, gains]) => gains.map((gain2, i) => Math.log(gain2 * (hz[i] / hz[0]) ** TILT)));
-    const now = { talkblend: 0, talkvowel: 0, talkfreq: 0, talkspread: 0, talkq: 0 };
-    const names = Object.keys(now);
-    const peaks = [0, 1].map(() => Array.from({ length: PEAKS }, () => ({ g: 0, k: 0, a: 0, level: 0, one: 0, two: 0 })));
-    let last;
-    let amount = 0;
-    let loudest = 0;
+    const QUIET = 1e-15;
+    const createCore = () => {
+      let [one, two] = [0, 0];
+      const core = {
+        low: 0,
+        band: 0,
+        // 1 at its peak
+        high: 0,
+        run(x, g, k2, a) {
+          core.high = a * (x - (g + k2) * one - two);
+          const v = g * core.high + one;
+          one = g * core.high + v;
+          core.low = g * v + two;
+          two = g * v + core.low;
+          core.band = k2 * v;
+        },
+        settle(isOff) {
+          if (isOff || Math.abs(one) < QUIET) one = 0;
+          if (isOff || Math.abs(two) < QUIET) two = 0;
+        }
+      };
+      return core;
+    };
+    const sides = [0, 1].map(() => ({
+      lower: { core: createCore(), g: 0, a: 0 },
+      upper: { core: createCore(), g: 0, a: 0 },
+      last: createCore(),
+      // the second one of a row, for the band between the peaks
+      band: 0
+      // its level
+    }));
+    const now = { freq: 0, spread: 0, width: 0, q: 0 };
+    const types = [0, 0, 0, 0];
     const wet = [0, 0];
-    const tune = () => {
-      const at = now.talkvowel * (vowels.length - 1);
-      const from = Math.min(vowels.length - 2, Math.floor(at));
-      const mix = (a, b, x) => a + (b - a) * x;
-      const q = Q_FROM * (Q_TO / Q_FROM) ** now.talkq;
-      const isApart = Math.max(0, 2 * now.talkspread - 1);
-      peaks.forEach(
-        (side, c) => side.forEach((peak, i) => {
-          const place = mix(i, mix(places[from][i], places[from + 1][i], at - from), now.talkblend);
-          const loud = mix(0, mix(levels[from][i], levels[from + 1][i], at - from), now.talkblend);
-          const octaves = place * 2 * now.talkspread + (c - 0.5) * isApart * APART;
-          const f = Math.min(0.45 * rate, Math.max(20, 2 ** (now.talkfreq + octaves)));
-          peak.g = Math.tan(Math.PI * f / rate);
-          peak.k = 1 / (q * mix(1, WIDER[i], now.talkblend));
-          peak.a = 1 / (1 + peak.g * (peak.g + peak.k));
-          peak.level = (i % 2 ? -1 : 1) * LEVEL * Math.sqrt(q) * Math.exp(loud) * peak.k;
-        })
-      );
+    let last;
+    let [amount, loudest, k, boost, level] = [0, 0, 1, 0, 0];
+    const tune = (p, isNew) => {
+      const by = isNew ? 1 : SMOOTH2;
+      now.freq += (Math.log2(p.peaksfreq) - now.freq) * by;
+      now.spread += (p.peaksspread - now.spread) * by;
+      now.width += (p.peakswidth - now.width) * by;
+      now.q += (p.peaksq - now.q) * by;
+      types.forEach((share, i) => types[i] += ((i === p.type ? 1 : 0) - share) * by);
+      const q = Q_FROM * (Q_TO / Q_FROM) ** now.q;
+      k = 1 / q;
+      boost = Math.max(0, q - 1);
+      level = LEVEL / Math.sqrt(Math.max(1, q));
+      sides.forEach((side, c) => {
+        const half = now.spread * (1 + (c ? 1 : -1) * now.width) / 2;
+        const [low, high] = [now.freq - half, now.freq + half].map(
+          (octave) => Math.min(0.45 * rate, Math.max(20, 2 ** octave))
+        );
+        [side.lower, side.upper].forEach((peak, i) => {
+          peak.g = Math.tan(Math.PI * (i ? high : low) / rate);
+          peak.a = 1 / (1 + peak.g * (peak.g + k));
+        });
+        const ratio = low / high;
+        const both = q / Math.hypot(1 - ratio ** 2, ratio * k);
+        side.band = BAND_LEVEL / Math.sqrt(Math.max(1, both));
+      });
+    };
+    const filter2 = (x, { lower, upper, last: last2, band }) => {
+      lower.core.run(x, lower.g, k, lower.a);
+      upper.core.run(x, upper.g, k, upper.a);
+      last2.run(lower.core.high, upper.g, k, upper.a);
+      return types[0] * band * last2.low + types[1] * level * (upper.core.low + boost * lower.core.band) + types[2] * level * (lower.core.high + boost * upper.core.band) + types[3] * level * (lower.core.low + upper.core.high);
     };
     return function play(input, output, p) {
-      if (p.talk > 0) last = { ...p };
-      const isOff = p.talk === 0 && amount === 0;
+      if (p.peaks > 0) last = { ...p };
       const size = output[0].length;
       for (let start = 0; start < size; start += BLOCK) {
-        if (last && !isOff) {
-          for (const name of names) {
-            const to = name === "talkfreq" ? Math.log2(last[name]) : last[name];
-            now[name] = amount === 0 ? to : now[name] + (to - now[name]) * SMOOTH2;
-          }
-          tune();
-        }
+        if (last && (p.peaks > 0 || amount > 0)) tune(last, amount === 0);
         for (let i = start; i < Math.min(size, start + BLOCK); i++) {
-          amount += (p.talk - amount) * FADE2;
-          if (p.talk === 0 && amount < 1e-5) amount = 0;
-          const dry = [input[0]?.[i] ?? 0, (input[1] ?? input[0])?.[i] ?? 0];
-          if (amount === 0) {
-            output.forEach((channel, c) => channel[i] = dry[c]);
-            continue;
+          amount += (p.peaks - amount) * FADE2;
+          if (p.peaks === 0 && amount < 1e-5) amount = 0;
+          const left = input[0]?.[i] ?? 0;
+          const right = (input[1] ?? input[0])?.[i] ?? 0;
+          if (amount > 0) {
+            wet[0] = filter2(left, sides[0]);
+            wet[1] = filter2(right, sides[1]);
+            loudest = Math.max(Math.abs(wet[0]), Math.abs(wet[1]), loudest * LET_GO);
           }
-          for (let c = 0; c < 2; c++) {
-            wet[c] = 0;
-            for (const peak of peaks[c]) {
-              const band = peak.a * (peak.one + peak.g * (dry[c] - peak.two));
-              const low = peak.two + peak.g * band;
-              peak.one = 2 * band - peak.one;
-              peak.two = 2 * low - peak.two;
-              wet[c] += band * peak.level;
-            }
-          }
-          loudest = Math.max(Math.abs(wet[0]), Math.abs(wet[1]), loudest * LET_GO);
           const limit = 1 / Math.max(1, loudest / CEILING);
-          output.forEach((channel, c) => channel[i] = dry[c] + (wet[c] * limit - dry[c]) * amount);
+          output[0][i] = amount > 0 ? left + (wet[0] * limit - left) * amount : left;
+          if (output[1]) output[1][i] = amount > 0 ? right + (wet[1] * limit - right) * amount : right;
         }
       }
-      if (amount === 0) peaks.flat().forEach((peak) => peak.one = peak.two = 0);
+      for (const { lower, upper, last: last2 } of sides)
+        for (const core of [lower.core, upper.core, last2]) core.settle(amount === 0);
     };
   }
-  var talk = defineWorklet(
-    "talk",
-    TALK_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
-      return { name, defaultValue, minValue, maxValue };
-    }),
-    { createTalk },
-    `createTalk(sampleRate, ${JSON.stringify(VOWELS)})`
+  var typeOf = ({ peakstype }) => ({ type: Math.max(0, TYPES.indexOf(String(peakstype))) });
+  var param4 = (name, [defaultValue, minValue, maxValue]) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue
+  });
+  var peaks = defineWorklet(
+    "peaks",
+    [...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS5[name])), param4("type", [0, 0, TYPES.length - 1])],
+    { createPeaks },
+    `createPeaks(sampleRate)`
   );
 
   // src/effects/line.ts
@@ -2758,12 +2761,14 @@ try {
       prepare: resonate.prepare
     },
     {
-      on: "talk",
+      on: "peaks",
       controls: Object.fromEntries(
-        TALK_CONTROLS.map((name) => [name, { param: name, def: talkDefault(name), jumps: true }])
+        PEAKS_CONTROLS.map((name) => [name, { param: name, def: peaksDefault(name), jumps: true }])
       ),
-      make: (context) => talk.create(context, STEREO),
-      prepare: talk.prepare
+      names: ["peakstype"],
+      also: typeOf,
+      make: (context) => peaks.create(context, STEREO),
+      prepare: peaks.prepare
     },
     {
       on: ["looper", "grains"],
@@ -2940,9 +2945,9 @@ try {
     controls: { [on]: { param: "gain", def: 1, curved: true } },
     make: (context) => new GainNode(context)
   });
-  var worklet = (on, name, param4, def) => ({
+  var worklet = (on, name, param5, def) => ({
     on,
-    controls: { [on]: { param: param4, def } },
+    controls: { [on]: { param: param5, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
   var EFFECTS = [
@@ -3025,23 +3030,23 @@ try {
     const setLink = ({ effect: { controls, also, follow }, node, last }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
       for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
-        const param4 = params[name];
+        const param5 = params[name];
         const given = Number(v[control] ?? def);
-        if (!param4 || !Number.isFinite(given)) continue;
+        if (!param5 || !Number.isFinite(given)) continue;
         const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-        const value = Math.min(param4.maxValue, Math.max(param4.minValue, curve(to(given))));
-        if (value === last.get(param4)) continue;
-        if (last.has(param4) && jumps) param4.setValueAtTime(value, at);
-        else if (last.has(param4)) param4.setTargetAtTime(value, at, SMOOTH);
-        else param4.value = value;
-        last.set(param4, value);
+        const value = Math.min(param5.maxValue, Math.max(param5.minValue, curve(to(given))));
+        if (value === last.get(param5)) continue;
+        if (last.has(param5) && jumps) param5.setValueAtTime(value, at);
+        else if (last.has(param5)) param5.setTargetAtTime(value, at, SMOOTH);
+        else param5.value = value;
+        last.set(param5, value);
       }
       if (node instanceof AudioWorkletNode) follow?.(node, v, at);
       for (const [name, value] of Object.entries(also?.(v) ?? {})) {
-        const param4 = params[name];
-        if (!param4 || value === last.get(param4)) continue;
-        param4.setValueAtTime(value, at);
-        last.set(param4, value);
+        const param5 = params[name];
+        if (!param5 || value === last.get(param5)) continue;
+        param5.setValueAtTime(value, at);
+        last.set(param5, value);
       }
     };
     return {
