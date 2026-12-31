@@ -15,6 +15,7 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | 3   | [Chains of scenes](#3-chains-of-scenes)                           | Mixer    | Medium | Scenes             |
 | 4   | [A filter that speaks](#4-a-filter-that-speaks)                   | Effects  | Medium |                    |
 | 5   | [Turning a knob on all tracks](#5-turning-a-knob-on-all-tracks)   | Mixer    | Medium | Knobs              |
+| 6   | [Recording every track](#6-recording-every-track)                 | Mixer    | Medium | Recording          |
 
 ## 1. MIDI controllers
 
@@ -81,6 +82,19 @@ One turn moves the same knob of every track, as with Control All on Elektron's b
 **In the way:** it only does something when knobs have the same name on several tracks. For a filter on everything, a knob in [`master`](MANUAL.md#master-effects) does it already.
 
 **To decide:** whether muted tracks turn too, and whether one that got to its end keeps its difference when you turn back.
+
+## 6. Recording every track
+
+A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
+
+- Alt+Shift+C starts it, and Alt+C goes on recording only the mix. So it is chosen each time, and there is no setting to forget. The mode line tells which one is running.
+- Alt+C stops either one, and deleting and undoing work as they do now.
+- Each track is recorded as you hear it, with its mutes, knobs, reverb and delay. The mix is always there too, as the effects in `master` are only in that one.
+- All files are as long as the mix, so they line up. A track that is added halfway starts with silence, and one that never played gets no file.
+
+**In the way:** every file takes as much room as the mix, about 1.4 GB an hour. Each track is also captured on its own, so what that costs has to be measured first: dropouts would be worse than no separate tracks.
+
+**To decide:** how to save them. Several downloads at once may need a permission, and a zip has to be unpacked. Asking for a folder to write them to looks best, where the browser can do that.
 
 ## To propose to Strudel
 
