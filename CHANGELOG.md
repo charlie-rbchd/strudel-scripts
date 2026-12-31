@@ -2,6 +2,36 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 5.0.0 (2026-12-31)
+
+Drums that ring in tune, a filter that makes vowels, a chorus, and effects in any order.
+
+**Change your code**, if you use one of these:
+
+| Before                                        | Now                                                                                                                    |
+| --------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `inputLevel(200, 4000, 'log')`                | `levelOf('liveinput', 200, 4000, 'log')`, which is in `patterns.js`                                                    |
+| `inputPitch("C:minor")`                       | `pitchOf('liveinput', "C:minor")`, which is in `patterns.js`                                                           |
+| `lpg` in `synths.js`                          | `lpg` in `effects.js`. Only the file is another one.                                                                   |
+| `djf` before the looper and the other effects | `djf` after them, on tracks and in `master`. So a loop no longer has it in it, unless you add `fxorder("djf:looper")`. |
+
+**Effects**
+
+- **Glow:** `glow` lets a sound strike a bar, a string or a chord that rings, so drums play notes. See [Glow](MANUAL.md#glow).
+- **Peaks:** `peaks` is a stereo filter with two peaks on each side, which you can pull apart, up to vowels. See [Peaks](MANUAL.md#peaks).
+- **Sway:** `sway` goes from a wide chorus to a vibrato. See [Sway](MANUAL.md#sway).
+- **Order:** `fxorder("haze:peaks")` changes the order of the effects and the DJ filter, also while they play. See [Order](MANUAL.md#order).
+- **Level:** `level` turns a track or the whole mix up or down after all of its effects, so it also fades out echoes and loops. See [Level](MANUAL.md#level).
+- **Reels as an oscillator:** with `wt_` before its name, as in `s("wt_pads")`, a reel plays in tune, and `wt` goes through it. See [As an oscillator](MANUAL.md#as-an-oscillator).
+
+**Patterns**
+
+- **Tracks that move each other:** `levelOf('drums', 200, 4000)` follows how loud another track is, and moves any control. It needs the mixer. See [Following other sounds](MANUAL.md#following-other-sounds).
+
+**Manual**
+
+- There are new [recipes](RECIPES.md), for drums that thin out and for one voice that plays all drums.
+
 ## 4.0.0 (2026-12-30)
 
 A looper that builds a track up in layers, and loops that you can keep, cut and take to a Morphagene.
