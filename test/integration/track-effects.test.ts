@@ -738,3 +738,56 @@ test('level fades what rings in a track and in the mix, and stays last', async (
   await strudel.mixer((m) => m.set('master.level', 0))
   await listen(mix).toBe(0)
 })
+
+const levelsOf =
+  (strudel: Strudel) =>
+  (...tracks: string[]) =>
+    Promise.all(tracks.map(async (track) => strudel.peak(await strudel.orbitOf(track), 400)))
+
+test('fxbus sends the finished sound of a track to another one', async ({ strudel }) => {
+  const levels = levelsOf(strudel)
+  // only the echoes are left after the note
+  const echoes = `note("a4").s("sine").clip(.2).release(.01).slow(8).haze(.8).hazedecay(.97)`
+  await strudel.hold(
+    `setcps(1)\na: ${echoes}.fxbus(1).level(knob('a.level', 1, 0, 1))\nb: s("bus:1").attack(.01)\nc: s("bus:2")`,
+    { tracks: ['a', 'b'] },
+  )
+  await strudel.page.waitForTimeout(1500)
+  expect(Math.min(...(await levels('a', 'b')))).toBeGreaterThan(0.01)
+  await strudel.mixer((m) => m.set('a.level', 0))
+  await listen(async () => (await levels('a'))[0]).toBe(0)
+  expect((await levels('b'))[0]).toBeGreaterThan(0.01) // still gets it
+})
+
+test('fxbus goes to several buses, by an amount, until the track is muted', async ({ strudel }) => {
+  const levels = levelsOf(strudel)
+  const tone = (cables: string) =>
+    `setcps(1)\na: note("a4*4").s("sine")${cables}\nb: s("bus:1").attack(.01)\nc: s("bus:2").attack(.01)`
+  await strudel.hold(tone('.fxbus("1:2")'), { tracks: ['a'] })
+  await listen(async () => Math.min(...(await levels('b', 'c')))).toBeGreaterThan(0.05)
+  await strudel.evaluate(tone(".fxbus(1).fxbusgain(knob('a.send', 1, 0, 1))"))
+  await listen(async () => (await levels('c'))[0]).toBe(0)
+  const [all] = await levels('b')
+  await strudel.mixer((m) => m.set('a.send', 0.5))
+  await listen(async () => (await levels('b'))[0] / all).toBeLessThan(0.35) // a quarter, by the gain curve of the prebake
+  expect((await levels('b'))[0] / all).toBeGreaterThan(0.15)
+  await strudel.evaluate(tone('.fxbus(2)'))
+  await listen(async () => (await levels('b'))[0]).toBe(0)
+  await strudel.expectAudible('c')
+  await strudel.alt('Digit1')
+  await strudel.expectSilent('c')
+})
+
+test('tracks can feed each other, within bounds, until one is muted', async ({ strudel }) => {
+  const code = (gain: number) => `setcps(1)
+a: stack(note("a4").s("sine").clip(.1).slow(4), s("bus:2").attack(.01).gain(${gain})).fxbus(1)
+b: s("bus:1").attack(.01).haze(1).hazedecay(0).hazedegrade(0).fxbus(2)`
+  const level = async () => strudel.peak(await strudel.orbitOf('b'), 400)
+  await strudel.hold(code(1.5), { tracks: ['a', 'b'] })
+  await strudel.page.waitForTimeout(3000)
+  const loud = await level()
+  expect(loud).toBeGreaterThan(0.1) // it grew
+  expect(loud).toBeLessThan(4)
+  await strudel.alt('Digit1')
+  await strudel.expectSilent('b')
+})

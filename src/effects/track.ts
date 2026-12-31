@@ -3,9 +3,10 @@ import type { Controls } from '../shared/controls'
 import { extend, extensions, type LiveControl } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { createBypass, createEntry, type Bypass, type Entry, type Stage } from './bypass'
+import { createCables, createPatchBay, type Cables } from './cables'
 import { createLookAhead } from './look-ahead'
-import { DJF, orderOf, rearrange, USUAL, type Order } from './order'
-import { NEUTRAL, paramValue, RUNNING, turnsOn, type RunningEffect } from './running'
+import { DJF, orderOf, rearrange, TAP, USUAL, type Order } from './order'
+import { curved, NEUTRAL, paramValue, RUNNING, STEREO, turnsOn, type RunningEffect } from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
 // off those that it doesn't have.
@@ -30,6 +31,10 @@ interface Insert {
   ordered: number // when the latest note that has an order of its own starts
   finish?: () => void // of the change to another order, right away
   end: Entry // in front of the output of the orbit
+  tap: Stage // for the cables
+  cables: Cables
+  buses: string[] // that they go to, by fxbus
+  bused: number // when the latest note that has an fxbus starts
   djf?: Stage // from when Strudel makes it
   own?: Strudel.Orbit['getDjf']
   isResting: boolean
@@ -43,8 +48,8 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   const nodesOf = () => strudel.audioController()?.nodes ?? {}
 
   // the nodes around a place in the row of effects
-  const row = ({ slots, djf }: Insert, order: Order): Stage[] =>
-    order.flatMap((i) => (i === DJF ? djf : slots[i]?.bypass) ?? [])
+  const row = ({ slots, djf, tap }: Insert, order: Order): Stage[] =>
+    order.flatMap((i) => (i === DJF ? djf : i === TAP ? tap : slots[i]?.bypass) ?? [])
   const before = (orbit: Strudel.Orbit, insert: Insert, i: number) =>
     row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? orbit.summingNode
   const after = (insert: Insert, i: number) =>
@@ -75,10 +80,24 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   }
   const addInsert = (orbit: Strudel.Orbit) => {
     const end = createEntry(orbit.output.context, orbit.output)
-    const insert: Insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, end, isResting: false }
+    const output = new GainNode(orbit.output.context, STEREO)
+    const tap = { ...createEntry(output.context, output), output }
+    const insert: Insert = {
+      slots: [],
+      order: USUAL,
+      wanted: USUAL,
+      ordered: -Infinity,
+      end,
+      tap,
+      cables: createCables(output),
+      buses: [],
+      bused: -Infinity,
+      isResting: false,
+    }
     const first = orbit.djfNode ?? orbit.summingNode
     first.disconnect(orbit.output)
-    orbit.summingNode.connect(end.input)
+    orbit.summingNode.connect(tap.input)
+    output.connect(end.input)
     if (orbit.djfNode) addDjf(orbit, insert, orbit.djfNode)
     if (orbit.getDjf) {
       insert.own = orbit.getDjf
@@ -89,7 +108,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
         if (isNew) {
           // superdough puts it right in front of the output, and takes away all that was there
           djf.disconnect(orbit.output)
-          orbit.summingNode.connect(row(insert, insert.order)[0]?.input ?? insert.end.input)
+          orbit.summingNode.connect(row(insert, insert.order)[0].input)
           addDjf(orbit, insert, djf)
         }
         return djf
@@ -138,16 +157,28 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   const remove = (orbit: Strudel.Orbit, insert: Insert) => {
     insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i))
     while (insert.finish) insert.finish()
-    const { djf, end } = insert
+    insert.cables.remove()
+    const { djf, end, tap } = insert
     try {
-      orbit.summingNode.disconnect((djf ?? end).input)
-      djf?.output.disconnect(end.input)
+      orbit.summingNode.disconnect(row(insert, insert.order)[0].input)
+      djf?.output.disconnect()
       if (djf) orbit.summingNode.connect(djf.output)
       ;(djf?.output ?? orbit.summingNode).connect(orbit.output)
     } catch (_) {} // the same
-    ;[end.input, end.second, djf?.input, djf?.second].forEach((node) => node?.disconnect())
+    ;[...Object.values(tap), end.input, end.second, djf?.input, djf?.second].forEach((node) => node?.disconnect())
     if (insert.own) orbit.getDjf = insert.own
     inserts.delete(orbit)
+  }
+
+  // the cables to the buses. Which ones go back can change with any note.
+  let bay = createPatchBay()
+  const plug = (number: number | string, { cables, buses }: Insert, start: number) =>
+    cables.set(buses, (bus) => bay.isBack(number, bus), start)
+  const plugAll = (start: number) => {
+    for (const [number, orbit] of Object.entries(nodesOf())) {
+      const insert = inserts.get(orbit)
+      if (insert) plug(number, insert, start)
+    }
   }
 
   const isOn = ({ on }: RunningEffect, v: Controls) => [on].flat().some((name) => v[name] !== undefined)
@@ -157,7 +188,8 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     if (!orbit) return
     let insert = inserts.get(orbit)
     const hasAny = RUNNING.some((effect) => isOn(effect, v))
-    if (!insert && !hasAny) return
+    if (bay.see(v)) plugAll(start)
+    if (!insert && !hasAny && v.fxbus === undefined) return
     if (!isReady(context)) return
     insert ??= addInsert(orbit)
     insert.isResting = false
@@ -186,6 +218,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       if (v.fxorder !== undefined) insert.ordered = start
       arrange(orbit, insert, context, orderOf(v.fxorder))
     }
+    if (v.fxbus === undefined && start <= insert.bused + SAME) return
+    if (v.fxbus !== undefined) insert.bused = start
+    if (v.fxbus !== undefined) insert.cables.amount.setValueAtTime(curved(Number(v.fxbusgain ?? 1)) || 0, start)
+    insert.buses = v.fxbus === undefined ? [] : [v.fxbus].flat().map(String)
+    plug(v.orbit ?? 1, insert, start)
   }
   rt.onCleanup(strudel.watchNotes(see))
 
@@ -209,22 +246,29 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   let playing: Pattern | undefined
   let coming = new Map<string, Set<string>>()
   let isSearching = false
+  let nextBay = bay
   const lookAhead = (scheduler: Strudel.Scheduler) => {
     const pattern = strudel.playing()
     if (!pattern) return
     if (pattern !== playing) {
       playing = pattern
       coming = new Map()
+      nextBay = createPatchBay()
       isSearching = true
     }
+    let isNew = false
     const isDone = look(pattern, scheduler.now(), (v) => {
+      nextBay.see(v)
+      isNew = bay.see(v) || isNew
       const orbit = String(v.orbit ?? 1)
       const names = coming.get(orbit) ?? new Set()
       coming.set(orbit, names)
       for (const name in NEUTRAL) if (v[name] !== undefined) names.add(name)
     })
+    if (isNew) plugAll(0)
     if (!isDone || !isSearching) return
     isSearching = false
+    bay = nextBay // without what the code before had
     // a track that is no longer in the code has no note that turns it off
     for (const [number, orbit] of Object.entries(nodesOf())) {
       const insert = inserts.get(orbit)
@@ -265,12 +309,13 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       insert.slots.forEach((slot, i) => {
         if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i)
       })
-      if (!insert.slots.some((slot) => slot)) remove(orbit, insert)
+      insert.cables.tidy()
+      if (!insert.slots.some((slot) => slot) && insert.cables.isEmpty()) remove(orbit, insert)
       else if (!scheduler && !insert.isResting) rest(insert)
     })
   }, 100)
 
-  const live = Object.fromEntries(
+  const live: Record<string, LiveControl> = Object.fromEntries(
     RUNNING.flatMap(({ controls }, i) =>
       Object.entries(controls).map(([name, control]): [string, LiveControl] => [
         name,
@@ -284,6 +329,12 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       ]),
     ),
   )
+  live.fxbusgain = {
+    scale: curved,
+    params: (orbit) => [inserts.get(orbit)?.cables.amount],
+    ready: (v) => v.fxbus !== undefined,
+    resets: (v) => v.fxbus !== undefined,
+  }
   rt.onCleanup(
     extend('trackEffects', {
       live,

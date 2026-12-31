@@ -886,7 +886,7 @@ try {
   // src/effects/loop.ts
   function createLoop(rate, tape2) {
     const SIZE = tape2[0].length;
-    const FADE3 = Math.round(0.01 * rate);
+    const FADE4 = Math.round(0.01 * rate);
     const EDGE = 5e-3 * rate;
     let length = 0;
     let before = 0;
@@ -894,8 +894,8 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
-    const heard = tape2.map(() => new Float32Array(FADE3));
-    const gone = tape2.map(() => new Float32Array(FADE3));
+    const heard = tape2.map(() => new Float32Array(FADE4));
+    const gone = tape2.map(() => new Float32Array(FADE4));
     let left = 0;
     const rest = [0, 0];
     const read = (data, length2, head, there) => {
@@ -905,10 +905,10 @@ try {
     const join = (head, there) => {
       joined = length;
       for (const data of tape2)
-        for (let i = 1; i < FADE3; i++) {
+        for (let i = 1; i < FADE4; i++) {
           const at = head - i & SIZE - 1;
           const before2 = i + length > there ? 0 : data[at - length & SIZE - 1];
-          data[at] += (before2 - data[at]) * (1 - i / FADE3);
+          data[at] += (before2 - data[at]) * (1 - i / FADE4);
         }
     };
     const soon = (data, i, head, there) => {
@@ -918,17 +918,17 @@ try {
     const leave = (head, there) => heard.forEach((data, c) => data.forEach((_, i) => data[i] = soon(tape2[c], i, head, there)));
     const arrive = (head, there) => {
       gone.forEach((data, c) => data.forEach((_, i) => data[i] = heard[c][i] - soon(tape2[c], i, head, there)));
-      left = FADE3;
+      left = FADE4;
     };
     return {
       set(wanted) {
-        let to = Math.max(2 * FADE3, Math.round(wanted));
-        while (to > SIZE - 2 * FADE3) to = Math.round(to / 2);
+        let to = Math.max(2 * FADE4, Math.round(wanted));
+        while (to > SIZE - 2 * FADE4) to = Math.round(to / 2);
         if (!length) length = to;
         if (to === length || fading > 0) return;
         before = length;
         length = to;
-        fading = FADE3;
+        fading = FADE4;
       },
       length: () => length,
       leave,
@@ -938,15 +938,15 @@ try {
       next(head, there) {
         for (let c = 0; c < 2; c++) {
           now[c] = read(tape2[c], length, head, there);
-          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE3;
+          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE4;
         }
         if (fading > 0) fading--;
-        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE3 - left] * left / FADE3 : 0;
+        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE4 - left] * left / FADE4 : 0;
         if (left > 0) left--;
         return now;
       },
       // how long ago the last layer began: the last time around in which something was added, which ended `quiet` samples ago
-      layer: (quiet) => Math.max(quiet, FADE3) + length,
+      layer: (quiet) => Math.max(quiet, FADE4) + length,
       // Puts back what there was `since` samples ago. The tape still has it. Returns whether it does.
       undo(head, there, since) {
         const times = Math.ceil(since / length) - 1;
@@ -969,8 +969,8 @@ try {
         copy(length, split, times);
         copy(split, 0, times + 1);
         for (const data of tape2)
-          for (let i = 0; i < Math.min(FADE3, split); i++)
-            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE3);
+          for (let i = 0; i < Math.min(FADE4, split); i++)
+            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE4);
         arrive(head, there);
         joined = 0;
         return true;
@@ -1005,7 +1005,7 @@ try {
   function createReel(rate, tape2, send) {
     const SIZE = tape2[0].length;
     const PART = 16384;
-    const FADE3 = Math.round(0.01 * rate);
+    const FADE4 = Math.round(0.01 * rate);
     const EVERY = 30 * rate;
     let name = null;
     let isWaiting = false;
@@ -1034,7 +1034,7 @@ try {
       for (let i = Math.max(done, length - there); i < end2; i++) {
         const at = head - length + i;
         const left = length - i;
-        const other = left < FADE3 && there > length + FADE3 ? 1 - left / FADE3 : 0;
+        const other = left < FADE4 && there > length + FADE4 ? 1 - left / FADE4 : 0;
         for (let c = 0; c < 2; c++) {
           const x = tape2[c][at & SIZE - 1];
           samples[c][(start + i) % length] = x + (other && (tape2[c][at - length & SIZE - 1] - x) * other);
@@ -1052,7 +1052,7 @@ try {
       const size = samples[0].length;
       const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
       const end2 = Math.min(length, done + PART);
-      const isTwice = 2 * length + FADE3 < SIZE;
+      const isTwice = 2 * length + FADE4 < SIZE;
       for (let i = done; i < end2; i++) {
         const place = (start + i) % length * speed;
         const whole = Math.floor(place);
@@ -1126,7 +1126,7 @@ try {
             else {
               const fresh = isReplaced ? 0 : Math.max(0, Math.ceil(place.until - message.at * rate));
               loading = { ...place, name, done: 0, samples, fresh };
-              there = (2 * place.length + FADE3 < SIZE ? 2 * place.length : place.length) + FADE3;
+              there = (2 * place.length + FADE4 < SIZE ? 2 * place.length : place.length) + FADE4;
               isLoaded = true;
               isOnTime = start - message.at * rate < 0.02 * rate;
               isChanged = false;
@@ -1193,7 +1193,7 @@ try {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE = 256;
     const FARTHEST = SIZE - EDGE;
-    const FADE3 = 1 / (5e-3 * rate);
+    const FADE4 = 1 / (5e-3 * rate);
     const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate));
     const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
@@ -1331,7 +1331,7 @@ try {
         p[name] = own(p, name, number2);
       const cycle = p.cycle * rate;
       const playing3 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing3.length >= MOST3) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE3;
+      if (playing3.length >= MOST3) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE4;
       const count2 = Math.min(MOST3, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
@@ -1397,7 +1397,7 @@ try {
       let level2 = envelope * grain.gain;
       const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
       if (near < 1) level2 *= near * near * (3 - 2 * near);
-      if (grain.leaving < 1) level2 *= grain.leaving = Math.max(0, grain.leaving - FADE3);
+      if (grain.leaving < 1) level2 *= grain.leaving = Math.max(0, grain.leaving - FADE4);
       const place = head - 1 - delay + SIZE;
       const whole2 = Math.floor(place);
       const part = place - whole2;
@@ -1479,7 +1479,7 @@ try {
         isOver = false;
         return;
       }
-      if (started === null) lead = recording > 0 ? 1 / FADE3 + size : 0;
+      if (started === null) lead = recording > 0 ? 1 / FADE4 + size : 0;
       started ??= frame;
       if (isOver || frame - started < p.looprounds * loop.length() - lead) return;
       isOver = true;
@@ -1583,14 +1583,14 @@ try {
         amount += (p.grains - amount) * SMOOTH;
         if (p.grains === 0 && amount < 1e-5) amount = 0;
         feedback += (p.grainfeedback - feedback) * SMOOTH;
-        open2 += Math.min(FADE3, Math.max(-FADE3, isOpen - open2));
+        open2 += Math.min(FADE4, Math.max(-FADE4, isOpen - open2));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         keep += (p.looper - keep) * SMOOTH;
         if (Math.abs(p.looper - keep) < 1e-5) keep = p.looper;
         volume += (p.looplevel - volume) * SMOOTH;
         if (recording === 0 && !isHeld) thaw();
-        recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE3 : FADE3)));
+        recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE4 : FADE4)));
         if (keep > 0) {
           const next = loop.next(head, there);
           for (let c = 0; c < 2; c++) {
@@ -1608,7 +1608,7 @@ try {
         if (recording > 0) {
           const gain = feedback * feedback * 3;
           if (isMoving && enter === 0) latency = wantedLatency;
-          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE3 : FADE3)));
+          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE4 : FADE4)));
           if (early > 0) {
             early--;
             enter = 0;
@@ -2520,7 +2520,7 @@ try {
     const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 10 / rate);
     const SAG = Math.exp(-1 / (0.09 * rate));
-    const FADE3 = BLOCK / (0.01 * rate);
+    const FADE4 = BLOCK / (0.01 * rate);
     const QUIET = 1e-5;
     let voices = [];
     let last;
@@ -2552,7 +2552,7 @@ try {
       }
       const others = voices.filter((voice) => !voice.isStruck && voice.level === 1);
       const most = Math.max(0, RINGING[p.model] - notes.length);
-      others.slice(0, Math.max(0, others.length - most)).forEach((voice) => voice.level -= FADE3);
+      others.slice(0, Math.max(0, others.length - most)).forEach((voice) => voice.level -= FADE4);
     };
     const ring = (voice, p, length) => {
       const { model, note, body } = voice;
@@ -2569,7 +2569,7 @@ try {
       output.fill(0);
       body.ring(input, output, length, f, settings, Math.min(1, pull), true);
       let peak = 0;
-      const step = voice.level < 1 ? -FADE3 / BLOCK : 0;
+      const step = voice.level < 1 ? -FADE4 / BLOCK : 0;
       for (let j = 0; j < length; j++) {
         const x = output[j] * Math.max(0, voice.level);
         voice.level += step;
@@ -2769,8 +2769,8 @@ try {
   function createStutter(rate, start) {
     const LONGEST = Math.ceil(4 * rate);
     const EARLY = Math.round(5e-3 * rate);
-    const FADE3 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST + 2 * (EARLY + FADE3);
+    const FADE4 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE4);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -2778,7 +2778,7 @@ try {
     let before = 0;
     let fading = 0;
     return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST, Math.max(FADE3, seconds * rate));
+      const length = Math.min(LONGEST, Math.max(FADE4, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -2788,7 +2788,7 @@ try {
         const to = on && since >= length ? begin + Math.floor(since % length) : now;
         if (to !== at + 1) {
           before = at + 1;
-          fading = at < 0 ? 0 : FADE3;
+          fading = at < 0 ? 0 : FADE4;
         }
         at = to;
         for (let c = 0; c < output.length; c++) {
@@ -2796,7 +2796,7 @@ try {
           if (isWriting) tape2[c][now % SIZE] = x;
           const y = at === now ? x : tape2[c][at % SIZE];
           const old = before === now ? x : tape2[c][before % SIZE];
-          output[c][i] = y + (old - y) * fading / FADE3;
+          output[c][i] = y + (old - y) * fading / FADE4;
         }
         if (fading > 0) {
           fading--;
@@ -2858,7 +2858,7 @@ try {
     const SHORTEST = 12e-4 * rate;
     const LONGEST = 8e-3 * rate;
     const STEP2 = 8;
-    const FADE3 = 1 - Math.exp(-1 / (0.01 * rate));
+    const FADE4 = 1 - Math.exp(-1 / (0.01 * rate));
     const settle = 1 - Math.exp(-STEP2 / (0.3 * rate));
     const w = 2 * Math.PI * 12e3 / rate;
     const alpha = Math.sin(w) / Math.SQRT2;
@@ -2904,7 +2904,7 @@ try {
           turns += now.swayrate * STEP2 / rate;
           for (let c = 0; c < 2; c++) sides[c].slope = (look(now, c) - sides[c].delay) / STEP2;
         }
-        amount += (wanted.sway - amount) * FADE3;
+        amount += (wanted.sway - amount) * FADE4;
         if (wanted.sway === 0 && amount < 1e-5) {
           amount = 0;
           now = void 0;
@@ -2952,7 +2952,7 @@ try {
     const [Q_FROM, Q_TO] = [0.8, 40];
     const [LEVEL2, BAND_LEVEL] = [1.2, 1.4];
     const SMOOTH = 1 - Math.exp(-BLOCK / (8e-3 * rate));
-    const FADE3 = 1 - Math.exp(-1 / (0.01 * rate));
+    const FADE4 = 1 - Math.exp(-1 / (0.01 * rate));
     const LET_GO = Math.exp(-1 / (0.2 * rate));
     const QUIET = 1e-15;
     const createCore = () => {
@@ -3027,7 +3027,7 @@ try {
       for (let start = 0; start < size; start += BLOCK) {
         if (last && (p.peaks > 0 || amount > 0)) tune(last, amount === 0);
         for (let i = start; i < Math.min(size, start + BLOCK); i++) {
-          amount += (p.peaks - amount) * FADE3;
+          amount += (p.peaks - amount) * FADE4;
           if (p.peaks === 0 && amount < 1e-5) amount = 0;
           const left = input[0]?.[i] ?? 0;
           const right = (input[1] ?? input[0])?.[i] ?? 0;
@@ -3156,9 +3156,9 @@ try {
   function createTapeSpeed(rate) {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const SLIDE = 0.05 * rate;
-    const FADE3 = Math.round(5e-3 * rate);
+    const FADE4 = Math.round(5e-3 * rate);
     const EDGE = 3;
-    const FARTHEST = SIZE - 2 * FADE3 - 8;
+    const FARTHEST = SIZE - 2 * FADE4 - 8;
     const SHORTEST = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
@@ -3231,7 +3231,7 @@ try {
         }
         if (old.length) {
           for (const head2 of old) {
-            head2.level -= 1 / FADE3;
+            head2.level -= 1 / FADE4;
             if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
           }
           old = old.filter(({ level: level3 }) => level3 > 1e-6);
@@ -3256,7 +3256,7 @@ try {
   function createTapeStop(rate, start) {
     const LONGEST = Math.ceil(16 * rate);
     const SIZE = LONGEST / 2 + 4;
-    const FADE3 = Math.round(5e-3 * rate);
+    const FADE4 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
@@ -3268,7 +3268,7 @@ try {
         if (on && since < 0) {
           since = at = 0;
           mix = 1;
-        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE3));
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE4));
         if (mix === 0) since = -1;
         const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
         const level2 = Math.min(1, speed * 4) * mix;
@@ -3300,7 +3300,7 @@ try {
     const SMOOTH = 1 - Math.exp(-1 / (0.02 * rate));
     const [BRIGHT, DULL] = [18e3, 2500];
     const LOUD2 = 0.25;
-    const [HISS, HOLD, FADE3] = [0.03, rate, rate];
+    const [HISS, HOLD, FADE4] = [0.03, rate, rate];
     const HEARD = 1e-4;
     const amounts = { wear: 0, hiss: 0 };
     let isNew = true;
@@ -3356,7 +3356,7 @@ try {
         const near = gone > 0 ? pole(BRIGHT * (800 / BRIGHT) ** gone) : 1;
         const left = input[0]?.[i] ?? 0;
         silent = Math.abs(left) > HEARD || Math.abs(input[1]?.[i] ?? 0) > HEARD ? 0 : silent + 1;
-        gate2 = Math.min(1, Math.max(0, gate2 + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE3)));
+        gate2 = Math.min(1, Math.max(0, gate2 + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE4)));
         for (let c = 0; c < output.length; c++) {
           const s = channels[c];
           const x = (input[c] ?? input[0])?.[i] ?? 0;
@@ -3387,6 +3387,7 @@ try {
   );
 
   // src/effects/running.ts
+  var curved = (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x);
   var paramValue = ({ def, to = (x) => x }, param5, value) => {
     const given = Number(value ?? def);
     return Math.min(param5.maxValue, Math.max(param5.minValue, to(Number.isFinite(given) ? given : def)));
@@ -3514,8 +3515,7 @@ try {
       on: "level",
       isLast: true,
       controls: {
-        // goes by setGainCurve, as gain does
-        level: { param: "level", def: 1, to: (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x), jumps: true }
+        level: { param: "level", def: 1, to: curved, jumps: true }
       },
       make: (context) => level.create(context, STEREO),
       prepare: level.prepare
@@ -3570,6 +3570,171 @@ try {
     };
   }
 
+  // src/effects/wire.ts
+  function createWireEnd(wires, { id, isStart, isLimited }, tell2) {
+    const [SOFT, MOST3] = [0.7, 1];
+    const limit = (x) => {
+      const over = Math.abs(x) - SOFT;
+      return over > 0 ? Math.sign(x) * (SOFT + (MOST3 - SOFT) * Math.tanh(over / (MOST3 - SOFT))) : x;
+    };
+    const blocks = wires.get(id) ?? [];
+    if (wires.has(id)) wires.delete(id);
+    else wires.set(id, blocks);
+    let isRunning = false;
+    return function play(input, output, _, frame) {
+      if (isStart) {
+        blocks.push({ frame, sides: output.map((silence, c) => (input[c] ?? input[0] ?? silence).slice()) });
+        if (blocks.length > 3) blocks.shift();
+        return;
+      }
+      const block = blocks.find((x) => x.frame === frame - output[0].length);
+      if (!block) return;
+      output.forEach((side, c) => side.set(isLimited ? block.sides[c].map(limit) : block.sides[c]));
+      if (!isRunning) tell2();
+      isRunning = true;
+    };
+  }
+  var end = defineWorklet(
+    "wire",
+    [],
+    { createWireEnd },
+    `createWireEnd(globalThis.__wires ??= new Map(), options, () => this.port.postMessage(1))`
+  );
+  var prepareWire = end.prepare;
+  var count = 0;
+  function createWire(context, isLimited = false) {
+    const id = `${Date.now()}-${count++}`;
+    const [start, out] = [true, false].map(
+      (isStart) => end.create(context, {
+        channelCount: 2,
+        channelCountMode: "explicit",
+        outputChannelCount: [2],
+        processorOptions: { id, isStart, isLimited }
+      })
+    );
+    start.connect(context.destination);
+    const awake = new ConstantSourceNode(context, { offset: 0 });
+    awake.connect(start);
+    awake.start();
+    const wire = {
+      start,
+      out,
+      isRunning: false,
+      remove() {
+        awake.stop();
+        awake.disconnect();
+        for (const node of [start, out]) {
+          node.disconnect();
+          node.port.postMessage(0);
+        }
+      }
+    };
+    out.port.onmessage = () => wire.isRunning = true;
+    return wire;
+  }
+
+  // src/effects/cables.ts
+  var asList = (value) => value === void 0 ? [] : [value].flat().map(String);
+  function createPatchBay() {
+    const goes = /* @__PURE__ */ new Map();
+    const cables = /* @__PURE__ */ new Map();
+    let back = /* @__PURE__ */ new Set();
+    const link = (from, to) => {
+      const all2 = goes.get(from) ?? /* @__PURE__ */ new Set();
+      if (all2.has(to)) return false;
+      goes.set(from, all2.add(to));
+      return true;
+    };
+    const reaches = (from, to, by, seen = /* @__PURE__ */ new Set()) => {
+      if (from === to) return true;
+      if (seen.has(from)) return false;
+      seen.add(from);
+      return [goes, by].some((links) => [...links.get(from) ?? []].some((next) => reaches(next, to, by, seen)));
+    };
+    return {
+      see(v) {
+        const track = `track ${String(v.orbit ?? 1)}`;
+        const modulators = v.bmod ?? {};
+        const plays = v.s === "bus" ? asList(v.n ?? 0) : [];
+        const hears = [...plays, ...asList(v.vocoderbus), ...Object.values(modulators).flatMap(({ bus }) => asList(bus))];
+        let isNew = false;
+        for (const bus of hears) {
+          isNew = link("bus " + bus, track) || isNew;
+          for (const to of asList(v.bus)) isNew = link("bus " + bus, "bus " + to) || isNew;
+        }
+        for (const bus of asList(v.fxbus)) {
+          const id = track + " " + bus;
+          if (!cables.has(id)) isNew = true;
+          cables.set(id, [track, "bus " + bus]);
+        }
+        if (!isNew) return false;
+        back = /* @__PURE__ */ new Set();
+        const straight = /* @__PURE__ */ new Map();
+        for (const [id, [from, to]] of cables) {
+          if (reaches(to, from, straight)) back.add(id);
+          else straight.set(from, (straight.get(from) ?? /* @__PURE__ */ new Set()).add(to));
+        }
+        return true;
+      },
+      isBack: (orbit, bus) => back.has(`track ${orbit} ${bus}`)
+    };
+  }
+  var FADE3 = 0.01;
+  var START = 0.03;
+  function createCables(from) {
+    const { context } = from;
+    const amount = new GainNode(context, { channelCount: 2, channelCountMode: "explicit" });
+    from.connect(amount);
+    let cables = [];
+    const add = (bus, isBack) => {
+      const to = audioController()?.getBus?.(bus);
+      if (!to) return;
+      const gain = new GainNode(context, { gain: 0 });
+      const wire = isBack ? createWire(context, true) : void 0;
+      amount.connect(gain);
+      if (wire) gain.connect(wire.start);
+      (wire?.out ?? gain).connect(to);
+      const remove = () => {
+        amount.disconnect(gain);
+        gain.disconnect();
+        wire?.remove();
+      };
+      const cable = { bus, isBack, isOn: false, until: 0, gain, remove };
+      cables.push(cable);
+      return cable;
+    };
+    return {
+      amount: amount.gain,
+      set(buses, isBack, start) {
+        const isRight = (cable) => buses.includes(cable.bus) && cable.isBack === isBack(cable.bus);
+        const wanted = [...new Set(buses)].map(
+          (bus) => cables.find((cable) => cable.bus === bus && isRight(cable)) ?? add(bus, isBack(bus))
+        );
+        const changed = cables.filter((cable) => cable.isOn !== wanted.includes(cable));
+        const wait = changed.some((cable) => cable.isBack) ? START : 5e-3;
+        const at = Math.max(start - FADE3, context.currentTime + wait);
+        for (const cable of changed) {
+          cable.isOn = !cable.isOn;
+          cable.until = at + FADE3;
+          cable.gain.gain.setValueAtTime(cable.isOn ? 0 : 1, at);
+          cable.gain.gain.linearRampToValueAtTime(cable.isOn ? 1 : 0, at + FADE3);
+        }
+      },
+      // takes out those that are off
+      tidy() {
+        const isOver = (cable) => !cable.isOn && context.currentTime > cable.until + 1;
+        cables.filter(isOver).forEach((cable) => cable.remove());
+        cables = cables.filter((cable) => !isOver(cable));
+      },
+      isEmpty: () => !cables.length,
+      remove() {
+        cables.forEach((cable) => cable.remove());
+        cables = [];
+        from.disconnect(amount);
+      }
+    };
+  }
+
   // src/effects/look-ahead.ts
   var AHEAD = 8;
   var STEP = 1 / 4;
@@ -3592,62 +3757,12 @@ try {
     };
   }
 
-  // src/effects/wire.ts
-  function createWireEnd(wires, id, isStart, tell2) {
-    const blocks = wires.get(id) ?? [];
-    if (wires.has(id)) wires.delete(id);
-    else wires.set(id, blocks);
-    let isRunning = false;
-    return function play(input, output, _, frame) {
-      if (isStart) {
-        blocks.push({ frame, sides: output.map((silence, c) => (input[c] ?? input[0] ?? silence).slice()) });
-        if (blocks.length > 3) blocks.shift();
-        return;
-      }
-      const block = blocks.find((x) => x.frame === frame - output[0].length);
-      if (!block) return;
-      output.forEach((side, c) => side.set(block.sides[c]));
-      if (!isRunning) tell2();
-      isRunning = true;
-    };
-  }
-  var end = defineWorklet(
-    "wire",
-    [],
-    { createWireEnd },
-    `createWireEnd(globalThis.__wires ??= new Map(), options.id, options.isStart, () => this.port.postMessage(1))`
-  );
-  var prepareWire = end.prepare;
-  var count = 0;
-  function createWire(context) {
-    const id = `${Date.now()}-${count++}`;
-    const [start, out] = [true, false].map(
-      (isStart) => end.create(context, {
-        channelCount: 2,
-        channelCountMode: "explicit",
-        outputChannelCount: [2],
-        processorOptions: { id, isStart }
-      })
-    );
-    start.connect(context.destination);
-    const wire = {
-      start,
-      out,
-      isRunning: false,
-      remove: () => [start, out].forEach((node) => {
-        node.disconnect();
-        node.port.postMessage(0);
-      })
-    };
-    out.port.onmessage = () => wire.isRunning = true;
-    return wire;
-  }
-
   // src/effects/order.ts
   var MOVABLE = [...RUNNING.map(({ on, isLast: isLast2 }) => isLast2 ? [] : [on].flat()), ["djf"]];
   var DJF = MOVABLE.length - 1;
-  var isLast = (i) => Number(RUNNING[i]?.isLast ?? false);
-  var USUAL = MOVABLE.map((_, i) => i).sort((a, b) => isLast(a) - isLast(b));
+  var TAP = MOVABLE.length;
+  var isLast = (i) => RUNNING[i]?.isLast ? 2 : i === TAP ? 1 : 0;
+  var USUAL = [...MOVABLE.keys(), TAP].sort((a, b) => isLast(a) - isLast(b));
   var orders = /* @__PURE__ */ new Map();
   function orderOf(value) {
     if (value === void 0) return USUAL;
@@ -3671,7 +3786,7 @@ try {
   }
   function rearrange(context, [from, now, then, to], done) {
     const SOON = 0.01;
-    const FADE3 = 8e-3;
+    const FADE4 = 8e-3;
     const SHORT = 3e-3;
     const pairs = (row) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i] ?? to]);
     const without = (all2, others) => all2.filter(([a, b]) => !others.some(([c, d]) => a === c && b === d));
@@ -3693,7 +3808,7 @@ try {
     let end2 = 0;
     const fade = (toSecond, isAtOnce) => {
       const at = context.currentTime + SOON;
-      end2 = at + (toSecond ? FADE3 : SHORT);
+      end2 = at + (toSecond ? FADE4 : SHORT);
       for (const [, { input, second }] of fresh)
         for (const [{ gain }, value] of [[input, toSecond ? 0 : 1], [second, toSecond ? 1 : 0]]) {
           if (isAtOnce) gain.cancelScheduledValues(0);
@@ -3740,7 +3855,7 @@ try {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
     const param5 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
-    const row = ({ slots, djf }, order) => order.flatMap((i) => (i === DJF ? djf : slots[i]?.bypass) ?? []);
+    const row = ({ slots, djf, tap }, order) => order.flatMap((i) => (i === DJF ? djf : i === TAP ? tap : slots[i]?.bypass) ?? []);
     const before = (orbit, insert, i) => row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? orbit.summingNode;
     const after = (insert, i) => row(insert, insert.order.slice(insert.order.indexOf(i) + 1))[0]?.input ?? insert.end.input;
     const arrange = (orbit, insert, context, order) => {
@@ -3768,10 +3883,24 @@ try {
     };
     const addInsert = (orbit) => {
       const end2 = createEntry(orbit.output.context, orbit.output);
-      const insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, end: end2, isResting: false };
+      const output = new GainNode(orbit.output.context, STEREO);
+      const tap = { ...createEntry(output.context, output), output };
+      const insert = {
+        slots: [],
+        order: USUAL,
+        wanted: USUAL,
+        ordered: -Infinity,
+        end: end2,
+        tap,
+        cables: createCables(output),
+        buses: [],
+        bused: -Infinity,
+        isResting: false
+      };
       const first = orbit.djfNode ?? orbit.summingNode;
       first.disconnect(orbit.output);
-      orbit.summingNode.connect(end2.input);
+      orbit.summingNode.connect(tap.input);
+      output.connect(end2.input);
       if (orbit.djfNode) addDjf(orbit, insert, orbit.djfNode);
       if (orbit.getDjf) {
         insert.own = orbit.getDjf;
@@ -3781,7 +3910,7 @@ try {
           const djf = insert.own.apply(orbit, args);
           if (isNew) {
             djf.disconnect(orbit.output);
-            orbit.summingNode.connect(row(insert, insert.order)[0]?.input ?? insert.end.input);
+            orbit.summingNode.connect(row(insert, insert.order)[0].input);
             addDjf(orbit, insert, djf);
           }
           return djf;
@@ -3824,18 +3953,27 @@ try {
     const remove = (orbit, insert) => {
       insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i));
       while (insert.finish) insert.finish();
-      const { djf, end: end2 } = insert;
+      insert.cables.remove();
+      const { djf, end: end2, tap } = insert;
       try {
-        orbit.summingNode.disconnect((djf ?? end2).input);
-        djf?.output.disconnect(end2.input);
+        orbit.summingNode.disconnect(row(insert, insert.order)[0].input);
+        djf?.output.disconnect();
         if (djf) orbit.summingNode.connect(djf.output);
         (djf?.output ?? orbit.summingNode).connect(orbit.output);
       } catch (_) {
       }
       ;
-      [end2.input, end2.second, djf?.input, djf?.second].forEach((node) => node?.disconnect());
+      [...Object.values(tap), end2.input, end2.second, djf?.input, djf?.second].forEach((node) => node?.disconnect());
       if (insert.own) orbit.getDjf = insert.own;
       inserts.delete(orbit);
+    };
+    let bay = createPatchBay();
+    const plug = (number2, { cables, buses }, start) => cables.set(buses, (bus) => bay.isBack(number2, bus), start);
+    const plugAll = (start) => {
+      for (const [number2, orbit] of Object.entries(nodesOf())) {
+        const insert = inserts.get(orbit);
+        if (insert) plug(number2, insert, start);
+      }
     };
     const isOn = ({ on }, v) => [on].flat().some((name) => v[name] !== void 0);
     const see = (v, context, start) => {
@@ -3844,7 +3982,8 @@ try {
       if (!orbit) return;
       let insert = inserts.get(orbit);
       const hasAny = RUNNING.some((effect) => isOn(effect, v));
-      if (!insert && !hasAny) return;
+      if (bay.see(v)) plugAll(start);
+      if (!insert && !hasAny && v.fxbus === void 0) return;
       if (!isReady(context)) return;
       insert ??= addInsert(orbit);
       insert.isResting = false;
@@ -3871,6 +4010,11 @@ try {
         if (v.fxorder !== void 0) insert.ordered = start;
         arrange(orbit, insert, context, orderOf(v.fxorder));
       }
+      if (v.fxbus === void 0 && start <= insert.bused + SAME) return;
+      if (v.fxbus !== void 0) insert.bused = start;
+      if (v.fxbus !== void 0) insert.cables.amount.setValueAtTime(curved(Number(v.fxbusgain ?? 1)) || 0, start);
+      insert.buses = v.fxbus === void 0 ? [] : [v.fxbus].flat().map(String);
+      plug(v.orbit ?? 1, insert, start);
     };
     rt.onCleanup(watchNotes(see));
     const endless = (slot, i) => {
@@ -3890,22 +4034,29 @@ try {
     let playing3;
     let coming = /* @__PURE__ */ new Map();
     let isSearching = false;
+    let nextBay = bay;
     const lookAhead = (scheduler2) => {
       const pattern = playing();
       if (!pattern) return;
       if (pattern !== playing3) {
         playing3 = pattern;
         coming = /* @__PURE__ */ new Map();
+        nextBay = createPatchBay();
         isSearching = true;
       }
+      let isNew = false;
       const isDone = look(pattern, scheduler2.now(), (v) => {
+        nextBay.see(v);
+        isNew = bay.see(v) || isNew;
         const orbit = String(v.orbit ?? 1);
         const names2 = coming.get(orbit) ?? /* @__PURE__ */ new Set();
         coming.set(orbit, names2);
         for (const name in NEUTRAL) if (v[name] !== void 0) names2.add(name);
       });
+      if (isNew) plugAll(0);
       if (!isDone || !isSearching) return;
       isSearching = false;
+      bay = nextBay;
       for (const [number2, orbit] of Object.entries(nodesOf())) {
         const insert = inserts.get(orbit);
         if (insert && isEndless(insert) && !coming.has(number2)) rest(insert);
@@ -3943,7 +4094,8 @@ try {
         insert.slots.forEach((slot, i) => {
           if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i);
         });
-        if (!insert.slots.some((slot) => slot)) remove(orbit, insert);
+        insert.cables.tidy();
+        if (!insert.slots.some((slot) => slot) && insert.cables.isEmpty()) remove(orbit, insert);
         else if (!scheduler2 && !insert.isResting) rest(insert);
       });
     }, 100);
@@ -3961,6 +4113,12 @@ try {
         ])
       )
     );
+    live.fxbusgain = {
+      scale: curved,
+      params: (orbit) => [inserts.get(orbit)?.cables.amount],
+      ready: (v) => v.fxbus !== void 0,
+      resets: (v) => v.fxbus !== void 0
+    };
     rt.onCleanup(
       extend("trackEffects", {
         live,
@@ -3986,13 +4144,14 @@ try {
   // src/effects/index.ts
   function installEffects(rt) {
     if (!globalThis.registerControl) return;
-    RUNNING_CONTROLS.forEach((name) => globalThis.registerControl(name, ...ALIASES[name] ?? []));
+    const CONTROLS = [...RUNNING_CONTROLS, "fxbus", "fxbusgain"];
+    CONTROLS.forEach((name) => globalThis.registerControl(name, ...ALIASES[name] ?? []));
     installPerGrain(rt);
     if (globalThis.registerChainEffect) installLowPassGate(rt);
     const nodeOn = installTrackEffects(rt, preload(rt, "effects", [...RUNNING, { prepare: prepareWire }]));
     installLoops(rt, (orbit) => nodeOn(orbit, "looper"));
     rt.onCleanup(() => {
-      RUNNING_CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => {
+      CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => {
         Reflect.deleteProperty(Pattern.prototype, name);
       });
     });

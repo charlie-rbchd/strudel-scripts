@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { DJF, orderOf, USUAL } from '../../src/effects/order'
+import { DJF, orderOf, TAP, USUAL } from '../../src/effects/order'
 import { RUNNING } from '../../src/effects/running'
 
-const first = (i: number) => (i === DJF ? 'djf' : [RUNNING[i].on].flat()[0])
+const first = (i: number) => (i === DJF ? 'djf' : i === TAP ? 'fxbus' : [RUNNING[i].on].flat()[0])
 const names = (value: unknown) => orderOf(value).map(first)
 const usual = USUAL.map(first)
 
@@ -18,9 +18,9 @@ describe('fxorder', () => {
       expect(names(value)).toEqual([...others.slice(0, at), 'haze', 'peaks', 'glow', ...others.slice(at)])
   })
 
-  it('has the djf at the end, only before the level, and moves it as the others', () => {
-    expect(usual.slice(-2)).toEqual(['djf', 'level'])
-    expect(names('djf:haze').slice(-3)).toEqual(['djf', 'haze', 'level'])
+  it('has the djf at the end, only before what goes to a bus and the level, and moves it as the others', () => {
+    expect(usual.slice(-3)).toEqual(['djf', 'fxbus', 'level'])
+    expect(names('djf:haze').slice(-4)).toEqual(['djf', 'haze', 'fxbus', 'level'])
     expect(names('peaks:djf').slice(0, 4)).toEqual(['glow', 'peaks', 'djf', 'sway'])
   })
 

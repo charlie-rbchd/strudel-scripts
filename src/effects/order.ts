@@ -7,9 +7,10 @@ import { createWire } from './wire'
 
 const MOVABLE = [...RUNNING.map(({ on, isLast }) => (isLast ? [] : [on].flat())), ['djf']]
 export const DJF = MOVABLE.length - 1
-export type Order = readonly number[] // places in RUNNING, and DJF
-const isLast = (i: number) => Number(RUNNING[i]?.isLast ?? false)
-export const USUAL: Order = MOVABLE.map((_, i) => i).sort((a, b) => isLast(a) - isLast(b))
+export const TAP = MOVABLE.length // where fxbus takes the sound: after all that can move
+export type Order = readonly number[] // places in RUNNING, DJF and TAP
+const isLast = (i: number) => (RUNNING[i]?.isLast ? 2 : i === TAP ? 1 : 0)
+export const USUAL: Order = [...MOVABLE.keys(), TAP].sort((a, b) => isLast(a) - isLast(b))
 
 const orders = new Map<string, Order>()
 export function orderOf(value: unknown): Order {

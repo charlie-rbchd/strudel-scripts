@@ -304,7 +304,7 @@ Other controls do nothing, and the browser's console tells which ones.
 
 ## Effects
 
-More effects for any track. All but `lpg` also work on the whole mix in [`master`](#master-effects):
+More effects for any track. All but `lpg` and `fxbus` also work on the whole mix in [`master`](#master-effects):
 
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.2)
@@ -329,7 +329,8 @@ master(x => x.wow(.3).hiss(.3))
 | | `hiss` | Adds the noise of a tape, from 0 to 1 |
 | **Echoes and reverb** | [`haze`](#haze) | Echoes that blur into a room and wear out |
 | | [`shimmer`](#shimmer) | A reverb that climbs |
-| **At the end** | [`level`](#level) | Turns all of it up or down, also what still rings |
+| **At the end** | [`fxbus`](#cables) | Sends the finished sound to another track |
+| | [`level`](#level) | Turns all of it up or down, also what still rings |
 
 - **They are on the whole track,** after everything else on it. Only `lpg` is on each note, as every hit opens it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
@@ -342,7 +343,7 @@ master(x => x.wow(.3).hiss(.3))
 
 The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
 
-`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → `level`
+`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → [`fxbus`](#cables) → `level`
 
 `fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
 
@@ -354,7 +355,7 @@ loop: s("bd*2, hh*8").djf(.3).looper(.9).fxorder("djf:looper") // only filters w
 ```
 
 - **Those that share a place** above move together, whichever of them you name.
-- **It moves only these,** not `level`, which stays last, `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
+- **It moves only these,** not `fxbus` and `level`, which stay last, `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
 - **A track has one order,** from its latest note with one of these effects. Its layers share it.
 - **It can change while they play,** also in a fill: `x.fill(x => x.fxorder("haze:peaks"))` puts the filter over the echoes that ring for as long as you hold Alt+F.
 
@@ -368,6 +369,37 @@ master(x => x.shimmer(.2).level(knob('master.level', 1, 0, 1)).limit(-1))
 ```
 
 It is 1 unless you set it, and 0 is silent. As with the other effects, it goes by the latest note: `level("1 .5")` also turns down what still rings. For notes that are softer than others, use `gain`.
+
+### Cables
+
+`fxbus` sends the finished sound of a track, with all of its effects, to a bus. Any other track can play that bus, as if a cable went from one to the other:
+
+```js
+drums: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>").fxbus(1)
+dirt: s("bus:1").attack(.01).distort(2).lpf(800).haze(.5)
+```
+
+- **`fxbus` or `bus`?** Strudel's own `bus` takes each note before `glow`, `haze` and the other effects here. `fxbus` takes the track after all of them, but before [`level`](#level).
+- **To hear only the second track,** put `level(0)` on the first one. In between, it sets how much you hear of it directly.
+- **To several buses:** `fxbus("1:2")`. So one track can go through different effects side by side, or through the same one twice.
+- **`fxbusgain`** is how much goes to the bus, 1 unless you set it. So several tracks can share one, each with its own amount:
+  ```js
+  hats: s("hh*8").haze(.3).fxbus(1).fxbusgain(.3)
+  keys: note("c3 eb3 g3 bb3").s("triangle").fxbus(1).fxbusgain(knob('keys.room', .8, 0, 1))
+  room: s("bus:1").attack(.01).shimmer(1)
+  ```
+- **Any of Strudel's effects** can come after ours this way, such as `distort` on the echoes.
+- **Playing a bus:** `s("bus:1")` is a note that lasts a cycle, so effects such as `lpf` start again with each one. `attack(.01)` makes them follow each other smoothly. `gain(1)` plays the bus as loud as it is, as Strudel's default is a bit softer.
+- **Muting the first track** also silences what the others get from it.
+
+**Feedback:** a track can go back to where its sound came from, and then the two feed each other:
+
+```js
+seed: stack(note("c3 ~ ~ ~").s("triangle"), s("bus:2").attack(.01).gain(knob('seed.back', .8, 0, 1.5))).peaks(1).fxbus(1)
+answer: s("bus:1").attack(.01).haze(1).hazedensity(.2).fxbus(2)
+```
+
+The `gain` of the bus is how much comes back. Around 1, the sound no longer fades, and above it, it grows until it saturates. It stays within bounds, but can get loud, so put [`limit(-1)`](#master-effects) in `master`. Muting one of the tracks ends it.
 
 ### Glow
 
@@ -651,7 +683,7 @@ keys: note("c3 eb3 g3 bb3").s("triangle").looper(.85).bus(1)
 cloud: s("bus:1").grains(1).grainfreeze(knob('cloud.hold', 0, 0, 1, 1))
 ```
 
-It only hears the notes, without the loop and the other effects of `keys`. To put grains in a loop just as you hear them, use the looper in [`master`](#master-effects), which records the whole mix, or a [take](#takes) of the track.
+It only hears the notes, without the loop and the other effects of `keys`. With [`fxbus(1)`](#cables) instead of `bus(1)`, it hears those too. To put grains in a loop of all tracks, use the looper in [`master`](#master-effects), which records the whole mix, or a [take](#takes) of the track.
 
 #### Looper or take?
 

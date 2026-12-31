@@ -2858,6 +2858,7 @@ try {
   );
 
   // src/effects/running.ts
+  var curved = (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x);
   var STEREO = {
     channelCount: 2,
     channelCountMode: "explicit",
@@ -2981,8 +2982,7 @@ try {
       on: "level",
       isLast: true,
       controls: {
-        // goes by setGainCurve, as gain does
-        level: { param: "level", def: 1, to: (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x), jumps: true }
+        level: { param: "level", def: 1, to: curved, jumps: true }
       },
       make: (context) => level.create(context, STEREO),
       prepare: level.prepare
@@ -3037,7 +3037,12 @@ try {
   }
 
   // src/effects/wire.ts
-  function createWireEnd(wires, id, isStart, tell2) {
+  function createWireEnd(wires, { id, isStart, isLimited }, tell2) {
+    const [SOFT, MOST2] = [0.7, 1];
+    const limit = (x) => {
+      const over = Math.abs(x) - SOFT;
+      return over > 0 ? Math.sign(x) * (SOFT + (MOST2 - SOFT) * Math.tanh(over / (MOST2 - SOFT))) : x;
+    };
     const blocks = wires.get(id) ?? [];
     if (wires.has(id)) wires.delete(id);
     else wires.set(id, blocks);
@@ -3050,7 +3055,7 @@ try {
       }
       const block = blocks.find((x) => x.frame === frame - output[0].length);
       if (!block) return;
-      output.forEach((side, c) => side.set(block.sides[c]));
+      output.forEach((side, c) => side.set(isLimited ? block.sides[c].map(limit) : block.sides[c]));
       if (!isRunning) tell2();
       isRunning = true;
     };
@@ -3059,29 +3064,36 @@ try {
     "wire",
     [],
     { createWireEnd },
-    `createWireEnd(globalThis.__wires ??= new Map(), options.id, options.isStart, () => this.port.postMessage(1))`
+    `createWireEnd(globalThis.__wires ??= new Map(), options, () => this.port.postMessage(1))`
   );
   var prepareWire = end.prepare;
   var count = 0;
-  function createWire(context) {
+  function createWire(context, isLimited = false) {
     const id = `${Date.now()}-${count++}`;
     const [start, out] = [true, false].map(
       (isStart) => end.create(context, {
         channelCount: 2,
         channelCountMode: "explicit",
         outputChannelCount: [2],
-        processorOptions: { id, isStart }
+        processorOptions: { id, isStart, isLimited }
       })
     );
     start.connect(context.destination);
+    const awake = new ConstantSourceNode(context, { offset: 0 });
+    awake.connect(start);
+    awake.start();
     const wire = {
       start,
       out,
       isRunning: false,
-      remove: () => [start, out].forEach((node) => {
-        node.disconnect();
-        node.port.postMessage(0);
-      })
+      remove() {
+        awake.stop();
+        awake.disconnect();
+        for (const node of [start, out]) {
+          node.disconnect();
+          node.port.postMessage(0);
+        }
+      }
     };
     out.port.onmessage = () => wire.isRunning = true;
     return wire;
@@ -3090,8 +3102,9 @@ try {
   // src/effects/order.ts
   var MOVABLE = [...RUNNING.map(({ on, isLast: isLast2 }) => isLast2 ? [] : [on].flat()), ["djf"]];
   var DJF = MOVABLE.length - 1;
-  var isLast = (i) => Number(RUNNING[i]?.isLast ?? false);
-  var USUAL = MOVABLE.map((_, i) => i).sort((a, b) => isLast(a) - isLast(b));
+  var TAP = MOVABLE.length;
+  var isLast = (i) => RUNNING[i]?.isLast ? 2 : i === TAP ? 1 : 0;
+  var USUAL = [...MOVABLE.keys(), TAP].sort((a, b) => isLast(a) - isLast(b));
   var orders = /* @__PURE__ */ new Map();
   function orderOf(value) {
     if (value === void 0) return USUAL;
@@ -3341,11 +3354,11 @@ try {
     };
     const setLink = ({ effect: { controls, also, follow }, node, last: last2 }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
-      for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
+      for (const [control, { param: name, def, curved: curved2, to = (x) => x, jumps }] of Object.entries(controls)) {
         const param5 = params[name];
         const given = Number(v[control] ?? def);
         if (!param5 || !Number.isFinite(given)) continue;
-        const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
+        const curve = curved2 ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
         const value = Math.min(param5.maxValue, Math.max(param5.minValue, curve(to(given))));
         if (value === last2.get(param5)) continue;
         if (last2.has(param5) && jumps) param5.setValueAtTime(value, at);

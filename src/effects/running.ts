@@ -28,6 +28,8 @@ export interface Control {
   jumps?: boolean // changes at once, not smoothly
   springs?: boolean // a button on it goes back by itself
 }
+// goes by setGainCurve, as gain does
+export const curved = (x: number) => (globalThis.applyGainCurve ?? ((x: number) => x))(x)
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
   isLast?: boolean // after the others and the djf, whatever the order
@@ -169,8 +171,7 @@ export const RUNNING: RunningEffect[] = [
     on: 'level',
     isLast: true,
     controls: {
-      // goes by setGainCurve, as gain does
-      level: { param: 'level', def: 1, to: (x) => (globalThis.applyGainCurve ?? ((x) => x))(x), jumps: true },
+      level: { param: 'level', def: 1, to: curved, jumps: true },
     },
     make: (context) => level.create(context, STEREO),
     prepare: level.prepare,

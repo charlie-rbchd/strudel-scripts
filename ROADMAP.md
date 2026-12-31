@@ -8,14 +8,13 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                               | For     | Size   | Builds on |
-| --- | --------------------------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                               | Mixer   | Large  |           |
-| 2   | [Chains of scenes](#2-chains-of-scenes)                               | Mixer   | Medium | Scenes    |
-| 3   | [Turning a knob on all tracks](#3-turning-a-knob-on-all-tracks)       | Mixer   | Medium | Knobs     |
-| 4   | [Recording every track](#4-recording-every-track)                     | Mixer   | Medium | Recording |
-| 5   | [Patching tracks into each other](#5-patching-tracks-into-each-other) | Effects | Medium |           |
-| 6   | [Modulating the effects](#6-modulating-the-effects)                   | Effects | Medium |           |
+| #   | Feature                                                         | For     | Size   | Builds on |
+| --- | --------------------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer   | Large  |           |
+| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer   | Medium | Scenes    |
+| 3   | [Turning a knob on all tracks](#3-turning-a-knob-on-all-tracks) | Mixer   | Medium | Knobs     |
+| 4   | [Recording every track](#4-recording-every-track)               | Mixer   | Medium | Recording |
+| 5   | [Modulating the effects](#5-modulating-the-effects)             | Effects | Medium |           |
 
 ## 1. MIDI controllers
 
@@ -68,24 +67,7 @@ A file for each track from one performance, to mix it afterwards, as Elektron's 
 
 **To decide:** how to save them. Several downloads at once may need a permission, and a zip has to be unpacked. Asking for a folder to write them to looks best, where the browser can do that.
 
-## 5. Patching tracks into each other
-
-A cable from the end of a track to any other one, as on a modular synth, also back to where it came from:
-
-```js
-drums: s('bd*2, hh*8').glow(0.6).out(1) // the name is still open
-dirt: s('bus:1').distort(2).lpf(800).haze(0.5)
-```
-
-- `dirt` hears `drums` with all of its [effects](MANUAL.md#effects). Strudel's `bus` only takes the notes, before those.
-- One track can go to several others, which makes chains side by side, and the same effect twice. [`fxorder`](MANUAL.md#order) can do neither.
-- **Feedback:** when `dirt` goes back into `drums`, the two feed each other. A limiter keeps that from getting out of hand.
-
-**In the way:** the browser silences a loop that has no delay in it, so the way back needs a very short one. It has to be found by itself, also when the loop goes through several tracks.
-
-**To decide:** the name, whether a muted track still goes to the others, and what ends a feedback that no note plays into anymore.
-
-## 6. Modulating the effects
+## 5. Modulating the effects
 
 `lfo`, `env` and `bmod` on the settings of the [effects](MANUAL.md#effects), up to the speed of a sound: `peaks(1).bmod({ b: 1, c: 'peaksfreq' })` lets one track shake the filter of another.
 

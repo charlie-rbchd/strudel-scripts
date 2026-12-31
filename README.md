@@ -107,7 +107,7 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 
 ### Effects
 
-For a track or the whole mix, but for `lpg`, which is for tracks:
+For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
 - **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
@@ -118,6 +118,7 @@ For a track or the whole mix, but for `lpg`, which is for tracks:
 - **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
+- **`fxbus`** sends a track with all of its effects to another one, also back again as feedback.
 - **`level`** fades a track with all that rings in it, and **`fxorder`** changes the order of the effects: `fxorder("haze:peaks")` filters the echoes too.
 
 <!-- prettier-ignore -->
