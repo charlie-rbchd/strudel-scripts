@@ -55,8 +55,7 @@ export function createChain({
   }
 
   const enter = ({ scene }: ChainStep, begin: number, end: number) => {
-    if (M.scenes[scene])
-      store.step({ scene, asked: true, restore: null, to: mixes.fromSnap(M.scenes[scene]), begin, end })
+    if (M.scenes[scene]) store.step({ scene, restore: null, to: mixes.fromSnap(M.scenes[scene]), begin, end })
   }
   const start = () => {
     const steps = current().steps.filter(({ scene }) => M.scenes[scene])

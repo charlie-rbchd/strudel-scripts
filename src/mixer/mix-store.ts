@@ -113,11 +113,6 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     M.scene = scene
     M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting())
   }
-  // One that you asked for counts, also when you are in it already. Going back only does when it was another one.
-  const land = (scene: number, asked: boolean, before?: Active | null) => {
-    if (asked || scene !== M.scene) M.arrived = true
-    settle(scene, before)
-  }
   // a revert, restore, recall or morph can be undone, and that includes which scene was active
   const keepPrevious = (mix = M.live) => {
     M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } }
@@ -130,11 +125,12 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     if (s.params) {
       keepPrevious()
       M.morph = M.fader = null
+      M.arrived = true
     } else if (M.morph) carry(M.live, s, M.morph.to)
     M.live = { muted: s.muted, soloed: s.soloed, params: { ...(s.params ?? M.live.params) } }
     Object.entries(s.presses).forEach(([name, value]) => setParam(name, value))
     const scene = s.restore?.scene ?? s.scene
-    if (scene) land(scene, !s.restore, s.restore)
+    if (scene) settle(scene, s.restore)
   }
   // queue something and apply it at once, instead of what was queued before
   const now = (queueIt: () => void) => {
@@ -183,7 +179,10 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const mix = lasts ? lasting() : M.live
     if (lasts && M.staged && !M.staged.params) carry(mix, g.to, M.staged)
     Object.assign(mix, { muted: new Set(g.to.muted), soloed: new Set(g.to.soloed) })
-    if (lasts) land(g.scene, !!g.asked, g.restore)
+    if (lasts) {
+      settle(g.scene, g.restore)
+      M.arrived = true
+    }
     g.landed = true
   }
 

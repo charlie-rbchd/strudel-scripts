@@ -151,7 +151,7 @@
       example: 's("hh*8").fill(x => x.ply("<2 4>".perFill()))'
     },
     perScene: {
-      text: "Plays one cycle of a pattern for each scene that you go to, from where it lands: the first one for the first scene, the second for the next. It is silent the rest of the time.",
+      text: "Plays one cycle of a pattern each time that a scene lands, from there on: the first one the first time, the second the next. It is silent the rest of the time.",
       example: 's("<cr sbd>").perScene()'
     }
   };
@@ -526,7 +526,7 @@
       M.morph = M.fader = M.chain = null;
       if (M.held) M.held.morph = null;
     };
-    const start = (scene, to, cycles, { asked = false, restore = null } = {}) => {
+    const start = (scene, to, cycles, restore = null) => {
       if (!cycles) {
         stop();
         store.fade({ scene, restore, to });
@@ -543,7 +543,7 @@
       const since = replaces ? before : begin;
       let end = boundary === null ? Math.round(since + cycles) : since + cycles;
       if (end <= now) end = boundary ?? Math.floor(now) + 1;
-      store.morph({ scene, asked, restore, to, begin, since, end });
+      store.morph({ scene, restore, to, begin, since, end });
     };
     const canStart = (cycles) => !cycles || !!scheduler();
     const enter = (scene) => {
@@ -555,7 +555,7 @@
     const launch = () => {
       const { scene, restore, muted, soloed, params, presses, over } = M.staged;
       const to = { muted, soloed, params: { ...params, ...presses } };
-      if (canStart(over)) start(restore?.scene ?? scene ?? M.scene, to, over, { asked: !!scene, restore });
+      if (canStart(over)) start(restore?.scene ?? scene ?? M.scene, to, over, restore);
       else store.apply();
     };
     const advance = () => {
@@ -583,7 +583,7 @@
     Object.assign(mixer, {
       morphScene(n, cycles = M.morphLen) {
         if (!M.scenes[n]) return;
-        if (canStart(cycles)) start(n, mixes.fromSnap(M.scenes[n]), cycles, { asked: true });
+        if (canStart(cycles)) start(n, mixes.fromSnap(M.scenes[n]), cycles);
         else mixer.recallScene(n);
       },
       morphBack(cycles = M.morphLen) {
@@ -593,7 +593,7 @@
       morphRestore(cycles = M.morphLen) {
         const { prev } = M;
         if (!prev) return;
-        if (canStart(cycles)) start(prev.active.scene, mixes.clone(prev), cycles, { restore: prev.active });
+        if (canStart(cycles)) start(prev.active.scene, mixes.clone(prev), cycles, prev.active);
         else mixer.restore();
       },
       setMorphLen(cycles) {
@@ -688,10 +688,6 @@
       M.scene = scene;
       M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting());
     };
-    const land = (scene, asked, before) => {
-      if (asked || scene !== M.scene) M.arrived = true;
-      settle(scene, before);
-    };
     const keepPrevious = (mix = M.live) => {
       M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } };
     };
@@ -703,11 +699,12 @@
       if (s.params) {
         keepPrevious();
         M.morph = M.fader = null;
+        M.arrived = true;
       } else if (M.morph) carry(M.live, s, M.morph.to);
       M.live = { muted: s.muted, soloed: s.soloed, params: { ...s.params ?? M.live.params } };
       Object.entries(s.presses).forEach(([name, value]) => setParam(name, value));
       const scene = s.restore?.scene ?? s.scene;
-      if (scene) land(scene, !s.restore, s.restore);
+      if (scene) settle(scene, s.restore);
     };
     const now = (queueIt) => {
       const before = M.staged;
@@ -747,7 +744,10 @@
       const mix = lasts ? lasting() : M.live;
       if (lasts && M.staged && !M.staged.params) carry(mix, g.to, M.staged);
       Object.assign(mix, { muted: new Set(g.to.muted), soloed: new Set(g.to.soloed) });
-      if (lasts) land(g.scene, !!g.asked, g.restore);
+      if (lasts) {
+        settle(g.scene, g.restore);
+        M.arrived = true;
+      }
       g.landed = true;
     };
     const fade = (to) => {
@@ -1286,8 +1286,7 @@
       chains.set(M.bankId ?? NO_ID, stored);
     };
     const enter = ({ scene }, begin, end) => {
-      if (M.scenes[scene])
-        store.step({ scene, asked: true, restore: null, to: mixes.fromSnap(M.scenes[scene]), begin, end });
+      if (M.scenes[scene]) store.step({ scene, restore: null, to: mixes.fromSnap(M.scenes[scene]), begin, end });
     };
     const start = () => {
       const steps = current().steps.filter(({ scene }) => M.scenes[scene]);
@@ -1498,13 +1497,10 @@
     let announced = null;
     const upcoming = (isInside) => {
       const { staged, morph } = M;
-      const queued = staged?.restore?.scene ?? staged?.scene;
-      if (staged && staged.at !== null && queued && isInside(staged.at))
-        return staged.scene || queued !== M.scene ? { scene: queued, at: staged.at } : null;
-      const isReplaced = staged?.params && staged.at !== null && staged.at <= (morph?.end ?? 0);
-      if (!morph || morph.landed || isReplaced || !isInside(morph.end)) return null;
-      if (!morph.asked && morph.scene === M.scene) return null;
-      return { scene: morph.scene, at: morph.end };
+      const at = staged?.params ? staged.at : null;
+      if (at !== null && isInside(at)) return at;
+      const isReplaced = at !== null && at <= (morph?.end ?? 0);
+      return morph && !morph.landed && !isReplaced && isInside(morph.end) ? morph.end : null;
     };
     const decideIn = (begin, end) => {
       const now = performance.now();
@@ -1520,8 +1516,8 @@
         M.landings = [...M.landings, { at, n: (M.landings.at(-1)?.n ?? -1) + 1 }].slice(-HISTORY);
       };
       const time = (cycle) => begin.sub(begin).add(cycle);
-      if (announced && !M.arrived && from > announced.at + 1) announced = null;
-      if (M.arrived && announced?.scene === M.scene) {
+      if (announced !== null && !M.arrived && from > announced + 1) announced = null;
+      if (M.arrived && announced !== null) {
         M.arrived = false;
         announced = null;
       }
@@ -1534,8 +1530,8 @@
         }
       }
       const next = upcoming(isInside);
-      if (!next || next.at === announced?.at) return;
-      land(time(next.at));
+      if (next === null || next === announced) return;
+      land(time(next));
       announced = next;
     };
     const decide = (pat) => new Pattern((state) => {

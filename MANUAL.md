@@ -199,8 +199,8 @@ impact: s("<sbd [white*4]>").decay(.5).perScene()
 
 It plays one cycle of the pattern, from where the scene lands. As with [`perFill`](#fills-that-take-turns), the first scene plays its first cycle and the next one its second, and it starts over when playback stops.
 
-- **What plays it:** a scene that you go to, also when you are in it already, the end of a [morph](#morphing) to one, and each scene of a [chain](#chains). A revert or a restore only does when it brings you to another scene.
-- **What doesn't:** the [fader](#crossfader), a scene that you hold in momentary mode, and one that a chain repeats, as that only makes it longer.
+- **What plays it:** everything that brings a whole mix at once. That is going to a scene, also when you are in it already, the end of a [morph](#morphing), each scene of a [chain](#chains), a revert and a restore.
+- **What doesn't:** mutes and knobs on their own, the [fader](#crossfader), as that gets there bit by bit, a scene that you hold in momentary mode, and one that a chain repeats, as that only makes it longer.
 - **When:** exactly where a morph, a chain or a change with [launch quantization](#launch-quantization) lands. Anything else lands at once, so the sound waits for the next slot of the [fill](#fills) grid.
 - **It is a track like any other,** with its own mutes, knobs and effects. If the scene mutes it, it stays silent.
 - **Several scenes in a cycle:** the latest one cuts off what is still to come of the one before.

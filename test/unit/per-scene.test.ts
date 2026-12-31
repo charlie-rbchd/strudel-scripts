@@ -97,7 +97,7 @@ describe('perScene', () => {
     mixer.setFader(0)
     expect(play(12)).toEqual([])
   })
-  it('plays for the scene that you are in when you go to it, but not when you go back', () => {
+  it('plays for the scene that you are in, also with a revert', () => {
     play(1)
     recall(1)
     expect(play(4)).toEqual([[2, 'x']])
@@ -106,12 +106,14 @@ describe('perScene', () => {
     expect(play(8)).toEqual([[6, 'y']])
     mixer.set('x', 0.9)
     mixer.morphBack(2)
+    expect(play(12)).toEqual([[10, 'z']])
+    mixer.set('x', 0.9)
     press('KeyR')
-    expect(play(12)).toEqual([])
+    expect(play(16)).toEqual([[12, 'x']])
     mixer.setLaunchQuant(0)
-    play(12.5)
-    recall(1)
-    expect(play(15)).toEqual([[13, 'z']])
+    play(16.5)
+    press('KeyR')
+    expect(play(19)).toEqual([[17, 'y']])
   })
   it('plays with a restore that changes the scene', () => {
     play(1)

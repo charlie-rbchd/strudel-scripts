@@ -44,7 +44,7 @@ export const MIXER_DOCS: Docs = {
     example: 's("hh*8").fill(x => x.ply("<2 4>".perFill()))',
   },
   perScene: {
-    text: 'Plays one cycle of a pattern for each scene that you go to, from where it lands: the first one for the first scene, the second for the next. It is silent the rest of the time.',
+    text: 'Plays one cycle of a pattern each time that a scene lands, from there on: the first one the first time, the second the next. It is silent the rest of the time.',
     example: 's("<cr sbd>").perScene()',
   },
 }

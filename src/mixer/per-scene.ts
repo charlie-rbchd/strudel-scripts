@@ -6,24 +6,21 @@ import { defineMethod } from '../shared/define-method'
 const LASTS = 1 // cycles
 const HISTORY = 16 // landings
 
-// perScene(): one cycle of a pattern for each scene that lands, from there on, and nothing after that
+// perScene(): one cycle of a pattern for each scene, revert or restore that lands, from there on, and nothing after that
 // The first scene plays the first cycle, the next one the second. Where a scene lands is decided as the scheduler gets
 // there: it asks for events before they are heard, so a change that waits for its boundary is known in time. One that
 // applies at once is only known afterwards, and plays from the next slot of the fill grid.
 export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State; fills: Fills }) {
   const last = { begin: 0, t: -Infinity } // when the scheduler asked
-  let announced: { scene: number; at: number } | null = null // it is about to land, and has its sound
+  let announced: number | null = null // the cycle on which one is about to land, which has its sound
 
-  // the scene that lands between two cycles, if there is one
+  // the cycle in this span on which a whole mix lands, if there is one
   const upcoming = (isInside: (cycle: number) => boolean) => {
     const { staged, morph } = M
-    const queued = staged?.restore?.scene ?? staged?.scene
-    if (staged && staged.at !== null && queued && isInside(staged.at))
-      return staged.scene || queued !== M.scene ? { scene: queued, at: staged.at } : null
-    const isReplaced = staged?.params && staged.at !== null && staged.at <= (morph?.end ?? 0)
-    if (!morph || morph.landed || isReplaced || !isInside(morph.end)) return null
-    if (!morph.asked && morph.scene === M.scene) return null
-    return { scene: morph.scene, at: morph.end }
+    const at = staged?.params ? staged.at : null
+    if (at !== null && isInside(at)) return at
+    const isReplaced = at !== null && at <= (morph?.end ?? 0)
+    return morph && !morph.landed && !isReplaced && isInside(morph.end) ? morph.end : null
   }
   const decideIn = (begin: Strudel.Time, end: Strudel.Time) => {
     const now = performance.now()
@@ -41,8 +38,8 @@ export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State;
     }
     const time = (cycle: number) => begin.sub(begin).add(cycle) // as an exact fraction
 
-    if (announced && !M.arrived && from > announced.at + 1) announced = null // it was cancelled
-    if (M.arrived && announced?.scene === M.scene) {
+    if (announced !== null && !M.arrived && from > announced + 1) announced = null // it was cancelled
+    if (M.arrived && announced !== null) {
       M.arrived = false
       announced = null
     }
@@ -55,8 +52,8 @@ export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State;
       }
     }
     const next = upcoming(isInside)
-    if (!next || next.at === announced?.at) return
-    land(time(next.at))
+    if (next === null || next === announced) return
+    land(time(next))
     announced = next
   }
   // the whole code, before any track is asked
