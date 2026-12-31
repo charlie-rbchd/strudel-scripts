@@ -88,7 +88,7 @@ Hold Alt for all of them.
 | Z | as in Cmd+Z | Undo the last change to the scenes, the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
 | C | capture | Start or stop [recording](#recording) |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
-| I | input | Turn the [live input](#live-input) on or off |
+| M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper). With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
 | / | | Show all shortcuts for as long as you hold it |
@@ -862,7 +862,7 @@ drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', ra
 voice: s("liveinput").tunescale("C:minor").tunespeed(.1).room(.4)
 ```
 
-Turn it on with Alt+I in the mixer, or with `liveInput.start()` in the browser's console. **Use headphones,** as it doesn't cancel echoes. The mixer shows `● mic`, with the note that you sing and the one that it is corrected to.
+Turn it on with Alt+M in the mixer, or with `liveInput.start()` in the browser's console. **Use headphones,** as it doesn't cancel echoes. The mixer shows `● mic`, with the note that you sing and the one that it is corrected to.
 
 | In the console | |
 | --- | --- |
