@@ -12,6 +12,14 @@ export const PATTERN_DOCS: Docs = {
     args: { amount: ['how far the loop has changed: 0 is the first one, and at 1 every step has been replaced once'] },
     example: 'n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")',
   },
+  branch: {
+    text: 'Plays a cycle of a melody, and then variations of it, each made from the one before. It comes before `scale`.',
+    args: {
+      count: ['how many variations, up to 16'],
+      path: ['which changes they go through: with 3 variations, from 0 to 7', 0],
+    },
+    example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")',
+  },
   open: {
     text: 'Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.',
     args: { count: ['from 1, only the root, to 7, the whole scale'] },

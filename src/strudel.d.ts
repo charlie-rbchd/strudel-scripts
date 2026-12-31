@@ -146,6 +146,8 @@ declare class Pattern {
   withHaps(fn: (haps: Strudel.Hap[], state: Strudel.QueryState) => Strudel.Hap[]): Pattern
   set(controls: unknown): Pattern
   modulate?(type: string, config?: Record<string, unknown>, id?: unknown): Pattern // lfo, env and bmod
+  rev(): Pattern
+  early(time: unknown): Pattern
   // what the prebake adds
   fill(alt: unknown): Pattern // a pattern, or a function of this one
   fillAdd(extra: unknown): Pattern // the same
@@ -155,6 +157,7 @@ declare class Pattern {
   lpg(ring: unknown): Pattern
   strum(seconds: unknown): Pattern
   mutate(amount: unknown): Pattern
+  branch(count: unknown, path?: unknown): Pattern
   open(count: unknown): Pattern
   tie(): Pattern
   trail(count: unknown, change?: (pattern: Pattern, index: number) => Pattern): Pattern

@@ -2501,9 +2501,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       M.morph = glideFrom(M.live, to);
     };
     const glide = (cycle) => {
-      const move = (g, mix) => mix.params = glideAt(g, M.knobs, mix, cycle).params;
-      if (M.morph) move(M.morph, lasting());
-      if (M.held?.morph) move(M.held.morph, M.live);
+      const move2 = (g, mix) => mix.params = glideAt(g, M.knobs, mix, cycle).params;
+      if (M.morph) move2(M.morph, lasting());
+      if (M.held?.morph) move2(M.held.morph, M.live);
     };
     const arrive = (g) => {
       const lasts = g === M.morph;
@@ -6386,7 +6386,7 @@ try {
   // src/synths/complex.ts
   function createComplex(rate, start) {
     const LEVEL2 = 0.17;
-    const MOST5 = 12;
+    const MOST6 = 12;
     const TURN = 2 * Math.PI;
     const SIZE = 2048;
     const table = Float32Array.from({ length: SIZE + 2 }, (_, i) => Math.sin(TURN * i / SIZE));
@@ -6397,7 +6397,7 @@ try {
     };
     const CORNERS2 = -1 / 9;
     const FINE = 16;
-    const TOP = MOST5 * 1.5;
+    const TOP = MOST6 * 1.5;
     const bessel = [0, 1].map(
       (n) => Float32Array.from({ length: 6 * TOP * FINE + 2 }, (_, i) => {
         const x = i / FINE;
@@ -6452,7 +6452,7 @@ try {
     let [level2, offset] = [0, 0];
     let [fold, uneven, wide, moved] = [NaN, NaN, NaN, NaN];
     let half = 0;
-    const gainOf = (side) => MOST5 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
+    const gainOf = (side) => MOST6 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
     let [levelled, wait] = [true, 0];
     const setLevels = () => {
       offset = (Math.min(1, Math.max(0, uneven)) || 0) / 4;
@@ -6491,10 +6491,10 @@ try {
         }
         const off = detune[i * d] + glide[i * g];
         if (off !== cents2) bend = 2 ** ((cents2 = off) / 1200);
-        const move = 7 * (Math.min(1, Math.max(0, across[i * a])) || 0) ** 1.5;
-        if (warp[i * w] !== fold || bias[i * b] !== uneven || width[i * s] !== wide || move !== moved) {
+        const move2 = 7 * (Math.min(1, Math.max(0, across[i * a])) || 0) ** 1.5;
+        if (warp[i * w] !== fold || bias[i * b] !== uneven || width[i * s] !== wide || move2 !== moved) {
           ;
-          [fold, uneven, wide, moved] = [warp[i * w], bias[i * b], width[i * s], move];
+          [fold, uneven, wide, moved] = [warp[i * w], bias[i * b], width[i * s], move2];
           sides.forEach((side, n) => side.gain = gainOf(n));
           levelled = false;
         }
@@ -6505,7 +6505,7 @@ try {
         }
         const step = Math.min(0.45, Math.max(-0.45, frequency[i * f] * bend / rate || 0)) / TIMES2;
         const other = Math.min(0.45, Math.max(-0.45, step * ratio2[i * r] || 0));
-        const swing = Math.min(move, 0.12 / Math.abs(other || 1e-9));
+        const swing = Math.min(move2, 0.12 / Math.abs(other || 1e-9));
         const room = (0.45 / (1 + sides[1].gain + swing) - Math.abs(step)) / Math.abs(other || 1e-9);
         const to = Math.min(amount(cross[i * c] * Math.abs(cross[i * c]), 6), Math.max(0, room) / TURN);
         const from = amount(back[i * k] * Math.abs(back[i * k]), 4);
@@ -7376,6 +7376,14 @@ try {
       args: { amount: ["how far the loop has changed: 0 is the first one, and at 1 every step has been replaced once"] },
       example: 'n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")'
     },
+    branch: {
+      text: "Plays a cycle of a melody, and then variations of it, each made from the one before. It comes before `scale`.",
+      args: {
+        count: ["how many variations, up to 16"],
+        path: ["which changes they go through: with 3 variations, from 0 to 7", 0]
+      },
+      example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")'
+    },
     open: {
       text: "Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.",
       args: { count: ["from 1, only the root, to 7, the whole scale"] },
@@ -7423,6 +7431,70 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       example: `s("supersaw*8").note(pitchOf('liveinput', "C:minor"))`
     }
   };
+
+  // src/patterns/branch.ts
+  var MOST = 16;
+  var modulo = (x, by) => (x % by + by) % by;
+  var stepOf = (value) => {
+    if (typeof value === "number") return value;
+    const { n, s } = value ?? {};
+    return typeof n === "number" && s === void 0 ? n : void 0;
+  };
+  var move = (melody, to) => melody.withValue((value) => {
+    const step = stepOf(value);
+    if (step === void 0) return value;
+    return typeof value === "number" ? to(step) : { ...value, n: to(step) };
+  });
+  var higher = (melody) => move(melody, (step) => step + 2);
+  var fromMiddle = (melody, notes) => {
+    const starts = notes.map(({ whole }) => whole.begin).sort((a, b) => a.valueOf() - b.valueOf());
+    const times = starts.filter((time, i) => i === 0 || time.valueOf() > starts[i - 1].valueOf());
+    const middle = times[Math.floor(times.length / 2)];
+    return middle ? melody.early(middle) : melody;
+  };
+  var backwards = (melody) => melody.rev();
+  var upsideDown = (melody, notes) => {
+    const steps = notes.map(({ value }) => stepOf(value)).filter((step) => step !== void 0);
+    const both = Math.min(...steps) + Math.max(...steps);
+    return move(melody, (step) => both - step);
+  };
+  var CHANGES = [
+    [higher, fromMiddle],
+    [backwards, upsideDown]
+  ];
+  function installBranch(rt) {
+    Pattern.prototype.branch = function(count2, path = 0) {
+      const [counts2, paths] = [reify(count2), reify(path)];
+      const numberAt = (pat, cycle, controls) => Math.round(Number(pat.queryArc(cycle, cycle, controls)[0]?.value) || 0);
+      const repeat = (cycle) => new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const by = Math.floor(span.begin.valueOf()) - cycle;
+          return this.query(state.setSpan(span.withTime((t) => t.sub(by)))).map(
+            (hap) => hap.withSpan((s) => s.withTime((t) => t.add(by)))
+          );
+        })
+      );
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const { controls } = state;
+          const start = span.begin.sam();
+          const cycle = start.valueOf();
+          const branches = Math.min(MOST, Math.max(0, numberAt(counts2, start, controls)));
+          const place = modulo(cycle, branches + 1);
+          const round = (cycle - place) / (branches + 1);
+          let choices = modulo(numberAt(paths, start.sub(place), controls), 2 ** branches);
+          let melody = repeat(round);
+          for (let i = 0; i < place; i++) {
+            const notes = melody.queryArc(0, 1, controls).filter((hap) => hap.whole && hap.hasOnset());
+            melody = CHANGES[i % CHANGES.length][choices % 2](melody, notes);
+            choices = Math.floor(choices / 2);
+          }
+          return melody.query(state.setSpan(span));
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "branch"));
+  }
 
   // src/patterns/chaos.ts
   var LORENZ = {
@@ -7655,7 +7727,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     }
     return best.name;
   }
-  var MOST = 24;
+  var MOST2 = 24;
   var nameOf3 = (value) => value?.note ?? value;
   function installOpen(rt) {
     const scales = /* @__PURE__ */ new Map();
@@ -7664,7 +7736,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         const step = (i) => reify(i).scale(scale.replaceAll(" ", ":")).queryArc(0, 1)[0]?.value;
         const names2 = [step(0)];
         const isInOctave = (name) => noteToMidi(name) < noteToMidi(names2[0]) + 12;
-        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names2.push(step(i));
+        for (let i = 1; i < MOST2 && isInOctave(step(i)); i++) names2.push(step(i));
         scales.set(scale, byImportance(names2));
       }
       return scales.get(scale);
@@ -7947,7 +8019,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   }
 
   // src/patterns/trail.ts
-  var MOST2 = 8;
+  var MOST3 = 8;
   var LOOK_BACK = 32;
   var SMALL2 = 1e-6;
   var startOf3 = (hap) => hap.whole.begin.valueOf();
@@ -8000,7 +8072,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
           )
         );
       });
-      const length = typeof count2 === "number" ? Math.round(count2) : MOST2;
+      const length = typeof count2 === "number" ? Math.round(count2) : MOST3;
       const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change2(delayed(index), index));
       return new Pattern((state) => {
         known = /* @__PURE__ */ new Map();
@@ -8014,6 +8086,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
+    installBranch(rt);
     installOpen(rt);
     installTie(rt);
     installTrail(rt);
@@ -8437,7 +8510,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   };
   function createGrains(rate, parts, ask3 = (_) => {
   }) {
-    const MOST5 = 30;
+    const MOST6 = 30;
     const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE2 = 256;
@@ -8580,8 +8653,8 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         p[name] = own(p, name, number5);
       const cycle = p.cycle * rate;
       const playing3 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing3.length >= MOST5) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE7;
-      const count2 = Math.min(MOST5, playing3.length + 1);
+      if (playing3.length >= MOST6) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE7;
+      const count2 = Math.min(MOST6, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -9268,7 +9341,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     return both;
   };
   var RATE = 48e3;
-  var MOST3 = 299;
+  var MOST4 = 299;
   var atRate = async ({ samples, rate }) => {
     if (rate === RATE) return samples;
     const context = new OfflineAudioContext(2, Math.round(samples[0].length * RATE / rate), RATE);
@@ -9280,7 +9353,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     const result = await context.startRendering();
     return [0, 1].map((c) => result.getChannelData(c));
   };
-  var inOrder = (markers) => [...new Set(markers.filter((x) => x > 0 && x < 1))].sort((a, b) => a - b).slice(0, MOST3);
+  var inOrder = (markers) => [...new Set(markers.filter((x) => x > 0 && x < 1))].sort((a, b) => a - b).slice(0, MOST4);
   var reels = {
     names,
     load: loadReel,
@@ -11393,10 +11466,10 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
 
   // src/effects/wire.ts
   function createWireEnd(wires, { id, isStart, isLimited }, tell2) {
-    const [SOFT, MOST5] = [0.7, 1];
+    const [SOFT, MOST6] = [0.7, 1];
     const limit = (x) => {
       const over = Math.abs(x) - SOFT;
-      return over > 0 ? Math.sign(x) * (SOFT + (MOST5 - SOFT) * Math.tanh(over / (MOST5 - SOFT))) : x;
+      return over > 0 ? Math.sign(x) * (SOFT + (MOST6 - SOFT) * Math.tanh(over / (MOST6 - SOFT))) : x;
     };
     const blocks = wires.get(id) ?? [];
     if (wires.has(id)) wires.delete(id);
@@ -11559,7 +11632,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
   // src/effects/look-ahead.ts
   var AHEAD = 8;
   var STEP = 1 / 4;
-  var MOST4 = 4;
+  var MOST5 = 4;
   function createLookAhead() {
     let pattern;
     let next = 0;
@@ -11568,7 +11641,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       if (pat !== pattern) isDone = false;
       if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
       pattern = pat;
-      for (const end2 = performance.now() + MOST4; next < now + AHEAD && performance.now() < end2; ) {
+      for (const end2 = performance.now() + MOST5; next < now + AHEAD && performance.now() < end2; ) {
         const from = next;
         next += STEP;
         for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);

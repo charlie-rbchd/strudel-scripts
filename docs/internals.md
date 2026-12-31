@@ -94,7 +94,7 @@ Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the c
 
 ## Patterns
 
-Adds the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the globals `lorenz`, `rossler`, `levelOf` and `pitchOf`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`. `level-of.ts` connects an audio worklet to the `output` of each orbit of a track that the code follows, and disconnects it once the code no longer does.
+Adds the functions `strum`, `mutate`, `branch`, `open`, `tie` and `trail` of patterns, the globals `lorenz`, `rossler`, `levelOf` and `pitchOf`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`. `level-of.ts` connects an audio worklet to the `output` of each orbit of a track that the code follows, and disconnects it once the code no longer does.
 
 ## Live input
 

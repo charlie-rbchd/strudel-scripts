@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import { addToReference } from '../shared/reference'
 import { PATTERN_DOCS } from './reference'
+import { installBranch } from './branch'
 import { installChaos } from './chaos'
 import { installLevelOf } from './level-of'
 import { installMutate } from './mutate'
@@ -15,6 +16,7 @@ import { installTrail } from './trail'
 export function installPatterns(rt: FeatureContext) {
   installStrum(rt)
   installMutate(rt)
+  installBranch(rt)
   installOpen(rt)
   installTie(rt)
   installTrail(rt)

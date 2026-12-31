@@ -119,6 +119,14 @@
       args: { amount: ["how far the loop has changed: 0 is the first one, and at 1 every step has been replaced once"] },
       example: 'n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")'
     },
+    branch: {
+      text: "Plays a cycle of a melody, and then variations of it, each made from the one before. It comes before `scale`.",
+      args: {
+        count: ["how many variations, up to 16"],
+        path: ["which changes they go through: with 3 variations, from 0 to 7", 0]
+      },
+      example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")'
+    },
     open: {
       text: "Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.",
       args: { count: ["from 1, only the root, to 7, the whole scale"] },
@@ -166,6 +174,70 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       example: `s("supersaw*8").note(pitchOf('liveinput', "C:minor"))`
     }
   };
+
+  // src/patterns/branch.ts
+  var MOST = 16;
+  var modulo = (x, by) => (x % by + by) % by;
+  var stepOf = (value) => {
+    if (typeof value === "number") return value;
+    const { n, s } = value ?? {};
+    return typeof n === "number" && s === void 0 ? n : void 0;
+  };
+  var move = (melody, to) => melody.withValue((value) => {
+    const step = stepOf(value);
+    if (step === void 0) return value;
+    return typeof value === "number" ? to(step) : { ...value, n: to(step) };
+  });
+  var higher = (melody) => move(melody, (step) => step + 2);
+  var fromMiddle = (melody, notes) => {
+    const starts = notes.map(({ whole }) => whole.begin).sort((a, b) => a.valueOf() - b.valueOf());
+    const times = starts.filter((time, i) => i === 0 || time.valueOf() > starts[i - 1].valueOf());
+    const middle = times[Math.floor(times.length / 2)];
+    return middle ? melody.early(middle) : melody;
+  };
+  var backwards = (melody) => melody.rev();
+  var upsideDown = (melody, notes) => {
+    const steps = notes.map(({ value }) => stepOf(value)).filter((step) => step !== void 0);
+    const both = Math.min(...steps) + Math.max(...steps);
+    return move(melody, (step) => both - step);
+  };
+  var CHANGES = [
+    [higher, fromMiddle],
+    [backwards, upsideDown]
+  ];
+  function installBranch(rt) {
+    Pattern.prototype.branch = function(count, path = 0) {
+      const [counts, paths] = [reify(count), reify(path)];
+      const numberAt = (pat, cycle, controls) => Math.round(Number(pat.queryArc(cycle, cycle, controls)[0]?.value) || 0);
+      const repeat = (cycle) => new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const by = Math.floor(span.begin.valueOf()) - cycle;
+          return this.query(state.setSpan(span.withTime((t) => t.sub(by)))).map(
+            (hap) => hap.withSpan((s) => s.withTime((t) => t.add(by)))
+          );
+        })
+      );
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const { controls } = state;
+          const start = span.begin.sam();
+          const cycle = start.valueOf();
+          const branches = Math.min(MOST, Math.max(0, numberAt(counts, start, controls)));
+          const place = modulo(cycle, branches + 1);
+          const round = (cycle - place) / (branches + 1);
+          let choices = modulo(numberAt(paths, start.sub(place), controls), 2 ** branches);
+          let melody = repeat(round);
+          for (let i = 0; i < place; i++) {
+            const notes = melody.queryArc(0, 1, controls).filter((hap) => hap.whole && hap.hasOnset());
+            melody = CHANGES[i % CHANGES.length][choices % 2](melody, notes);
+            choices = Math.floor(choices / 2);
+          }
+          return melody.query(state.setSpan(span));
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "branch"));
+  }
 
   // src/patterns/chaos.ts
   var LORENZ = {
@@ -496,7 +568,7 @@ try {
     }
     return best.name;
   }
-  var MOST = 24;
+  var MOST2 = 24;
   var nameOf = (value) => value?.note ?? value;
   function installOpen(rt) {
     const scales = /* @__PURE__ */ new Map();
@@ -505,7 +577,7 @@ try {
         const step = (i) => reify(i).scale(scale.replaceAll(" ", ":")).queryArc(0, 1)[0]?.value;
         const names = [step(0)];
         const isInOctave = (name) => noteToMidi(name) < noteToMidi(names[0]) + 12;
-        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names.push(step(i));
+        for (let i = 1; i < MOST2 && isInOctave(step(i)); i++) names.push(step(i));
         scales.set(scale, byImportance(names));
       }
       return scales.get(scale);
@@ -788,7 +860,7 @@ try {
   }
 
   // src/patterns/trail.ts
-  var MOST2 = 8;
+  var MOST3 = 8;
   var LOOK_BACK = 32;
   var SMALL2 = 1e-6;
   var startOf = (hap) => hap.whole.begin.valueOf();
@@ -841,7 +913,7 @@ try {
           )
         );
       });
-      const length = typeof count === "number" ? Math.round(count) : MOST2;
+      const length = typeof count === "number" ? Math.round(count) : MOST3;
       const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change(delayed(index), index));
       return new Pattern((state) => {
         known = /* @__PURE__ */ new Map();
@@ -855,6 +927,7 @@ try {
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
+    installBranch(rt);
     installOpen(rt);
     installTie(rt);
     installTrail(rt);

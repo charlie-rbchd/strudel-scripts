@@ -933,6 +933,26 @@ back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s
 - **Signals** such as `irand(8)` need `segment` before it.
 - **Longer loops:** `.fast(4).mutate(...).slow(4)` loops 4 cycles.
 
+### Branch
+
+`branch` plays a melody that you wrote, and then variations of it, each made from the one before. So it wanders off and comes back, as with Bloom by Qu-Bit:
+
+```js
+// the melody, and three variations
+tree: n("0 2 4 1 5 3 2 7").branch(3).scale("C:minor").s("triangle")
+// by hand: each path is another set of variations
+paths: n("0 ~ 4 2 [5 4] 2 ~ 1").branch(3, knob('paths.path', 0, 0, 7, 1)).scale("D:dorian").s("sawtooth").lpf(900)
+// another path each time around, and a random melody that changes with it
+wood: n(irand(8).segment(8)).branch(3, irand(8)).scale("C:minor").s("triangle")
+```
+
+- **Each variation takes a cycle.** So with 3 of them, the melody is back every 4 cycles.
+- **The path is a number,** which chooses one of two changes for each variation. The same path always gives the same melody. With 2 variations there are 4 paths, with 3 there are 8, and with 4 there are 16, all counted from 0.
+- **The changes:** the first variation is two steps higher, or starts from the middle note. The second is backwards, or upside down. Then these two pairs take turns.
+- **It comes before `scale`,** as it moves the numbers of `n`. Without numbers, as in `s("bd ~ sd bd")`, only the rhythm changes.
+- **A melody of several cycles** goes on by one each time around. To play all of it first, use `.fast(2).branch(3).slow(2)` for one of 2 cycles.
+- **`branch` or [`mutate`](#mutate)?** `mutate` replaces single notes by those of later cycles, and `branch` changes the whole of a melody that stays the same.
+
 ### Open
 
 `open` sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third, the seventh, and then the second, the fourth and the sixth, which are the 9th, the 11th and the 13th of a chord. Each note goes to the nearest one that is there, so the melody keeps its shape while it opens from a drone, and closes again:
