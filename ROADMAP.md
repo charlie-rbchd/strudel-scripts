@@ -14,6 +14,7 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | 2   | [Tracks that move other tracks](#2-tracks-that-move-other-tracks) | Patterns | Medium | Input as a control |
 | 3   | [Chains of scenes](#3-chains-of-scenes)                           | Mixer    | Medium | Scenes             |
 | 4   | [A filter that speaks](#4-a-filter-that-speaks)                   | Effects  | Medium |                    |
+| 5   | [Turning a knob on all tracks](#5-turning-a-knob-on-all-tracks)   | Mixer    | Medium | Knobs              |
 
 ## 1. MIDI controllers
 
@@ -67,6 +68,19 @@ A filter with several peaks that turns into a voice, after Make Noise's QPAS. A 
 **In the way:** it needs a sound with many partials, such as a sawtooth, `complex`, noise or drums.
 
 **To decide:** the names, and by ear, with a rough version first: whether the middle of the blend sounds like something, and whether the spread is of any use in a vowel.
+
+## 5. Turning a knob on all tracks
+
+One turn moves the same knob of every track, as with Control All on Elektron's boxes: hold, sweep every filter shut, and let go on the drop.
+
+- Hold Alt+A, for "all", and press \- or =, or drag a knob. Ctrl makes the steps fine, as it does for a single knob. Backspace puts all of them back to their saved values.
+- Which knobs are the same goes by their name after the dot: with `bass.lpf` selected, `keys.lpf` and `pad.lpf` turn too. All of them light up in the dock while A is held.
+- They move by the same share of their range, so they keep their difference until one gets to its end.
+- When you let go, they stay in immediate mode, and jump back in momentary mode, as [buttons](MANUAL.md#buttons) do. With launch quantization, the jump back lands on the beat.
+
+**In the way:** it only does something when knobs have the same name on several tracks. For a filter on everything, a knob in [`master`](MANUAL.md#master-effects) does it already.
+
+**To decide:** whether muted tracks turn too, and whether one that got to its end keeps its difference when you turn back.
 
 ## To propose to Strudel
 
