@@ -90,7 +90,7 @@ Hold Alt for all of them.
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
 | M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
-| L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper). With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
+| L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
 | / | | Show all shortcuts for as long as you hold it |
 
 **To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
@@ -495,7 +495,7 @@ voice: s("liveinput").looper(1)
 - **To record one layer at a time,** add `.looprounds(1)`. It then records for as long as the loop is, from wherever it starts, and the button goes back to off by itself. Press it again to stop earlier. Without `looprecord`, it records when the track starts, and again after each `loopclear`.
 - **To record for as long as you hold it,** use momentary [mode](#modes).
 - **In the code,** `looprecord("<1 0!3>")` records one cycle out of four, and `loopclear("<1 0!7>")` starts over every 8 cycles.
-- **Alt+L and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.
+- **Alt+L and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. For a loop in `master`, it is 0. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.
 - **How far back undo goes.** The tape holds about 40 seconds, of the loop and what was there before. That time stands still while it doesn't record.
 - **Your voice loops in time.** The delay of the microphone is corrected, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **`grainfreeze` stops recording too,** but if there is nothing in the loop yet, it records the first time around. So it suits grains, and `looprecord` a looper.
@@ -572,7 +572,7 @@ s("pads:2").clip(1) // the second splice
 s("pads").n("1 3 2 <4 5>").clip(1)
 ```
 
-- **To set a marker while the loop plays,** press Alt+L, then Shift and the number of its track, when you hear where a splice should start. Alt+Z takes it back. The loop needs a name, by `loopreel`.
+- **To set a marker while the loop plays,** press Alt+L, then Shift and the number of its track, or 0 for `master`, when you hear where a splice should start. Alt+Z takes it back. The loop needs a name, by `loopreel`.
 - **To set them exactly,** use the console: `loops.setMarkers('pads', [.25, .5, .75])`, from 0 to 1. This replaces the ones that are there, so `[]` takes all of them away. `loops.markers('pads')` tells where they are.
 - **They only change the sound,** not how the loop plays. To play the parts of a loop while it records, use [`grainseek`](#with-grains).
 - **They stay where they are** when you record more. With another `looptime`, they move along with the sound.

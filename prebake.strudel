@@ -7883,7 +7883,9 @@ try {
     const say = (text) => {
       said = { text, until: performance.now() + 4e3 };
     };
+    const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop();
     const find = (track) => {
+      if (track === 0) return { name: "master", nodes: [mixLoop()].filter((node) => !!node) };
       const { name, orbits } = extensions().find((x) => x.orbitsOf)?.orbitsOf(track) ?? {
         name: String(track),
         orbits: [Number(track)]
@@ -7935,15 +7937,15 @@ try {
       more: [
         ["+1-9", "undo the last layer of a track"],
         ["+Shift+1-9", "start a splice"],
+        ["+0", "the same for master"],
         ["+E", "export the reels"],
         ["+I", "import"]
       ],
-      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track · shift to start a splice",
-      digit: (n, e) => void (n > 0 && (e.shiftKey ? mark(n) : undo(n))),
+      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track, 0 for master · shift to start a splice",
+      digit: (n, e) => void (e.shiftKey ? mark(n) : undo(n)),
       keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
       toast: () => performance.now() < said.until ? said.text : null
     };
-    const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop();
     const layerOf = (node, name) => {
       if (!node?.isByHand || !node.layer) return [];
       const { number: number5, start, seconds } = node.layer;

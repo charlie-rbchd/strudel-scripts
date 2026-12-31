@@ -59,6 +59,22 @@ test('sends the buttons of a loop on the whole mix back by themselves', async ({
   }
 })
 
+test('undoes a layer of a loop on the whole mix, and cuts it, with 0', async ({ strudel }) => {
+  const mode = strudel.dock().locator('> div').last()
+  await strudel.evaluate(
+    `setcps(1)\na: note("c7").s("sine").clip(.5).gain("<.8 .0001!63>")\n` +
+      `master(x => x.looper(1).looptime(1).loopreel("mix"))`,
+  )
+  await strudel.expectAudible('a')
+  await strudel.waitForCycle(1.6, 2.5, 64)
+  await strudel.alt('KeyL', 'Shift', 'Digit0')
+  await expect(mode).toContainText('mix: 2 splices')
+  expect(await loudness(strudel, 1200)).toBeGreaterThan(0.05)
+  await strudel.alt('KeyL', 'Digit0')
+  await expect(mode).toContainText('master: last layer undone')
+  await listen(() => loudness(strudel, 1200)).toBeLessThan(0.001)
+})
+
 test('fills the whole mix with the fill key, also when no track has a fill', async ({ strudel }) => {
   const { keyboard } = strudel.page
   await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x.fill(x => x.lpf(50)))\nmaster(x => x.limit(0))`)

@@ -8,7 +8,7 @@ import { reelOf, reels, saveNow } from './reels'
 // What you can do to the loops of looper() while they play, from the keyboard and the console
 
 export interface Loops {
-  undo(track: number | string): Promise<void>
+  undo(track: number | string): Promise<void> // 0 is the loop in master()
   reels(): Promise<string[]> // the names of those that are saved
   clearReel(name: string): Promise<void>
   // where the splices of a reel meet, from 0 to 1
@@ -68,8 +68,10 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
   const say = (text: string) => {
     said = { text, until: performance.now() + 4000 }
   }
-  // without the mixer, tracks go by their orbit
+  const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop!()
+  // 0 is the whole mix. Without the mixer, tracks go by their orbit.
   const find = (track: number | string) => {
+    if (track === 0) return { name: 'master', nodes: [mixLoop()].filter((node) => !!node) }
     const { name, orbits } = extensions().find((x) => x.orbitsOf)?.orbitsOf!(track) ?? {
       name: String(track),
       orbits: [Number(track)],
@@ -122,15 +124,15 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     more: [
       ['+1-9', 'undo the last layer of a track'],
       ['+Shift+1-9', 'start a splice'],
+      ['+0', 'the same for master'],
       ['+E', 'export the reels'],
       ['+I', 'import'],
     ],
-    hint: () => '<b>LOOP</b> press 1-9 to undo the last layer of that track · shift to start a splice',
-    digit: (n, e) => void (n > 0 && (e.shiftKey ? mark(n) : undo(n))),
+    hint: () => '<b>LOOP</b> press 1-9 to undo the last layer of that track, 0 for master · shift to start a splice',
+    digit: (n, e) => void (e.shiftKey ? mark(n) : undo(n)),
     keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
     toast: () => (performance.now() < said.until ? said.text : null),
   }
-  const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop!()
   const layerOf = (node: LoopNode | undefined, name: string) => {
     if (!node?.isByHand || !node.layer) return []
     const { number, start, seconds } = node.layer
