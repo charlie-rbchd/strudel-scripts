@@ -8,14 +8,13 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                           | For      | Size   | Builds on          |
-| --- | ----------------------------------------------------------------- | -------- | ------ | ------------------ |
-| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer    | Large  |                    |
-| 2   | [Tracks that move other tracks](#2-tracks-that-move-other-tracks) | Patterns | Medium | Input as a control |
-| 3   | [Chains of scenes](#3-chains-of-scenes)                           | Mixer    | Medium | Scenes             |
-| 4   | [A filter that speaks](#4-a-filter-that-speaks)                   | Effects  | Medium |                    |
-| 5   | [Turning a knob on all tracks](#5-turning-a-knob-on-all-tracks)   | Mixer    | Medium | Knobs              |
-| 6   | [Recording every track](#6-recording-every-track)                 | Mixer    | Medium | Recording          |
+| #   | Feature                                                         | For     | Size   | Builds on |
+| --- | --------------------------------------------------------------- | ------- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer   | Large  |           |
+| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer   | Medium | Scenes    |
+| 3   | [A filter that speaks](#3-a-filter-that-speaks)                 | Effects | Medium |           |
+| 4   | [Turning a knob on all tracks](#4-turning-a-knob-on-all-tracks) | Mixer   | Medium | Knobs     |
+| 5   | [Recording every track](#5-recording-every-track)               | Mixer   | Medium | Recording |
 
 ## 1. MIDI controllers
 
@@ -31,20 +30,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Tracks that move other tracks
-
-How loud one track is moves a control of another, as an envelope follower does: drums that open the filter of a pad, or fold it.
-
-- `levelOf('drums', min, max, curve)` follows a track by its name, and `levelOf('liveinput')` the microphone. It takes the place of [`inputLevel`](MANUAL.md#input-as-a-control), and has the same range and curve.
-- `pitchOf('liveinput', scale)` takes the place of `inputPitch`. It is only for the live input, as the code knows the notes of the tracks already.
-- `inputLevel` and `inputPitch` go on working, as other names for these.
-- With the mixer, notes that ring follow it, as they do with the live input.
-
-**In the way:** it is a little late, as it has to hear the sound first, so Strudel's `duck` stays better for ducking. Without the mixer, tracks share an orbit unless they set one, so they can't be told apart.
-
-**To decide:** whether it follows a track before or after its mute.
-
-## 3. Chains of scenes
+## 2. Chains of scenes
 
 Scenes that follow each other by themselves, so that both hands are free for the knobs, as with the pattern chains of Elektron's boxes.
 
@@ -55,7 +41,7 @@ Scenes that follow each other by themselves, so that both hands are free for the
 
 **To decide:** how the dock shows it, and whether a chain can also morph from scene to scene.
 
-## 4. A filter that speaks
+## 3. A filter that speaks
 
 A filter with several peaks that turns into a voice, after Make Noise's QPAS. A vowel is such a filter too: what makes it an "a" or an "o" is where its peaks are, how loud each one is, and how narrow. So one setting slides them from evenly spaced to where a voice has them. Strudel's `vowel` only jumps between fixed letters.
 
@@ -70,7 +56,7 @@ A filter with several peaks that turns into a voice, after Make Noise's QPAS. A 
 
 **To decide:** the names, and by ear, with a rough version first: whether the middle of the blend sounds like something, and whether the spread is of any use in a vowel.
 
-## 5. Turning a knob on all tracks
+## 4. Turning a knob on all tracks
 
 One turn moves the same knob of every track, as with Control All on Elektron's boxes: hold, sweep every filter shut, and let go on the drop.
 
@@ -83,7 +69,7 @@ One turn moves the same knob of every track, as with Control All on Elektron's b
 
 **To decide:** whether muted tracks turn too, and whether one that got to its end keeps its difference when you turn back.
 
-## 6. Recording every track
+## 5. Recording every track
 
 A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 

@@ -391,20 +391,27 @@
   };
   var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
 
+  // src/shared/follow.ts
+  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
+  var following = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read2) ?? pat;
+  function levelSignal(caller, key, read2, min = 0, max = 1, shape = "lin") {
+    let curve = wordOf(shape) === "log" ? "log" : "lin";
+    if (curve === "log" && (min <= 0 || max <= 0)) {
+      console.warn(`${caller}: log curve needs min > 0 and max > 0, using linear`);
+      curve = "lin";
+    }
+    const value = () => valIn({ min, max, curve }, read2());
+    return following(signal(value), [key, min, max, curve].join(":"), value);
+  }
+
   // src/live-input/follow.ts
   function installFollow({ rt, tuner }) {
     const { heard, notesOf } = tuner;
-    const live = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "input:" + key, read2) ?? pat;
-    globalThis.inputLevel = (min = 0, max = 1, curve = "lin") => {
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("inputLevel: log curve needs min > 0 and max > 0, using linear");
-        curve = "lin";
-      }
-      const range = { min, max, curve };
-      const read2 = () => valIn(range, heard.level);
-      return live(signal(read2), ["level", min, max, curve].join(":"), read2);
-    };
-    globalThis.inputPitch = (scale) => {
+    const NAME3 = "liveinput";
+    rt.onCleanup(extend("inputLevel", { level: (name) => name === NAME3 ? heard.level : void 0 }));
+    globalThis.inputLevel = (min, max, curve) => levelSignal("inputLevel", "level:" + NAME3, () => heard.level, min, max, curve);
+    globalThis.pitchOf = (name, scale) => {
+      if (wordOf(name) !== NAME3) throw new Error(`pitchOf only follows '${NAME3}', as the code knows the notes of a track`);
       const scales = scale === void 0 ? void 0 : reify(scale);
       const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
       let notes = scales && notesOf(scaleAt(0));
@@ -418,10 +425,12 @@
         notes = scales && notesOf(scaleAt(time));
         return heard.pitch ? read2() : void 0;
       }).filterValues((v) => v !== void 0);
-      return live(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
+      return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
+    globalThis.inputPitch = (scale) => pitchOf(NAME3, scale);
     rt.onCleanup(() => {
       if (rt.reinstalling) return;
+      Reflect.deleteProperty(globalThis, "pitchOf");
       Reflect.deleteProperty(globalThis, "inputLevel");
       Reflect.deleteProperty(globalThis, "inputPitch");
     });
@@ -703,7 +712,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const band = new Float32Array(128);
     const levels = new Float32Array(centers.length);
     const before = new Float32Array(centers.length);
-    const ear = {
+    const ear2 = {
       levels,
       before,
       hiss: 0,
@@ -723,12 +732,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           if (centers[b] > HISS) high += level * level;
         }
         const wanted = Math.min(1, Math.max(0, (high / all3 - 0.3) / 0.4));
-        ear.hiss += (wanted - ear.hiss) * 0.4;
+        ear2.hiss += (wanted - ear2.hiss) * 0.4;
       }
     };
-    return ear;
+    return ear2;
   }
-  function createVocoder(rate, { centers, split }, ear) {
+  function createVocoder(rate, { centers, split }, ear2) {
     const HISS = 3e3;
     const gains = centers.map((hz) => 65 * Math.sqrt(centers.length / 16) * Math.sqrt(hz / 1e3));
     const smooth = 1 - Math.exp(-1 / rate / 0.01);
@@ -740,13 +749,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       for (let i = 0; i < input.length; i++) {
         loud += (Math.abs(input[i]) - loud) * smooth;
         seed = seed * 16807 % 2147483647;
-        hissing[i] = input[i] * (1 - ear.hiss) + (seed / 10737418235e-1 - 1) * loud * ear.hiss;
+        hissing[i] = input[i] * (1 - ear2.hiss) + (seed / 10737418235e-1 - 1) * loud * ear2.hiss;
       }
       output.fill(0);
       for (let b = 0; b < centers.length; b++) {
         split(b, centers[b] > HISS ? hissing : input, band);
-        let level = ear.before[b] * gains[b];
-        const step = (ear.levels[b] * gains[b] - level) / output.length;
+        let level = ear2.before[b] * gains[b];
+        const step = (ear2.levels[b] * gains[b] - level) / output.length;
         for (let i = 0; i < output.length; i++) output[i] += band[i] * (level += step);
       }
     };
@@ -872,10 +881,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       let previous = alike(recent, time, guess - step - 1, length);
       let current = alike(recent, time, guess - step, length);
       for (let l = guess - step; l <= guess + step; l++) {
-        const following = alike(recent, time, l + 1, length);
-        if (current > at) [closest2, before, at, after] = [l, previous, current, following];
+        const following2 = alike(recent, time, l + 1, length);
+        if (current > at) [closest2, before, at, after] = [l, previous, current, following2];
         previous = current;
-        current = following;
+        current = following2;
       }
       return closest2 + top(before, at, after);
     }
@@ -1112,8 +1121,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/live-input/meter.ts
-  function createMeter(rate) {
-    const [rising, falling] = [5e-3, 0.1].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+  function createMeter(rate, fall = 0.1) {
+    const [rising, falling] = [5e-3, fall].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     let energy = 0;
     return function hear(input) {
       for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling);
@@ -2508,7 +2517,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     store,
     prefs
   }) {
-    const following = (cycles) => CYCLES[(CYCLES.indexOf(cycles) + 1) % CYCLES.length];
+    const following2 = (cycles) => CYCLES[(CYCLES.indexOf(cycles) + 1) % CYCLES.length];
     const landFns = [];
     let queried = 0;
     let reading = null;
@@ -2591,10 +2600,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         if (active()) store.landOn(next());
         else store.apply();
       },
-      cycleLaunchQuant: () => mixer.setLaunchQuant(following(M.launchQuant))
+      cycleLaunchQuant: () => mixer.setLaunchQuant(following2(M.launchQuant))
     });
     return {
-      following,
+      following: following2,
       active,
       decided,
       next,
@@ -3256,14 +3265,14 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const node = first(nodes?.["fm_" + i]);
     return node instanceof OscillatorNode ? node : void 0;
   };
-  var pitchOf = (handle, i) => {
+  var pitchOf2 = (handle, i) => {
     if (i) return oscillator(handle, i)?.frequency;
     const source = first(handle.nodes?.source);
     if (source instanceof AudioWorkletNode) return source.parameters.get("frequency");
     return source instanceof OscillatorNode ? source.frequency : void 0;
   };
   var fmNodes = (handle, v, { from, to }, { inputOf, inputsOf }) => {
-    const param7 = pitchOf(handle, to);
+    const param7 = pitchOf2(handle, to);
     const others = fmEdges(v).filter((e) => e.to === to);
     const frequency = param7 && inputsOf(param7, others.length)[others.findIndex((e) => e.from === from)];
     return { frequency, amount: inputOf(frequency) };
@@ -3809,7 +3818,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const own = v.bmod;
       return { ...v, bmod: { ...own, ...modulators, __ids: /* @__PURE__ */ new Set([...own?.__ids ?? [], ...added]) } };
     };
-    const following = /* @__PURE__ */ new Map();
+    const following2 = /* @__PURE__ */ new Map();
     const chords = /* @__PURE__ */ new Map();
     const differs = (id, begin, value, starts) => {
       const chord = chords.get(id);
@@ -3823,15 +3832,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       for (const [control, { ready: ready2, each, resets: resets2 }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
-          following.delete(id);
+          following2.delete(id);
           continue;
         }
         const from = ready2?.(v) === false ? null : find(control);
         if (from) {
-          const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
-          following.set(id, { orbit: v.orbit, control, read: from.read, last });
+          const last = (from.note ? void 0 : following2.get(id)?.last) ?? from.read(M.live);
+          following2.set(id, { orbit: v.orbit, control, read: from.read, last });
         } else if (v[control] !== void 0 || resets2?.(v)) {
-          following.delete(id);
+          following2.delete(id);
         }
       }
     };
@@ -3885,7 +3894,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         s.target = target;
         glide(s.node.offset, target, s.node.context.currentTime, at);
       });
-      following.forEach((f) => {
+      following2.forEach((f) => {
         const value = f.read(M.live);
         if (value === f.last) return;
         f.last = value;
@@ -7230,6 +7239,101 @@ try {
     rt.onCleanup(() => ["lorenz", "rossler"].forEach((name) => Reflect.deleteProperty(globalThis, name)));
   }
 
+  // src/patterns/level-of.ts
+  var FALL = 0.04;
+  var PATIENCE = 2e3;
+  function createEarOf(meter, rate, fall) {
+    const hear = meter(rate, fall);
+    let blocks = 0;
+    let last = 0;
+    return function listen([input]) {
+      const level = input ? hear(input) : 0;
+      if (blocks++ % 4 || level === last) return;
+      this.port.postMessage(last = level);
+    };
+  }
+  var ear = defineWorklet("level", [], { createMeter, createEarOf }, `createEarOf(createMeter, sampleRate, ${FALL})`);
+  function installLevelOf(rt) {
+    const followed = globalThis.__levels ??= /* @__PURE__ */ new Map();
+    const isReady = preload(rt, "patterns", [ear]);
+    const add = (output) => {
+      const { context } = output;
+      const node = ear.create(context, { channelCount: 1, channelCountMode: "explicit" });
+      const awake = new ConstantSourceNode(context, { offset: 0 });
+      awake.connect(node);
+      awake.start();
+      output.connect(node);
+      const one = { node, awake, level: 0 };
+      node.port.onmessage = ({ data }) => one.level = data;
+      return one;
+    };
+    const remove = (output, { node, awake }) => {
+      node.port.onmessage = null;
+      awake.stop();
+      awake.disconnect();
+      try {
+        output.disconnect(node);
+      } catch (_) {
+      }
+    };
+    const forget = (name) => {
+      followed.get(name)?.ears.forEach((one, output) => remove(output, one));
+      followed.delete(name);
+    };
+    const other = (name) => extensions().find((x) => x.level)?.level(name);
+    const levelOf2 = (name) => {
+      const level = other(name);
+      if (level !== void 0) return level;
+      return Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level: level2 }) => level2));
+    };
+    const warn = (name, one) => {
+      if (one.warned || performance.now() < one.since + PATIENCE) return;
+      const { mixer } = globalThis;
+      if (mixer?.tracks.includes(name)) return;
+      one.warned = true;
+      console.warn(
+        mixer ? `levelOf: there is no track called ${name}` : `levelOf: tracks have no names without the mixer`
+      );
+    };
+    let named = /* @__PURE__ */ new Set();
+    let playing3 = playing();
+    const timer = setInterval(() => {
+      if (playing3 !== (playing3 = playing())) {
+        ;
+        [...followed.keys()].filter((name) => !named.has(name)).forEach(forget);
+        named = /* @__PURE__ */ new Set();
+      }
+      followed.forEach((one, name) => {
+        warn(name, one);
+        const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf(name).orbits ?? [];
+        const nodes = audioController()?.nodes ?? {};
+        const outputs = new Set(orbits.flatMap((orbit) => nodes[orbit]?.output ?? []));
+        one.ears.forEach((ear2, output) => {
+          if (outputs.has(output)) return;
+          remove(output, ear2);
+          one.ears.delete(output);
+        });
+        outputs.forEach((output) => {
+          if (!one.ears.has(output) && isReady(output.context)) one.ears.set(output, add(output));
+        });
+      });
+    }, 50);
+    globalThis.levelOf = (track, min, max, curve) => {
+      const name = wordOf(track);
+      named.add(name);
+      if (other(name) === void 0 && !followed.has(name))
+        followed.set(name, { since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      return levelSignal("levelOf", "level:" + name, () => levelOf2(name), min, max, curve);
+    };
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      [...followed.keys()].forEach(forget);
+      Reflect.deleteProperty(globalThis, "__levels");
+      Reflect.deleteProperty(globalThis, "levelOf");
+    });
+  }
+
   // src/patterns/mutate.ts
   var number3 = (value) => Number(value) || 0;
   var LOOKS = 16;
@@ -7654,6 +7758,7 @@ try {
     installTrail(rt);
     installChaos(rt);
     installRandomLfo(rt);
+    installLevelOf(rt);
   }
 
   // src/entries/patterns.ts

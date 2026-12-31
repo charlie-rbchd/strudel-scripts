@@ -1,7 +1,7 @@
-// How loud the voice is, from 0 (-50 dB) to 1 (-10 dB). It runs in an audio worklet, which gets it as text.
-export function createMeter(rate: number) {
-  // up at once, and down slowly enough not to follow each period of the voice
-  const [rising, falling] = [0.005, 0.1].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
+// How loud a sound is, from 0 (-50 dB) to 1 (-10 dB). It runs in an audio worklet, which gets it as text.
+export function createMeter(rate: number, fall = 0.1) {
+  // up at once, and down slowly enough not to follow each period of a sound
+  const [rising, falling] = [0.005, fall].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
   let energy = 0
   return function hear(input: Float32Array) {
     for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling)

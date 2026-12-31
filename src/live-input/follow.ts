@@ -1,26 +1,19 @@
 import type { FeatureContext } from '../feature'
-import { extensions } from '../shared/extensions'
-import { type Curve, valIn } from '../shared/range'
+import { extend } from '../shared/extensions'
+import { following, levelSignal, type Word, wordOf } from '../shared/follow'
 import type { createTuner } from './tuner'
 
 // The input as a control: signals that follow how loud and how high you sing.
-// By themselves, they are read when a note is planned. With the mixer, notes that ring follow them too.
+// levelOf() of the patterns can follow it as well, and takes it from here.
 export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: ReturnType<typeof createTuner> }) {
   const { heard, notesOf } = tuner
-  const live = (pat: Pattern, key: string, read: () => number) =>
-    extensions().find((x) => x.follow)?.follow!(pat, 'input:' + key, read) ?? pat
+  const NAME = 'liveinput'
+  rt.onCleanup(extend('inputLevel', { level: (name) => (name === NAME ? heard.level : undefined) }))
+  globalThis.inputLevel = (min, max, curve) =>
+    levelSignal('inputLevel', 'level:' + NAME, () => heard.level, min, max, curve)
 
-  globalThis.inputLevel = (min = 0, max = 1, curve = 'lin') => {
-    if (curve === 'log' && (min <= 0 || max <= 0)) {
-      console.warn('inputLevel: log curve needs min > 0 and max > 0, using linear')
-      curve = 'lin'
-    }
-    const range = { min, max, curve }
-    const read = () => valIn(range, heard.level)
-    return live(signal(read), ['level', min, max, curve].join(':'), read)
-  }
-
-  globalThis.inputPitch = (scale) => {
+  globalThis.pitchOf = (name, scale) => {
+    if (wordOf(name) !== NAME) throw new Error(`pitchOf only follows '${NAME}', as the code knows the notes of a track`)
     // mini notation can be in the scale, so it is a pattern too
     const scales = scale === undefined ? undefined : reify(scale)
     const scaleAt = (time: Strudel.Time | number) => scales?.queryArc(time, time)[0]?.value
@@ -35,11 +28,13 @@ export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: Return
       notes = scales && notesOf(scaleAt(time))
       return heard.pitch ? read() : undefined
     }).filterValues((v) => v !== undefined)
-    return live(pat, 'pitch:' + [scaleAt(0)].flat(9).join(':'), read)
+    return following(pat, 'pitch:' + [scaleAt(0)].flat(9).join(':'), read)
   }
+  globalThis.inputPitch = (scale) => pitchOf(NAME, scale)
 
   rt.onCleanup(() => {
     if (rt.reinstalling) return
+    Reflect.deleteProperty(globalThis, 'pitchOf')
     Reflect.deleteProperty(globalThis, 'inputLevel')
     Reflect.deleteProperty(globalThis, 'inputPitch')
   })
@@ -55,6 +50,7 @@ export function closest(pitch: number, notes: number, last: number) {
 }
 
 declare global {
-  var inputLevel: (min?: number, max?: number, curve?: Curve) => Pattern
+  var inputLevel: (min?: number, max?: number, curve?: Word) => Pattern
+  var pitchOf: (name: Word, scale?: string | Pattern) => Pattern
   var inputPitch: (scale?: string | Pattern) => Pattern
 }

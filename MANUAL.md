@@ -8,7 +8,7 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
 | [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, notes that slide, and a low-pass gate |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, and movement that never repeats |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, movement that never repeats, and tracks that move each other |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | The system clipboard in Strudel's Vim mode |
 | [Theme](#theme) | `theme.js` | A red cursor, and a clearer active line |
@@ -877,6 +877,28 @@ drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', ra
 - **Other LFOs have them too:** `lpshape`, `hpshape`, `bpshape`, `tremoloshape`, `warpshape` and `wtshape`, as in `.lpf(900).lpsync(8).lpshape("steps")`. Those of `warpshape` and `wtshape` differ each time you play.
 - **For a value for each note,** you don't need them: `lpf(rand.range(200, 3000).segment(4))` takes 4 in a cycle, and holds them.
 
+### Level of a track
+
+`levelOf` follows how loud another track is, as an envelope follower does. So one track moves any control of another:
+
+```js
+drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3 1 .3 .8 .5")
+// the drums open the filter of the pad
+opens: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))
+// the other way around: this one makes place for them
+hides: note("<g4 c5>").s("triangle").gain(levelOf('drums', .8, .1))
+```
+
+| Function | What it gives |
+| --- | --- |
+| `levelOf(track, min, max, curve)` | How loud the track is, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. |
+
+- **It needs the [mixer](#performance-mixer),** which knows the tracks by their name. Notes that ring follow it too, on the same controls as [live knobs](#live-knobs), when it is right on the control: `lpf(levelOf('drums', 1, 2).mul(400))` waits for the next note.
+- **It hears what you hear** of the track, after its effects and its mute. So a muted track doesn't move anything.
+- **It is a little late,** by a few hundredths of a second, as it has to hear the sound first. To make place for a kick, Strudel's `duck` is quicker.
+- **`levelOf('liveinput')`** follows [your voice](#input-as-a-control), and works without the mixer.
+- **Tracks that share an orbit,** because both set the same one, are heard together.
+
 ## Live input
 
 `s('liveinput')` plays your microphone or line input, as a sound like any other:
@@ -988,19 +1010,20 @@ Your voice can move other sounds. The live input has to be on, but you don't hav
 
 ```js
 // how loud you sing opens the filter
-pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(inputLevel(200, 4000, 'log'))
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(levelOf('liveinput', 200, 4000, 'log'))
 // a synth that sings your melody, in the scale
-lead: s("supersaw*8").note(inputPitch("C:minor"))
+lead: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 ```
 
 | Function | What it gives |
 | --- | --- |
-| `inputLevel(min, max, curve)` | How loud you sing, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. |
-| `inputPitch(scale)` | The note that you sing, or without a scale the exact pitch |
+| `levelOf('liveinput', min, max, curve)` | How loud you sing, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. It is in `patterns.js`, and follows [tracks](#level-of-a-track) too. |
+| `pitchOf('liveinput', scale)` | The note that you sing, or without a scale the exact pitch |
 
-- **Notes that ring follow your voice** with the mixer, on the same controls as [live knobs](#live-knobs), when the function is right on the control: `lpf(inputLevel(1, 2).mul(400))` waits for the next note.
+- **Notes that ring follow your voice** with the mixer, on the same controls as [live knobs](#live-knobs), when the function is right on the control: `lpf(levelOf('liveinput', 1, 2).mul(400))` waits for the next note.
 - **For a melody, use long notes or many short ones.** Strudel plans notes up to 0.3 seconds ahead, so a new one starts with your pitch from then.
-- **While you don't sing,** `inputPitch` plays no new notes.
+- **While you don't sing,** `pitchOf` plays no new notes.
+- **`inputLevel(min, max, curve)` and `inputPitch(scale)`** are the same two for the live input only, from before these.
 
 ### Vocoder
 

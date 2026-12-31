@@ -1,5 +1,6 @@
 import type { FeatureContext } from '../feature'
 import { installChaos } from './chaos'
+import { installLevelOf } from './level-of'
 import { installMutate } from './mutate'
 import { installOpen } from './open'
 import { installRandomLfo } from './random-lfo'
@@ -16,4 +17,5 @@ export function installPatterns(rt: FeatureContext) {
   installTrail(rt)
   installChaos(rt)
   installRandomLfo(rt)
+  installLevelOf(rt)
 }

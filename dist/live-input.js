@@ -59,20 +59,27 @@
   // src/shared/range.ts
   var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
 
+  // src/shared/follow.ts
+  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
+  var following = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read2) ?? pat;
+  function levelSignal(caller, key, read2, min = 0, max = 1, shape = "lin") {
+    let curve = wordOf(shape) === "log" ? "log" : "lin";
+    if (curve === "log" && (min <= 0 || max <= 0)) {
+      console.warn(`${caller}: log curve needs min > 0 and max > 0, using linear`);
+      curve = "lin";
+    }
+    const value = () => valIn({ min, max, curve }, read2());
+    return following(signal(value), [key, min, max, curve].join(":"), value);
+  }
+
   // src/live-input/follow.ts
   function installFollow({ rt, tuner }) {
     const { heard, notesOf } = tuner;
-    const live = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "input:" + key, read2) ?? pat;
-    globalThis.inputLevel = (min = 0, max = 1, curve = "lin") => {
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("inputLevel: log curve needs min > 0 and max > 0, using linear");
-        curve = "lin";
-      }
-      const range = { min, max, curve };
-      const read2 = () => valIn(range, heard.level);
-      return live(signal(read2), ["level", min, max, curve].join(":"), read2);
-    };
-    globalThis.inputPitch = (scale) => {
+    const NAME3 = "liveinput";
+    rt.onCleanup(extend("inputLevel", { level: (name) => name === NAME3 ? heard.level : void 0 }));
+    globalThis.inputLevel = (min, max, curve) => levelSignal("inputLevel", "level:" + NAME3, () => heard.level, min, max, curve);
+    globalThis.pitchOf = (name, scale) => {
+      if (wordOf(name) !== NAME3) throw new Error(`pitchOf only follows '${NAME3}', as the code knows the notes of a track`);
       const scales = scale === void 0 ? void 0 : reify(scale);
       const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
       let notes = scales && notesOf(scaleAt(0));
@@ -86,10 +93,12 @@
         notes = scales && notesOf(scaleAt(time));
         return heard.pitch ? read2() : void 0;
       }).filterValues((v) => v !== void 0);
-      return live(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
+      return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
+    globalThis.inputPitch = (scale) => pitchOf(NAME3, scale);
     rt.onCleanup(() => {
       if (rt.reinstalling) return;
+      Reflect.deleteProperty(globalThis, "pitchOf");
       Reflect.deleteProperty(globalThis, "inputLevel");
       Reflect.deleteProperty(globalThis, "inputPitch");
     });
@@ -523,10 +532,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       let previous = alike(recent, time, guess - step - 1, length);
       let current = alike(recent, time, guess - step, length);
       for (let l = guess - step; l <= guess + step; l++) {
-        const following = alike(recent, time, l + 1, length);
-        if (current > at) [closest2, before, at, after] = [l, previous, current, following];
+        const following2 = alike(recent, time, l + 1, length);
+        if (current > at) [closest2, before, at, after] = [l, previous, current, following2];
         previous = current;
-        current = following;
+        current = following2;
       }
       return closest2 + top(before, at, after);
     }
@@ -763,8 +772,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/live-input/meter.ts
-  function createMeter(rate) {
-    const [rising, falling] = [5e-3, 0.1].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+  function createMeter(rate, fall = 0.1) {
+    const [rising, falling] = [5e-3, fall].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     let energy = 0;
     return function hear(input) {
       for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling);

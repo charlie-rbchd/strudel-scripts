@@ -87,6 +87,208 @@
     rt.onCleanup(() => ["lorenz", "rossler"].forEach((name) => Reflect.deleteProperty(globalThis, name)));
   }
 
+  // src/live-input/meter.ts
+  function createMeter(rate, fall = 0.1) {
+    const [rising, falling] = [5e-3, fall].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let energy = 0;
+    return function hear(input) {
+      for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling);
+      return Math.min(1, Math.max(0, (10 * Math.log10(energy + 1e-12) + 50) / 40));
+    };
+  }
+
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+
+  // src/shared/range.ts
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/shared/follow.ts
+  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
+  var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
+  function levelSignal(caller, key, read, min = 0, max = 1, shape = "lin") {
+    let curve = wordOf(shape) === "log" ? "log" : "lin";
+    if (curve === "log" && (min <= 0 || max <= 0)) {
+      console.warn(`${caller}: log curve needs min > 0 and max > 0, using linear`);
+      curve = "lin";
+    }
+    const value = () => valIn({ min, max, curve }, read());
+    return following(signal(value), [key, min, max, curve].join(":"), value);
+  }
+
+  // src/shared/strudel.ts
+  var audioController = () => globalThis.getSuperdoughAudioController?.();
+  var repl = () => globalThis.strudelMirror?.repl;
+  var playing = () => repl()?.scheduler?.pattern;
+
+  // src/shared/worklet.ts
+  var TAIL = 0.03;
+  function defineWorklet(title, params, functions, make) {
+    const code = `
+${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
+const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
+class Effect extends AudioWorkletProcessor {
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
+  constructor({ processorOptions: options }) {
+    super()
+    this.run = ${make}
+    this.values = {}
+    this.waiting = true // until it is connected, which may be a moment after it was made
+    this.left = 0
+    this.port.onmessage = ({ data }) => {
+      if (data && this.run.receive) this.run.receive(data)
+      else this.waiting = false
+    }
+  }
+  process([input = []], [output], parameters) {
+    if (input.length) {
+      this.waiting = false
+      this.left = ${TAIL} * sampleRate
+    } else this.left -= output[0].length
+    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
+    if (this.run(input, output, this.values, currentFrame) === false) return false
+    return this.waiting || this.left > 0 // false ends it for good
+  }
+}
+try {
+  registerProcessor(NAME, Effect)
+} catch (_) {
+  // another feature was adding it at the same time
+}`;
+    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+    const create = (context, options = {}) => new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} });
+    const add = async (context) => {
+      try {
+        create(context).port.postMessage(0);
+      } catch (_) {
+        const text = `const NAME = '${name}'` + code;
+        const url = URL.createObjectURL(new Blob([`{${text}}`], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    const ready = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (!ready.has(context)) ready.set(context, add(context));
+      return ready.get(context);
+    };
+    return { create, prepare };
+  }
+  function preload(rt, feature, worklets) {
+    const loaded = /* @__PURE__ */ new WeakMap();
+    const isReady = (context) => {
+      if (!loaded.has(context)) {
+        loaded.set(context, "loading");
+        Promise.all(worklets.map((worklet) => worklet.prepare(context))).then(
+          () => loaded.set(context, "ready"),
+          (err) => console.warn(feature + ":", err)
+        );
+      }
+      return loaded.get(context) === "ready";
+    };
+    const timer = setTimeout(() => {
+      const context = audioController()?.audioContext;
+      if (context?.audioWorklet) isReady(context);
+    });
+    rt.onCleanup(() => clearTimeout(timer));
+    return isReady;
+  }
+
+  // src/patterns/level-of.ts
+  var FALL = 0.04;
+  var PATIENCE = 2e3;
+  function createEarOf(meter, rate, fall) {
+    const hear = meter(rate, fall);
+    let blocks = 0;
+    let last = 0;
+    return function listen([input]) {
+      const level = input ? hear(input) : 0;
+      if (blocks++ % 4 || level === last) return;
+      this.port.postMessage(last = level);
+    };
+  }
+  var ear = defineWorklet("level", [], { createMeter, createEarOf }, `createEarOf(createMeter, sampleRate, ${FALL})`);
+  function installLevelOf(rt) {
+    const followed = globalThis.__levels ??= /* @__PURE__ */ new Map();
+    const isReady = preload(rt, "patterns", [ear]);
+    const add = (output) => {
+      const { context } = output;
+      const node = ear.create(context, { channelCount: 1, channelCountMode: "explicit" });
+      const awake = new ConstantSourceNode(context, { offset: 0 });
+      awake.connect(node);
+      awake.start();
+      output.connect(node);
+      const one = { node, awake, level: 0 };
+      node.port.onmessage = ({ data }) => one.level = data;
+      return one;
+    };
+    const remove = (output, { node, awake }) => {
+      node.port.onmessage = null;
+      awake.stop();
+      awake.disconnect();
+      try {
+        output.disconnect(node);
+      } catch (_) {
+      }
+    };
+    const forget = (name) => {
+      followed.get(name)?.ears.forEach((one, output) => remove(output, one));
+      followed.delete(name);
+    };
+    const other = (name) => extensions().find((x) => x.level)?.level(name);
+    const levelOf = (name) => {
+      const level = other(name);
+      if (level !== void 0) return level;
+      return Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level: level2 }) => level2));
+    };
+    const warn = (name, one) => {
+      if (one.warned || performance.now() < one.since + PATIENCE) return;
+      const { mixer } = globalThis;
+      if (mixer?.tracks.includes(name)) return;
+      one.warned = true;
+      console.warn(
+        mixer ? `levelOf: there is no track called ${name}` : `levelOf: tracks have no names without the mixer`
+      );
+    };
+    let named = /* @__PURE__ */ new Set();
+    let playing2 = playing();
+    const timer = setInterval(() => {
+      if (playing2 !== (playing2 = playing())) {
+        ;
+        [...followed.keys()].filter((name) => !named.has(name)).forEach(forget);
+        named = /* @__PURE__ */ new Set();
+      }
+      followed.forEach((one, name) => {
+        warn(name, one);
+        const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf(name).orbits ?? [];
+        const nodes = audioController()?.nodes ?? {};
+        const outputs = new Set(orbits.flatMap((orbit) => nodes[orbit]?.output ?? []));
+        one.ears.forEach((ear2, output) => {
+          if (outputs.has(output)) return;
+          remove(output, ear2);
+          one.ears.delete(output);
+        });
+        outputs.forEach((output) => {
+          if (!one.ears.has(output) && isReady(output.context)) one.ears.set(output, add(output));
+        });
+      });
+    }, 50);
+    globalThis.levelOf = (track, min, max, curve) => {
+      const name = wordOf(track);
+      named.add(name);
+      if (other(name) === void 0 && !followed.has(name))
+        followed.set(name, { since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      return levelSignal("levelOf", "level:" + name, () => levelOf(name), min, max, curve);
+    };
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      [...followed.keys()].forEach(forget);
+      Reflect.deleteProperty(globalThis, "__levels");
+      Reflect.deleteProperty(globalThis, "levelOf");
+    });
+  }
+
   // src/patterns/mutate.ts
   var number = (value) => Number(value) || 0;
   var LOOKS = 16;
@@ -197,81 +399,6 @@
       );
     };
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "open"));
-  }
-
-  // src/shared/strudel.ts
-  var audioController = () => globalThis.getSuperdoughAudioController?.();
-
-  // src/shared/worklet.ts
-  var TAIL = 0.03;
-  function defineWorklet(title, params, functions, make) {
-    const code = `
-${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
-const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
-class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
-  constructor({ processorOptions: options }) {
-    super()
-    this.run = ${make}
-    this.values = {}
-    this.waiting = true // until it is connected, which may be a moment after it was made
-    this.left = 0
-    this.port.onmessage = ({ data }) => {
-      if (data && this.run.receive) this.run.receive(data)
-      else this.waiting = false
-    }
-  }
-  process([input = []], [output], parameters) {
-    if (input.length) {
-      this.waiting = false
-      this.left = ${TAIL} * sampleRate
-    } else this.left -= output[0].length
-    for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
-    if (this.run(input, output, this.values, currentFrame) === false) return false
-    return this.waiting || this.left > 0 // false ends it for good
-  }
-}
-try {
-  registerProcessor(NAME, Effect)
-} catch (_) {
-  // another feature was adding it at the same time
-}`;
-    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
-    const create = (context, options = {}) => new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} });
-    const add = async (context) => {
-      try {
-        create(context).port.postMessage(0);
-      } catch (_) {
-        const text = `const NAME = '${name}'` + code;
-        const url = URL.createObjectURL(new Blob([`{${text}}`], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      }
-    };
-    const ready = /* @__PURE__ */ new WeakMap();
-    const prepare = (context) => {
-      if (!ready.has(context)) ready.set(context, add(context));
-      return ready.get(context);
-    };
-    return { create, prepare };
-  }
-  function preload(rt, feature, worklets) {
-    const loaded = /* @__PURE__ */ new WeakMap();
-    const isReady = (context) => {
-      if (!loaded.has(context)) {
-        loaded.set(context, "loading");
-        Promise.all(worklets.map((worklet) => worklet.prepare(context))).then(
-          () => loaded.set(context, "ready"),
-          (err) => console.warn(feature + ":", err)
-        );
-      }
-      return loaded.get(context) === "ready";
-    };
-    const timer = setTimeout(() => {
-      const context = audioController()?.audioContext;
-      if (context?.audioWorklet) isReady(context);
-    });
-    rt.onCleanup(() => clearTimeout(timer));
-    return isReady;
   }
 
   // src/patterns/random-lfo.ts
@@ -586,6 +713,7 @@ try {
     installTrail(rt);
     installChaos(rt);
     installRandomLfo(rt);
+    installLevelOf(rt);
   }
 
   // src/entries/patterns.ts

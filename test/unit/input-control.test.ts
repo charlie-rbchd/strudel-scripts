@@ -71,6 +71,10 @@ describe('the signals', () => {
     expect(events((core.s('sine') as any).note(inputPitch()))).toEqual([])
     expect(events((core.s('sine') as any).note(inputPitch('C:minor')))).toEqual([])
   })
+  it('only knows the pitch of the live input', () => {
+    expect(events((core.s('sine') as any).note(pitchOf(core.reify('liveinput'))))).toEqual([])
+    expect(() => pitchOf('drums')).toThrow("pitchOf only follows 'liveinput'")
+  })
   it('warns about a range that a log curve can not have', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     expect(events((core.s('sine') as any).lpf(inputLevel(0, 4000, 'log')))[0].cutoff).toBe(0)

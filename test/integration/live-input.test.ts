@@ -192,6 +192,8 @@ test.describe('with permission for the microphone', () => {
       await strudel.evaluate(`a: s("sawtooth*4").note(inputPitch(${scale}))`)
       await listen(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
     }
+    await strudel.evaluate('a: s("sawtooth*4").note(pitchOf("liveinput"))')
+    await listen(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
   })
 
   test('moves the pitch of a held note along with yours', async ({ strudel }) => {
