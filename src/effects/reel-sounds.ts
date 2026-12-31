@@ -10,30 +10,41 @@ import { interleave, reels, type Reel } from './reels'
 const FADE = 0.003 // seconds at the end, so that it doesn't click
 const ATTACK = 0.0005 // and at the start, which may be a drum
 
-const fileOf = ({ samples, rate }: Reel, from: number, to: number) => {
-  const both = interleave(samples.map((data) => data.subarray(from, to)))
+const cut = ({ samples, rate }: Reel, from: number, to: number): Reel => {
   const size = to - from
-  const fade = (seconds: number, at: (i: number) => number) => {
-    const length = Math.min(size, seconds * rate)
-    for (let i = 0; i < length; i++) for (const c of [0, 1]) both[2 * at(i) + c] *= i / length
-  }
-  fade(ATTACK, (i) => i)
-  fade(FADE, (i) => size - 1 - i)
-  return wav([both], { channels: 2, rate })
+  const [attack, fade] = [ATTACK, FADE].map((seconds) => Math.min(size, seconds * rate))
+  const parts = samples.map((data) => {
+    const part = data.slice(from, to)
+    for (let i = 0; i < attack; i++) part[i] *= i / attack
+    for (let i = 0; i < fade; i++) part[size - 1 - i] *= i / fade
+    return part
+  })
+  return { samples: parts, rate }
 }
 
-const filesOf = (reel: Reel) => {
+const soundsOf = (reel: Reel) => {
   const size = reel.samples[0].length
   const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size]
-  const splices = edges.slice(1).map((to, i) => fileOf(reel, edges[i], to))
-  return [fileOf(reel, 0, size), ...(splices.length > 1 ? splices : [])]
+  const splices = edges.slice(1).map((to, i) => cut(reel, edges[i], to))
+  return [cut(reel, 0, size), ...(splices.length > 1 ? splices : [])]
+}
+const addressOf = ({ samples, rate }: Reel) => URL.createObjectURL(wav([interleave(samples)], { channels: 2, rate }))
+
+// Strudel keeps every file that it ever loaded, so another one for each time that a loop is saved would fill the memory.
+// Puts a sound in the place of one with the same length, if it can.
+const refill = (url: string | undefined, { samples, rate }: Reel) => {
+  const buffer = url === undefined ? undefined : globalThis.getLoadedBuffer?.(url)
+  if (buffer?.numberOfChannels !== 2 || buffer.length !== samples[0].length || buffer.sampleRate !== rate) return false
+  samples.forEach((data, c) => buffer.copyToChannel(data as Float32Array<ArrayBuffer>, c))
+  return true
 }
 
 export function installReelSounds(rt: FeatureContext) {
   const files = new Map<string, Promise<string[]>>() // their addresses, by reel, for those that were played
+  const spares = new Map<string, string[]>() // those of the version before, which may still play until the next one
   const make = async (name: string) => {
     const reel = await reels.load(name)
-    return reel ? filesOf(reel).map((file) => URL.createObjectURL(file)) : []
+    return reel ? soundsOf(reel).map(addressOf) : []
   }
   const triggerFor =
     (name: string): Strudel.SoundTrigger =>
@@ -51,6 +62,7 @@ export function installReelSounds(rt: FeatureContext) {
   }
   const remove = (name: string) => {
     files.delete(name)
+    spares.delete(name)
     if (isOurs(name)) globalThis.soundMap!.setKey(keyOf(name), undefined)
   }
   const added = new Set<string>()
@@ -59,14 +71,16 @@ export function installReelSounds(rt: FeatureContext) {
     if (!(await reels.names()).includes(name)) return remove(name)
     if (!added.has(name)) add(name)
     added.add(name)
-    const before = files.get(name)
-    if (!before) return
+    const reel = files.has(name) && (await reels.load(name))
+    if (!reel) return
     // what plays goes on with the one before until this one is there
-    const urls = await make(name)
+    const before = await files.get(name)!
+    const spare = spares.get(name) ?? []
+    const urls = soundsOf(reel).map((sound, n) => (refill(spare[n], sound) ? spare[n] : addressOf(sound)))
     await Promise.all(urls.map((_, n) => globalThis.getSampleBufferSource?.({ s: name, n }, urls).catch(() => {})))
-    if (files.get(name) !== before) return
     files.set(name, Promise.resolve(urls))
-    const old = await before
+    spares.set(name, before)
+    const old = spare.filter((url) => !urls.includes(url))
     setTimeout(() => old.forEach((url) => URL.revokeObjectURL(url)), 10_000)
   }
   reels.names().then(
@@ -76,5 +90,8 @@ export function installReelSounds(rt: FeatureContext) {
   rt.onCleanup(() => {
     if (!rt.reinstalling) added.forEach(remove)
   })
-  return (name: string) => void changed(name).catch((err) => console.warn(`looper: the sound of "${name}":`, err))
+  let last = Promise.resolve() // one after the other, so that the newest stays
+  return (name: string) => {
+    last = last.then(() => changed(name)).catch((err) => console.warn(`looper: the sound of "${name}":`, err))
+  }
 }

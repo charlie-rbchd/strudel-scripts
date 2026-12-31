@@ -351,28 +351,36 @@ try {
   // src/effects/reel-sounds.ts
   var FADE = 3e-3;
   var ATTACK = 5e-4;
-  var fileOf = ({ samples, rate }, from, to) => {
-    const both = interleave(samples.map((data) => data.subarray(from, to)));
+  var cut = ({ samples, rate }, from, to) => {
     const size = to - from;
-    const fade = (seconds, at) => {
-      const length = Math.min(size, seconds * rate);
-      for (let i = 0; i < length; i++) for (const c of [0, 1]) both[2 * at(i) + c] *= i / length;
-    };
-    fade(ATTACK, (i) => i);
-    fade(FADE, (i) => size - 1 - i);
-    return wav([both], { channels: 2, rate });
+    const [attack, fade] = [ATTACK, FADE].map((seconds) => Math.min(size, seconds * rate));
+    const parts = samples.map((data) => {
+      const part = data.slice(from, to);
+      for (let i = 0; i < attack; i++) part[i] *= i / attack;
+      for (let i = 0; i < fade; i++) part[size - 1 - i] *= i / fade;
+      return part;
+    });
+    return { samples: parts, rate };
   };
-  var filesOf = (reel) => {
+  var soundsOf = (reel) => {
     const size = reel.samples[0].length;
     const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size];
-    const splices = edges.slice(1).map((to, i) => fileOf(reel, edges[i], to));
-    return [fileOf(reel, 0, size), ...splices.length > 1 ? splices : []];
+    const splices = edges.slice(1).map((to, i) => cut(reel, edges[i], to));
+    return [cut(reel, 0, size), ...splices.length > 1 ? splices : []];
+  };
+  var addressOf = ({ samples, rate }) => URL.createObjectURL(wav([interleave(samples)], { channels: 2, rate }));
+  var refill = (url, { samples, rate }) => {
+    const buffer = url === void 0 ? void 0 : globalThis.getLoadedBuffer?.(url);
+    if (buffer?.numberOfChannels !== 2 || buffer.length !== samples[0].length || buffer.sampleRate !== rate) return false;
+    samples.forEach((data, c) => buffer.copyToChannel(data, c));
+    return true;
   };
   function installReelSounds(rt) {
     const files = /* @__PURE__ */ new Map();
+    const spares = /* @__PURE__ */ new Map();
     const make = async (name) => {
       const reel = await reels.load(name);
-      return reel ? filesOf(reel).map((file) => URL.createObjectURL(file)) : [];
+      return reel ? soundsOf(reel).map(addressOf) : [];
     };
     const triggerFor = (name) => async (time, value, onended = () => {
     }) => {
@@ -387,6 +395,7 @@ try {
     };
     const remove = (name) => {
       files.delete(name);
+      spares.delete(name);
       if (isOurs(name)) globalThis.soundMap.setKey(keyOf(name), void 0);
     };
     const added = /* @__PURE__ */ new Set();
@@ -394,14 +403,16 @@ try {
       if (!(await reels.names()).includes(name)) return remove(name);
       if (!added.has(name)) add(name);
       added.add(name);
-      const before = files.get(name);
-      if (!before) return;
-      const urls = await make(name);
+      const reel = files.has(name) && await reels.load(name);
+      if (!reel) return;
+      const before = await files.get(name);
+      const spare = spares.get(name) ?? [];
+      const urls = soundsOf(reel).map((sound, n) => refill(spare[n], sound) ? spare[n] : addressOf(sound));
       await Promise.all(urls.map((_, n) => globalThis.getSampleBufferSource?.({ s: name, n }, urls).catch(() => {
       })));
-      if (files.get(name) !== before) return;
       files.set(name, Promise.resolve(urls));
-      const old = await before;
+      spares.set(name, before);
+      const old = spare.filter((url) => !urls.includes(url));
       setTimeout(() => old.forEach((url) => URL.revokeObjectURL(url)), 1e4);
     };
     reels.names().then(
@@ -413,7 +424,10 @@ try {
     rt.onCleanup(() => {
       if (!rt.reinstalling) added.forEach(remove);
     });
-    return (name) => void changed(name).catch((err) => console.warn(`looper: the sound of "${name}":`, err));
+    let last = Promise.resolve();
+    return (name) => {
+      last = last.then(() => changed(name)).catch((err) => console.warn(`looper: the sound of "${name}":`, err));
+    };
   }
 
   // src/effects/loops.ts

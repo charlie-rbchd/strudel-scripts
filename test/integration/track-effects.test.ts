@@ -336,6 +336,32 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
   await expect.poll(() => strudel.page.evaluate(() => (globalThis as any).soundMap.get().pads)).toBeUndefined()
 })
 
+test('plays a reel as it was last saved, without keeping every version of it', async ({ strudel }) => {
+  const { page } = strudel
+  await page.evaluate(() => {
+    const create = URL.createObjectURL
+    const made = ((globalThis as any).made = [] as string[])
+    URL.createObjectURL = (x) => {
+      if (x instanceof Blob && x.type === 'audio/wav') made.push('')
+      return create.call(URL, x)
+    }
+  })
+  // saved each time that recording ends, with a sound in it or not
+  await strudel.evaluate(
+    'setcps(2)\na: s("pads:<0 2>")\nb: note("a4").s("sine").gain("<.8!8 .0001!8>").clip(.5).looper(1).looptime(1).loopreel("pads")' +
+      '.looprecord("<1 0>").loopclear("<0!8 1 0!7>")',
+  )
+  const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1100)
+  await listen(() => page.evaluate(() => (globalThis as any).loops.reels()), TIME).toEqual(['pads'])
+  await page.evaluate(() => (globalThis as any).loops.setMarkers('pads', [0.5]))
+  for (let i = 0; i < 2; i++) {
+    await listen(loudest, TIME).toBeGreaterThan(0.05)
+    await listen(loudest, TIME).toBeLessThan(0.001)
+  }
+  // all of it and two splices, in two versions, and those from before the marker
+  expect(await page.evaluate(() => (globalThis as any).made.length)).toBeLessThanOrEqual(8)
+})
+
 const SILENCE = Buffer.from(new Uint8Array(44 + 96_000)) // a second of it, as a WAV file
 SILENCE.write('RIFF', 0)
 SILENCE.writeUInt32LE(36 + 96_000, 4)

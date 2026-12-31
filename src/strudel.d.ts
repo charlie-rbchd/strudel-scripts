@@ -176,6 +176,7 @@ declare var onTriggerSample:
   | ((time: number, value: unknown, onended: () => void, files: string[]) => Promise<Strudel.SoundHandle | undefined>)
   | undefined
 declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
+declare var getLoadedBuffer: ((url: string) => AudioBuffer | undefined) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerChainEffect:
   ((name: string, effect: (note: Strudel.ChainNote) => AudioNode | undefined) => void) | undefined
