@@ -332,6 +332,7 @@ master(x => x.wow(.3).hiss(.3))
 | **At the end** | [`fxbus`](#cables) | Sends the finished sound to another track |
 | | [`level`](#level) | Turns all of it up or down, also what still rings |
 
+- **Several settings fit in one string,** as with Strudel's own `lpf("800:5")`. First comes the effect, and then its settings in the order of their table: `haze(".5:.25:.7")` is `haze(.5).hazetime(.25).hazedecay(.7)`. You can stop after any of them. `wow` and `flutter` take their rate this way, and `tapespeed` its `tapelength`. A [knob](#live-knobs) needs the setting by its own name.
 - **They are on the whole track,** after everything else on it. Only `lpg` is on each note, as every hit opens it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
 - **Without the mixer,** tracks share an orbit unless they set `.orbit(n)`, and then they share these too.
@@ -547,10 +548,10 @@ drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay
 | Control | Default | What it does |
 | --- | --- | --- |
 | `haze` | | How much of it you hear, from 0 (only the sound) to 1 (only the echoes) |
-| `hazedensity` | 0.3 | How many echoes there are: one on each side at 0, then more in rhythm. From about 0.4 they blur, and at 1 they are a room. |
 | `hazetime` | 3/16 | The time between the echoes, or the size of the room, in cycles. Up to about 5 seconds. |
-| `hazewidth` | 0 | Makes the echoes on the left faster than those on the right, twice as fast at 1 |
 | `hazedecay` | 0.5 | How much is left after each time around. From about 0.95, it goes on forever. |
+| `hazedensity` | 0.3 | How many echoes there are: one on each side at 0, then more in rhythm. From about 0.4 they blur, and at 1 they are a room. |
+| `hazewidth` | 0 | Makes the echoes on the left faster than those on the right, twice as fast at 1 |
 | `hazefilter` | 0.4 | The filter that the echoes go through each time around: it takes the highs below 0.5, and the lows above it |
 | `hazeq` | 0 | The resonance of that filter. It colors the echoes, then rings, and whistles from about 0.9. |
 | `hazedegrade` | 0.2 | How cheap the delay is: clean at 0, then warmer and duller. From about 0.4, you hear its clock, and it hisses. |
@@ -597,12 +598,12 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `graindensity` | 16 | How many there are in a cycle, up to 256 |
 | `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
 | `graindelay` | 0 | How long ago they play from, in cycles, up to 40 seconds |
-| `grainseek` | | Where they play from in a [loop](#looper), from 0 to 1, instead of `graindelay` |
 | `grainsize` | 0.25 | How long they are, in cycles, up to 4 seconds. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
 | `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. |
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there. When that is silence, it waits for a sound and records it first. |
+| `grainseek` | | Where they play from in a [loop](#looper), from 0 to 1, instead of `graindelay` |
 | `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or the [looper](#looper) each time around. `grainwear` is the same. |
 
 Muting a track lets its grains ring out, but silences frozen ones. When you stop playing, freeze and feedback end.
@@ -656,10 +657,10 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).looper(.6)
 | Control | Default | What it does |
 | --- | --- | --- |
 | `looper` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
-| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
-| `looprounds` | 0 | How many times around it records before it [stops by itself](#recording-a-loop). At 0 it goes on until you turn it off. |
 | `looptime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `looplevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
+| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
+| `looprounds` | 0 | How many times around it records before it [stops by itself](#recording-a-loop). At 0 it goes on until you turn it off. |
 | `loopclear` | 0 | Empties the loop at once, each time that it gets to 1. |
 | `loopreel` | | A name for the loop, such as `loopreel("pads")`. It is then kept for all patterns, see [below](#reels). |
 
@@ -1176,7 +1177,7 @@ robot: note("c2").s("sawtooth").vocoder(16).vocoderbus(1)
 | Control | What it does |
 | --- | --- |
 | `vocoder` | Turns it on, with this number of bands, from 4 to 40. More are clearer, fewer more robotic. |
-| `vocoderbus` | Takes the voice from this bus of Strudel, instead of the live input. Any track can play into it, with `.bus(1)`. |
+| `vocoderbus` | Takes the voice from this bus of Strudel, instead of the live input. Any track can play into it, with `.bus(1)`. `vocoder("16:1")` sets both. |
 
 - **Use sounds with many harmonics,** such as `sawtooth` and `supersaw`, and long, low notes. They are the easiest to understand.
 - **Too quiet?** Use `liveInput.setBoost(dB)`.

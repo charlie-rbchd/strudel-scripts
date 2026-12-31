@@ -1393,7 +1393,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }) {
     const register = globalThis.registerChainEffect;
     if (!register || !globalThis.registerControl) return;
-    CONTROLS2.forEach((name) => globalThis.registerControl(name));
+    globalThis.registerControl(CONTROLS2);
+    globalThis.registerControl("vocoderbus");
     register("vocoder", ({ audioContext, fx }) => {
       const { vocoder, vocoderbus } = fx;
       const bands = Math.round(Math.min(40, Math.max(4, Number(vocoder) || 16)));

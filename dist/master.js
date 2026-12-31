@@ -3042,6 +3042,26 @@ try {
     "fxorder"
     // see order.ts
   ];
+  var LISTS = {
+    glow: ["glownote", "glowmodel", "glowstructure", "glowbrightness", "glowdamping", "glowposition"],
+    peaks: ["peaksfreq", "peaksspread", "peakswidth", "peaksq", "peakstype"],
+    sway: ["swayrate", "swaydepth", "swaywidth"],
+    grains: [
+      ...["graindensity", "grainjitter", "graindelay", "grainsize", "grainpitch", "grainshape", "grainfeedback"],
+      ...["grainfreeze", "grainseek"]
+    ],
+    looper: ["looptime", "looplevel", "looprecord", "looprounds", "loopclear", "loopreel"],
+    haze: ["hazetime", "hazedecay", "hazedensity", "hazewidth", "hazefilter", "hazeq", "hazedegrade", "hazeself"],
+    shimmer: ["shimmersize", "shimmerfeedback", "shimmerpitch"],
+    wow: ["wowrate"],
+    flutter: ["flutterrate"],
+    tapespeed: ["tapelength"]
+  };
+  function registerRunning(controls) {
+    for (const name of controls)
+      globalThis.registerControl(LISTS[name] ? [name, ...LISTS[name]] : name, ...ALIASES[name] ?? []);
+    return () => controls.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+  }
 
   // src/effects/bypass.ts
   var FADE = 0.01;
@@ -3756,7 +3776,7 @@ try {
     ]);
   };
   function installMaster(rt) {
-    OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name, ...ALIASES[name] ?? []));
+    const unregister = globalThis.registerControl && registerRunning(OWN_CONTROLS);
     installPerGrain(rt);
     const M = globalThis.__master ??= { effects: null, declared: null, coming: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
@@ -3874,9 +3894,7 @@ try {
       clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
-      OWN_CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach(
-        (name) => Reflect.deleteProperty(Pattern.prototype, name)
-      );
+      unregister?.();
       Reflect.deleteProperty(globalThis, "__master");
     });
   }

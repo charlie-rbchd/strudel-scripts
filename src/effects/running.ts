@@ -213,3 +213,28 @@ export const RUNNING_CONTROLS = [
   ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
   'fxorder', // see order.ts
 ]
+// The settings that a control also takes in one string, as in haze(".5:.25:.7"). The manual has them in the same order.
+export const LISTS: Record<string, string[] | undefined> = {
+  glow: ['glownote', 'glowmodel', 'glowstructure', 'glowbrightness', 'glowdamping', 'glowposition'],
+  peaks: ['peaksfreq', 'peaksspread', 'peakswidth', 'peaksq', 'peakstype'],
+  sway: ['swayrate', 'swaydepth', 'swaywidth'],
+  grains: [
+    ...['graindensity', 'grainjitter', 'graindelay', 'grainsize', 'grainpitch', 'grainshape', 'grainfeedback'],
+    ...['grainfreeze', 'grainseek'],
+  ],
+  looper: ['looptime', 'looplevel', 'looprecord', 'looprounds', 'loopclear', 'loopreel'],
+  haze: ['hazetime', 'hazedecay', 'hazedensity', 'hazewidth', 'hazefilter', 'hazeq', 'hazedegrade', 'hazeself'],
+  shimmer: ['shimmersize', 'shimmerfeedback', 'shimmerpitch'],
+  wow: ['wowrate'],
+  flutter: ['flutterrate'],
+  tapespeed: ['tapelength'],
+}
+// Returns a function that undoes this
+export function registerRunning(controls: string[]) {
+  for (const name of controls)
+    globalThis.registerControl!(LISTS[name] ? [name, ...LISTS[name]] : name, ...(ALIASES[name] ?? []))
+  return () =>
+    controls
+      .flatMap((name) => [name, ...(ALIASES[name] ?? [])])
+      .forEach((name) => Reflect.deleteProperty(Pattern.prototype, name))
+}

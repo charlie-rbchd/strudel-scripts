@@ -3576,6 +3576,26 @@ try {
     "fxorder"
     // see order.ts
   ];
+  var LISTS = {
+    glow: ["glownote", "glowmodel", "glowstructure", "glowbrightness", "glowdamping", "glowposition"],
+    peaks: ["peaksfreq", "peaksspread", "peakswidth", "peaksq", "peakstype"],
+    sway: ["swayrate", "swaydepth", "swaywidth"],
+    grains: [
+      ...["graindensity", "grainjitter", "graindelay", "grainsize", "grainpitch", "grainshape", "grainfeedback"],
+      ...["grainfreeze", "grainseek"]
+    ],
+    looper: ["looptime", "looplevel", "looprecord", "looprounds", "loopclear", "loopreel"],
+    haze: ["hazetime", "hazedecay", "hazedensity", "hazewidth", "hazefilter", "hazeq", "hazedegrade", "hazeself"],
+    shimmer: ["shimmersize", "shimmerfeedback", "shimmerpitch"],
+    wow: ["wowrate"],
+    flutter: ["flutterrate"],
+    tapespeed: ["tapelength"]
+  };
+  function registerRunning(controls) {
+    for (const name of controls)
+      globalThis.registerControl(LISTS[name] ? [name, ...LISTS[name]] : name, ...ALIASES[name] ?? []);
+    return () => controls.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+  }
 
   // src/effects/bypass.ts
   var FADE2 = 0.01;
@@ -4430,17 +4450,11 @@ try {
   // src/effects/index.ts
   function installEffects(rt) {
     if (!globalThis.registerControl) return;
-    const CONTROLS = [...RUNNING_CONTROLS, "fxbus", "fxbusgain"];
-    CONTROLS.forEach((name) => globalThis.registerControl(name, ...ALIASES[name] ?? []));
+    rt.onCleanup(registerRunning([...RUNNING_CONTROLS, "fxbus", "fxbusgain"]));
     installPerGrain(rt);
     if (globalThis.registerChainEffect) installLowPassGate(rt);
     const nodeOn = installTrackEffects(rt, preload(rt, "effects", [...RUNNING, { prepare: prepareWire }]));
     installLoops(rt, (orbit) => nodeOn(orbit, "looper"));
-    rt.onCleanup(() => {
-      CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => {
-        Reflect.deleteProperty(Pattern.prototype, name);
-      });
-    });
   }
 
   // src/feature.ts

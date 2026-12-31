@@ -196,7 +196,7 @@ declare var soundMap:
       setKey(name: string, sound: undefined): void
     }
   | undefined
-declare var registerControl: ((name: string, ...aliases: string[]) => unknown) | undefined
+declare var registerControl: ((names: string | string[], ...aliases: string[]) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds

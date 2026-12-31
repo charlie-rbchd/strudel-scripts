@@ -1,7 +1,7 @@
 import type { FeatureContext } from '../feature'
 import { installPerGrain } from '../effects/per-grain'
 import { createLookAhead } from '../effects/look-ahead'
-import { ALIASES, ENDLESS, NEUTRAL } from '../effects/running'
+import { ENDLESS, NEUTRAL, registerRunning } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
 import { extend, extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
@@ -37,7 +37,7 @@ const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
 }
 
 export function installMaster(rt: FeatureContext) {
-  OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name, ...(ALIASES[name] ?? []))) // Strudel has the others
+  const unregister = globalThis.registerControl && registerRunning(OWN_CONTROLS) // Strudel has the others
   installPerGrain(rt)
   // survives evaluating the prebake again, so that the effects stay
   const M = (globalThis.__master ??= { effects: null, declared: null, coming: new WeakMap() })
@@ -169,9 +169,7 @@ export function installMaster(rt: FeatureContext) {
     clearInterval(timer)
     if (rt.reinstalling) return
     M.route?.remove()
-    OWN_CONTROLS.flatMap((name) => [name, ...(ALIASES[name] ?? [])]).forEach((name) =>
-      Reflect.deleteProperty(Pattern.prototype, name),
-    )
+    unregister?.()
     Reflect.deleteProperty(globalThis, '__master')
   })
 }
