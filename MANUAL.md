@@ -401,6 +401,29 @@ answer: s("bus:1").attack(.01).haze(1).hazedensity(.2).fxbus(2)
 
 The `gain` of the bus is how much comes back. Around 1, the sound no longer fades, and above it, it grows until it saturates. It stays within bounds, but can get loud, so put [`limit(-1)`](#master-effects) in `master`. Muting one of the tracks ends it.
 
+### Modulation
+
+Strudel's `lfo`, `env` and `bmod` also move the settings of these effects, with the same options as on its own controls. They move the control right before them, or the one that you name with `c`:
+
+```js
+pad: note("<[c3,eb3] [ab2,c3]>").s("sawtooth").peaks(1).peaksfreq(800).lfo({ s: .5, depth: 1.2 }).haze(.4).lfo({ r: .3 })
+keys: note("c3 ~ g3 eb3").s("triangle").haze(.6).level(0).env({ a: .1, d: .2, s: .4, r: .3, depthabs: 1 }) // cuts the echoes too
+```
+
+- **They belong to the track,** as these effects do, and not to each note. The latest note sets them, and a note without them ends them.
+- **`lfo`** goes on from note to note, and while echoes ring. With `retrig: 1`, it starts again with each note. Its settings can be [live knobs](#knobs-in-an-lfo), and it has the [random shapes](#random-lfos).
+- **`env`** starts with each note, and holds until the note ends.
+- **`bmod`** follows a bus, and so another track. A bus can carry a finished track too, by [`fxbus`](#cables).
+- **At the speed of a sound:** `peaksfreq`, `peaksspread`, `level` and `fxbusgain` follow one exactly, so a `bmod` or a fast `lfo` on them makes new tones. The others take a new value every 3 milliseconds, and most of them glide.
+- **In [`master`](#master-effects),** `lfo` and `bmod` work on all of its effects, also on `lpf` and the others of Strudel. There are no notes there, so `env` and `retrig` do nothing.
+- **Not on** `stutter` and `tapestop`, nor on settings that aren't numbers.
+
+```js
+growl: note("c2 ~ eb2 c2").s("sawtooth").peaks(1).peaksfreq(700).bmod({ b: 1, depthabs: 500 })
+shake: note("g2").s("sine").gain(1).attack(.01).bus(1).dry(0) // only heard in the filter of the other
+bell: note("c4 g4").s("sine").level(0).bmod({ b: 1, depthabs: 1 }) // ring modulation
+```
+
 ### Glow
 
 `glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):

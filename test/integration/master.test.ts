@@ -41,6 +41,20 @@ test('filters the whole mix, and a knob moves it while a note rings', async ({ s
   await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
 })
 
+test('an lfo moves the effects of the mix, ours and those of Strudel, until it is gone', async ({ strudel }) => {
+  const swing = async () => {
+    const parts = await loudnesses(strudel, 1600, 100)
+    return Math.max(...parts) / Math.max(1e-6, Math.min(...parts))
+  }
+  const lfo = `.lfo({ rate: 1, shape: 'square', depth: 1 })`
+  await strudel.hold(`${RINGS}\nmaster(x => x.level(1)${lfo})`)
+  await listen(swing).toBeGreaterThan(2)
+  await strudel.evaluate(`${RINGS}\nmaster(x => x.level(1))`)
+  await listen(swing).toBeLessThan(1.1)
+  await strudel.evaluate(`${RINGS}\nmaster(x => x.lpf(1000)${lfo.replace('depth: 1', 'depth: 1.8')})`)
+  await listen(swing).toBeGreaterThan(2)
+})
+
 test('sends the buttons of a loop on the whole mix back by themselves', async ({ strudel }) => {
   await strudel.evaluate(
     `setcps(1)\na: note("c7*4").s("sine").clip(.5)\nmaster(x => x.looper(1).looptime(1).looprounds(1)` +

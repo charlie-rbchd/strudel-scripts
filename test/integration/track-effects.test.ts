@@ -791,3 +791,58 @@ b: s("bus:1").attack(.01).haze(1).hazedecay(0).hazedegrade(0).fxbus(2)`
   await strudel.alt('Digit1')
   await strudel.expectSilent('b')
 })
+
+// how loud a track is over a while, every 20 ms
+const course = async (strudel: Strudel, track: string, ms = 1200) => {
+  const orbit = await strudel.orbitOf(track)
+  return strudel.page.evaluate(
+    async ([orbit, ms]) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 1024 })
+      nodes[orbit].output.connect(analyser)
+      const samples = new Float32Array(analyser.fftSize)
+      const levels: number[] = []
+      for (const end = performance.now() + ms; performance.now() < end;) {
+        await new Promise((resolve) => setTimeout(resolve, 20))
+        analyser.getFloatTimeDomainData(samples)
+        levels.push(samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0))
+      }
+      nodes[orbit].output.disconnect(analyser)
+      return levels
+    },
+    [orbit, ms],
+  )
+}
+const swing = (levels: number[]) => Math.max(...levels) / Math.max(1e-6, Math.min(...levels))
+const LONG = `note("a4").s("sine").slow(16).level(1)`
+
+test('an lfo on a setting of an effect goes on while a note rings, with knobs, until a note without it', async ({
+  strudel,
+}) => {
+  const errors: string[] = []
+  strudel.page.on('console', (message) => message.text().includes('Could not') && errors.push(message.text()))
+  const lfo = `.lfo({ rate: 5, shape: 'square', depthabs: knob('a.depth', 0, 0, 1) })`
+  await strudel.hold(`setcps(1)\na: ${LONG}${lfo}`, { tracks: ['a'] })
+  await strudel.page.waitForTimeout(500)
+  expect(swing(await course(strudel, 'a'))).toBeLessThan(1.1)
+  await strudel.mixer((m) => m.set('a.depth', 1))
+  await listen(async () => swing(await course(strudel, 'a'))).toBeGreaterThan(2) // the same note
+  expect(errors).toEqual([]) // Strudel doesn't look for it
+  await strudel.evaluate(`setcps(1)\na: ${LONG.replace('16', '1')}`)
+  // the notes themselves are a bit louder where they meet
+  await listen(async () => (await course(strudel, 'a')).filter((x) => x < 0.1).length).toBe(0)
+})
+
+test('env opens an effect with each note, and bmod moves one by another track', async ({ strudel }) => {
+  await strudel.hold(
+    `setcps(1)
+a: note("a4").s("sine").level(0).env({ attack: .3, sustain: 1, release: .1, depthabs: 1 }).clip(.6).release(.5)
+b: note("a4").s("sine").slow(16).level(0).bmod({ bus: 7, depthabs: .3 })
+c: s("sine*4").note("a2").attack(.01).clip(.5).bus(7).dry(0)`,
+    { tracks: ['a'] },
+  )
+  const levels = await course(strudel, 'a')
+  expect(swing(levels)).toBeGreaterThan(20)
+  expect(levels.filter((x) => x > 0.03 && x < 0.15).length).toBeGreaterThan(5) // on the way
+  expect(swing(await course(strudel, 'b'))).toBeGreaterThan(20)
+})

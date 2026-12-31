@@ -1,5 +1,5 @@
 import type { Controls } from '../shared/controls'
-import { defineWorklet } from '../shared/worklet'
+import { byMod, defineWorklet, type Mod } from '../shared/worklet'
 
 // A stereo filter with two peaks on each side, after Make Noise's QPAS. How far they are from each other is a control of
 // its own, and that makes vowels too: those are mostly two peaks.
@@ -16,7 +16,8 @@ export type PeaksControl = keyof typeof SETTINGS
 export const PEAKS_CONTROLS = Object.keys(SETTINGS) as PeaksControl[]
 export const peaksDefault = (control: PeaksControl) => SETTINGS[control][0]
 export const TYPES = ['bp', 'lp', 'hp', 'smile']
-export type PeaksParams = Record<PeaksControl | 'type', number> // the type is its place in TYPES
+// the type is its place in TYPES. The other two are what is added for each sample (see modulate.ts).
+export type PeaksParams = Record<PeaksControl | 'type', number> & { peaksfreqby?: Mod; peaksspreadby?: Mod }
 
 export function createPeaks(rate: number) {
   const BLOCK = 32
@@ -73,16 +74,23 @@ export function createPeaks(rate: number) {
     k = 1 / q
     boost = Math.max(0, q - 1) // a peak on top of what passes, as high as that of a filter
     level = LEVEL / Math.sqrt(Math.max(1, q)) // or the peaks would get much louder than the sound
+  }
+  const inRange = (hz: number) => Math.min(0.45 * rate, Math.max(20, hz))
+  const place = (peak: { g: number; a: number }, hz: number) => {
+    peak.g = Math.tan((Math.PI * hz) / rate)
+    peak.a = 1 / (1 + peak.g * (peak.g + k))
+  }
+  // with what is added to the frequency, in Hz, and to the spread
+  const placeAll = (hz: number, octaves: number) => {
+    const middle = inRange(2 ** now.freq + hz)
+    const spread = Math.max(0, now.spread + octaves)
     sides.forEach((side, c) => {
-      const half = (now.spread * (1 + (c ? 1 : -1) * now.width)) / 2
-      const [low, high] = [now.freq - half, now.freq + half].map((octave) =>
-        Math.min(0.45 * rate, Math.max(20, 2 ** octave)),
-      )
-      ;[side.lower, side.upper].forEach((peak, i) => {
-        peak.g = Math.tan((Math.PI * (i ? high : low)) / rate)
-        peak.a = 1 / (1 + peak.g * (peak.g + k))
-      })
+      const apart = 2 ** ((spread * (1 + (c ? 1 : -1) * now.width)) / 2)
+      const [low, high] = [inRange(middle / apart), inRange(middle * apart)]
+      place(side.lower, low)
+      place(side.upper, high)
       const ratio = low / high
+      const q = 1 / k
       const both = q / Math.hypot(1 - ratio ** 2, ratio * k) // the height of a peak, with what the other one adds
       side.band = BAND_LEVEL / Math.sqrt(Math.max(1, both))
     })
@@ -99,17 +107,25 @@ export function createPeaks(rate: number) {
     )
   }
 
+  const NONE = [0]
   return function play(input: Float32Array[], output: Float32Array[], p: PeaksParams) {
+    const { peaksfreqby: freqBy = NONE, peaksspreadby: spreadBy = NONE } = p
+    const isFast = freqBy.length > 1 || spreadBy.length > 1
+    const at = (by: Mod, i: number) => by[by.length > 1 ? i : 0]
     if (p.peaks > 0) last = { ...p } // what rings out keeps its settings, such as after a fill
     const size = output[0].length
     for (let start = 0; start < size; start += BLOCK) {
-      if (last && (p.peaks > 0 || amount > 0)) tune(last, amount === 0)
+      if (last && (p.peaks > 0 || amount > 0)) {
+        tune(last, amount === 0)
+        placeAll(at(freqBy, start), at(spreadBy, start))
+      }
       for (let i = start; i < Math.min(size, start + BLOCK); i++) {
         amount += (p.peaks - amount) * FADE
         if (p.peaks === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
         const left = input[0]?.[i] ?? 0
         const right = (input[1] ?? input[0])?.[i] ?? 0
         if (amount > 0) {
+          if (isFast) placeAll(at(freqBy, i), at(spreadBy, i))
           wet[0] = filter(left, sides[0])
           wet[1] = filter(right, sides[1])
           loudest = Math.max(Math.abs(wet[0]), Math.abs(wet[1]), loudest * LET_GO)
@@ -134,7 +150,12 @@ const param = (name: string, [defaultValue, minValue, maxValue]: readonly number
 })
 export const peaks = defineWorklet(
   'peaks',
-  [...PEAKS_CONTROLS.map((name) => param(name, SETTINGS[name])), param('type', [0, 0, TYPES.length - 1])],
+  [
+    ...PEAKS_CONTROLS.map((name) => param(name, SETTINGS[name])),
+    param('type', [0, 0, TYPES.length - 1]),
+    byMod('peaksfreqby'),
+    byMod('peaksspreadby'),
+  ],
   { createPeaks },
   `createPeaks(sampleRate)`,
 )

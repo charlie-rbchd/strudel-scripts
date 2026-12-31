@@ -119,6 +119,7 @@ For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 - **`fxbus`** sends a track with all of its effects to another one, also back again as feedback.
+- **`lfo`, `env` and `bmod`** move the settings of these too, for some of them up to the speed of a sound.
 - **`level`** fades a track with all that rings in it, and **`fxorder`** changes the order of the effects: `fxorder("haze:peaks")` filters the echoes too.
 
 <!-- prettier-ignore -->

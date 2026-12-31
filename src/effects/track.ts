@@ -5,14 +5,17 @@ import * as strudel from '../shared/strudel'
 import { createBypass, createEntry, type Bypass, type Entry, type Stage } from './bypass'
 import { createCables, createPatchBay, type Cables } from './cables'
 import { createLookAhead } from './look-ahead'
+import { createModulators, takeModulations, type Modulators } from './modulate'
 import { DJF, orderOf, rearrange, TAP, USUAL, type Order } from './order'
-import { curved, NEUTRAL, paramValue, RUNNING, STEREO, turnsOn, type RunningEffect } from './running'
+import { canModulate, curved, NEUTRAL, paramValue, RUNNING, STEREO, turnsOn, type RunningEffect } from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
 // off those that it doesn't have.
 
 const IDLE = 30 // seconds without a note that has it, after which an effect is taken out again
 const SAME = 0.001 // seconds: notes this close start together
+const CABLE = { on: 'fxbus', controls: { fxbusgain: { param: 'gain', def: 1 } } }
+const MODULATED = [...RUNNING, CABLE]
 
 // one effect on an orbit
 interface Slot {
@@ -20,6 +23,7 @@ interface Slot {
   bypass: Bypass // for the sound without it, until the worklet runs
   node: AudioWorkletNode
   awake: ConstantSourceNode // the worklet would end when no note plays
+  modulators: Modulators
   latest: number // when the latest note that has it starts
   since: number | null // the time at which it was turned off, or when it was last still to come
 }
@@ -33,6 +37,7 @@ interface Insert {
   end: Entry // in front of the output of the orbit
   tap: Stage // for the cables
   cables: Cables
+  modulators: Modulators // of fxbusgain
   buses: string[] // that they go to, by fxbus
   bused: number // when the latest note that has an fxbus starts
   djf?: Stage // from when Strudel makes it
@@ -90,6 +95,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       end,
       tap,
       cables: createCables(output),
+      modulators: createModulators(output.context),
       buses: [],
       bused: -Infinity,
       isResting: false,
@@ -136,12 +142,14 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     from.disconnect(to)
     from.connect(bypass.input)
     bypass.output.connect(to)
-    const slot: Slot = { context, bypass, node, awake, latest: start, since: null }
+    const modulators = createModulators(context)
+    const slot: Slot = { context, bypass, node, awake, modulators, latest: start, since: null }
     if (insert.isMuted) param(slot, 'open')?.setValueAtTime(0, 0)
     return (insert.slots[i] = slot)
   }
   const removeSlot = (orbit: Strudel.Orbit, insert: Insert, i: number) => {
-    const { bypass, awake, node } = insert.slots[i]!
+    const { bypass, awake, node, modulators } = insert.slots[i]!
+    modulators.remove()
     RUNNING[i].end?.(node)
     while (insert.finish) insert.finish()
     const [from, to] = [before(orbit, insert, i), after(insert, i)]
@@ -157,6 +165,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   const remove = (orbit: Strudel.Orbit, insert: Insert) => {
     insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i))
     while (insert.finish) insert.finish()
+    insert.modulators.remove()
     insert.cables.remove()
     const { djf, end, tap } = insert
     try {
@@ -184,11 +193,15 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   const isOn = ({ on }: RunningEffect, v: Controls) => [on].flat().some((name) => v[name] !== undefined)
   const see = (v: Controls, context: BaseAudioContext, start: number) => {
     if (context instanceof OfflineAudioContext) return // Strudel's export, which has no orbits that last
+    const isNew = bay.see(v)
+    const { on, rest } = takeModulations(v, canModulate(MODULATED, v))
+    Object.assign(v, rest) // before Strudel looks for them on the note
+    const end = start + (Number(v.duration) || 0)
     const orbit = nodesOf()[v.orbit ?? 1]
     if (!orbit) return
     let insert = inserts.get(orbit)
     const hasAny = RUNNING.some((effect) => isOn(effect, v))
-    if (bay.see(v)) plugAll(start)
+    if (isNew) plugAll(start)
     if (!insert && !hasAny && v.fxbus === undefined) return
     if (!isReady(context)) return
     insert ??= addInsert(orbit)
@@ -210,7 +223,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
         // without it, what makes it sound goes to its default. The rest stays as it is, for what rings out.
         if (!has && control.def !== 0 && name !== effect.on) continue
         const to = param(slot, control.param)
-        if (to) set(control.param, paramValue(control, to, has ? v[name] : undefined))
+        if (!to) continue
+        const value = paramValue(control, to, has ? v[name] : undefined)
+        set(control.param, value)
+        const modulated = control.by === undefined ? to : param(slot, control.by)!
+        slot.modulators.set(modulated, value, (has && on.get(name)) || [], start, end)
       }
     })
     // notes without effects leave it, for what rings out
@@ -220,7 +237,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     }
     if (v.fxbus === undefined && start <= insert.bused + SAME) return
     if (v.fxbus !== undefined) insert.bused = start
-    if (v.fxbus !== undefined) insert.cables.amount.setValueAtTime(curved(Number(v.fxbusgain ?? 1)) || 0, start)
+    if (v.fxbus !== undefined) {
+      const amount = curved(Number(v.fxbusgain ?? 1)) || 0
+      insert.cables.amount.setValueAtTime(amount, start)
+      insert.modulators.set(insert.cables.amount, amount, on.get('fxbusgain') ?? [], start, end)
+    }
     insert.buses = v.fxbus === undefined ? [] : [v.fxbus].flat().map(String)
     plug(v.orbit ?? 1, insert, start)
   }
@@ -235,7 +256,10 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     insert.isResting = true
     insert.slots.forEach((slot, i) => {
       const now = slot!.context.currentTime
-      endless(slot, i).forEach(({ param, rest }) => param?.cancelScheduledValues(now).setValueAtTime(rest, now))
+      endless(slot, i).forEach(({ param, rest }) => {
+        param?.cancelScheduledValues(now).setValueAtTime(rest, now)
+        if (param) slot!.modulators.set(param, rest, [], now)
+      })
       if (!strudel.scheduler()) param(slot, 'playing')?.cancelScheduledValues(now).setValueAtTime(0, now)
     })
   }
@@ -310,6 +334,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
         if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i)
       })
       insert.cables.tidy()
+      ;[insert, ...insert.slots].forEach((x) => x?.modulators.tidy())
       if (!insert.slots.some((slot) => slot) && insert.cables.isEmpty()) remove(orbit, insert)
       else if (!scheduler && !insert.isResting) rest(insert)
     })

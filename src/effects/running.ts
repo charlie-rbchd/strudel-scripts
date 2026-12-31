@@ -23,10 +23,11 @@ import { wear, WEAR_CONTROLS } from './wear'
 export interface Control {
   param: string
   def: number
-  curved?: boolean // goes by setGainCurve
   to?: (value: number) => number // the value of the parameter, where that has another unit
   jumps?: boolean // changes at once, not smoothly
   springs?: boolean // a button on it goes back by itself
+  by?: string // another parameter for what modulators add, up to the speed of a sound
+  isFixed?: boolean // can't be modulated
 }
 // goes by setGainCurve, as gain does
 export const curved = (x: number) => (globalThis.applyGainCurve ?? ((x: number) => x))(x)
@@ -44,6 +45,13 @@ export interface RunningEffect {
   off?(node: AudioWorkletNode, at: number): void // when a note doesn't have it
   end?(node: AudioWorkletNode): void
 }
+
+// the controls of these effects that lfo() and the like can be on, for a note or a mix with these values
+export const canModulate = (effects: Pick<RunningEffect, 'on' | 'controls'>[], v: Controls) => (name: string) =>
+  effects.some(({ on, controls }) => {
+    const isOn = [on].flat().some((control) => v[control] !== undefined)
+    return isOn && controls[name] && !controls[name].isFixed
+  })
 
 // what a parameter gets for the value of a control
 export const paramValue = ({ def, to = (x) => x }: Control, param: AudioParam, value: unknown) => {
@@ -71,7 +79,15 @@ export const RUNNING: RunningEffect[] = [
   {
     on: 'peaks',
     controls: Object.fromEntries(
-      PEAKS_CONTROLS.map((name) => [name, { param: name, def: peaksDefault(name), jumps: true }]),
+      PEAKS_CONTROLS.map((name) => [
+        name,
+        {
+          param: name,
+          def: peaksDefault(name),
+          jumps: true,
+          by: ['peaksfreq', 'peaksspread'].includes(name) ? name + 'by' : undefined,
+        },
+      ]),
     ),
     names: ['peakstype'],
     also: typeOf,
@@ -156,14 +172,16 @@ export const RUNNING: RunningEffect[] = [
   },
   {
     on: 'stutter', // repeats a cycle
-    controls: { stutter: { param: 'seconds', def: 0, to: (n) => (n > 0 ? 1 / n / cps() : 0), jumps: true } },
+    controls: {
+      stutter: { param: 'seconds', def: 0, to: (n) => (n > 0 ? 1 / n / cps() : 0), jumps: true, isFixed: true },
+    },
     endless: ['stutter'],
     make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
     prepare: stutter.prepare,
   },
   {
     on: 'tapestop', // cycles
-    controls: { tapestop: { param: 'seconds', def: 0, to: (cycles) => cycles / cps(), jumps: true } },
+    controls: { tapestop: { param: 'seconds', def: 0, to: (cycles) => cycles / cps(), jumps: true, isFixed: true } },
     make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
     prepare: tapeStop.prepare,
   },
@@ -171,7 +189,7 @@ export const RUNNING: RunningEffect[] = [
     on: 'level',
     isLast: true,
     controls: {
-      level: { param: 'level', def: 1, to: curved, jumps: true },
+      level: { param: 'level', def: 1, to: curved, jumps: true, by: 'levelby' },
     },
     make: (context) => level.create(context, STEREO),
     prepare: level.prepare,

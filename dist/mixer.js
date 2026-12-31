@@ -1693,7 +1693,9 @@
     if (subControl) return;
     if (["s", "note", "freq"].includes(control)) return hasFm(v) ? startHz(v) : void 0;
     const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready: ready2 }) => ready2?.(v) ?? true);
-    if (!target || target.as || target.parts || typeof v[control] !== "number") return;
+    if (typeof v[control] !== "number") return;
+    if (!target) return orbitTargets()[control] && (orbitTargets()[control].scale(v[control]) || 1);
+    if (target.as || target.parts) return;
     return target.scale(v[control]) * (target.times?.(v) ?? 1) || 1;
   };
   var lfoTargets = (v) => lfosOf(v).flatMap(({ id, lfo }) => {

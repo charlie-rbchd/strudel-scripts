@@ -8,13 +8,12 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                         | For     | Size   | Builds on |
-| --- | --------------------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer   | Large  |           |
-| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer   | Medium | Scenes    |
-| 3   | [Turning a knob on all tracks](#3-turning-a-knob-on-all-tracks) | Mixer   | Medium | Knobs     |
-| 4   | [Recording every track](#4-recording-every-track)               | Mixer   | Medium | Recording |
-| 5   | [Modulating the effects](#5-modulating-the-effects)             | Effects | Medium |           |
+| #   | Feature                                                         | For   | Size   | Builds on |
+| --- | --------------------------------------------------------------- | ----- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer | Large  |           |
+| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer | Medium | Scenes    |
+| 3   | [Turning a knob on all tracks](#3-turning-a-knob-on-all-tracks) | Mixer | Medium | Knobs     |
+| 4   | [Recording every track](#4-recording-every-track)               | Mixer | Medium | Recording |
 
 ## 1. MIDI controllers
 
@@ -66,17 +65,6 @@ A file for each track from one performance, to mix it afterwards, as Elektron's 
 **In the way:** every file takes as much room as the mix, about 1.4 GB an hour. Each track is also captured on its own, so what that costs has to be measured first: dropouts would be worse than no separate tracks.
 
 **To decide:** how to save them. Several downloads at once may need a permission, and a zip has to be unpacked. Asking for a folder to write them to looks best, where the browser can do that.
-
-## 5. Modulating the effects
-
-`lfo`, `env` and `bmod` on the settings of the [effects](MANUAL.md#effects), up to the speed of a sound: `peaks(1).bmod({ b: 1, c: 'peaksfreq' })` lets one track shake the filter of another.
-
-- Patterns, knobs and [`levelOf`](MANUAL.md#following-other-sounds) move these settings already, but in small steps, which is too slow for that.
-- They mean the same as on Strudel's own controls, with the same settings.
-
-**In the way:** Strudel makes a modulator for each note, and these effects are on the whole track. They also read their settings once in 128 samples, so each one has to be changed to follow a fast one, and costs more when it does.
-
-**To decide:** which settings are worth it, such as `peaksfreq`, `hazetime` and `swayrate`, and what happens when several notes at once modulate the same one.
 
 ## To propose to Strudel
 
