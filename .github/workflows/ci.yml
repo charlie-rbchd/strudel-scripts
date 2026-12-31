@@ -28,9 +28,14 @@ jobs:
       - run: pnpm check
 
   integration:
-    name: Integration tests
+    name: Integration tests ${{ matrix.part }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # On more machines instead of more at once on one, as the tests play audio in real time
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1/4, 2/4, 3/4, 4/4]
     steps:
       - uses: actions/checkout@v7
       - uses: pnpm/action-setup@v6
@@ -59,10 +64,10 @@ jobs:
         with:
           path: *strudel
           key: ${{ steps.strudel.outputs.cache-primary-key }}
-      - run: pnpm test:integration
+      - run: pnpm test:integration --shard=${{ matrix.part }}
       - uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: test-results
+          name: test-results-${{ strategy.job-index }}
           path: test-results/
           retention-days: 7
