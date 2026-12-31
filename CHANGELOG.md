@@ -2,6 +2,31 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 5.1.0 (2026-12-31)
+
+Cables between tracks, movement for every effect, and notes that find their own rhythm.
+
+**Effects**
+
+- **Cables:** `fxbus` sends the finished sound of a track to a bus that any other track can play, so tracks can go through each other, or feed back. `fxbusgain`, or `fxbgain`, sets how much. See [Cables](MANUAL.md#cables).
+- **Modulation:** Strudel's `lfo`, `env` and `bmod` also move the settings of these effects, on a track. In `master`, `lfo` and `bmod` do. See [Modulation](MANUAL.md#modulation).
+- **Several settings in one string:** `haze(".5:.25:.7")` is `haze(.5).hazetime(.25).hazedecay(.7)`. See [Effects](MANUAL.md#effects).
+- **Shorter names:** `grainfb`, `shimmerfb` and `looprec` are the same as `grainfeedback`, `shimmerfeedback` and `looprecord`.
+
+**Patterns**
+
+- **Lengths:** `lengths` gives each note a length of its own, and the next one starts when it ends. See [Lengths](MANUAL.md#lengths).
+- **Branch:** `branch(3)` plays a melody and then three variations of it, each made from the one before. See [Branch](MANUAL.md#branch).
+- **Trigs from other sounds:** `trigBy('drums')` plays the next note with each hit of another track, which needs the mixer, or with each tap on your microphone. See [Trigs from other sounds](MANUAL.md#trigs-from-other-sounds).
+
+**Reference**
+
+- All functions are in Strudel's reference panel, each with its range and an example.
+
+**Recipes**
+
+- The [recipes](RECIPES.md) now rebuild hardware: sequencers, voices, a dub desk and a tape system, such as Make Noise's René and 0-Ctrl, Moog's Labyrinth, the trig conditions of Elektron and a Krell patch. The voice that plays all drums is gone.
+
 ## 5.0.0 (2026-12-31)
 
 Drums that ring in tune, a filter that makes vowels, a chorus, and effects in any order.

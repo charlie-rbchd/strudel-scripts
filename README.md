@@ -22,15 +22,15 @@ Take all of it, or only the parts that you like. The [manual](MANUAL.md) has the
 3. Click **save**, and reload the page.
 
 ```js
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/mixer.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/master.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/effects.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/live-input.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/synths.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/patterns.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/vim-clipboard.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/theme.js')
-await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.0.0/dist/strudel-fixes.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/mixer.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/master.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/effects.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/live-input.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/synths.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/patterns.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/vim-clipboard.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/theme.js')
+await import('https://cdn.jsdelivr.net/gh/charlie-rbchd/strudel-scripts@5.1.0/dist/strudel-fixes.js')
 ```
 
 The number after `@` is the version. Nothing changes until you replace it with a newer one from the [changelog](CHANGELOG.md).
