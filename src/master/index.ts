@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { MASTER_DOCS } from './reference'
 import { installPerGrain } from '../effects/per-grain'
 import { createLookAhead } from '../effects/look-ahead'
 import { ENDLESS, NEUTRAL, registerRunning } from '../effects/running'
@@ -66,6 +68,8 @@ export function installMaster(rt: FeatureContext) {
     M.coming.set(M.declared, controls)
     return silence
   }
+
+  addToReference(rt, MASTER_DOCS)
 
   const warned = new Set<string>()
   const warn = (text: string) => {

@@ -31,6 +31,151 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/reference.ts
+  var TAG = "strudel-scripts";
+  var escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  var prose = (text) => escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  var COLORS = { string: "#C3E88D", number: "#F78C6C", call: "#82AAFF", sign: "#89DDFF", comment: "#545454" };
+  var TOKENS = /(?<comment>\/\/.*)|(?<string>"[^"]*"|'[^']*')|(?<number>(?<!\w)-?(?:\d+\.?\d*|\.\d+))|(?<call>[a-z]\w*(?=\())|(?<sign>[.,:|=*/+-]|=>)/gi;
+  var highlight = (code) => {
+    let html = "";
+    let end = 0;
+    for (const { 0: text, index, groups = {} } of code.matchAll(TOKENS)) {
+      const kind = Object.keys(COLORS).find((name) => groups[name] !== void 0);
+      html += `${escape(code.slice(end, index))}<span style="color:${COLORS[kind]}">${escape(text)}</span>`;
+      end = index + text.length;
+    }
+    html += escape(code.slice(end));
+    return `<pre class="shiki" style="background-color:#212121;color:#EEFFFF"><code>${html}</code></pre>`;
+  };
+  function entryOf(name, { text, args = {}, syntax, example, synonyms = [] }, isMethod) {
+    const names = [name, ...synonyms];
+    const call = (name2) => `${isMethod ? "pattern." : ""}${name2}(${Object.keys(args).join(", ")})`;
+    const params = Object.entries(args);
+    const entry = {
+      name,
+      longname: (isMethod ? "Pattern#" : "") + name,
+      allNames: names.join(" "),
+      synonyms,
+      synonyms_text: synonyms.join(", "),
+      tags: [TAG],
+      description: `<p>${prose(text).replace(/\n/g, "</p><p>")}</p>`,
+      syntaxHtml: highlight(syntax ?? names.map(call).join("\n")),
+      params: params.map(([name2, [text2]]) => ({ name: name2, description: escape(text2) })),
+      paramsHtml: params.map(
+        ([name2, [, otherwise, type = "number | Pattern"]]) => highlight(`${name2} : ${type}${otherwise === void 0 ? "" : ` = ${otherwise}`}`)
+      ),
+      examples: [example],
+      examplesHtml: [highlight(example)]
+    };
+    return entry;
+  }
+  function find() {
+    for (const element of document.querySelectorAll("body *")) {
+      const key = Object.keys(element).find((key2) => key2.startsWith("__reactFiber"));
+      let fiber = key ? element[key] : null;
+      while (fiber && !fiber.memoizedProps?.docs) fiber = fiber.return;
+      if (fiber) return fiber.memoizedProps.docs;
+    }
+  }
+  var WAIT = 500;
+  function addToReference(rt, docs) {
+    let undo = () => {
+    };
+    let timer;
+    const add = (tries) => {
+      const list = find();
+      if (!list?.["Pattern#lpf"]) {
+        if (tries > 0) timer = setTimeout(() => add(tries - 1), WAIT);
+        return;
+      }
+      const added = Object.entries(docs).map(([name, doc]) => {
+        const entry = entryOf(name, doc, name in Pattern.prototype);
+        if (Object.values(list).some((other) => other.name === name && !other.tags?.includes(TAG)))
+          entry.name = "." + name;
+        list[entry.longname] = entry;
+        return entry;
+      });
+      undo = () => added.forEach((entry) => {
+        if (list[entry.longname] === entry) Reflect.deleteProperty(list, entry.longname);
+      });
+    };
+    add(20);
+    rt.onCleanup(() => {
+      clearTimeout(timer);
+      undo();
+    });
+  }
+
+  // src/live-input/reference.ts
+  var LIVE_INPUT_DOCS = {
+    tunescale: {
+      text: "Corrects the pitch of the sound `liveinput`, or of a take, to a scale. For all twelve notes, use `tuneamount(1)` instead.",
+      args: { name: ['as in scale, such as "C:minor"', void 0, "string | Pattern"] },
+      example: 's("liveinput").tunescale("C:minor").tunespeed(.1)'
+    },
+    tuneamount: {
+      text: "How much of the pitch correction of `liveinput` there is. In between, held notes stay partly out of tune.",
+      args: { amount: ["from 0 to 1"] },
+      example: 's("liveinput").tunescale("C:minor").tuneamount(.7)'
+    },
+    tunespeed: {
+      text: "How long the pitch correction of `liveinput` takes to get to the note. 0 is the hard, robotic effect. From about 0.15, vibrato and slides start to come through.",
+      args: { seconds: ["0 is at once", 0] },
+      example: 's("liveinput").tunescale("C:minor").tunespeed(.1)'
+    },
+    tuneharmony: {
+      text: "Moves the voice of `liveinput` by steps of the scale, an octave at most. 2 is a third above, and 0 the voice itself.",
+      args: { steps: ["up, or down below 0", 0] },
+      example: 's("liveinput").tunescale("C:minor").tuneharmony("[0,2,4]")'
+    },
+    tunetranspose: {
+      text: "Moves the pitch of `liveinput`.",
+      args: { semitones: ["from -12 to 12", 0] },
+      example: 's("liveinput").tunetranspose(7).formant(2)'
+    },
+    formant: {
+      text: "Moves the vowels of `liveinput`, but not the pitch: up sounds like a smaller singer, down like a larger one.",
+      args: { semitones: ["such as 2.5 or -3", 0] },
+      example: 's("liveinput").formant("<-3 0 3>")'
+    },
+    tunevibrato: {
+      text: "What the pitch correction of `liveinput` does with your vibrato. Without it, vibrato is corrected like the rest.",
+      args: { amount: ["0 flattens it, 1 keeps it, and up to 3 boosts it"] },
+      example: 's("liveinput").tunescale("C:minor").tunespeed(.1).tunevibrato(1)'
+    },
+    tunehumanize: {
+      text: "Slows the pitch correction of `liveinput` down on held notes, so that they start in tune and then move.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 's("liveinput").tunescale("C:minor").tunespeed(.05).tunehumanize(.5)'
+    },
+    tuneflex: {
+      text: "Only corrects the pitch of `liveinput` close to a note, so that slides and bends come through.",
+      args: { amount: ["from 0 (everywhere) to 1 (very close)", 0] },
+      example: 's("liveinput").tunescale("C:minor").tunespeed(.1).tuneflex(.4)'
+    },
+    tunebreath: {
+      text: "How loud everything without a pitch is in `liveinput`, mostly breaths and some consonants.",
+      args: { level: ["from 0 to 1", 1] },
+      example: 's("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)'
+    },
+    tunedrift: {
+      text: "How far the notes of a chord drift apart in `liveinput`, so that they sound like several singers.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 's("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>").tunedrift(.7)'
+    },
+    vocoder: {
+      text: "Makes any sound say what you say into the live input.\nTakes its bus in one string too: `vocoder:vocoderbus`",
+      args: { bands: ["from 4 to 40. More are clearer, fewer more robotic."] },
+      example: 'note("<[c3,eb3,g3] [c3,f3,ab3]>").s("supersaw").vocoder(20)'
+    },
+    vocoderbus: {
+      text: "Takes the voice for `vocoder` from a bus of Strudel, instead of the live input.",
+      args: { bus: ["the number of the bus that the voice plays into"] },
+      example: 'stack(s("take1").slow(4).bus(1).dry(0), note("c2").s("sawtooth").vocoder(16).vocoderbus(1))'
+    }
+  };
+
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
 
@@ -1173,7 +1318,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       said = { text, until: performance.now() + 4e3 };
     };
     const length = () => L.takeLen ?? 4;
-    const escape = (text) => text.replace(/[&<]/g, (c) => `&#${c.charCodeAt(0)};`);
+    const escape2 = (text) => text.replace(/[&<]/g, (c) => `&#${c.charCodeAt(0)};`);
     const soloed = () => extensions().find((x) => x.soloed)?.soloed() ?? [];
     const chords = /* @__PURE__ */ new Map();
     const triggerFor = (url) => async (time, value, onended = () => {
@@ -1337,7 +1482,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         ["+E", "export"],
         ["+I", "import"]
       ],
-      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records ${escape(soloed().join(" + ")) || "the input"} for ${length()} cycles, - = to change`,
+      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records ${escape2(soloed().join(" + ")) || "the input"} for ${length()} cycles, - = to change`,
       digit(n) {
         const clearing = clears;
         clears = false;
@@ -1583,6 +1728,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       ...takes.api
     };
     globalThis.liveInput = api;
+    addToReference(rt, LIVE_INPUT_DOCS);
     rt.onCleanup(
       extend("live input", {
         status(isSilent) {

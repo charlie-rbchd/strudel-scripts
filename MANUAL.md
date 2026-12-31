@@ -14,6 +14,8 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | [Theme](#theme) | `theme.js` | A red cursor, and a clearer active line |
 | [Strudel fixes](#strudel-fixes) | `strudel-fixes.js` | Fixes for bugs in Strudel itself |
 
+**In Strudel:** all functions here are also in its reference panel, each with its range and an example. Search for one, or choose `strudel-scripts` above the list. If the panel is open while the page loads, they show up as soon as you search.
+
 ## Performance mixer
 
 Mutes, solos, scenes, fills and knobs in the style of Elektron's grooveboxes, played from the keyboard and shown on screen.

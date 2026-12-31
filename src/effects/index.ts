@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { EFFECT_DOCS } from './reference'
 import { preload } from '../shared/worklet'
 import { installLoops } from './loops'
 import { installLowPassGate } from './low-pass-gate'
@@ -15,6 +17,7 @@ export function installEffects(rt: FeatureContext) {
   rt.onCleanup(registerRunning([...RUNNING_CONTROLS, 'fxbus', 'fxbusgain']))
   installPerGrain(rt)
   if (globalThis.registerChainEffect) installLowPassGate(rt)
+  addToReference(rt, EFFECT_DOCS)
 
   const nodeOn = installTrackEffects(rt, preload(rt, 'effects', [...RUNNING, { prepare: prepareWire }]))
   installLoops(rt, (orbit) => nodeOn(orbit, 'looper'))

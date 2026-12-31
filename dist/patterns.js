@@ -31,6 +31,142 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/reference.ts
+  var TAG = "strudel-scripts";
+  var escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  var prose = (text) => escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  var COLORS = { string: "#C3E88D", number: "#F78C6C", call: "#82AAFF", sign: "#89DDFF", comment: "#545454" };
+  var TOKENS = /(?<comment>\/\/.*)|(?<string>"[^"]*"|'[^']*')|(?<number>(?<!\w)-?(?:\d+\.?\d*|\.\d+))|(?<call>[a-z]\w*(?=\())|(?<sign>[.,:|=*/+-]|=>)/gi;
+  var highlight = (code) => {
+    let html = "";
+    let end = 0;
+    for (const { 0: text, index, groups = {} } of code.matchAll(TOKENS)) {
+      const kind = Object.keys(COLORS).find((name) => groups[name] !== void 0);
+      html += `${escape(code.slice(end, index))}<span style="color:${COLORS[kind]}">${escape(text)}</span>`;
+      end = index + text.length;
+    }
+    html += escape(code.slice(end));
+    return `<pre class="shiki" style="background-color:#212121;color:#EEFFFF"><code>${html}</code></pre>`;
+  };
+  function entryOf(name, { text, args = {}, syntax, example, synonyms = [] }, isMethod) {
+    const names = [name, ...synonyms];
+    const call = (name2) => `${isMethod ? "pattern." : ""}${name2}(${Object.keys(args).join(", ")})`;
+    const params = Object.entries(args);
+    const entry = {
+      name,
+      longname: (isMethod ? "Pattern#" : "") + name,
+      allNames: names.join(" "),
+      synonyms,
+      synonyms_text: synonyms.join(", "),
+      tags: [TAG],
+      description: `<p>${prose(text).replace(/\n/g, "</p><p>")}</p>`,
+      syntaxHtml: highlight(syntax ?? names.map(call).join("\n")),
+      params: params.map(([name2, [text2]]) => ({ name: name2, description: escape(text2) })),
+      paramsHtml: params.map(
+        ([name2, [, otherwise, type = "number | Pattern"]]) => highlight(`${name2} : ${type}${otherwise === void 0 ? "" : ` = ${otherwise}`}`)
+      ),
+      examples: [example],
+      examplesHtml: [highlight(example)]
+    };
+    return entry;
+  }
+  function find() {
+    for (const element of document.querySelectorAll("body *")) {
+      const key = Object.keys(element).find((key2) => key2.startsWith("__reactFiber"));
+      let fiber = key ? element[key] : null;
+      while (fiber && !fiber.memoizedProps?.docs) fiber = fiber.return;
+      if (fiber) return fiber.memoizedProps.docs;
+    }
+  }
+  var WAIT = 500;
+  function addToReference(rt, docs) {
+    let undo = () => {
+    };
+    let timer;
+    const add = (tries) => {
+      const list = find();
+      if (!list?.["Pattern#lpf"]) {
+        if (tries > 0) timer = setTimeout(() => add(tries - 1), WAIT);
+        return;
+      }
+      const added = Object.entries(docs).map(([name, doc]) => {
+        const entry = entryOf(name, doc, name in Pattern.prototype);
+        if (Object.values(list).some((other) => other.name === name && !other.tags?.includes(TAG)))
+          entry.name = "." + name;
+        list[entry.longname] = entry;
+        return entry;
+      });
+      undo = () => added.forEach((entry) => {
+        if (list[entry.longname] === entry) Reflect.deleteProperty(list, entry.longname);
+      });
+    };
+    add(20);
+    rt.onCleanup(() => {
+      clearTimeout(timer);
+      undo();
+    });
+  }
+
+  // src/patterns/reference.ts
+  var PATTERN_DOCS = {
+    strum: {
+      text: "Plays the notes of a chord one after the other, as a hand does on a guitar or a harp.",
+      args: { seconds: ["between the first note and the last. Below 0, it starts with the last one."] },
+      example: 'note("<[a2,e3,a3,c4,e4] [f2,c3,f3,a3,c4,f4]>").struct("x ~ x x").strum("[.06 -.06]*2").s("string").clip(1)'
+    },
+    mutate: {
+      text: "Repeats the first cycle of a pattern, and replaces some of its steps by those of later cycles.",
+      args: { amount: ["how far the loop has changed: 0 is the first one, and at 1 every step has been replaced once"] },
+      example: 'n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")'
+    },
+    open: {
+      text: "Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.",
+      args: { count: ["from 1, only the root, to 7, the whole scale"] },
+      example: 'n("0 2 4 5 7 5 4 2").scale("C:minor").open("<1 3 5 7>").s("triangle")'
+    },
+    tie: {
+      text: "Joins equal notes that follow each other into one long note, up to 4 cycles.",
+      example: 'chord("<C Am F Fm>").voicing().tie().s("sawtooth").lpf(800).attack(.1).release(.3)'
+    },
+    trail: {
+      text: "Plays each note together with those that came just before it, so that a melody makes its own chords.",
+      args: {
+        count: ["how many notes, with the newest, up to 8"],
+        change: ["a function of the pattern and its number, where 0 is the newest (optional)", void 0, "function"]
+      },
+      example: 'n(irand(10).segment(4)).scale("D:dorian").trail(3).s("sawtooth").lpf(700).attack(.2).release(.5)'
+    },
+    lorenz: {
+      text: "Signals from 0 to 1, between an LFO and randomness. They circle on one side for a while, and flip to the other when you don't expect it. The three belong together.",
+      syntax: "lorenz.x\nlorenz.y\nlorenz.z",
+      example: 'note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(lorenz.y.slow(2))'
+    },
+    rossler: {
+      text: "Signals from 0 to 1, between an LFO and randomness. They go around evenly, but for `rossler.z`, which stays close to 0 until it suddenly jumps up. The three belong together.",
+      syntax: "rossler.x\nrossler.y\nrossler.z",
+      example: 'note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1))'
+    },
+    levelOf: {
+      text: "Follows how loud another track is, or your voice with `'liveinput'`, to move any control. For a track, it needs the mixer.",
+      args: {
+        track: ["the name of the track, or its number", void 0, "string | number"],
+        min: ["the value at -50 dB", 0, "number"],
+        max: ["the value at -10 dB", 1, "number"],
+        curve: ["'lin' or 'log'", "'lin'", "string"]
+      },
+      example: `drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3")
+pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
+    },
+    pitchOf: {
+      text: "The note that you sing into the live input, or without a scale the exact pitch.",
+      args: {
+        sound: ["only 'liveinput'", void 0, "string"],
+        scale: ['such as "C:minor" (optional)', void 0, "string | Pattern"]
+      },
+      example: `s("supersaw*8").note(pitchOf('liveinput', "C:minor"))`
+    }
+  };
+
   // src/patterns/chaos.ts
   var LORENZ = {
     flow: ([x, y, z]) => [10 * (y - x), x * (28 - z) - y, x * y - 8 / 3 * z],
@@ -726,6 +862,7 @@ try {
     installRandomLfo(rt);
     installLevelOf(rt);
     installPitchOf(rt);
+    addToReference(rt, PATTERN_DOCS);
   }
 
   // src/entries/patterns.ts

@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { LIVE_INPUT_DOCS } from './reference'
 import { isControls } from '../shared/controls'
 import { extend } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
@@ -251,6 +253,7 @@ export function installLiveInput(rt: FeatureContext) {
   }
 
   globalThis.liveInput = api
+  addToReference(rt, LIVE_INPUT_DOCS)
   rt.onCleanup(
     extend('live input', {
       status(isSilent) {

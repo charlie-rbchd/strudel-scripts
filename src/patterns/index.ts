@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { PATTERN_DOCS } from './reference'
 import { installChaos } from './chaos'
 import { installLevelOf } from './level-of'
 import { installMutate } from './mutate'
@@ -20,4 +22,5 @@ export function installPatterns(rt: FeatureContext) {
   installRandomLfo(rt)
   installLevelOf(rt)
   installPitchOf(rt)
+  addToReference(rt, PATTERN_DOCS)
 }

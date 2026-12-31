@@ -31,6 +31,127 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/reference.ts
+  var TAG = "strudel-scripts";
+  var escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  var prose = (text) => escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  var COLORS = { string: "#C3E88D", number: "#F78C6C", call: "#82AAFF", sign: "#89DDFF", comment: "#545454" };
+  var TOKENS = /(?<comment>\/\/.*)|(?<string>"[^"]*"|'[^']*')|(?<number>(?<!\w)-?(?:\d+\.?\d*|\.\d+))|(?<call>[a-z]\w*(?=\())|(?<sign>[.,:|=*/+-]|=>)/gi;
+  var highlight = (code) => {
+    let html = "";
+    let end = 0;
+    for (const { 0: text, index, groups = {} } of code.matchAll(TOKENS)) {
+      const kind = Object.keys(COLORS).find((name) => groups[name] !== void 0);
+      html += `${escape(code.slice(end, index))}<span style="color:${COLORS[kind]}">${escape(text)}</span>`;
+      end = index + text.length;
+    }
+    html += escape(code.slice(end));
+    return `<pre class="shiki" style="background-color:#212121;color:#EEFFFF"><code>${html}</code></pre>`;
+  };
+  function entryOf(name, { text, args = {}, syntax, example, synonyms = [] }, isMethod) {
+    const names = [name, ...synonyms];
+    const call = (name2) => `${isMethod ? "pattern." : ""}${name2}(${Object.keys(args).join(", ")})`;
+    const params = Object.entries(args);
+    const entry = {
+      name,
+      longname: (isMethod ? "Pattern#" : "") + name,
+      allNames: names.join(" "),
+      synonyms,
+      synonyms_text: synonyms.join(", "),
+      tags: [TAG],
+      description: `<p>${prose(text).replace(/\n/g, "</p><p>")}</p>`,
+      syntaxHtml: highlight(syntax ?? names.map(call).join("\n")),
+      params: params.map(([name2, [text2]]) => ({ name: name2, description: escape(text2) })),
+      paramsHtml: params.map(
+        ([name2, [, otherwise, type = "number | Pattern"]]) => highlight(`${name2} : ${type}${otherwise === void 0 ? "" : ` = ${otherwise}`}`)
+      ),
+      examples: [example],
+      examplesHtml: [highlight(example)]
+    };
+    return entry;
+  }
+  function find() {
+    for (const element of document.querySelectorAll("body *")) {
+      const key = Object.keys(element).find((key2) => key2.startsWith("__reactFiber"));
+      let fiber = key ? element[key] : null;
+      while (fiber && !fiber.memoizedProps?.docs) fiber = fiber.return;
+      if (fiber) return fiber.memoizedProps.docs;
+    }
+  }
+  var WAIT = 500;
+  function addToReference(rt, docs) {
+    let undo = () => {
+    };
+    let timer;
+    const add = (tries) => {
+      const list = find();
+      if (!list?.["Pattern#lpf"]) {
+        if (tries > 0) timer = setTimeout(() => add(tries - 1), WAIT);
+        return;
+      }
+      const added = Object.entries(docs).map(([name, doc]) => {
+        const entry = entryOf(name, doc, name in Pattern.prototype);
+        if (Object.values(list).some((other) => other.name === name && !other.tags?.includes(TAG)))
+          entry.name = "." + name;
+        list[entry.longname] = entry;
+        return entry;
+      });
+      undo = () => added.forEach((entry) => {
+        if (list[entry.longname] === entry) Reflect.deleteProperty(list, entry.longname);
+      });
+    };
+    add(20);
+    rt.onCleanup(() => {
+      clearTimeout(timer);
+      undo();
+    });
+  }
+
+  // src/mixer/reference.ts
+  var MIXER_DOCS = {
+    knob: {
+      text: "A knob in the dock of the mixer, for any control. With only two values, as in `knob('hold', 0, 0, 1, 1)`, it is a button.",
+      args: {
+        name: ["with the name of its track in front, such as 'bass.lpf'", void 0, "string"],
+        value: ["where it starts", void 0, "number"],
+        min: ["the lowest value", 0, "number"],
+        max: ["the highest value, twice where it starts unless you set it", void 0, "number"],
+        curve: ["'lin' or 'log', or the size of its steps", "'lin'", "string | number"]
+      },
+      example: `note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log'))`
+    },
+    knobLink: {
+      text: "Follows another `knob`, in a range of its own. With the first value above the last, it goes the other way.",
+      args: {
+        leader: ["the name of the other knob", void 0, "string"],
+        min: ["its value when the other one is at its lowest", void 0, "number"],
+        max: ["its value when the other one is at its highest", void 0, "number"],
+        curve: ["'lin' or 'log'", "'lin'", "string"],
+        label: ["its name on the screen", void 0, "string"]
+      },
+      example: `note("c2 eb2 g2").s("sawtooth").lpf(knob('bass.lpf', 800, 100, 5000, 'log')).gain(knobLink('bass.lpf', 1, .5))`
+    },
+    fill: {
+      text: "Plays something else instead of the track during a fill, for as long as you hold Alt+F.",
+      args: { alt: ["a pattern, or a function of the track", void 0, "Pattern | function"] },
+      example: 's("hh*8").fill(x => x.ply(2))'
+    },
+    fillAdd: {
+      text: "Plays something on top of the track during a fill.",
+      args: { extra: ["a pattern, or a function of the track", void 0, "Pattern | function"] },
+      example: 'note("c2 eb2 g2").s("sawtooth").fillAdd(x => x.add(note(12)))'
+    },
+    fillSet: {
+      text: "Sets controls of the track during a fill.",
+      args: { locks: ["the controls", void 0, "Pattern"] },
+      example: 'note("c2 eb2 g2").s("sawtooth").lpf(500).fillSet(lpf(5000))'
+    },
+    perFill: {
+      text: "Moves a pattern on with each fill, rather than with each cycle.",
+      example: 's("hh*8").fill(x => x.ply("<2 4>".perFill()))'
+    }
+  };
+
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
@@ -2054,19 +2175,19 @@
       if (undo) unwatch.push(undo);
     };
     rt.onCleanup(() => unwatch.forEach((undo) => undo()));
-    const start = (v, find) => {
+    const start = (v, find2) => {
       const starts = Object.entries(STARTS).filter(
-        ([control, { ready: ready2, unless }]) => v[control] === 0 && ready2(v) && find(control) && !unless?.some(find)
+        ([control, { ready: ready2, unless }]) => v[control] === 0 && ready2(v) && find2(control) && !unless?.some(find2)
       );
       return starts.length ? { ...v, ...Object.fromEntries(starts.map(([c]) => [c, TOO_LITTLE_TO_HEAR])) } : v;
     };
-    const modulate = (v, find, note) => {
+    const modulate = (v, find2, note) => {
       const modulators = {};
       const done = /* @__PURE__ */ new Set();
       for (const [name, { controls, as, ready: ready2 }] of Object.entries(ENVELOPE_TARGETS)) {
         if (!ready2(v)) continue;
         const reads = controls.flatMap((control) => {
-          const from = find(control);
+          const from = find2(control);
           return from ? [[control, from.read]] : [];
         });
         const envelope = reads.length && envelopeBus(name, v, reads, note);
@@ -2076,7 +2197,7 @@
         reads.forEach(([control]) => done.add(control));
       }
       for (const [control, targets] of Object.entries(NOTE_TARGETS)) {
-        const from = done.has(control) ? null : find(control);
+        const from = done.has(control) ? null : find2(control);
         if (!from) continue;
         const variants = [targets].flat();
         const i = variants.findIndex(({ ready: ready2 }) => ready2?.(v) ?? true);
@@ -2085,15 +2206,15 @@
         const bus = busFor(control + (i || ""), scale, from);
         if (!bus) return v;
         const all3 = parts?.(v) ?? [{ as, times: times?.(v) ?? 1 }];
-        if (all3.some(({ find: find2 }) => find2)) watch(v);
-        all3.forEach(({ as: as2, times: times2, find: find2 }, n) => {
-          const see = find2 && ((handle) => nameNodes(handle, as2, find2(handle, audio.links)));
+        if (all3.some(({ find: find3 }) => find3)) watch(v);
+        all3.forEach(({ as: as2, times: times2, find: find3 }, n) => {
+          const see = find3 && ((handle) => nameNodes(handle, as2, find3(handle, audio.links)));
           const modulator = { control: as2, bus, dc: -scale(from.value), depthabs: UNIT * times2, ...see && { see } };
           modulators["knob_" + control + (n || "")] = modulator;
         });
       }
       for (const { name, as, setting, times } of lfoTargets(v)) {
-        const from = find(name);
+        const from = find2(name);
         const bus = from && busFor(name, (x) => x, from);
         if (!bus) continue;
         modulators["knob_" + name] = { control: as, subControl: setting, bus, dc: -from.value, depthabs: UNIT * times };
@@ -2112,7 +2233,7 @@
       else if (chord.value !== value) chord.differ = true;
       return chords.get(id).differ;
     };
-    const follow = (v, find, begin, starts) => {
+    const follow = (v, find2, begin, starts) => {
       if (v.orbit === void 0) return;
       for (const [control, { ready: ready2, each, resets: resets2 }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
@@ -2120,7 +2241,7 @@
           following.delete(id);
           continue;
         }
-        const from = ready2?.(v) === false ? null : find(control);
+        const from = ready2?.(v) === false ? null : find2(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
@@ -2142,16 +2263,16 @@
           if (!h.whole || !isControls(v)) return h;
           const mix = quantize.mixAt(h.whole.begin, controls);
           const key = "note" + notes++;
-          const find = (control) => {
+          const find2 = (control) => {
             const direct = knobOf(v, control, mix) ?? knobOf(v, control, quantize.mixAt(h.part.begin, controls));
             if (direct) return direct;
             const value = settingOf(v, control);
             const read = typeof value === "number" && again(h, control);
             return read ? { key, read, value, note: true } : null;
           };
-          const started = start(v, find);
+          const started = start(v, find2);
           const starts = +h.part.begin === +h.whole.begin;
-          follow(started, find, h.whole.begin.valueOf(), starts);
+          follow(started, find2, h.whole.begin.valueOf(), starts);
           if (!starts && !h.context?.processParts) return h.withValue(() => started);
           const early = v.stretch === void 0 ? 0 : 0.04;
           const begin = startOf(h.whole.begin.valueOf());
@@ -2160,7 +2281,7 @@
             begin: begin === void 0 ? void 0 : begin - early,
             seconds: h.duration.valueOf() / cps()
           };
-          return h.withValue(() => modulate(started, find, note));
+          return h.withValue(() => modulate(started, find2, note));
         });
       });
     };
@@ -4434,6 +4555,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
+    addToReference(rt, MIXER_DOCS);
   }
 
   // src/entries/mixer.ts

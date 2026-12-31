@@ -108,6 +108,10 @@ Adds the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the
 
 It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has what `levelOf` and `pitchOf` follow. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, of the live input or of Strudel's `channelMerger`, which it only listens to, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
+## Reference panel
+
+Every feature gives the texts of its functions, in its own `reference.ts`, to `addToReference` of `src/shared/reference.ts`. Strudel has no way to add to the list of its panel, but that is an object which its components pass on as `docs`. React keeps those props on the elements of the page (`__reactFiber...`), so it is found there and gets entries of the same form, with the code already in color. When Strudel changes this, ours are missing from the panel, and nothing else. An integration test compares the panel with all that the prebake adds, so it fails for a function without a text.
+
 ## Vim clipboard
 
 `setText` of Vim's unnamed register and `pushText` of its registers are replaced, register `+` becomes the unnamed one, and a `focus` listener is added to the window and a `clipboardchange` listener to the clipboard. All of it is undone on teardown.
