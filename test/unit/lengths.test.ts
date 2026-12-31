@@ -8,7 +8,7 @@ const { n, note, irand, rand, sequence, signal, silence, slowcat, stack } = core
 const notes = (pat: any, from = 0, to = 4, step = 0.13) => {
   const row: [value: unknown, begin: number, end: number][] = []
   for (let time = from; time < to; time += step)
-    for (const hap of pat.queryArc(time, Math.min(to, time + step)))
+    for (const hap of pat.queryArc(time, Math.min(to, time + step), { cyclist: 'cyclist' }))
       if (hap.hasOnset())
         row.push([
           hap.value.n ?? hap.value.note,
@@ -87,6 +87,7 @@ describe('lengths', () => {
       [0, 0, 1],
       [1, 1, 2],
     ])
+    pat.queryArc(0, 8) // what draws the notes looks ahead, which doesn't settle them
     length = 0.25
     expect(notes(pat, 1.5, 2.5)).toEqual([
       [0, 2, 2.25],

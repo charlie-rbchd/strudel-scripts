@@ -563,40 +563,38 @@ try {
   // src/patterns/lengths.ts
   var SHORTEST2 = 1 / 64;
   var KEEPS = 64;
-  function inTurn(pattern) {
-    let last = -Infinity;
-    return (time, controls) => {
-      const now = pattern.queryArc(time, time, controls);
-      if (now.some((hap) => !hap.whole)) return now;
-      const step = stepAfter(pattern, last, controls);
-      if (step) last = step.at;
-      return step?.notes;
-    };
+  function nextIn(pattern, last, time, controls) {
+    const now = pattern.queryArc(time, time, controls);
+    return now.some((hap) => !hap.whole) ? { at: last, notes: now } : stepAfter(pattern, last, controls);
   }
   function installLengths(rt) {
     Pattern.prototype.lengths = function(cycles) {
       const lengths = reify(cycles);
-      const start = () => ({ steps: [], since: 0, nextNotes: inTurn(this), nextLength: inTurn(lengths) });
-      let line = start();
+      const start = () => ({ steps: [], since: 0, note: -Infinity, length: -Infinity });
+      let played = start();
       return new Pattern(({ span, controls }) => {
         const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
-        if (from < line.since) line = start();
-        const { steps, nextNotes, nextLength } = line;
+        const line = from < played.since ? start() : { ...played, steps: [...played.steps] };
+        const { steps } = line;
         const zero = span.begin.sub(span.begin);
         let begin = steps.at(-1)?.end ?? zero;
         while (begin.valueOf() <= to) {
-          const notes = nextNotes(begin, controls);
-          const length = nextLength(begin, controls);
-          if (!notes || !length) break;
-          const end = zero.add(begin.valueOf() + Math.max(SHORTEST2, Number(length[0].value) || 0));
-          steps.push({ begin, end, notes });
+          const step = nextIn(this, line.note, begin, controls);
+          const length = nextIn(lengths, line.length, begin, controls);
+          if (!step || !length) break;
+          const end = zero.add(begin.valueOf() + Math.max(SHORTEST2, Number(length.notes[0].value) || 0));
+          steps.push({ begin, end, notes: step.notes });
+          Object.assign(line, { note: step.at, length: length.at });
           begin = end;
         }
-        const first = steps.findIndex(({ end }) => end.valueOf() > to - KEEPS);
-        if (first > 0) line.since = steps.splice(0, first).at(-1).end.valueOf();
+        if (controls?.cyclist) {
+          const first = steps.findIndex(({ end }) => end.valueOf() > to - KEEPS);
+          if (first > 0) line.since = steps.splice(0, first).at(-1).end.valueOf();
+          played = line;
+        }
         return steps.filter(({ begin: begin2, end }) => end.valueOf() > from && (begin2.valueOf() < to || begin2.valueOf() === from)).flatMap(({ begin: begin2, end, notes }) => {
-          const between = (first2, last) => {
-            const times = [first2, last];
+          const between = (first, last) => {
+            const times = [first, last];
             return span.withTime(() => times.shift());
           };
           const whole = between(begin2, end);
