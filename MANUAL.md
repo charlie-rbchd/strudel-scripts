@@ -6,7 +6,7 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mutes, solos, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
-| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, echoes that wear out and a reverb that climbs |
+| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, a filter with two peaks on each side, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, notes that slide, and a low-pass gate |
 | [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, movement that never repeats, and tracks that move each other |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
