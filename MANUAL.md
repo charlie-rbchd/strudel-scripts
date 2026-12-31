@@ -285,7 +285,7 @@ It goes on a line of its own, anywhere in the code. They go in this order, whate
 | Lo-fi | `coarse`, `crush` |
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
-| Level after them | `postgain` |
+| Level after the compressor | `postgain` |
 | [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | DJ filter | `djf` |
 | Level at the end | [`level`](#level) |
