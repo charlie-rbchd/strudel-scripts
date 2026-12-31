@@ -103,6 +103,7 @@ export function createGrains(
   let stopped = 0 // samples since Strudel was
   let isFrozen = false
   let wasUsed = false
+  let wasHeld = false
   let isHeld = false // nothing is recorded, as it is frozen or by looprecord
   let late = Infinity // samples since it should be held. What was played until then still has to come in.
   let early = 0 // samples that were played before it went on
@@ -190,7 +191,10 @@ export function createGrains(
         if (undone) isFilled = false
       }
       if (undone) isAdded = false
-      if (undone) reel.changed()
+      if (undone) {
+        reel.changed()
+        reel.done()
+      }
       if (undone) enter = 0 // a note that goes on is added again, from here
       ask({ undone })
     } else if ('reel' in message || 'load' in message || 'save' in message) reel.receive(message)
@@ -397,6 +401,7 @@ export function createGrains(
     resumed = begun = null
     forgetLayers()
     reel.changed()
+    reel.done()
     // when it is frozen, it first records something new
     isFrozen = false
     silent = Infinity
@@ -435,6 +440,8 @@ export function createGrains(
       there,
       length: loop.length(),
     }
+    if (isHeld && recording === 0 && !wasHeld) reel.done()
+    wasHeld = isHeld && recording === 0
     if (reel.isBusy()) loop.leave(head, there)
     const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5)
     if (change.there !== undefined) {

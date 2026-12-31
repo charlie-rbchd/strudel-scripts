@@ -546,7 +546,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
   .grains(1).grainseek(rand.perGrain())
 ```
 
-- **It saves itself:** when it stops, and about every 30 seconds while something changes. There is no undo for what is saved, so give it another name to keep both.
+- **It saves itself:** when you turn [`looprecord`](#recording-a-loop) off, after an undo or `loopclear`, when you stop playing, and about every 30 seconds while something changes. After that, you can only undo what you added since you started playing, so give it another name to keep both.
 - **Below 1, `looper` fades what is saved too.** Use `looper(1)` to only add to it, or `looprecord(0)` to play it as it is.
 - **It fills the loop,** whatever its length and the tempo. So at another tempo, or with another `looptime`, it changes in pitch, as tape does.
 - **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.

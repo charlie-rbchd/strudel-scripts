@@ -556,6 +556,29 @@ describe('looper', () => {
       expect(saved().length).toBeGreaterThan(0)
     })
 
+    it('is saved when recording ends, and after an undo and a clear', () => {
+      const until = (time: number) => (t: number) => ({ looper: 1, looprecord: t < time ? 1 : 0 })
+      const start = [named('a', 0), loaded('a', 0, null)]
+      const levels = () => saved().map(({ samples }) => [0.1, 0.6].map((time) => Math.round(at(samples[0], time))))
+      run(notes(4, [0.1, 1.6]), until(1.9), start)
+      expect(levels()).toEqual([[1, 1]])
+      run(notes(4, [0.1, 1.6]), until(1.9), [...start, 2.5])
+      expect(levels()).toEqual([
+        [1, 1],
+        [1, 0], // it was always on, so that is the last time around
+      ])
+      run(notes(4, [0.1, 1.6]), { looper: 1 }, [...start, 2.2])
+      expect(levels()).toEqual([[1, 0]])
+      run(notes(4, [0.1]), (t) => ({ looper: 1, loopclear: t > 1.5 ? 1 : 0 }), start)
+      expect(levels()).toEqual([[0, 0]])
+      // nothing has changed
+      run(notes(4, []), (t) => ({ looper: 1, looprecord: t < 1 || t > 2 ? 1 : 0 }), [
+        named('a', 0),
+        loaded('a', 0, stored),
+      ])
+      expect(saved()).toEqual([])
+    })
+
     it('is saved now and then, and at once when asked', () => {
       run(notes(33, [0.1, 20.6]), { looper: 1 }, [named('a', 0), loaded('a', 0, null)])
       expect(saved()).toHaveLength(1)

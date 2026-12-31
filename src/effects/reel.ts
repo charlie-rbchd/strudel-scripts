@@ -26,6 +26,7 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
   let coming: Extract<ReelMessage, { at: number }>[] = []
   let isChanged = false
   let since = 0 // samples since it was saved
+  let isDone = false // for now, so it is saved at once
   let isOn = false
   let wasPlaying = false
   let last: Place | undefined
@@ -41,7 +42,7 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
   const startOf = ({ until, origin, length }: Place) => ((Math.round(until - origin) % length) + length) % length
   const save = (place: Place) => {
     saveMore(Infinity) // the one before, if it isn't done
-    isChanged = false
+    isChanged = isDone = false
     since = 0
     if (name === null || isWaiting || loading) return
     saving = { ...place, name, done: 0, samples: tape.map(() => new Float32Array(place.length)) }
@@ -105,6 +106,7 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
     },
     isBusy: () => coming.length > 0,
     changed: () => void (isChanged = true),
+    done: () => void (isDone = true),
     // For each block, before it plays. `start` is the audio time of its start: only then the
     // rest of what a note sets is there too, such as how long the loop is. Returns how much there is to play when
     // that changes, and whether that is a loop that was saved.
@@ -145,7 +147,8 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
       }
       coming = coming.filter((message) => !isDue(message))
       since += size
-      if (on && isChanged && since > EVERY && !saving) save(place)
+      if (!isChanged) isDone = false
+      if (on && isChanged && (since > EVERY || isDone) && !saving && !isWaiting && !loading) save(place)
       saveMore(PART)
       loadMore()
       return { there, isLoaded, isOnTime }

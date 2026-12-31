@@ -567,6 +567,7 @@ try {
     let coming = [];
     let isChanged = false;
     let since = 0;
+    let isDone = false;
     let isOn = false;
     let wasPlaying = false;
     let last;
@@ -575,7 +576,7 @@ try {
     const startOf2 = ({ until, origin, length }) => (Math.round(until - origin) % length + length) % length;
     const save = (place) => {
       saveMore(Infinity);
-      isChanged = false;
+      isChanged = isDone = false;
       since = 0;
       if (name === null || isWaiting || loading) return;
       saving = { ...place, name, done: 0, samples: tape2.map(() => new Float32Array(place.length)) };
@@ -637,6 +638,7 @@ try {
       },
       isBusy: () => coming.length > 0,
       changed: () => void (isChanged = true),
+      done: () => void (isDone = true),
       // For each block, before it plays. `start` is the audio time of its start: only then the
       // rest of what a note sets is there too, such as how long the loop is. Returns how much there is to play when
       // that changes, and whether that is a loop that was saved.
@@ -677,7 +679,8 @@ try {
         }
         coming = coming.filter((message) => !isDue(message));
         since += size;
-        if (on && isChanged && since > EVERY && !saving) save(place);
+        if (!isChanged) isDone = false;
+        if (on && isChanged && (since > EVERY || isDone) && !saving && !isWaiting && !loading) save(place);
         saveMore(PART);
         loadMore();
         return { there, isLoaded, isOnTime };
@@ -746,6 +749,7 @@ try {
     let stopped = 0;
     let isFrozen = false;
     let wasUsed = false;
+    let wasHeld = false;
     let isHeld = false;
     let late = Infinity;
     let early = 0;
@@ -827,7 +831,10 @@ try {
           if (undone) isFilled = false;
         }
         if (undone) isAdded = false;
-        if (undone) reel.changed();
+        if (undone) {
+          reel.changed();
+          reel.done();
+        }
         if (undone) enter = 0;
         ask3({ undone });
       } else if ("reel" in message || "load" in message || "save" in message) reel.receive(message);
@@ -1019,6 +1026,7 @@ try {
       resumed = begun = null;
       forgetLayers();
       reel.changed();
+      reel.done();
       isFrozen = false;
       silent = Infinity;
     };
@@ -1052,6 +1060,8 @@ try {
         there,
         length: loop.length()
       };
+      if (isHeld && recording === 0 && !wasHeld) reel.done();
+      wasHeld = isHeld && recording === 0;
       if (reel.isBusy()) loop.leave(head, there);
       const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
       if (change.there !== void 0) {
