@@ -65,9 +65,9 @@ keys: n(irand(12).segment(8)).mutate(time.slow(8)).scale(chords)
   .open(knob('keys.open', 4, 1, 7)).s("string").damping(knob('keys.ring', .4, 0, 1))
   .haze(knob('keys.haze', .4, 0, 1)).hazedecay(knob('keys.echoes', .6, 0, 1))
 
-glow: n(irand(9).segment(2)).scale(chords).open(5).trail(4).tie()
+pad: n(irand(9).segment(2)).scale(chords).open(5).trail(4).tie()
   .s("dco").attack(.3).release(.8).gain(.4)
-  .lpf(knob('glow.lpf', 900, 200, 5000, 'log')).shimmer(knob('glow.shimmer', .4, 0, 1))
+  .lpf(knob('pad.lpf', 900, 200, 5000, 'log')).shimmer(knob('pad.shimmer', .4, 0, 1))
 ```
 
 Press play, and hold Alt for all of these:
@@ -113,7 +113,7 @@ For a track or the whole mix:
 - **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
 - **`looper`** builds a track up in layers, inspired by the Morphagene by Make Noise. Loops with a name are kept, as sounds that you can chop or play as an oscillator, and go to and from a real Morphagene as files.
 - **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
-- **`resonate`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
+- **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
 - **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 
@@ -122,7 +122,7 @@ For a track or the whole mix:
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(1).shimmer(.4)
 layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)
-bells: s("bd*2, hh*8").resonate(.6).resonatenote("<c3 eb3 g2 bb2>")
+bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>")
 vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 ```

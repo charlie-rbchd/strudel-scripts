@@ -287,7 +287,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `resonate`, `peaks`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `glow`, `peaks`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -312,7 +312,7 @@ master(x => x.wow(.3).hiss(.3))
 | --- | --- | --- |
 | **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
 | | [`looper`](#looper) | A loop that everything new is added to |
-| **Another instrument** | [`resonate`](#resonate) | Bells, strings and chords that ring when the sound strikes them |
+| **Another instrument** | [`glow`](#glow) | Bells, strings and chords that ring when the sound strikes them |
 | **A filter** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
@@ -332,31 +332,31 @@ master(x => x.wow(.3).hiss(.3))
 - **`wow` delays the sound** by a few milliseconds, up to 30 with a slow `wowrate`.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#recording) does.
 
-### Resonate
+### Glow
 
-`resonate` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):
+`glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):
 
 ```js
-bells: s("bd*2, hh*8").resonate(.6).resonatenote("<c3 eb3 g2 bb2>").resonatedamping(.6)
-rubber: s("bd*2, ~ sd").resonate(.7).resonatemodel("string").resonatestructure(.1).resonatenote("<c2 c2 eb2 g1>")
-chords: s("hh*8").resonate(.9).resonatemodel("sympathetic").resonatenote("<c3:eb3:g3 ab2:c3:eb3>")
+bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>").glowdamping(.6)
+rubber: s("bd*2, ~ sd").glow(.7).glowmodel("string").glowstructure(.1).glownote("<c2 c2 eb2 g1>")
+chords: s("hh*8").glow(.9).glowmodel("sympathetic").glownote("<c3:eb3:g3 ab2:c3:eb3>")
 ```
 
 | Control | Default | What it does |
 | --- | --- | --- |
-| `resonate` | | How much of it you hear, from 0 (only the sound) to 1 (only what rings) |
-| `resonatenote` | `c3` | The note that it rings at, or up to four of them, as in `"c3:eb3:g3"` |
-| `resonatemodel` | `"modal"` | What is struck: `"modal"` for bars, plates and bells, `"string"`, or `"sympathetic"` for a string with seven others that ring along |
-| `resonatestructure` | | What it is made of, as [`structure`](#strings-and-bells) for the synth of that name |
-| `resonatebrightness` | 0.5 | From wood and nylon to glass and steel |
-| `resonatedamping` | 0.5 | How long it rings, and higher is longer: from about 0.2 to 15 seconds |
-| `resonateposition` | | Where it is struck: hollow in the middle, at `.5`, and thin near the ends |
+| `glow` | | How much of it you hear, from 0 (only the sound) to 1 (only what rings) |
+| `glownote` | `c3` | The note that it rings at, or up to four of them, as in `"c3:eb3:g3"` |
+| `glowmodel` | `"modal"` | What is struck: `"modal"` for bars, plates and bells, `"string"`, or `"sympathetic"` for a string with seven others that ring along |
+| `glowstructure` | | What it is made of, as [`structure`](#strings-and-bells) for the synth of that name |
+| `glowbrightness` | 0.5 | From wood and nylon to glass and steel |
+| `glowdamping` | 0.5 | How long it rings, and higher is longer: from about 0.2 to 15 seconds |
+| `glowposition` | | Where it is struck: hollow in the middle, at `.5`, and thin near the ends |
 
-- **`note` is still for the sound,** as it can choose a drum or pitch it. `resonatenote` changes with the next hit, and the note before rings out. Less than a semitone away, it bends instead.
-- **For a scale,** put it on the numbers: `resonatenote("<0 2 4 6>".scale("C:minor"))`.
-- **Notes can send different amounts:** `resonate("0 .8")` only lets every other hit strike it. The other settings are for the whole track.
-- **Hits add up** in what still rings, so many of them with a high `resonatedamping` become a drone.
-- **Loud hits bend a slack string,** which is `"string"` with a `resonatestructure` below .5. It starts higher, and sags to its note.
+- **`note` is still for the sound,** as it can choose a drum or pitch it. `glownote` changes with the next hit, and the note before rings out. Less than a semitone away, it bends instead.
+- **For a scale,** put it on the numbers: `glownote("<0 2 4 6>".scale("C:minor"))`.
+- **Notes can send different amounts:** `glow("0 .8")` only lets every other hit strike it. The other settings are for the whole track.
+- **Hits add up** in what still rings, so many of them with a high `glowdamping` become a drone.
+- **Loud hits bend a slack string,** which is `"string"` with a `glowstructure` below .5. It starts higher, and sags to its note.
 - **It comes before the other effects** here. So a [`looper`](#looper) records the notes that ring, and `shimmer` puts them in a room.
 - **What rings is in mono,** in the middle.
 
@@ -384,7 +384,7 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 - **It needs a sound with many partials,** such as a sawtooth, `complex`, noise or drums. A sine only gets louder and softer.
 - **For vowels,** use `"bp"` and low notes, and keep it moving. `peaksfreq` alone makes the voice bigger or smaller, from a giant to a child.
 - **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
-- **It comes after [`resonate`](#resonate) and before the others,** so a loop records what it does.
+- **It comes after [`glow`](#glow) and before the others,** so a loop records what it does.
 
 ### Tape speed
 
@@ -558,7 +558,7 @@ voice: s("liveinput").looper(1)
 
 #### What is recorded
 
-- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`, and with [`resonate`](#resonate). When you turn one of these, only what is new changes.
+- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`, and with [`glow`](#glow). When you turn one of these, only what is new changes.
 - **Not in the loop:** the other [effects](#effects), such as `haze`, `wow`, `tapespeed` and `wear`. They come after it, whatever the order in the code, so they work on all of the loop.
 - **To filter what is in the loop already,** use `master`, which filters the whole mix, or record a [take](#takes) of it.
 - **In `master`,** the loop has the whole mix, after the filters, the compressor and all else that is above the looper in [its table](#master-effects).

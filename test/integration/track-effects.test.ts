@@ -522,12 +522,12 @@ test('rings at the notes of the code when a drum strikes it, for one track or th
       return most
     }, track)
   const hit = 's("white").decay(.02).sustain(0)'
-  const settings = '.resonate(1).resonatestructure(.27).resonatedamping(.8)'
-  await strudel.evaluate(`setcps(1)\na: ${hit}${settings}.resonatenote("a4:c5:e5")`)
+  const settings = '.glow(1).glowstructure(.27).glowdamping(.8)'
+  await strudel.evaluate(`setcps(1)\na: ${hit}${settings}.glownote("a4:c5:e5")`)
   await strudel.expectAudible('a')
   const [a, c, e, other] = await levels('a')
   for (const level of [a, c, e]) expect(level).toBeGreaterThan(other + 15)
-  await strudel.evaluate(`setcps(1)\na: ${hit}\nmaster(x => x${settings}.resonatenote("a4").resonatemodel("string"))`)
+  await strudel.evaluate(`setcps(1)\na: ${hit}\nmaster(x => x${settings}.glownote("a4").glowmodel("string"))`)
   await expect
     .poll(async () => {
       const [a, , , other] = await levels(null)

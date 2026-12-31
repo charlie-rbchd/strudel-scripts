@@ -2410,24 +2410,24 @@ try {
     `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`
   );
 
-  // src/effects/resonate.ts
+  // src/effects/glow.ts
   var MODELS = ["modal", "string", "sympathetic"];
   var SETTINGS3 = {
-    resonate: [0, 0, 1],
+    glow: [0, 0, 1],
     // default, from, to
-    resonatestructure: [-1, -1, 1],
+    glowstructure: [-1, -1, 1],
     // below 0, it is what suits the model
-    resonatebrightness: [0.5, 0, 1],
-    resonatedamping: [0.5, 0, 1],
-    resonateposition: [-1, -1, 1]
+    glowbrightness: [0.5, 0, 1],
+    glowdamping: [0.5, 0, 1],
+    glowposition: [-1, -1, 1]
     // the same
   };
-  var RESONATE_CONTROLS = Object.keys(SETTINGS3);
-  var resonateDefault = (control) => SETTINGS3[control][0];
+  var GLOW_CONTROLS = Object.keys(SETTINGS3);
+  var glowDefault = (control) => SETTINGS3[control][0];
   var DEFAULT_NOTE = 48;
   var NOTES = ["note0", "note1", "note2", "note3"];
   var EACH2 = MODELS.map((model) => ({ model, structure: STRUCTURE[model], position: POSITION[model] }));
-  function createResonate(rate, parts, models) {
+  function createGlow(rate, parts, models) {
     const BLOCK = 32;
     const RINGING = [8, 8, 6];
     const GAIN = [1.6, 1, 0.6];
@@ -2472,10 +2472,10 @@ try {
       const { model, note, body } = voice;
       const between = (x) => 0.9995 * Math.min(1, Math.max(0, x));
       const settings = {
-        structure: between(p.resonatestructure < 0 ? models[model].structure : p.resonatestructure),
-        brightness: between(p.resonatebrightness),
-        damping: between(p.resonatedamping),
-        position: between(p.resonateposition < 0 ? models[model].position : p.resonateposition)
+        structure: between(p.glowstructure < 0 ? models[model].structure : p.glowstructure),
+        brightness: between(p.glowbrightness),
+        damping: between(p.glowdamping),
+        position: between(p.glowposition < 0 ? models[model].position : p.glowposition)
       };
       const f = Math.min(0.45, Math.max(8 / rate, 440 * 2 ** ((note - 69) / 12) / rate));
       const force = GAIN[model] * body.soften(f, settings.brightness).force;
@@ -2493,8 +2493,8 @@ try {
       voice.quiet = peak > QUIET ? 0 : voice.quiet + length;
     };
     return function play(from, to, p) {
-      if (p.resonate > 0) {
-        if (!last) amount = p.resonate;
+      if (p.glow > 0) {
+        if (!last) amount = p.glow;
         last = { ...p };
         choose2(last);
       }
@@ -2504,8 +2504,8 @@ try {
         let isHeard = false;
         const before = amount;
         for (let j = 0; j < length; j++) {
-          amount += (p.resonate - amount) * SMOOTH;
-          if (p.resonate === 0 && amount < 1e-5) amount = 0;
+          amount += (p.glow - amount) * SMOOTH;
+          if (p.glow === 0 && amount < 1e-5) amount = 0;
           const left = from[0]?.[i + j] ?? 0;
           const x = (left + ((from[1] ?? from[0])?.[i + j] ?? 0)) / 2;
           offset += (x - offset) * LOWS;
@@ -2521,8 +2521,8 @@ try {
         voices = voices.filter((voice) => voice.level > 0 && (voice.isStruck || voice.quiet < 0.1 * rate));
         let now = before;
         for (let j = 0; j < length; j++) {
-          now += (p.resonate - now) * SMOOTH;
-          if (p.resonate === 0 && now < 1e-5) now = 0;
+          now += (p.glow - now) * SMOOTH;
+          if (p.glow === 0 && now < 1e-5) now = 0;
           const wet = limit(sum[j]);
           const dry = (1 - now) * (1 + now);
           const [left, right] = [from[0]?.[i + j] ?? 0, (from[1] ?? from[0])?.[i + j] ?? 0];
@@ -2532,14 +2532,14 @@ try {
       }
     };
   }
-  var resonatorOf = ({ resonatenote = DEFAULT_NOTE, resonatemodel }) => {
-    const midi = [resonatenote].flat().map((note) => {
+  var resonatorOf = ({ glownote = DEFAULT_NOTE, glowmodel }) => {
+    const midi = [glownote].flat().map((note) => {
       const name = isControls(note) ? note.note : note;
       const number2 = typeof name === "string" && Number.isNaN(Number(name)) ? globalThis.noteToMidi?.(name) : Number(name);
       return Number.isFinite(number2) ? number2 : -1;
     });
     return {
-      model: Math.max(0, MODELS.indexOf(resonatemodel)),
+      model: Math.max(0, MODELS.indexOf(glowmodel)),
       ...Object.fromEntries(NOTES.map((name, i) => [name, midi[i] ?? -1]))
     };
   };
@@ -2549,15 +2549,15 @@ try {
     minValue,
     maxValue
   });
-  var resonate = defineWorklet(
-    "resonate",
+  var glow = defineWorklet(
+    "glow",
     [
-      ...RESONATE_CONTROLS.map((name) => param3(name, SETTINGS3[name])),
+      ...GLOW_CONTROLS.map((name) => param3(name, SETTINGS3[name])),
       ...NOTES.map((name) => param3(name, [-1, -1, 150])),
       param3("model", [0, 0, MODELS.length - 1])
     ],
-    { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler, createResonate },
-    `createResonate(sampleRate, { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler }, ${JSON.stringify(EACH2)})`
+    { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler, createGlow },
+    `createGlow(sampleRate, { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler }, ${JSON.stringify(EACH2)})`
   );
 
   // src/effects/shimmer.ts
@@ -3198,14 +3198,14 @@ try {
   var latencyOf = (v) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0));
   var RUNNING = [
     {
-      on: "resonate",
+      on: "glow",
       controls: Object.fromEntries(
-        RESONATE_CONTROLS.map((name) => [name, { param: name, def: resonateDefault(name), jumps: true }])
+        GLOW_CONTROLS.map((name) => [name, { param: name, def: glowDefault(name), jumps: true }])
       ),
-      names: ["resonatenote", "resonatemodel"],
+      names: ["glownote", "glowmodel"],
       also: resonatorOf,
-      make: (context) => resonate.create(context, STEREO),
-      prepare: resonate.prepare
+      make: (context) => glow.create(context, STEREO),
+      prepare: glow.prepare
     },
     {
       on: "peaks",

@@ -1,26 +1,26 @@
 import { describe, expect, it } from 'vitest'
-import { createResonate, EACH, NOTES, RESONATE_CONTROLS, resonateDefault } from '../../src/effects/resonate'
-import type { ResonateParams } from '../../src/effects/resonate'
+import { createGlow, EACH, NOTES, GLOW_CONTROLS, glowDefault } from '../../src/effects/glow'
+import type { GlowParams } from '../../src/effects/glow'
 import * as parts from '../../src/synths/resonator'
 import { RATE } from './voice'
 
 const BLOCK = 128
 const [MODAL, STRING, SYMPATHETIC] = [0, 1, 2]
-type Settings = Partial<ResonateParams> & { notes?: number[] }
+type Settings = Partial<GlowParams> & { notes?: number[] }
 const DEFAULTS = {
-  ...Object.fromEntries(RESONATE_CONTROLS.map((name) => [name, resonateDefault(name)])),
-  resonate: 1,
-  resonatestructure: 0.27, // its partials are those of a string
+  ...Object.fromEntries(GLOW_CONTROLS.map((name) => [name, glowDefault(name)])),
+  glow: 1,
+  glowstructure: 0.27, // its partials are those of a string
   model: MODAL,
 }
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
-  const play = createResonate(RATE, parts, EACH)
+  const play = createGlow(RATE, parts, EACH)
   const output = [0, 1].map(() => new Float32Array(input.length))
   for (let i = 0; i < input.length; i += BLOCK) {
     const { notes = [69], ...now } = typeof settings === 'function' ? settings(i / RATE) : settings
     const part = (x: Float32Array) => x.subarray(i, i + BLOCK)
     const each = Object.fromEntries(NOTES.map((name, n) => [name, notes[n] ?? -1]))
-    play([part(input)], output.map(part), { ...DEFAULTS, ...each, ...now } as ResonateParams)
+    play([part(input)], output.map(part), { ...DEFAULTS, ...each, ...now } as GlowParams)
   }
   return output[0]
 }
@@ -50,10 +50,10 @@ const at = (x: Float32Array, note: number, from: number, to: number) => {
 const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
 const between = (x: Float32Array, from: number, to: number) => x.subarray(from * RATE, to * RATE)
 
-describe('resonate', () => {
+describe('glow', () => {
   it('passes the sound as it is at 0', () => {
     const input = hits(0.5, [0.1])
-    expect(run(input, { resonate: 0 })).toEqual(input)
+    expect(run(input, { glow: 0 })).toEqual(input)
   })
 
   it.each([
@@ -61,20 +61,20 @@ describe('resonate', () => {
     ['string', STRING],
     ['sympathetic', SYMPATHETIC],
   ])('rings at its notes when it is struck, and not before: %s', (_, model) => {
-    const settings = { model, resonatestructure: model === MODAL ? 0.27 : -1, resonatedamping: 0.7 }
+    const settings = { model, glowstructure: model === MODAL ? 0.27 : -1, glowdamping: 0.7 }
     const output = run(hits(1.5, [0.2]), { ...settings, notes: [57, 61] })
     expect(peak(between(output, 0, 0.2))).toBe(0)
     for (const note of [57, 61]) expect(at(output, note, 0.3, 1.3)).toBeGreaterThan(8 * at(output, 59, 0.3, 1.3))
   })
 
   it('rings for longer with a higher damping, and ends', () => {
-    const left = (resonatedamping: number) => peak(between(run(hits(3, [0.1]), { resonatedamping }), 1, 1.2))
+    const left = (glowdamping: number) => peak(between(run(hits(3, [0.1]), { glowdamping }), 1, 1.2))
     expect(left(0.8)).toBeGreaterThan(20 * left(0.2))
-    expect(peak(between(run(hits(3, [0.1]), { resonatedamping: 0.1 }), 2.5, 3))).toBe(0)
+    expect(peak(between(run(hits(3, [0.1]), { glowdamping: 0.1 }), 2.5, 3))).toBe(0)
   })
 
   it('lets the note before ring out when another one is struck, and bends to one that is near', () => {
-    const settings = (next: number) => (t: number) => ({ resonatedamping: 0.8, notes: [t < 0.95 ? 57 : next] })
+    const settings = (next: number) => (t: number) => ({ glowdamping: 0.8, notes: [t < 0.95 ? 57 : next] })
     const other = run(hits(2, [0.1, 1]), settings(64))
     for (const note of [57, 64]) expect(at(other, note, 1.1, 2)).toBeGreaterThan(10 * at(other, 60, 1.1, 2))
     const near = run(hits(2, [0.1, 1]), settings(57.5))
@@ -82,14 +82,14 @@ describe('resonate', () => {
   })
 
   it('rings out, with its settings, when a note comes without it', () => {
-    const output = run(hits(2, [0.1, 1]), (t) => (t < 0.5 ? { resonatedamping: 0.8 } : { resonate: 0, notes: [48] }))
+    const output = run(hits(2, [0.1, 1]), (t) => (t < 0.5 ? { glowdamping: 0.8 } : { glow: 0, notes: [48] }))
     expect(at(output, 69, 1.1, 2)).toBeGreaterThan(0.01)
     expect(at(output, 48, 1.1, 2)).toBeLessThan(0.001)
   })
 
   it('bends a slack string with loud hits', () => {
     const start = (level: number) => {
-      const slack = { model: STRING, resonatestructure: 0, resonatedamping: 0.7, notes: [57] }
+      const slack = { model: STRING, glowstructure: 0, glowdamping: 0.7, notes: [57] }
       const output = run(hits(0.6, [0.1], level), slack)
       return at(output, 59, 0.11, 0.2) / at(output, 57, 0.11, 0.2)
     }
@@ -103,8 +103,8 @@ describe('resonate', () => {
     for (const model of [MODAL, STRING, SYMPATHETIC]) {
       const output = run(loud, (t) => ({
         model,
-        resonatedamping: 1,
-        resonatestructure: -1,
+        glowdamping: 1,
+        glowstructure: -1,
         notes: [69, 45 + 2 * Math.floor(t * 20)],
       }))
       expect(output.every((x) => Math.abs(x) <= 1)).toBe(true)

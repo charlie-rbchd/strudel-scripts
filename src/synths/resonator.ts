@@ -38,7 +38,7 @@ export interface ResonatorParams {
   level: number
 }
 
-// From stmlib: resonates at `f`, a fraction of the sample rate
+// From stmlib: glows at `f`, a fraction of the sample rate
 export function createFilter() {
   let [g, r, h] = [0, 1, 1]
   let [a, b] = [0, 0]
@@ -308,7 +308,7 @@ export interface BodySettings {
   damping: number
   position: number
 }
-// What rings, once something strikes it: a note of the synths, or a track with `resonate`
+// What rings, once something strikes it: a note of the synths, or a track with `glow`
 export function createBody(rate: number, model: Model, parts: BodyParts) {
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
