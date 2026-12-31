@@ -85,12 +85,12 @@ Hold Alt for all of them.
 | B | beat | Choose the [launch quantization](#launch-quantization) |
 | Tab | | Switch between immediate and momentary [mode](#modes) |
 | Esc | | Cancel what is waiting, and stop a morph |
-| Z | as in Cmd+Z | Undo the last change to the scenes or the [takes](#takes), or save a [recording](#recording) that you just deleted |
+| Z | as in Cmd+Z | Undo the last change to the scenes, the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
 | C | capture | Start or stop [recording](#recording) |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
 | M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
-| L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper). E exports the [reels](#reels), and I imports them. |
+| L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper). With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
 | / | | Show all shortcuts for as long as you hold it |
 
 **To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
@@ -553,6 +553,29 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 - **It is a sound too,** as it was last saved: `s("pads").loopAt(4)` plays all of it in 4 cycles, and `s("pads").loopAt(4).chop(8).rev()` plays it in pieces. So it can be cut, pitched and layered as any other sound. A name that is already a sound, such as `piano`, stays that sound.
 - **Use each name once at a time.** Two tracks with the same one overwrite each other.
 - **To get them out of the browser,** press Alt+L and then E: each one becomes a `.wav` file. Alt+L and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one.
+
+##### Splices
+
+Markers cut a reel into splices, as on the Morphagene, and each one is a sound with a number:
+
+```js
+s("pads")           // all of it
+s("pads:2").clip(1) // the second splice
+s("pads").n("1 3 2 <4 5>").clip(1)
+```
+
+- **To set a marker while the loop plays,** press Alt+L, then Shift and the number of its track, when you hear where a splice should start. Alt+Z takes it back. The loop needs a name, by `loopreel`.
+- **To set them exactly,** use the console: `loops.setMarkers('pads', [.25, .5, .75])`, from 0 to 1. This replaces the ones that are there, so `[]` takes all of them away. `loops.markers('pads')` tells where they are.
+- **They only change the sound,** not how the loop plays. To play the parts of a loop while it records, use [`grainseek`](#with-grains).
+- **They stay where they are** when you record more. With another `looptime`, they move along with the sound.
+
+##### With a Morphagene
+
+Exported reels are as the Morphagene has them: 48 kHz, 32 bits, in stereo, with the splices as markers.
+
+- **To the module:** it only sees files with names from `mg1.wav` to `mg9.wav`, and from `mga.wav` to `mgw.wav`. Rename the file, or give the loop that name: `loopreel("mg1")`. Then put it on the SD card, not in a folder.
+- **From the module:** import the files of its card. `mg1.wav` becomes the reel `mg1`, with all its splices.
+- **A long reel** is best played as a sound, as `s("mg1:3")`. With `loopreel("mg1")`, all of it is squeezed into the loop. To loop one splice, put it on the tape: `s("mg1:3").slow(4).looper(1)`.
 
 ## Synths
 

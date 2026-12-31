@@ -232,7 +232,7 @@ export function createKeyboard({
     },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last change to scenes or takes, or save a deleted recording',
+      doc: 'undo the last change to scenes, takes or splices, or save a deleted recording',
       run() {
         const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
         const last = all.sort((a, b) => b.at - a.at)[0]

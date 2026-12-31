@@ -572,13 +572,26 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     return view.buffer;
   };
+  var number = (value) => [4, value];
   var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
-  function wav(samples, { channels, rate }) {
+  function wav(samples, { channels, rate, cues }) {
     const data = new Blob(samples);
     const frame = channels * 4;
+    const fact = cues ? [] : [tag("fact"), number(4), number(data.size / frame)];
+    const markers = cues?.length ? littleEndian([
+      tag("cue "),
+      number(4 + 24 * cues.length),
+      number(cues.length),
+      ...cues.flatMap((at, i) => [number(i + 1), number(at), tag("data"), number(0), number(0), number(at)]),
+      tag("LIST"),
+      number(4 + 14 * cues.length),
+      tag("adtl"),
+      // their names, which are empty
+      ...cues.flatMap((_, i) => [tag("labl"), number(5), number(i + 1), [2, 0]])
+    ]) : new ArrayBuffer(0);
     const header = littleEndian([
       tag("RIFF"),
-      [4, 48 + data.size],
+      number(36 + 4 * fact.length + data.size + markers.byteLength),
       tag("WAVE"),
       tag("fmt "),
       [4, 16],
@@ -590,13 +603,27 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       [2, frame],
       [2, 32],
       // bits
-      tag("fact"),
-      [4, 4],
-      [4, data.size / frame],
+      ...fact,
       tag("data"),
-      [4, data.size]
+      number(data.size)
     ]);
-    return new Blob([header, data], { type: "audio/wav" });
+    return new Blob([header, data, markers], { type: "audio/wav" });
+  }
+  function cuesOf(file) {
+    const view = new DataView(file);
+    const text = (at) => String.fromCharCode(...new Uint8Array(file, at, 4));
+    if (file.byteLength < 12 || text(0) !== "RIFF" || text(8) !== "WAVE") return [];
+    let [frame, frames] = [0, 0];
+    const cues = [];
+    for (let at = 12; at + 8 <= file.byteLength; ) {
+      const [name, size] = [text(at), view.getUint32(at + 4, true)];
+      const [start, end] = [at + 8, Math.min(at + 8 + size, file.byteLength)];
+      if (name === "fmt " && end - start >= 16) frame = view.getUint16(start + 12, true);
+      if (name === "data" && frame) frames = Math.floor((end - start) / frame);
+      if (name === "cue ") for (let cue = start + 4; cue + 24 <= end; cue += 24) cues.push(view.getUint32(cue + 20, true));
+      at = start + size + size % 2;
+    }
+    return frames ? cues.map((cue) => cue / frames) : [];
   }
 
   // src/shared/database.ts
@@ -1546,7 +1573,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       takes.delete(n);
       globalThis.soundMap?.setKey(nameOf2(n), void 0);
     };
-    const change = async (files) => {
+    const change2 = async (files) => {
       last = { at: performance.now(), replaced: files.map(([n]) => [n, takes.get(n)]) };
       files.forEach(([n, file]) => file ? put(n, file) : drop(n));
       await Promise.all(files.map(([n, file]) => saveTake(n, file))).catch((err) => {
@@ -1604,7 +1631,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           const left = samples.length - channels - frame;
           samples[i] *= Math.min(1, frame / fades[0], left / fades[1]);
         }
-        await change([[n, wav([samples], { channels, rate })]]);
+        await change2([[n, wav([samples], { channels, rate })]]);
         say(`s("${nameOf2(n)}") is ready`);
       } catch (err) {
         if (recording === r) recording = null;
@@ -1615,7 +1642,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const undo = async () => {
       if (!last) return;
       const { replaced } = last;
-      const done = change(replaced);
+      const done = change2(replaced);
       last = null;
       await done;
       say(replaced.map(([n, file]) => `take ${n} is ${file ? "back" : "gone"}`).join(" · "));
@@ -1623,7 +1650,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const clear = async (...numbers) => {
       const there = numbers.filter((n) => takes.has(n));
       if (!there.length) return say("no take to clear");
-      await change(there.map((n) => [n, void 0]));
+      await change2(there.map((n) => [n, void 0]));
       say((there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`) + " · alt+z to undo");
     };
     const clearAll = () => clear(...takes.keys());
@@ -1641,7 +1668,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const n = Number(/^take([1-9])\b/i.exec(file.name)?.[1] ?? free);
         if (slotOf(n)) added.set(n, file);
       }
-      if (added.size) await change([...added]);
+      if (added.size) await change2([...added]);
       const left = files.length - added.size;
       const names2 = [...added.keys()].map((n) => `s("${nameOf2(n)}")`);
       say(
@@ -2191,8 +2218,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function createMixStore({ M, mixes }) {
     const { empty, clone, fromSnap } = mixes;
     const lasting = () => M.held?.base ?? M.live;
-    const edit = (change) => [M.live, M.staged, morphOf(M)?.to].forEach((s) => s && change(s));
-    const declare = (change) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged, M.morph?.to, M.held?.morph?.to])).forEach((s) => s && change(s));
+    const edit = (change2) => [M.live, M.staged, morphOf(M)?.to].forEach((s) => s && change2(s));
+    const declare = (change2) => (/* @__PURE__ */ new Set([M.live, lasting(), M.saved, M.staged, M.morph?.to, M.held?.morph?.to])).forEach((s) => s && change2(s));
     const setParam = (name, value) => {
       M.live.params[name] = value;
       if (M.staged?.params) M.staged.params[name] = value;
@@ -2219,10 +2246,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       M.live = lasting();
       M.held = null;
     };
-    const queue = (change) => {
+    const queue = (change2) => {
       M.staged ??= { ...clone(M.live), params: null, presses: {}, restore: null, scene: null, over: null, at: null };
       if (M.preparing) M.staged.at = null;
-      change(M.staged);
+      change2(M.staged);
     };
     const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from));
     const queueRevert = (over = null) => queueMix(M.saved, { over });
@@ -3029,7 +3056,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const key = Object.entries(current()).find(([, knob]) => knob === name);
       return key && +key[0];
     };
-    const change = (to) => {
+    const change2 = (to) => {
       keys = to;
       stored.set(M.bankId ?? NO_ID, keys);
     };
@@ -3038,10 +3065,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       assignKnob(n) {
         const selected = knobs.selected();
         if (!selected || !Number.isInteger(n) || n < 1 || n > 9) return;
-        change({ ...without((_, name) => name === selected), [n]: selected });
+        change2({ ...without((_, name) => name === selected), [n]: selected });
       },
-      clearKnobKey: (n) => change(without((other) => other === n)),
-      clearKnobKeys: () => change({})
+      clearKnobKey: (n) => change2(without((other) => other === n)),
+      clearKnobKeys: () => change2({})
     });
     return { numberOf, knobAt: (n) => current()[n] };
   }
@@ -3132,12 +3159,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function createDrawing(param6, begin) {
     let points = [];
     return (curve, now, at = now) => {
-      const change = Math.max(now, at);
+      const change2 = Math.max(now, at);
       const heard = points.length ? points : [[now, 0]];
-      const before = heard.filter(([t]) => t > now && t < change);
-      const start = change <= begin ? begin : change + GLIDE;
+      const before = heard.filter(([t]) => t > now && t < change2);
+      const start = change2 <= begin ? begin : change2 + GLIDE;
       points = [[now, valueAt(heard, now)], ...before];
-      if (change > now && change > begin) points.push([change, valueAt(heard, change)]);
+      if (change2 > now && change2 > begin) points.push([change2, valueAt(heard, change2)]);
       points.push(...trace(curve, start - begin).map(([t, v]) => [begin + t, v]));
       param6.cancelScheduledValues(now);
       param6.setValueAtTime(points[0][1], now);
@@ -4414,19 +4441,19 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }) {
     const { queueing, launch, releaseAll } = session;
     const momentary = () => M.mode === "momentary" && !M.preparing;
-    const change = (now, queue) => {
+    const change2 = (now, queue) => {
       quantize.land();
       if (!queueing()) return now();
       queue();
       if (!M.preparing) launch();
     };
-    const edit = (fn) => change(
+    const edit = (fn) => change2(
       () => store.edit(fn),
       () => store.queue(fn)
     );
     const switchTo = (name, value, source) => {
       if (momentary()) return buttons.springs(name) ? mixer.set(name, value) : buttons.hold(source, name, value);
-      change(
+      change2(
         () => mixer.set(name, value),
         () => store.queue((s) => s.presses[name] = value)
       );
@@ -4436,7 +4463,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const { params, presses } = !momentary() && M.staged || { params: null, presses: {} };
       switchTo(name, buttons.other(name, { ...params ?? M.live.params, ...presses }), source);
     };
-    const goTo = (queue) => change(() => store.now(queue), queue);
+    const goTo = (queue) => change2(() => store.now(queue), queue);
     const settle = () => {
       const { launchQuant = M.launchQuant, fillGrid, view = M.view } = M.picked;
       M.picked = {};
@@ -4743,7 +4770,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       },
       KeyZ: {
         label: "Z",
-        doc: "undo the last change to scenes or takes, or save a deleted recording",
+        doc: "undo the last change to scenes, takes or splices, or save a deleted recording",
         run() {
           const all3 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
           const last = all3.sort((a, b) => b.at - a.at)[0];
@@ -5407,12 +5434,12 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
       const r = refs(el, "label", "val", "was");
-      const render = (control2, { number: number4, selected }, text) => {
+      const render = (control2, { number: number5, selected }, text) => {
         const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
         control2.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
         control2.style.borderStyle = pending ? "dashed" : "solid";
-        setText(r.label, number4 ? `${number4} ${short(name)}` : short(name));
+        setText(r.label, number5 ? `${number5} ${short(name)}` : short(name));
         setText(r.val, text(now));
         setText(r.was, pending ? `→ ${text(target)}` : dirty ? `was ${text(was)}` : "");
       };
@@ -6069,7 +6096,7 @@ try {
   // src/synths/complex.ts
   function createComplex(rate, start) {
     const LEVEL = 0.17;
-    const MOST4 = 12;
+    const MOST5 = 12;
     const TURN = 2 * Math.PI;
     const SIZE = 2048;
     const table = Float32Array.from({ length: SIZE + 2 }, (_, i) => Math.sin(TURN * i / SIZE));
@@ -6080,7 +6107,7 @@ try {
     };
     const CORNERS = -1 / 9;
     const FINE = 16;
-    const TOP = MOST4 * 1.5;
+    const TOP = MOST5 * 1.5;
     const bessel = [0, 1].map(
       (n) => Float32Array.from({ length: 6 * TOP * FINE + 2 }, (_, i) => {
         const x = i / FINE;
@@ -6135,7 +6162,7 @@ try {
     let [level, offset] = [0, 0];
     let [fold, uneven, wide, moved] = [NaN, NaN, NaN, NaN];
     let half = 0;
-    const gainOf = (side) => MOST4 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
+    const gainOf = (side) => MOST5 * (Math.min(1, Math.max(0, fold)) || 0) ** 1.5 * (1 + (side ? 0.5 : -0.5) * (Math.min(1, Math.max(0, wide)) || 0));
     let [levelled, wait] = [true, 0];
     const setLevels = () => {
       offset = (Math.min(1, Math.max(0, uneven)) || 0) / 4;
@@ -6516,7 +6543,7 @@ try {
       }
     }
   };
-  var number = (v, otherwise) => v === void 0 ? otherwise : Number(v);
+  var number2 = (v, otherwise) => v === void 0 ? otherwise : Number(v);
   function installOscillators(rt, glide) {
     Object.entries(OSCILLATORS2).forEach(([name, oscillator2]) => install(rt, glide, name, oscillator2));
   }
@@ -6553,10 +6580,10 @@ try {
         processorOptions: { start: time },
         parameterData: {
           frequency: hz,
-          ...hasPulse && { pulsewidth: number(v.pw, 0.5) },
-          warp: number(v.warp, 0),
+          ...hasPulse && { pulsewidth: number2(v.pw, 0.5) },
+          warp: number2(v.warp, 0),
           ...Object.fromEntries(
-            Object.entries(controls).map(([control, [param7, otherwise]]) => [param7, number(v[control], otherwise)])
+            Object.entries(controls).map(([control, [param7, otherwise]]) => [param7, number2(v[control], otherwise)])
           )
         }
       });
@@ -6574,7 +6601,7 @@ try {
           param6("pulsewidth"),
           time,
           end,
-          { offset: number(v.pw, 0.5), values: [], holdEnd: held, defaultValues: [] },
+          { offset: number2(v.pw, 0.5), values: [], holdEnd: held, defaultValues: [] },
           { frequency: v.pwrate, depth: v.pwsweep, defaultDepth: 0.3 }
         ),
         warp_lfo: applyParameterModulators(
@@ -7163,7 +7190,7 @@ try {
   }
 
   // src/patterns/mutate.ts
-  var number2 = (value) => Number(value) || 0;
+  var number3 = (value) => Number(value) || 0;
   var LOOKS = 16;
   var pointOf = (step, round) => {
     let h = Math.imul(Math.round(step * 1e4) + 1, 2654435761) ^ Math.imul(round + 1, 2246822507);
@@ -7182,7 +7209,7 @@ try {
         (state) => state.span.spanCycles.flatMap((span) => {
           const { begin, end } = span;
           const cycle = Math.floor(begin.valueOf());
-          const amountAt = (time) => Math.max(0, number2(amounts.queryArc(time, time, state.controls)[0]?.value));
+          const amountAt = (time) => Math.max(0, number3(amounts.queryArc(time, time, state.controls)[0]?.value));
           const sources = /* @__PURE__ */ new Set();
           const look = (time) => {
             const round = Math.floor(amountAt(time));
@@ -7390,15 +7417,15 @@ try {
   }
 
   // src/patterns/strum.ts
-  var number3 = (value) => Number(value) || 0;
+  var number4 = (value) => Number(value) || 0;
   function installStrum(rt) {
     Pattern.prototype.strum = function(seconds) {
       const strokes = reify(seconds);
       return new Pattern((state) => {
         const { begin, end } = state.span;
-        const cps2 = number3(state.controls?._cps) || 1;
+        const cps2 = number4(state.controls?._cps) || 1;
         const time = (cycles) => begin.sub(begin).add(Math.round(cycles * 1e6)).div(1e6);
-        const later = (value) => Math.min(1, Math.abs(number3(value)) * cps2);
+        const later = (value) => Math.min(1, Math.abs(number4(value)) * cps2);
         const recent = strokes.queryArc(begin.sub(1), end, state.controls).map((stroke) => later(stroke.value));
         const early = begin.sub(time(Math.max(0, ...recent)));
         const haps = this.query(state.withSpan((span) => span.withTime((t) => t === begin ? early : t)));
@@ -7413,7 +7440,7 @@ try {
           const stroke = at && strokes.queryArc(at, at, state.controls)[0]?.value;
           return chord.flatMap((hap, i) => {
             const place = chord.length > 1 ? i / (chord.length - 1) : 0;
-            const by = time(later(stroke) * (number3(stroke) < 0 ? 1 - place : place));
+            const by = time(later(stroke) * (number4(stroke) < 0 ? 1 - place : place));
             const moved = hap.withSpan((span) => span.withTime((t) => t.add(by)));
             moved.part = moved.part.withTime(within);
             return moved.part.begin.valueOf() < moved.part.end.valueOf() ? [moved] : [];
@@ -7520,7 +7547,7 @@ try {
   var startOf3 = (hap) => hap.whole.begin.valueOf();
   var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
   function installTrail(rt) {
-    Pattern.prototype.trail = function(count, change = (pattern) => pattern) {
+    Pattern.prototype.trail = function(count, change2 = (pattern) => pattern) {
       const counts2 = reify(count);
       const countAt = (time, controls) => Math.round(Number(counts2.queryArc(time, time, controls)[0]?.value) || 0);
       let known = /* @__PURE__ */ new Map();
@@ -7568,7 +7595,7 @@ try {
         );
       });
       const length = typeof count === "number" ? Math.round(count) : MOST2;
-      const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change(delayed(index), index));
+      const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change2(delayed(index), index));
       return new Pattern((state) => {
         known = /* @__PURE__ */ new Map();
         return voices.flatMap((voice) => voice.query(state));
@@ -7594,10 +7621,20 @@ try {
   // src/effects/reels.ts
   var use3 = database("looper", "reels");
   var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
-  var saveReel = (name, reel) => use3("readwrite", (store) => {
-    store.put(reel, name);
-    return () => tell(name);
-  }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err));
+  var change = (name, fn) => use3("readwrite", (store) => {
+    const request = store.get(name);
+    request.onsuccess = () => {
+      const reel = fn(request.result);
+      if (reel) store.put(reel, name);
+    };
+    return () => {
+      tell(name);
+      return request.result;
+    };
+  });
+  var saveReel = (name, reel) => change(name, (before) => ({ markers: before?.markers, ...reel })).catch(
+    (err) => console.warn(`looper: could not save the reel "${name}":`, err)
+  );
   var loadReel = (name) => use3("readonly", (store) => {
     const request = store.get(name);
     return () => request.result;
@@ -7606,7 +7643,28 @@ try {
     const request = store.getAllKeys();
     return () => request.result.map(String);
   });
-  var interleave = (samples) => new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1]);
+  var interleave = ([left, right]) => {
+    const both = new Float32Array(2 * left.length);
+    for (let i = 0; i < left.length; i++) {
+      both[2 * i] = left[i];
+      both[2 * i + 1] = right[i];
+    }
+    return both;
+  };
+  var RATE = 48e3;
+  var MOST3 = 299;
+  var atRate = async ({ samples, rate }) => {
+    if (rate === RATE) return samples;
+    const context = new OfflineAudioContext(2, Math.round(samples[0].length * RATE / rate), RATE);
+    const buffer = new AudioBuffer({ numberOfChannels: 2, length: samples[0].length, sampleRate: rate });
+    samples.forEach((data, c) => buffer.copyToChannel(data, c));
+    const source = new AudioBufferSourceNode(context, { buffer, loop: true });
+    source.connect(context.destination);
+    source.start();
+    const result = await context.startRendering();
+    return [0, 1].map((c) => result.getChannelData(c));
+  };
+  var inOrder = (markers) => [...new Set(markers.filter((x) => x > 0 && x < 1))].sort((a, b) => a - b).slice(0, MOST3);
   var reels = {
     names,
     load: loadReel,
@@ -7614,11 +7672,19 @@ try {
       store.delete(name);
       return () => tell(name);
     }),
+    // returns those it had, or nothing without a reel of that name
+    async setMarkers(name, markers) {
+      const before = await change(name, (reel) => reel && { ...reel, markers: inOrder(markers) });
+      return before && (before.markers ?? []);
+    },
+    // as files for the Morphagene, which goes by names from mg1 to mgw
     async exportAll() {
       const all3 = await names();
       for (const name of all3) {
-        const { samples, rate } = await loadReel(name);
-        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate }));
+        const reel = await loadReel(name);
+        const samples = await atRate(reel);
+        const cues = (reel.markers ?? []).map((x) => Math.round(x * samples[0].length));
+        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues }));
       }
       return all3;
     },
@@ -7628,10 +7694,12 @@ try {
       const files = context ? await choose("audio/*", true) : [];
       const added = [];
       for (const file of files) {
-        const buffer = await context.decodeAudioData(await file.arrayBuffer());
+        const data = await file.arrayBuffer();
+        const markers = inOrder(cuesOf(data));
+        const buffer = await context.decodeAudioData(data);
         const samples = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice());
         added.push(file.name.replace(/\.\w+$/, ""));
-        await saveReel(added.at(-1), { samples, rate: buffer.sampleRate });
+        await saveReel(added.at(-1), { samples, rate: buffer.sampleRate, markers });
       }
       return added;
     }
@@ -7665,6 +7733,8 @@ try {
     };
     return kept;
   };
+  var reelOf = (node) => node.reel?.name;
+  var saveNow = (node) => node.port.postMessage({ save: true });
   var setReel = (node, v, at) => {
     const isNamed = v.looper !== void 0 && v.loopreel !== void 0;
     const name = isNamed ? [v.loopreel].flat().join(":") : void 0;
@@ -7678,20 +7748,28 @@ try {
   // src/effects/reel-sounds.ts
   var FADE3 = 3e-3;
   var ATTACK2 = 5e-4;
-  var fileOf = ({ samples, rate }) => {
-    const both = interleave(samples);
-    const last = both.length - 2;
-    for (let i = 0; i < both.length; i++) {
-      const frame = i - i % 2;
-      both[i] *= Math.min(1, frame / 2 / (ATTACK2 * rate), (last - frame) / 2 / (FADE3 * rate));
-    }
+  var fileOf = ({ samples, rate }, from, to) => {
+    const both = interleave(samples.map((data) => data.subarray(from, to)));
+    const size = to - from;
+    const fade = (seconds, at) => {
+      const length = Math.min(size, seconds * rate);
+      for (let i = 0; i < length; i++) for (const c of [0, 1]) both[2 * at(i) + c] *= i / length;
+    };
+    fade(ATTACK2, (i) => i);
+    fade(FADE3, (i) => size - 1 - i);
     return wav([both], { channels: 2, rate });
+  };
+  var filesOf = (reel) => {
+    const size = reel.samples[0].length;
+    const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size];
+    const splices = edges.slice(1).map((to, i) => fileOf(reel, edges[i], to));
+    return [fileOf(reel, 0, size), ...splices.length > 1 ? splices : []];
   };
   function installReelSounds(rt) {
     const files = /* @__PURE__ */ new Map();
     const make = async (name) => {
       const reel = await reels.load(name);
-      return reel ? [URL.createObjectURL(fileOf(reel))] : [];
+      return reel ? filesOf(reel).map((file) => URL.createObjectURL(file)) : [];
     };
     const triggerFor = (name) => async (time, value, onended = () => {
     }) => {
@@ -7716,8 +7794,8 @@ try {
       const before = files.get(name);
       if (!before) return;
       const urls = await make(name);
-      await globalThis.getSampleBufferSource?.({ s: name }, urls).catch(() => {
-      });
+      await Promise.all(urls.map((_, n) => globalThis.getSampleBufferSource?.({ s: name, n }, urls).catch(() => {
+      })));
       if (files.get(name) !== before) return;
       files.set(name, Promise.resolve(urls));
       const old = await before;
@@ -7744,11 +7822,11 @@ try {
     return node;
   };
   var setByHand = (node, v) => node.isByHand = v.looprecord !== void 0;
-  var ask = (node, message) => new Promise((resolve) => {
+  var ask = (node, message, answer) => new Promise((resolve) => {
     const hear = ({ data }) => {
-      if (!("undone" in data)) return;
+      if (!(answer in data)) return;
       node.port.removeEventListener("message", hear);
-      resolve(!!data.undone);
+      resolve(data[answer]);
     };
     node.port.addEventListener("message", hear);
     node.port.start();
@@ -7768,8 +7846,33 @@ try {
     };
     const undo = async (track) => {
       const { name, nodes } = find(track);
-      const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true })));
+      const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true }, "undone")));
       say(answers.includes(true) ? `${name}: last layer undone` : `${name}: no layer to undo`);
+    };
+    let last = null;
+    const setMarkers = async (name, markers2) => {
+      const before = await reels.setMarkers(name, markers2);
+      if (!before) return say(`${name}: no such reel`);
+      last = { at: performance.now(), name, markers: before };
+      const count = ((await reels.load(name))?.markers ?? []).length + 1;
+      say(`${name}: ${count} splice${count > 1 ? "s" : ""} · alt+z to undo`);
+    };
+    const undoMarkers = async () => {
+      const { name, markers: markers2 } = last;
+      await setMarkers(name, markers2);
+      last = null;
+      say(`${name}: marker undone`);
+    };
+    const mark = async (track) => {
+      const { name, nodes } = find(track);
+      const node = nodes.find(reelOf);
+      if (!node) return say(`${name}: only a loop with a name has splices, see loopreel`);
+      const reel = reelOf(node);
+      const context = node.context;
+      const heard = context.currentTime - (context.outputLatency || 0);
+      saveNow(node);
+      const place = await ask(node, { mark: heard }, "marked");
+      if (place !== null) await setMarkers(reel, [...(await reels.load(reel))?.markers ?? [], place]);
     };
     const exportReels = async () => {
       const names2 = await reels.exportAll();
@@ -7785,11 +7888,12 @@ try {
       doc: "loops of looper()",
       more: [
         ["+1-9", "undo the last layer of a track"],
+        ["+Shift+1-9", "start a splice"],
         ["+E", "export the reels"],
         ["+I", "import"]
       ],
-      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track",
-      digit: (n) => n > 0 ? undo(n) : void 0,
+      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track · shift to start a splice",
+      digit: (n, e) => void (n > 0 && (e.shiftKey ? mark(n) : undo(n))),
       keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
       toast: () => performance.now() < said.until ? said.text : null
     };
@@ -7803,8 +7907,16 @@ try {
       });
       return [...new Set(now)];
     };
-    globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels };
-    rt.onCleanup(extend("loops", { arms: [arm], status, reelChanged: installReelSounds(rt) }));
+    const markers = async (name) => (await reels.load(name))?.markers ?? [];
+    globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, markers, setMarkers, exportReels, importReels };
+    rt.onCleanup(
+      extend("loops", {
+        arms: [arm],
+        status,
+        undo: () => last && { at: last.at, run: undoMarkers },
+        reelChanged: installReelSounds(rt)
+      })
+    );
     rt.onCleanup(() => Reflect.deleteProperty(globalThis, "loops"));
   }
 
@@ -8108,6 +8220,11 @@ try {
     return {
       receive(message) {
         if ("at" in message) return void coming.push(message);
+        if ("mark" in message) {
+          const { origin = 0, length = 0 } = last ?? {};
+          const place = (message.mark * rate - origin) % length + length;
+          return send({ marked: isOn2 && length ? place % length / length : null });
+        }
         if (last && isOn2 && isChanged) save(last);
         saveMore(Infinity);
       },
@@ -8205,7 +8322,7 @@ try {
   };
   function createGrains(rate, parts, ask3 = (_) => {
   }) {
-    const MOST4 = 30;
+    const MOST5 = 30;
     const LONGEST3 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE2 = 256;
@@ -8278,10 +8395,10 @@ try {
     let isAsked = false;
     let isAgain = false;
     const listOf = (name) => lists?.values[name];
-    const own = (p, name, number4) => {
+    const own = (p, name, number5) => {
       const list = listOf(name);
       if (!list) return p[name];
-      const i = (number4 - lists.from) % list.length;
+      const i = (number5 - lists.from) % list.length;
       return list[i < 0 ? i + list.length : i];
     };
     const receive = (message) => {
@@ -8312,10 +8429,10 @@ try {
         }
         if (undone) enter = 0;
         ask3({ undone });
-      } else if ("reel" in message || "load" in message || "save" in message) reel.receive(message);
+      } else if ("reel" in message || "load" in message || "save" in message || "mark" in message) reel.receive(message);
       else coming.push(message);
     };
-    const update = (p, end, number4) => {
+    const update = (p, end, number5) => {
       for (const list of coming)
         if (list.at * rate < end) {
           lists = list;
@@ -8325,9 +8442,9 @@ try {
       if (!lists || isAsked || !(p.graindensity > 0)) return;
       const least = Math.min(...Object.values(lists.values).map((list) => list.length));
       if (least === Infinity) return;
-      const isLate = number4 < lists.from || number4 > lists.from + least / 2;
+      const isLate = number5 < lists.from || number5 > lists.from + least / 2;
       if (!isAgain && !isLate && lists.density === p.graindensity) return;
-      ask3({ grain: number4, density: p.graindensity });
+      ask3({ grain: number5, density: p.graindensity });
       isAsked = true;
       isAgain = false;
     };
@@ -8339,14 +8456,14 @@ try {
       const [low, high] = range(p, name);
       return high - low;
     };
-    const start = (settings, number4) => {
+    const start = (settings, number5) => {
       const p = { ...settings };
       for (const name of ["graindelay", "grainseek", "grainsize", "grainpitch", "grainshape"])
-        p[name] = own(p, name, number4);
+        p[name] = own(p, name, number5);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST4) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE5;
-      const count = Math.min(MOST4, playing2.length + 1);
+      if (playing2.length >= MOST5) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE5;
+      const count = Math.min(MOST5, playing2.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -8538,14 +8655,14 @@ try {
       if (isHeld2 && recording === 0 && !wasHeld) reel.done();
       wasHeld = isHeld2 && recording === 0;
       if (reel.isBusy()) loop.leave(head, there);
-      const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
-      if (change.there !== void 0) {
-        there = change.there;
+      const change2 = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
+      if (change2.there !== void 0) {
+        there = change2.there;
         isAdded = false;
         cleared = resumed = begun = null;
         forgetLayers();
-        if (!change.isOnTime) loop.arrive(head, there);
-        if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
+        if (!change2.isOnTime) loop.arrive(head, there);
+        if (change2.isLoaded) [silent, age, wait] = [0, Infinity, 0];
       }
       clear(p);
       freeze(p, output[0].length);
@@ -8647,7 +8764,7 @@ try {
           slot = now;
         }
         if (waiting2.length) {
-          for (const { left: left2, number: number4 } of waiting2) if (left2 < 1) start(p, number4);
+          for (const { left: left2, number: number5 } of waiting2) if (left2 < 1) start(p, number5);
           waiting2 = waiting2.filter(({ left: left2 }) => left2 >= 1);
           for (const one of waiting2) one.left--;
         }
@@ -9729,7 +9846,7 @@ try {
   // src/effects/look-ahead.ts
   var AHEAD = 8;
   var STEP = 1 / 4;
-  var MOST3 = 4;
+  var MOST4 = 4;
   function createLookAhead() {
     let pattern;
     let next = 0;
@@ -9738,7 +9855,7 @@ try {
       if (pat !== pattern) isDone = false;
       if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
       pattern = pat;
-      for (const end = performance.now() + MOST3; next < now + AHEAD && performance.now() < end; ) {
+      for (const end = performance.now() + MOST4; next < now + AHEAD && performance.now() < end; ) {
         const from = next;
         next += STEP;
         for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
@@ -9873,15 +9990,15 @@ try {
       });
       if (!isDone || !isSearching) return;
       isSearching = false;
-      for (const [number4, orbit] of Object.entries(nodesOf())) {
+      for (const [number5, orbit] of Object.entries(nodesOf())) {
         const insert = inserts.get(orbit);
-        if (insert && isEndless(insert) && !coming.has(number4)) rest(insert);
+        if (insert && isEndless(insert) && !coming.has(number5)) rest(insert);
       }
     };
     const prepare = () => {
       const inFills = extensions().find((x) => x.inFills)?.inFills;
-      for (const [number4, orbit] of Object.entries(nodesOf())) {
-        const names2 = /* @__PURE__ */ new Set([...coming.get(number4) ?? [], ...inFills?.(+number4) ?? []]);
+      for (const [number5, orbit] of Object.entries(nodesOf())) {
+        const names2 = /* @__PURE__ */ new Set([...coming.get(number5) ?? [], ...inFills?.(+number5) ?? []]);
         if (!RUNNING.some((effect) => turnsOn(effect, names2))) continue;
         const { context } = orbit.summingNode;
         if (!isReady(context)) return;
@@ -10231,10 +10348,10 @@ try {
         warned.clear();
       } else if (evaluationState() === "failed") M.declared = null;
     };
-    globalThis.master = (change) => {
+    globalThis.master = (change2) => {
       settle();
       const make = () => {
-        const effects = change(M.declared ?? signal(() => ({})));
+        const effects = change2(M.declared ?? signal(() => ({})));
         if (effects instanceof Pattern) return effects;
         throw new Error("master needs a function that returns its pattern: x => x.lpf(800)");
       };

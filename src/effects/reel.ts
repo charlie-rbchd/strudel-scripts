@@ -6,6 +6,7 @@ export type ReelMessage =
   | { reel: string | null; at: number } // the name of the loop from then on, or none
   | { load: string; at: number; samples: Float32Array[] | null } // what was saved with that name, if it was
   | { save: true } // at once
+  | { mark: number } // asks where in the loop it is at an audio time
 
 // where the loop is on the tape
 export interface Place {
@@ -101,6 +102,11 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
   return {
     receive(message: ReelMessage) {
       if ('at' in message) return void coming.push(message)
+      if ('mark' in message) {
+        const { origin = 0, length = 0 } = last ?? {}
+        const place = ((message.mark * rate - origin) % length) + length
+        return send({ marked: isOn && length ? (place % length) / length : null })
+      }
       if (last && isOn && isChanged) save(last)
       saveMore(Infinity)
     },

@@ -405,6 +405,11 @@ try {
     return {
       receive(message) {
         if ("at" in message) return void coming.push(message);
+        if ("mark" in message) {
+          const { origin = 0, length = 0 } = last ?? {};
+          const place = (message.mark * rate - origin) % length + length;
+          return send({ marked: isOn2 && length ? place % length / length : null });
+        }
         if (last && isOn2 && isChanged) save(last);
         saveMore(Infinity);
       },
@@ -609,7 +614,7 @@ try {
         }
         if (undone) enter = 0;
         ask2({ undone });
-      } else if ("reel" in message || "load" in message || "save" in message) reel.receive(message);
+      } else if ("reel" in message || "load" in message || "save" in message || "mark" in message) reel.receive(message);
       else coming.push(message);
     };
     const update = (p, end, number) => {
@@ -835,14 +840,14 @@ try {
       if (isHeld && recording === 0 && !wasHeld) reel.done();
       wasHeld = isHeld && recording === 0;
       if (reel.isBusy()) loop.leave(head, there);
-      const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
-      if (change.there !== void 0) {
-        there = change.there;
+      const change2 = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
+      if (change2.there !== void 0) {
+        there = change2.there;
         isAdded = false;
         cleared = resumed = begun = null;
         forgetLayers();
-        if (!change.isOnTime) loop.arrive(head, there);
-        if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
+        if (!change2.isOnTime) loop.arrive(head, there);
+        if (change2.isLoaded) [silent, age, wait] = [0, Infinity, 0];
       }
       clear(p);
       freeze(p, output[0].length);
@@ -1443,10 +1448,20 @@ try {
   // src/effects/reels.ts
   var use = database("looper", "reels");
   var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
-  var saveReel = (name, reel) => use("readwrite", (store) => {
-    store.put(reel, name);
-    return () => tell(name);
-  }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err));
+  var change = (name, fn) => use("readwrite", (store) => {
+    const request = store.get(name);
+    request.onsuccess = () => {
+      const reel = fn(request.result);
+      if (reel) store.put(reel, name);
+    };
+    return () => {
+      tell(name);
+      return request.result;
+    };
+  });
+  var saveReel = (name, reel) => change(name, (before) => ({ markers: before?.markers, ...reel })).catch(
+    (err) => console.warn(`looper: could not save the reel "${name}":`, err)
+  );
   var loadReel = (name) => use("readonly", (store) => {
     const request = store.get(name);
     return () => request.result;
@@ -2392,10 +2407,10 @@ try {
         warned.clear();
       } else if (evaluationState() === "failed") M.declared = null;
     };
-    globalThis.master = (change) => {
+    globalThis.master = (change2) => {
       settle();
       const make = () => {
-        const effects = change(M.declared ?? signal(() => ({})));
+        const effects = change2(M.declared ?? signal(() => ({})));
         if (effects instanceof Pattern) return effects;
         throw new Error("master needs a function that returns its pattern: x => x.lpf(800)");
       };

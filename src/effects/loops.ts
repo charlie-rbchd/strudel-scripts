@@ -3,7 +3,7 @@ import type { Controls } from '../shared/controls'
 import { extend, extensions, type ArmBinding } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { installReelSounds } from './reel-sounds'
-import { reels } from './reels'
+import { reelOf, reels, saveNow } from './reels'
 
 // What you can do to the loops of looper() while they play, from the keyboard and the console
 
@@ -11,12 +11,19 @@ export interface Loops {
   undo(track: number | string): Promise<void>
   reels(): Promise<string[]> // the names of those that are saved
   clearReel(name: string): Promise<void>
+  // where the splices of a reel meet, from 0 to 1
+  markers(name: string): Promise<number[]>
+  setMarkers(name: string, markers: number[]): Promise<void>
   exportReels(): Promise<void>
   importReels(): Promise<void>
 }
 // what the grains answer, see grains.ts
 export type LoopAnswer =
-  { undone: boolean } | { reel: string; samples: Float32Array[] } | { stopped: true } | { layer: Layer | null }
+  | { undone: boolean }
+  | { marked: number | null }
+  | { reel: string; samples: Float32Array[] }
+  | { stopped: true }
+  | { layer: Layer | null }
 
 export interface Layer {
   number: number
@@ -37,12 +44,12 @@ export const watchLayers = (node: LoopNode) => {
 }
 export const setByHand = (node: LoopNode, v: Controls) => (node.isByHand = v.looprecord !== undefined)
 
-const ask = (node: AudioWorkletNode, message: object) =>
-  new Promise<boolean>((resolve) => {
-    const hear = ({ data }: MessageEvent<object>) => {
-      if (!('undone' in data)) return
+const ask = <T>(node: AudioWorkletNode, message: object, answer: string) =>
+  new Promise<T>((resolve) => {
+    const hear = ({ data }: MessageEvent<Record<string, T>>) => {
+      if (!(answer in data)) return
       node.port.removeEventListener('message', hear)
-      resolve(!!data.undone)
+      resolve(data[answer])
     }
     node.port.addEventListener('message', hear)
     node.port.start()
@@ -64,8 +71,34 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
   }
   const undo = async (track: number | string) => {
     const { name, nodes } = find(track)
-    const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true })))
+    const answers = await Promise.all(nodes.map((node) => ask<boolean>(node, { undo: true }, 'undone')))
     say(answers.includes(true) ? `${name}: last layer undone` : `${name}: no layer to undo`)
+  }
+  let last: { at: number; name: string; markers: number[] } | null = null // the last change to those, until it is undone
+  const setMarkers = async (name: string, markers: number[]) => {
+    const before = await reels.setMarkers(name, markers)
+    if (!before) return say(`${name}: no such reel`)
+    last = { at: performance.now(), name, markers: before }
+    const count = ((await reels.load(name))?.markers ?? []).length + 1
+    say(`${name}: ${count} splice${count > 1 ? 's' : ''} · alt+z to undo`)
+  }
+  const undoMarkers = async () => {
+    const { name, markers } = last!
+    await setMarkers(name, markers)
+    last = null
+    say(`${name}: marker undone`)
+  }
+  // cuts a loop where you hear it
+  const mark = async (track: number) => {
+    const { name, nodes } = find(track)
+    const node = nodes.find(reelOf)
+    if (!node) return say(`${name}: only a loop with a name has splices, see loopreel`)
+    const reel = reelOf(node)!
+    const context = node.context as AudioContext
+    const heard = context.currentTime - (context.outputLatency || 0)
+    saveNow(node)
+    const place = await ask<number | null>(node, { mark: heard }, 'marked')
+    if (place !== null) await setMarkers(reel, [...((await reels.load(reel))?.markers ?? []), place])
   }
   const exportReels = async () => {
     const names = await reels.exportAll()
@@ -81,11 +114,12 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     doc: 'loops of looper()',
     more: [
       ['+1-9', 'undo the last layer of a track'],
+      ['+Shift+1-9', 'start a splice'],
       ['+E', 'export the reels'],
       ['+I', 'import'],
     ],
-    hint: () => '<b>LOOP</b> press 1-9 to undo the last layer of that track',
-    digit: (n) => (n > 0 ? undo(n) : undefined),
+    hint: () => '<b>LOOP</b> press 1-9 to undo the last layer of that track · shift to start a splice',
+    digit: (n, e) => void (n > 0 && (e.shiftKey ? mark(n) : undo(n))),
     keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
     toast: () => (performance.now() < said.until ? said.text : null),
   }
@@ -100,8 +134,16 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     })
     return [...new Set(now)]
   }
-  globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels }
-  rt.onCleanup(extend('loops', { arms: [arm], status, reelChanged: installReelSounds(rt) }))
+  const markers = async (name: string) => (await reels.load(name))?.markers ?? []
+  globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, markers, setMarkers, exportReels, importReels }
+  rt.onCleanup(
+    extend('loops', {
+      arms: [arm],
+      status,
+      undo: () => last && { at: last.at, run: undoMarkers },
+      reelChanged: installReelSounds(rt),
+    }),
+  )
   rt.onCleanup(() => Reflect.deleteProperty(globalThis, 'loops'))
 }
 

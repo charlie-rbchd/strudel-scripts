@@ -309,6 +309,47 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
   await expect.poll(() => strudel.page.evaluate(() => (globalThis as any).soundMap.get().pads)).toBeUndefined()
 })
 
+test('cuts a reel into splices with a key, and takes them to a file and back', async ({ strudel }) => {
+  const { page } = strudel
+  const markers = () => page.evaluate(() => (globalThis as any).loops.markers('pads') as Promise<number[]>)
+  const mode = strudel.dock().locator('> div').last()
+  const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
+  // a note in the second quarter of the loop
+  await strudel.evaluate(
+    'setcps(1)\na: note("[~ a4 ~ ~]").s("sine").looper(1).looptime(1).loopreel("pads").looprecord("<1 0!63>")',
+  )
+  await strudel.waitForCycle(2.5, 2.6, 64)
+  await strudel.alt('KeyL', 'Shift', 'Digit1')
+  await expect(mode).toContainText('pads: 2 splices')
+  const [place] = await markers()
+  expect(place).toBeGreaterThan(0.3)
+  expect(place).toBeLessThan(0.95) // the test may take a while to press it
+  await strudel.alt('KeyZ')
+  await expect(mode).toContainText('marker undone')
+  expect(await markers()).toEqual([])
+  await page.evaluate(() => (globalThis as any).loops.setMarkers('pads', [0.75, 0.25, 0.5, 2]))
+  expect(await markers()).toEqual([0.25, 0.5, 0.75])
+
+  await strudel.evaluate('setcps(1)\na: s("pads:2")')
+  await strudel.expectAudible('a')
+  await strudel.evaluate('setcps(1)\na: s("pads:<1 3 4>")')
+  await page.waitForTimeout(1500)
+  expect(await loudest()).toBeLessThan(0.001)
+
+  const downloading = page.waitForEvent('download')
+  await strudel.alt('KeyL', 'KeyE')
+  const path = test.info().outputPath('mg1.wav')
+  await (await downloading).saveAs(path)
+  const choosing = page.waitForEvent('filechooser')
+  await strudel.alt('KeyL', 'KeyI')
+  await (await choosing).setFiles(path)
+  await expect(mode).toContainText('reels: mg1')
+  const imported = await page.evaluate(() => (globalThis as any).loops.markers('mg1') as Promise<number[]>)
+  imported.forEach((x, i) => expect(x).toBeCloseTo([0.25, 0.5, 0.75][i], 3))
+  await strudel.evaluate('setcps(1)\na: s("mg1:2")')
+  await strudel.expectAudible('a')
+})
+
 test('shimmers on one track, rings out after a fill, and leaves the other tracks alone', async ({ strudel }) => {
   const { keyboard } = strudel.page
   await strudel.evaluate(`setcps(1)\na: ${BEAT}.fill(x => x.shimmer(.7))\nb: ${BEAT}`)

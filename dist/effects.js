@@ -132,13 +132,26 @@ try {
     }
     return view.buffer;
   };
+  var number = (value) => [4, value];
   var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
-  function wav(samples, { channels, rate }) {
+  function wav(samples, { channels, rate, cues }) {
     const data = new Blob(samples);
     const frame = channels * 4;
+    const fact = cues ? [] : [tag("fact"), number(4), number(data.size / frame)];
+    const markers = cues?.length ? littleEndian([
+      tag("cue "),
+      number(4 + 24 * cues.length),
+      number(cues.length),
+      ...cues.flatMap((at, i) => [number(i + 1), number(at), tag("data"), number(0), number(0), number(at)]),
+      tag("LIST"),
+      number(4 + 14 * cues.length),
+      tag("adtl"),
+      // their names, which are empty
+      ...cues.flatMap((_, i) => [tag("labl"), number(5), number(i + 1), [2, 0]])
+    ]) : new ArrayBuffer(0);
     const header = littleEndian([
       tag("RIFF"),
-      [4, 48 + data.size],
+      number(36 + 4 * fact.length + data.size + markers.byteLength),
       tag("WAVE"),
       tag("fmt "),
       [4, 16],
@@ -150,13 +163,27 @@ try {
       [2, frame],
       [2, 32],
       // bits
-      tag("fact"),
-      [4, 4],
-      [4, data.size / frame],
+      ...fact,
       tag("data"),
-      [4, data.size]
+      number(data.size)
     ]);
-    return new Blob([header, data], { type: "audio/wav" });
+    return new Blob([header, data, markers], { type: "audio/wav" });
+  }
+  function cuesOf(file) {
+    const view = new DataView(file);
+    const text = (at) => String.fromCharCode(...new Uint8Array(file, at, 4));
+    if (file.byteLength < 12 || text(0) !== "RIFF" || text(8) !== "WAVE") return [];
+    let [frame, frames] = [0, 0];
+    const cues = [];
+    for (let at = 12; at + 8 <= file.byteLength; ) {
+      const [name, size] = [text(at), view.getUint32(at + 4, true)];
+      const [start, end] = [at + 8, Math.min(at + 8 + size, file.byteLength)];
+      if (name === "fmt " && end - start >= 16) frame = view.getUint16(start + 12, true);
+      if (name === "data" && frame) frames = Math.floor((end - start) / frame);
+      if (name === "cue ") for (let cue = start + 4; cue + 24 <= end; cue += 24) cues.push(view.getUint32(cue + 20, true));
+      at = start + size + size % 2;
+    }
+    return frames ? cues.map((cue) => cue / frames) : [];
   }
 
   // src/shared/database.ts
@@ -183,10 +210,20 @@ try {
   // src/effects/reels.ts
   var use = database("looper", "reels");
   var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
-  var saveReel = (name, reel) => use("readwrite", (store) => {
-    store.put(reel, name);
-    return () => tell(name);
-  }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err));
+  var change = (name, fn) => use("readwrite", (store) => {
+    const request = store.get(name);
+    request.onsuccess = () => {
+      const reel = fn(request.result);
+      if (reel) store.put(reel, name);
+    };
+    return () => {
+      tell(name);
+      return request.result;
+    };
+  });
+  var saveReel = (name, reel) => change(name, (before) => ({ markers: before?.markers, ...reel })).catch(
+    (err) => console.warn(`looper: could not save the reel "${name}":`, err)
+  );
   var loadReel = (name) => use("readonly", (store) => {
     const request = store.get(name);
     return () => request.result;
@@ -195,7 +232,28 @@ try {
     const request = store.getAllKeys();
     return () => request.result.map(String);
   });
-  var interleave = (samples) => new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1]);
+  var interleave = ([left, right]) => {
+    const both = new Float32Array(2 * left.length);
+    for (let i = 0; i < left.length; i++) {
+      both[2 * i] = left[i];
+      both[2 * i + 1] = right[i];
+    }
+    return both;
+  };
+  var RATE = 48e3;
+  var MOST = 299;
+  var atRate = async ({ samples, rate }) => {
+    if (rate === RATE) return samples;
+    const context = new OfflineAudioContext(2, Math.round(samples[0].length * RATE / rate), RATE);
+    const buffer = new AudioBuffer({ numberOfChannels: 2, length: samples[0].length, sampleRate: rate });
+    samples.forEach((data, c) => buffer.copyToChannel(data, c));
+    const source = new AudioBufferSourceNode(context, { buffer, loop: true });
+    source.connect(context.destination);
+    source.start();
+    const result = await context.startRendering();
+    return [0, 1].map((c) => result.getChannelData(c));
+  };
+  var inOrder = (markers) => [...new Set(markers.filter((x) => x > 0 && x < 1))].sort((a, b) => a - b).slice(0, MOST);
   var reels = {
     names,
     load: loadReel,
@@ -203,11 +261,19 @@ try {
       store.delete(name);
       return () => tell(name);
     }),
+    // returns those it had, or nothing without a reel of that name
+    async setMarkers(name, markers) {
+      const before = await change(name, (reel) => reel && { ...reel, markers: inOrder(markers) });
+      return before && (before.markers ?? []);
+    },
+    // as files for the Morphagene, which goes by names from mg1 to mgw
     async exportAll() {
       const all2 = await names();
       for (const name of all2) {
-        const { samples, rate } = await loadReel(name);
-        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate }));
+        const reel = await loadReel(name);
+        const samples = await atRate(reel);
+        const cues = (reel.markers ?? []).map((x) => Math.round(x * samples[0].length));
+        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues }));
       }
       return all2;
     },
@@ -217,10 +283,12 @@ try {
       const files = context ? await choose("audio/*", true) : [];
       const added = [];
       for (const file of files) {
-        const buffer = await context.decodeAudioData(await file.arrayBuffer());
+        const data = await file.arrayBuffer();
+        const markers = inOrder(cuesOf(data));
+        const buffer = await context.decodeAudioData(data);
         const samples = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice());
         added.push(file.name.replace(/\.\w+$/, ""));
-        await saveReel(added.at(-1), { samples, rate: buffer.sampleRate });
+        await saveReel(added.at(-1), { samples, rate: buffer.sampleRate, markers });
       }
       return added;
     }
@@ -254,6 +322,8 @@ try {
     };
     return kept;
   };
+  var reelOf = (node) => node.reel?.name;
+  var saveNow = (node) => node.port.postMessage({ save: true });
   var setReel = (node, v, at) => {
     const isNamed = v.looper !== void 0 && v.loopreel !== void 0;
     const name = isNamed ? [v.loopreel].flat().join(":") : void 0;
@@ -267,20 +337,28 @@ try {
   // src/effects/reel-sounds.ts
   var FADE = 3e-3;
   var ATTACK = 5e-4;
-  var fileOf = ({ samples, rate }) => {
-    const both = interleave(samples);
-    const last = both.length - 2;
-    for (let i = 0; i < both.length; i++) {
-      const frame = i - i % 2;
-      both[i] *= Math.min(1, frame / 2 / (ATTACK * rate), (last - frame) / 2 / (FADE * rate));
-    }
+  var fileOf = ({ samples, rate }, from, to) => {
+    const both = interleave(samples.map((data) => data.subarray(from, to)));
+    const size = to - from;
+    const fade = (seconds, at) => {
+      const length = Math.min(size, seconds * rate);
+      for (let i = 0; i < length; i++) for (const c of [0, 1]) both[2 * at(i) + c] *= i / length;
+    };
+    fade(ATTACK, (i) => i);
+    fade(FADE, (i) => size - 1 - i);
     return wav([both], { channels: 2, rate });
+  };
+  var filesOf = (reel) => {
+    const size = reel.samples[0].length;
+    const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size];
+    const splices = edges.slice(1).map((to, i) => fileOf(reel, edges[i], to));
+    return [fileOf(reel, 0, size), ...splices.length > 1 ? splices : []];
   };
   function installReelSounds(rt) {
     const files = /* @__PURE__ */ new Map();
     const make = async (name) => {
       const reel = await reels.load(name);
-      return reel ? [URL.createObjectURL(fileOf(reel))] : [];
+      return reel ? filesOf(reel).map((file) => URL.createObjectURL(file)) : [];
     };
     const triggerFor = (name) => async (time, value, onended = () => {
     }) => {
@@ -305,8 +383,8 @@ try {
       const before = files.get(name);
       if (!before) return;
       const urls = await make(name);
-      await globalThis.getSampleBufferSource?.({ s: name }, urls).catch(() => {
-      });
+      await Promise.all(urls.map((_, n) => globalThis.getSampleBufferSource?.({ s: name, n }, urls).catch(() => {
+      })));
       if (files.get(name) !== before) return;
       files.set(name, Promise.resolve(urls));
       const old = await before;
@@ -333,11 +411,11 @@ try {
     return node;
   };
   var setByHand = (node, v) => node.isByHand = v.looprecord !== void 0;
-  var ask = (node, message) => new Promise((resolve) => {
+  var ask = (node, message, answer) => new Promise((resolve) => {
     const hear = ({ data }) => {
-      if (!("undone" in data)) return;
+      if (!(answer in data)) return;
       node.port.removeEventListener("message", hear);
-      resolve(!!data.undone);
+      resolve(data[answer]);
     };
     node.port.addEventListener("message", hear);
     node.port.start();
@@ -357,8 +435,33 @@ try {
     };
     const undo = async (track) => {
       const { name, nodes } = find(track);
-      const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true })));
+      const answers = await Promise.all(nodes.map((node) => ask(node, { undo: true }, "undone")));
       say(answers.includes(true) ? `${name}: last layer undone` : `${name}: no layer to undo`);
+    };
+    let last = null;
+    const setMarkers = async (name, markers2) => {
+      const before = await reels.setMarkers(name, markers2);
+      if (!before) return say(`${name}: no such reel`);
+      last = { at: performance.now(), name, markers: before };
+      const count = ((await reels.load(name))?.markers ?? []).length + 1;
+      say(`${name}: ${count} splice${count > 1 ? "s" : ""} · alt+z to undo`);
+    };
+    const undoMarkers = async () => {
+      const { name, markers: markers2 } = last;
+      await setMarkers(name, markers2);
+      last = null;
+      say(`${name}: marker undone`);
+    };
+    const mark = async (track) => {
+      const { name, nodes } = find(track);
+      const node = nodes.find(reelOf);
+      if (!node) return say(`${name}: only a loop with a name has splices, see loopreel`);
+      const reel = reelOf(node);
+      const context = node.context;
+      const heard = context.currentTime - (context.outputLatency || 0);
+      saveNow(node);
+      const place = await ask(node, { mark: heard }, "marked");
+      if (place !== null) await setMarkers(reel, [...(await reels.load(reel))?.markers ?? [], place]);
     };
     const exportReels = async () => {
       const names2 = await reels.exportAll();
@@ -374,11 +477,12 @@ try {
       doc: "loops of looper()",
       more: [
         ["+1-9", "undo the last layer of a track"],
+        ["+Shift+1-9", "start a splice"],
         ["+E", "export the reels"],
         ["+I", "import"]
       ],
-      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track",
-      digit: (n) => n > 0 ? undo(n) : void 0,
+      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track · shift to start a splice",
+      digit: (n, e) => void (n > 0 && (e.shiftKey ? mark(n) : undo(n))),
       keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
       toast: () => performance.now() < said.until ? said.text : null
     };
@@ -392,8 +496,16 @@ try {
       });
       return [...new Set(now)];
     };
-    globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels };
-    rt.onCleanup(extend("loops", { arms: [arm], status, reelChanged: installReelSounds(rt) }));
+    const markers = async (name) => (await reels.load(name))?.markers ?? [];
+    globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, markers, setMarkers, exportReels, importReels };
+    rt.onCleanup(
+      extend("loops", {
+        arms: [arm],
+        status,
+        undo: () => last && { at: last.at, run: undoMarkers },
+        reelChanged: installReelSounds(rt)
+      })
+    );
     rt.onCleanup(() => Reflect.deleteProperty(globalThis, "loops"));
   }
 
@@ -697,6 +809,11 @@ try {
     return {
       receive(message) {
         if ("at" in message) return void coming.push(message);
+        if ("mark" in message) {
+          const { origin = 0, length = 0 } = last ?? {};
+          const place = (message.mark * rate - origin) % length + length;
+          return send({ marked: isOn && length ? place % length / length : null });
+        }
         if (last && isOn && isChanged) save(last);
         saveMore(Infinity);
       },
@@ -794,7 +911,7 @@ try {
   };
   function createGrains(rate, parts, ask3 = (_) => {
   }) {
-    const MOST2 = 30;
+    const MOST3 = 30;
     const LONGEST = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE = 256;
@@ -867,10 +984,10 @@ try {
     let isAsked = false;
     let isAgain = false;
     const listOf = (name) => lists?.values[name];
-    const own = (p, name, number) => {
+    const own = (p, name, number2) => {
       const list = listOf(name);
       if (!list) return p[name];
-      const i = (number - lists.from) % list.length;
+      const i = (number2 - lists.from) % list.length;
       return list[i < 0 ? i + list.length : i];
     };
     const receive = (message) => {
@@ -901,10 +1018,10 @@ try {
         }
         if (undone) enter = 0;
         ask3({ undone });
-      } else if ("reel" in message || "load" in message || "save" in message) reel.receive(message);
+      } else if ("reel" in message || "load" in message || "save" in message || "mark" in message) reel.receive(message);
       else coming.push(message);
     };
-    const update = (p, end, number) => {
+    const update = (p, end, number2) => {
       for (const list of coming)
         if (list.at * rate < end) {
           lists = list;
@@ -914,9 +1031,9 @@ try {
       if (!lists || isAsked || !(p.graindensity > 0)) return;
       const least = Math.min(...Object.values(lists.values).map((list) => list.length));
       if (least === Infinity) return;
-      const isLate = number < lists.from || number > lists.from + least / 2;
+      const isLate = number2 < lists.from || number2 > lists.from + least / 2;
       if (!isAgain && !isLate && lists.density === p.graindensity) return;
-      ask3({ grain: number, density: p.graindensity });
+      ask3({ grain: number2, density: p.graindensity });
       isAsked = true;
       isAgain = false;
     };
@@ -928,14 +1045,14 @@ try {
       const [low, high] = range(p, name);
       return high - low;
     };
-    const start = (settings, number) => {
+    const start = (settings, number2) => {
       const p = { ...settings };
       for (const name of ["graindelay", "grainseek", "grainsize", "grainpitch", "grainshape"])
-        p[name] = own(p, name, number);
+        p[name] = own(p, name, number2);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE3;
-      const count = Math.min(MOST2, playing2.length + 1);
+      if (playing2.length >= MOST3) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE3;
+      const count = Math.min(MOST3, playing2.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
       let length = Math.min(LONGEST, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
@@ -1127,14 +1244,14 @@ try {
       if (isHeld && recording === 0 && !wasHeld) reel.done();
       wasHeld = isHeld && recording === 0;
       if (reel.isBusy()) loop.leave(head, there);
-      const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
-      if (change.there !== void 0) {
-        there = change.there;
+      const change2 = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5);
+      if (change2.there !== void 0) {
+        there = change2.there;
         isAdded = false;
         cleared = resumed = begun = null;
         forgetLayers();
-        if (!change.isOnTime) loop.arrive(head, there);
-        if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
+        if (!change2.isOnTime) loop.arrive(head, there);
+        if (change2.isLoaded) [silent, age, wait] = [0, Infinity, 0];
       }
       clear(p);
       freeze(p, output[0].length);
@@ -1236,7 +1353,7 @@ try {
           slot = now;
         }
         if (waiting.length) {
-          for (const { left: left2, number } of waiting) if (left2 < 1) start(p, number);
+          for (const { left: left2, number: number2 } of waiting) if (left2 < 1) start(p, number2);
           waiting = waiting.filter(({ left: left2 }) => left2 >= 1);
           for (const one of waiting) one.left--;
         }
@@ -2318,7 +2435,7 @@ try {
   // src/effects/look-ahead.ts
   var AHEAD = 8;
   var STEP = 1 / 4;
-  var MOST = 4;
+  var MOST2 = 4;
   function createLookAhead() {
     let pattern;
     let next = 0;
@@ -2327,7 +2444,7 @@ try {
       if (pat !== pattern) isDone = false;
       if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
       pattern = pat;
-      for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end; ) {
+      for (const end = performance.now() + MOST2; next < now + AHEAD && performance.now() < end; ) {
         const from = next;
         next += STEP;
         for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
@@ -2462,15 +2579,15 @@ try {
       });
       if (!isDone || !isSearching) return;
       isSearching = false;
-      for (const [number, orbit] of Object.entries(nodesOf())) {
+      for (const [number2, orbit] of Object.entries(nodesOf())) {
         const insert = inserts.get(orbit);
-        if (insert && isEndless(insert) && !coming.has(number)) rest(insert);
+        if (insert && isEndless(insert) && !coming.has(number2)) rest(insert);
       }
     };
     const prepare = () => {
       const inFills = extensions().find((x) => x.inFills)?.inFills;
-      for (const [number, orbit] of Object.entries(nodesOf())) {
-        const names2 = /* @__PURE__ */ new Set([...coming.get(number) ?? [], ...inFills?.(+number) ?? []]);
+      for (const [number2, orbit] of Object.entries(nodesOf())) {
+        const names2 = /* @__PURE__ */ new Set([...coming.get(number2) ?? [], ...inFills?.(+number2) ?? []]);
         if (!RUNNING.some((effect) => turnsOn(effect, names2))) continue;
         const { context } = orbit.summingNode;
         if (!isReady(context)) return;

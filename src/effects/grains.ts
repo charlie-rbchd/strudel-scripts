@@ -197,7 +197,7 @@ export function createGrains(
       }
       if (undone) enter = 0 // a note that goes on is added again, from here
       ask({ undone })
-    } else if ('reel' in message || 'load' in message || 'save' in message) reel.receive(message)
+    } else if ('reel' in message || 'load' in message || 'save' in message || 'mark' in message) reel.receive(message)
     else coming.push(message)
   }
   // `end` is the last sample of a block, and `number` the grain it is at

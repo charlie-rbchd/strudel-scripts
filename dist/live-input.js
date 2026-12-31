@@ -239,13 +239,26 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     return view.buffer;
   };
+  var number = (value) => [4, value];
   var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
-  function wav(samples, { channels, rate }) {
+  function wav(samples, { channels, rate, cues }) {
     const data = new Blob(samples);
     const frame = channels * 4;
+    const fact = cues ? [] : [tag("fact"), number(4), number(data.size / frame)];
+    const markers = cues?.length ? littleEndian([
+      tag("cue "),
+      number(4 + 24 * cues.length),
+      number(cues.length),
+      ...cues.flatMap((at, i) => [number(i + 1), number(at), tag("data"), number(0), number(0), number(at)]),
+      tag("LIST"),
+      number(4 + 14 * cues.length),
+      tag("adtl"),
+      // their names, which are empty
+      ...cues.flatMap((_, i) => [tag("labl"), number(5), number(i + 1), [2, 0]])
+    ]) : new ArrayBuffer(0);
     const header = littleEndian([
       tag("RIFF"),
-      [4, 48 + data.size],
+      number(36 + 4 * fact.length + data.size + markers.byteLength),
       tag("WAVE"),
       tag("fmt "),
       [4, 16],
@@ -257,13 +270,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       [2, frame],
       [2, 32],
       // bits
-      tag("fact"),
-      [4, 4],
-      [4, data.size / frame],
+      ...fact,
       tag("data"),
-      [4, data.size]
+      number(data.size)
     ]);
-    return new Blob([header, data], { type: "audio/wav" });
+    return new Blob([header, data, markers], { type: "audio/wav" });
   }
 
   // src/shared/database.ts

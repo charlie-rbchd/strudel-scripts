@@ -1162,13 +1162,26 @@
     }
     return view.buffer;
   };
+  var number = (value) => [4, value];
   var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
-  function wav(samples, { channels, rate }) {
+  function wav(samples, { channels, rate, cues }) {
     const data = new Blob(samples);
     const frame = channels * 4;
+    const fact = cues ? [] : [tag("fact"), number(4), number(data.size / frame)];
+    const markers = cues?.length ? littleEndian([
+      tag("cue "),
+      number(4 + 24 * cues.length),
+      number(cues.length),
+      ...cues.flatMap((at, i) => [number(i + 1), number(at), tag("data"), number(0), number(0), number(at)]),
+      tag("LIST"),
+      number(4 + 14 * cues.length),
+      tag("adtl"),
+      // their names, which are empty
+      ...cues.flatMap((_, i) => [tag("labl"), number(5), number(i + 1), [2, 0]])
+    ]) : new ArrayBuffer(0);
     const header = littleEndian([
       tag("RIFF"),
-      [4, 48 + data.size],
+      number(36 + 4 * fact.length + data.size + markers.byteLength),
       tag("WAVE"),
       tag("fmt "),
       [4, 16],
@@ -1180,13 +1193,11 @@
       [2, frame],
       [2, 32],
       // bits
-      tag("fact"),
-      [4, 4],
-      [4, data.size / frame],
+      ...fact,
       tag("data"),
-      [4, data.size]
+      number(data.size)
     ]);
-    return new Blob([header, data], { type: "audio/wav" });
+    return new Blob([header, data, markers], { type: "audio/wav" });
   }
 
   // src/mixer/scenes.ts
@@ -3051,7 +3062,7 @@
       },
       KeyZ: {
         label: "Z",
-        doc: "undo the last change to scenes or takes, or save a deleted recording",
+        doc: "undo the last change to scenes, takes or splices, or save a deleted recording",
         run() {
           const all3 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
           const last = all3.sort((a, b) => b.at - a.at)[0];
@@ -3825,12 +3836,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
       const r = refs(el, "label", "val", "was");
-      const render = (control2, { number, selected }, text) => {
+      const render = (control2, { number: number2, selected }, text) => {
         const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
         control2.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
         control2.style.borderStyle = pending ? "dashed" : "solid";
-        setText(r.label, number ? `${number} ${short(name)}` : short(name));
+        setText(r.label, number2 ? `${number2} ${short(name)}` : short(name));
         setText(r.val, text(now));
         setText(r.was, pending ? `→ ${text(target)}` : dirty ? `was ${text(was)}` : "");
       };

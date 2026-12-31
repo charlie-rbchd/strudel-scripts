@@ -579,6 +579,15 @@ describe('looper', () => {
       expect(saved()).toEqual([])
     })
 
+    it('tells where in the loop it is', () => {
+      const asked = [2.3, 2.1, 1.95].map((mark): Message => [2.35, { mark }])
+      run(notes(3, [0.1]), { looper: 1, origin: 0.2 }, asked)
+      const places = answers.map((x) => (x as { marked: number }).marked)
+      expect(places.map((x) => +x.toFixed(3))).toEqual([0.1, 0.9, 0.75])
+      run(notes(3, [0.1]), { looper: 0 }, asked.slice(0, 1))
+      expect(answers).toEqual([{ marked: null }])
+    })
+
     it('is saved now and then, and at once when asked', () => {
       run(notes(33, [0.1, 20.6]), { looper: 1 }, [named('a', 0), loaded('a', 0, null)])
       expect(saved()).toHaveLength(1)
