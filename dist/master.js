@@ -3091,6 +3091,10 @@ try {
   var ALIASES = {
     fxbusgain: ["fxbgain"],
     // as Strudel has bgain
+    grainfeedback: ["grainfb"],
+    // and delayfb
+    shimmerfeedback: ["shimmerfb"],
+    looprecord: ["looprec"],
     loopwear: ["grainwear"]
     // what it was before
   };

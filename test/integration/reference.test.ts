@@ -1,3 +1,4 @@
+import { ALIASES } from '../../src/effects/running'
 import { expect, test } from './strudel'
 
 const CONSOLE = ['liveInput', 'loops', 'mixer'] // these are for the console, and not for patterns
@@ -28,7 +29,8 @@ test("everything for patterns is in Strudel's reference panel", async ({ strudel
     return all.filter((name) => !left.has(name) && !name.startsWith('__'))
   })
   expect(ours).toContain('haze')
-  const listed = (name: string) => ['grainwear', 'fxbgain'].includes(name) || shown.includes(name)
+  const synonyms = Object.values(ALIASES).flat()
+  const listed = (name: string) => synonyms.includes(name) || shown.includes(name)
   expect(ours.filter((name) => !listed(name) && !CONSOLE.includes(name))).toEqual([])
   await search.fill('haze')
   await expect(page.locator('#reference-container section')).toHaveCount(0)

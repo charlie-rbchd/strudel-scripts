@@ -580,7 +580,7 @@ room: s("bd*2, hh*8").shimmer(.2).shimmerfeedback(0) // a plain reverb
 | --- | --- | --- |
 | `shimmer` | | How much of it you hear, from 0 (only the sound) to 1 (only the reverb) |
 | `shimmersize` | 0.7 | How large it is, and how long it lasts, from 0 to 1 |
-| `shimmerfeedback` | 0.5 | How much of the tail climbs again, from 0 to 1. At 0, it is a plain reverb. |
+| `shimmerfeedback` | 0.5 | How much of the tail climbs again, from 0 to 1. At 0, it is a plain reverb. `shimmerfb` is the same. |
 | `shimmerpitch` | 12 | How far it climbs each time, from -24 to 24 semitones: 7 for fifths, -12 to go down |
 
 As with `haze`, notes can send different amounts. It comes after `grains` and `haze`, so it puts them in a room. Unlike with `room`, all of its settings follow knobs.
@@ -603,7 +603,7 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainsize` | 0.25 | How long they are, in cycles, up to 4 seconds. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
-| `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. |
+| `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. `grainfb` is the same. |
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there. When that is silence, it waits for a sound and records it first. |
 | `grainseek` | | Where they play from in a [loop](#looper), from 0 to 1, instead of `graindelay` |
 | `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or the [looper](#looper) each time around. `grainwear` is the same. |
@@ -661,7 +661,7 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).looper(.6)
 | `looper` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
 | `looptime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `looplevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
-| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
+| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. `looprec` is the same. |
 | `looprounds` | 0 | How many times around it records before it [stops by itself](#recording-a-loop). At 0 it goes on until you turn it off. |
 | `loopclear` | 0 | Empties the loop at once, each time that it gets to 1. |
 | `loopreel` | | A name for the loop, such as `loopreel("pads")`. It is then kept for all patterns, see [below](#reels). |

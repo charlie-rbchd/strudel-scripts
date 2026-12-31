@@ -10900,6 +10900,10 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var ALIASES = {
     fxbusgain: ["fxbgain"],
     // as Strudel has bgain
+    grainfeedback: ["grainfb"],
+    // and delayfb
+    shimmerfeedback: ["shimmerfb"],
+    looprecord: ["looprec"],
     loopwear: ["grainwear"]
     // what it was before
   };

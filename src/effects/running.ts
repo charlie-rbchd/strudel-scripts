@@ -208,6 +208,9 @@ export const NEUTRAL = Object.fromEntries(
 // other names for some
 export const ALIASES: Record<string, string[] | undefined> = {
   fxbusgain: ['fxbgain'], // as Strudel has bgain
+  grainfeedback: ['grainfb'], // and delayfb
+  shimmerfeedback: ['shimmerfb'],
+  looprecord: ['looprec'],
   loopwear: ['grainwear'], // what it was before
 }
 export const RUNNING_CONTROLS = [
