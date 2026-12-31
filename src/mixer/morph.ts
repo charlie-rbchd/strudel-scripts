@@ -62,7 +62,7 @@ export function createMorph({
     if (M.held) M.held.morph = null
   }
 
-  const start = (scene: number, to: Mix, cycles: number, restore: Active | null = null) => {
+  const start = (scene: number, to: Mix, cycles: number, { asked = false, restore = null as Active | null } = {}) => {
     if (!cycles) {
       stop()
       store.fade({ scene, restore, to })
@@ -82,7 +82,7 @@ export function createMorph({
     // without a boundary, it has to be on a cycle
     let end = boundary === null ? Math.round(since + cycles) : since + cycles
     if (end <= now) end = boundary ?? Math.floor(now) + 1 // the length was made shorter than that
-    store.morph({ scene, restore, to, begin, since, end })
+    store.morph({ scene, asked, restore, to, begin, since, end })
   }
   // nothing plays: go there at once
   const canStart = (cycles: number) => !cycles || !!scheduler()
@@ -97,7 +97,7 @@ export function createMorph({
   const launch = () => {
     const { scene, restore, muted, soloed, params, presses, over } = M.staged!
     const to = { muted, soloed, params: { ...params, ...presses } }
-    if (canStart(over!)) start(restore?.scene ?? scene ?? M.scene, to, over!, restore)
+    if (canStart(over!)) start(restore?.scene ?? scene ?? M.scene, to, over!, { asked: !!scene, restore })
     else store.apply()
   }
 
@@ -129,7 +129,7 @@ export function createMorph({
   Object.assign(mixer, {
     morphScene(n, cycles = M.morphLen) {
       if (!M.scenes[n]) return
-      if (canStart(cycles)) start(n, mixes.fromSnap(M.scenes[n]), cycles)
+      if (canStart(cycles)) start(n, mixes.fromSnap(M.scenes[n]), cycles, { asked: true })
       else mixer.recallScene(n)
     },
     morphBack(cycles = M.morphLen) {
@@ -139,7 +139,7 @@ export function createMorph({
     morphRestore(cycles = M.morphLen) {
       const { prev } = M
       if (!prev) return
-      if (canStart(cycles)) start(prev.active.scene, mixes.clone(prev), cycles, prev.active)
+      if (canStart(cycles)) start(prev.active.scene, mixes.clone(prev), cycles, { restore: prev.active })
       else mixer.restore()
     },
     setMorphLen(cycles) {

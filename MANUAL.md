@@ -189,7 +189,7 @@ The dock shows the chain in the place of the fader. The scene that plays fills u
 
 #### Sounds for a scene
 
-With `.perScene()`, a track plays when you arrive in a scene, and is silent the rest of the time. It suits a crash on the drop:
+With `.perScene()`, a track plays when a scene lands, and is silent the rest of the time. It suits a crash on the drop:
 
 ```js
 crash: s("cr").perScene()
@@ -199,7 +199,8 @@ impact: s("<sbd [white*4]>").decay(.5).perScene()
 
 It plays one cycle of the pattern, from where the scene lands. As with [`perFill`](#fills-that-take-turns), the first scene plays its first cycle and the next one its second, and it starts over when playback stops.
 
-- **What plays it:** going to another scene, the end of a [morph](#morphing), the next scene of a [chain](#chains), and the other end of the [fader](#crossfader). Also a revert or a restore, when that brings you to another scene. A scene that you only hold in momentary mode doesn't.
+- **What plays it:** a scene that you go to, also when you are in it already, the end of a [morph](#morphing) to one, and each scene of a [chain](#chains). A revert or a restore only does when it brings you to another scene.
+- **What doesn't:** the [fader](#crossfader), a scene that you hold in momentary mode, and one that a chain repeats, as that only makes it longer.
 - **When:** exactly where a morph, a chain or a change with [launch quantization](#launch-quantization) lands. Anything else lands at once, so the sound waits for the next slot of the [fill](#fills) grid.
 - **It is a track like any other,** with its own mutes, knobs and effects. If the scene mutes it, it stays silent.
 - **Several scenes in a cycle:** the latest one cuts off what is still to come of the one before.

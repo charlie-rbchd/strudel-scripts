@@ -6,7 +6,7 @@ import { defineMethod } from '../shared/define-method'
 const LASTS = 1 // cycles
 const HISTORY = 16 // landings
 
-// perScene(): one cycle of a pattern for each scene that you arrive in, from where it lands, and nothing after that
+// perScene(): one cycle of a pattern for each scene that lands, from there on, and nothing after that
 // The first scene plays the first cycle, the next one the second. Where a scene lands is decided as the scheduler gets
 // there: it asks for events before they are heard, so a change that waits for its boundary is known in time. One that
 // applies at once is only known afterwards, and plays from the next slot of the fill grid.
@@ -18,9 +18,11 @@ export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State;
   const upcoming = (isInside: (cycle: number) => boolean) => {
     const { staged, morph } = M
     const queued = staged?.restore?.scene ?? staged?.scene
-    if (staged && staged.at !== null && queued && isInside(staged.at)) return { scene: queued, at: staged.at }
+    if (staged && staged.at !== null && queued && isInside(staged.at))
+      return staged.scene || queued !== M.scene ? { scene: queued, at: staged.at } : null
     const isReplaced = staged?.params && staged.at !== null && staged.at <= (morph?.end ?? 0)
     if (!morph || morph.landed || isReplaced || !isInside(morph.end)) return null
+    if (!morph.asked && morph.scene === M.scene) return null
     return { scene: morph.scene, at: morph.end }
   }
   const decideIn = (begin: Strudel.Time, end: Strudel.Time) => {
@@ -46,18 +48,14 @@ export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State;
     }
     if (M.arrived) {
       const steps = fills.steps()
-      // the fader waits for the mutes that come with it
-      const at =
-        M.fader && M.staged && M.staged.at !== null
-          ? time(M.staged.at)
-          : time(Math.ceil(from * steps - 1e-9)).div(steps)
+      const at = time(Math.ceil(from * steps - 1e-9)).div(steps)
       if (isInside(at.valueOf())) {
         land(at)
         M.arrived = false
       }
     }
     const next = upcoming(isInside)
-    if (!next || next.scene === M.scene || next.at === announced?.at) return
+    if (!next || next.at === announced?.at) return
     land(time(next.at))
     announced = next
   }

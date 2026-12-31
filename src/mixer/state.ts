@@ -42,6 +42,7 @@ export interface Stored {
 
 // On the way to a scene
 export interface Morph {
+  asked?: boolean // for this scene, rather than to go back
   scene: number
   restore: Active | null // set when it goes to what was there before
   from: Record<string, number> // the knobs that move, and where they were
@@ -75,7 +76,7 @@ export interface Playing {
   at: number | null // the cycle on which the next one starts, or null while nothing plays
 }
 
-// where a scene that you arrived in was heard first
+// where a scene landed
 export interface Landing {
   at: Strudel.Time
   n: number // how many came before it
@@ -99,7 +100,7 @@ export interface State {
   morph: Morph | null
   fader: Fader | null // instead of a morph
   chain: Playing | null
-  arrived: boolean // in another scene, which perScene() has yet to see
+  arrived: boolean // a scene landed, which perScene() has yet to see
   landings: Landing[]
   selected: string | null // name of the knob the keyboard controls, or the fader
   lastKnob: string | null // that was selected before the fader
