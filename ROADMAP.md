@@ -13,6 +13,7 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer    | Large  |                    |
 | 2   | [Tracks that move other tracks](#2-tracks-that-move-other-tracks) | Patterns | Medium | Input as a control |
 | 3   | [Chains of scenes](#3-chains-of-scenes)                           | Mixer    | Medium | Scenes             |
+| 4   | [A filter that speaks](#4-a-filter-that-speaks)                   | Effects  | Medium |                    |
 
 ## 1. MIDI controllers
 
@@ -51,6 +52,21 @@ Scenes that follow each other by themselves, so that both hands are free for the
 - It is saved with the pattern, as the scenes are.
 
 **To decide:** how the dock shows it, and whether a chain can also morph from scene to scene.
+
+## 4. A filter that speaks
+
+A filter with several peaks that turns into a voice, after Make Noise's QPAS. A vowel is such a filter too: what makes it an "a" or an "o" is where its peaks are, how loud each one is, and how narrow. So one setting slides them from evenly spaced to where a voice has them. Strudel's `vowel` only jumps between fixed letters.
+
+- **Blend:** from a filter to a voice.
+- **Vowel:** from "a" through "e", "i" and "o" to "u", without steps.
+- **Frequency:** from dark to bright. For a vowel, that is the size of the throat, from a giant to a child.
+- **Spread:** how far apart the peaks are, and how different on the left and right.
+- **Resonance:** from a soft color to peaks that ring.
+- It is on the whole track or mix, as the other [effects](MANUAL.md#effects), so knobs move it at once.
+
+**In the way:** it needs a sound with many partials, such as a sawtooth, `complex`, noise or drums.
+
+**To decide:** the names, and by ear, with a rough version first: whether the middle of the blend sounds like something, and whether the spread is of any use in a vowel.
 
 ## To propose to Strudel
 
