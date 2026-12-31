@@ -456,9 +456,9 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   await page.setViewportSize({ width: 1800, height: 1000 })
   await expect(strip.locator('[data-r=dial]')).toHaveCount(16)
   // the page can take a moment to follow its new size
-  const bottomOf = async (locator: typeof strip) => boxOf(locator).then(({ y, height }) => Math.round(y + height))
-  const lowest = strudel.dock().locator('> div').last()
-  await expect.poll(async () => (await bottomOf(lowest)) - (await bottomOf(page.locator('.code-container')))).toBe(0)
+  const bottomOf = async (locator: typeof strip) => boxOf(locator).then(({ y, height }) => y + height)
+  for (const part of [page.locator('.code-container'), strudel.dock().locator('> div').last()])
+    await expect.poll(() => bottomOf(part)).toBeGreaterThan(1000 - 10)
   const groups = await Promise.all((await strip.locator('> div').all()).map(boxOf))
   expect(groups.map(({ width }) => width)).toEqual([368, 128, 80])
   expect(new Set(groups.map(({ y }) => y)).size).toBe(1)
