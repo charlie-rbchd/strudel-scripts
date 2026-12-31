@@ -15,7 +15,7 @@ test.describe('with permission for the microphone', () => {
   test('remembers whether you left it on or off', async ({ strudel }) => {
     await strudel.reload()
     await expect.poll(() => running(strudel)).toBe(true) // starts by itself
-    await strudel.alt('KeyL')
+    await strudel.alt('KeyM')
     expect(await running(strudel)).toBe(false)
     await strudel.evaluatePrebake()
     await strudel.page.waitForTimeout(300) // time to start it, if it wanted to
@@ -370,7 +370,7 @@ test('without permission, waits for you to start the microphone', async ({ strud
   await strudel.page.waitForTimeout(300)
   expect(await micRequests()).toBe(0)
   expect(await strudel.mixer(() => liveInput.status())).toMatchObject({ running: false, starting: false })
-  await strudel.alt('KeyL') // the prompt is accepted
+  await strudel.alt('KeyM') // the prompt is accepted
   await strudel.expectAudible('a')
   expect(await micRequests()).toBe(1)
 })

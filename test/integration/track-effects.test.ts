@@ -192,7 +192,7 @@ test('takes the last layer out of a loop with a key', async ({ strudel }) => {
   await strudel.waitForCycle(3, 3.5, 64)
   expect(await loudest('a')).toBeGreaterThan(0.05)
   const mode = strudel.dock().locator('> div').last()
-  await strudel.alt('KeyO', 'Digit2')
+  await strudel.alt('KeyL', 'Digit2')
   await expect(mode).toContainText('a: last layer undone')
   expect(await loudest('a')).toBeLessThan(0.001)
   expect(await loudest('c')).toBeGreaterThan(0.05)
@@ -223,7 +223,7 @@ test('records a loop with a button, on the beat', async ({ strudel }) => {
   await strudel.mixer((m) => m.set('a.gain', 0))
   await strudel.page.waitForTimeout(1500)
   expect(await loudest()).toBeGreaterThan(0.05)
-  await strudel.alt('KeyO', 'Digit1')
+  await strudel.alt('KeyL', 'Digit1')
   await listen(loudest, TIME).toBeLessThan(0.001)
 })
 
@@ -238,7 +238,7 @@ test('empties a loop with a knob, and brings it back', async ({ strudel }) => {
   await listen(loudest, TIME).toBeLessThan(0.001)
   await strudel.mixer((m) => m.set('a.clear', 0))
   expect(await loudest()).toBeLessThan(0.001)
-  await strudel.alt('KeyO', 'Digit1')
+  await strudel.alt('KeyL', 'Digit1')
   await listen(loudest, TIME).toBeGreaterThan(0.05)
 })
 
@@ -254,7 +254,7 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
   await stop()
   await listen(reels, TIME).toEqual(['pads'])
   const downloading = strudel.page.waitForEvent('download')
-  await strudel.alt('KeyO', 'KeyE')
+  await strudel.alt('KeyL', 'KeyE')
   const download = await downloading
   expect(download.suggestedFilename()).toBe('pads.wav')
   const { seconds, loud } = await readWav(download)

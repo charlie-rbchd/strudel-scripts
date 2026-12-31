@@ -53,8 +53,8 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     if (names.length) say('reels: ' + names.join(' · '))
   }
   const arm: ArmBinding = {
-    code: 'KeyO',
-    label: 'O',
+    code: 'KeyL',
+    label: 'L',
     doc: 'loops of looper()',
     more: [
       ['+1-9', 'undo the last layer of a track'],

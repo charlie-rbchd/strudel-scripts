@@ -297,8 +297,8 @@ try {
       if (names2.length) say("reels: " + names2.join(" · "));
     };
     const arm = {
-      code: "KeyO",
-      label: "O",
+      code: "KeyL",
+      label: "L",
       doc: "loops of looper()",
       more: [
         ["+1-9", "undo the last layer of a track"],

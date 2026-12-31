@@ -168,7 +168,7 @@ choir: s("liveinput").note("<[c3,eb3,g3] [c3,f3,ab3]>")
 robot: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("supersaw").vocoder(20)
 ```
 
-Turn it on with Alt+L in the mixer, and use headphones.
+Turn it on with Alt+M in the mixer, and use headphones.
 
 `live-input.js` · [Manual](MANUAL.md#live-input)
 

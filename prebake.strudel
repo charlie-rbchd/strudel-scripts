@@ -1929,7 +1929,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         arms: [takes.arm],
         undo: takes.undo,
         keys: {
-          KeyL: { label: "L", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
+          KeyM: { label: "M", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },
         live: tuner.live,
         latency: (v) => running() && (v.s === "liveinput" || v.vocoder && v.vocoderbus === void 0) ? latency() : 0,
@@ -7667,8 +7667,8 @@ try {
       if (names2.length) say("reels: " + names2.join(" · "));
     };
     const arm = {
-      code: "KeyO",
-      label: "O",
+      code: "KeyL",
+      label: "L",
       doc: "loops of looper()",
       more: [
         ["+1-9", "undo the last layer of a track"],

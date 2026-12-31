@@ -88,9 +88,9 @@ Hold Alt for all of them.
 | Z | Undo the last change to the scenes or the [takes](#takes), or save a [recording](#recording) that you just deleted |
 | C | Start or stop [recording](#recording) |
 | H | Show only the tracks, hide the [dock](#dock), or show all of it |
-| L | Turn the [live input](#live-input) on or off |
+| M | Turn the [live input](#live-input) on or off |
 | V, then 1-9 | Record a [take](#takes) |
-| O, then 1-9 | Undo the last layer of a track's [loop](#looper) |
+| L, then 1-9 | Undo the last layer of a track's [loop](#looper). E exports the [reels](#reels), and I imports them. |
 | / | Show all shortcuts for as long as you hold it |
 
 **To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and V for takes. Delete twice clears all of them.
@@ -490,7 +490,7 @@ voice: s("liveinput").looper(1)
 - **It lights up while it records.** While it is off, the loop plays on without fading, and you hear what you play over it. Give the button a number to press it with Alt+K, and use [launch quantization](#launch-quantization) to start and stop on the beat.
 - **To record for as long as you hold it,** use momentary [mode](#modes).
 - **In the code,** `looprecord("<1 0!3>")` records one cycle out of four, and `loopclear("<1 0!7>")` starts over every 8 cycles.
-- **Alt+O and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.
+- **Alt+L and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.
 - **How far back undo goes.** The tape holds about 40 seconds, of the loop and what was there before. That time stands still while it doesn't record.
 - **Your voice loops in time.** The delay of the microphone is corrected, so that what you sing comes back on the beat. For that, it has to be a track of its own.
 - **`grainfreeze` stops recording too,** but if there is nothing in the loop yet, it records the first time around. So it suits grains, and `looprecord` a looper.
@@ -548,7 +548,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 - **It fills the loop,** whatever its length and the tempo. So at another tempo, or with another `looptime`, it changes in pitch, as tape does.
 - **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.
 - **Use each name once at a time.** Two tracks with the same one overwrite each other.
-- **To get them out of the browser,** press Alt+O and then E: each one becomes a `.wav` file. Alt+O and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one.
+- **To get them out of the browser,** press Alt+L and then E: each one becomes a `.wav` file. Alt+L and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one.
 
 ## Synths
 
@@ -827,7 +827,7 @@ drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', ra
 voice: s("liveinput").tunescale("C:minor").tunespeed(.1).room(.4)
 ```
 
-Turn it on with Alt+L in the mixer, or with `liveInput.start()` in the browser's console. **Use headphones,** as it doesn't cancel echoes. The mixer shows `● mic`, with the note that you sing and the one that it is corrected to.
+Turn it on with Alt+M in the mixer, or with `liveInput.start()` in the browser's console. **Use headphones,** as it doesn't cancel echoes. The mixer shows `● mic`, with the note that you sing and the one that it is corrected to.
 
 | In the console | |
 | --- | --- |
