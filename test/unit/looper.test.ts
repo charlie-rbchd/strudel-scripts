@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
 import { createGrains, GRAIN_CONTROLS, grainDefault, type GrainSettings } from '../../src/effects/grains'
+import type { Layer } from '../../src/effects/loops'
 import { createLoop } from '../../src/effects/loop'
 import { createReel, type ReelMessage } from '../../src/effects/reel'
 import { RATE } from './voice'
@@ -18,6 +19,7 @@ const DEFAULTS = {
   latency: 0,
 } as GrainSettings
 const answers: object[] = []
+const layers: (Layer | null)[] = [] // that it told about
 // `messages` has what it gets at which time, or only the times at which the last layer is undone
 type Message = [time: number, message: { undo: true } | ReelMessage]
 const run = (
@@ -25,9 +27,12 @@ const run = (
   settings: Settings | ((time: number) => Settings),
   messages: (number | Message)[] = [],
 ) => {
-  answers.length = 0
+  answers.length = layers.length = 0
   const waiting = messages.map((x): Message => (typeof x === 'number' ? [x, { undo: true }] : x))
-  const play = createGrains(RATE, { ...parts, createLoop, createReel }, (message) => answers.push(message))
+  const play = createGrains(RATE, { ...parts, createLoop, createReel }, (message) => {
+    if ('layer' in message) layers.push(message.layer)
+    else answers.push(message)
+  })
   const output = [0, 1].map(() => new Float32Array(input.length))
   for (let i = 0; i < input.length; i += BLOCK) {
     const now = typeof settings === 'function' ? settings(i / RATE) : settings
@@ -240,6 +245,22 @@ describe('looper', () => {
       for (const time of [8.5, 8.7, 11.5]) expect(at(output, time)).toBeLessThan(0.01)
       const first = run(notes(6, [2.25]), from(2.2, 3.1), [4])
       expect(peak(first.subarray(4.1 * RATE))).toBeLessThan(0.001)
+    })
+
+    it('counts the layers: each time around with something new, and each time that it goes on', () => {
+      const told = () => layers.map((x) => x && [x.number, +x.start.toFixed(1), x.seconds])
+      run(notes(9, [0.6, 1.7, 5.3, 7.7]), from(0.5, 3.8, 5.2, 5.6, 7.6))
+      // nothing was added from 2.5 on
+      const first = [null, [1, 0.5, 1], [2, 1.5, 1], [3, 2.5, 1], [3, 3.5, 1], null]
+      expect(told()).toEqual([...first, [3, 5.2, 1], null, [4, 7.6, 1], [5, 8.6, 1]])
+      // it is as many as are left after an undo, and after that of a clear
+      run(notes(9, [0.6, 1.7, 5.3, 6.3]), from(0.5, 2.3, 5.2, 6.6, 7.6), [7])
+      expect(told().at(-2)).toEqual([3, 7.6, 1])
+      const clear = (t: number) => ({ ...from(0.5)(t), loopclear: t > 3.1 && t < 3.2 ? 1 : 0 })
+      run(notes(6, [0.6, 1.7]), clear)
+      expect(told().at(-1)![0]).toBe(1)
+      run(notes(6, [0.6, 1.7]), clear, [3.4])
+      expect(told().at(-1)![0]).toBe(3)
     })
 
     it('goes by when it was sung', () => {

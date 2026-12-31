@@ -3,7 +3,7 @@ import { extensions } from '../shared/extensions'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
-import { setByHand } from './loops'
+import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
@@ -58,7 +58,7 @@ export const RUNNING: RunningEffect[] = [
     // only for the loop: grains on their own play what you sing as soon as it is there
     also: (v) => ({ ...grainClock(), latency: v.looper === undefined ? 0 : latencyOf(v) }),
     endless: ['grainfreeze', 'grainfeedback', 'looper', 'looprecord'],
-    make: (context) => grains.create(context, STEREO),
+    make: (context) => watchLayers(grains.create(context, STEREO)),
     prepare: grains.prepare,
     names: ['loopreel'],
     follow(node, v, at) {

@@ -14,18 +14,27 @@ export interface Loops {
   importReels(): Promise<void>
 }
 // what the grains answer, see grains.ts
-export type LoopAnswer = { undone: boolean } | { reel: string; samples: Float32Array[] } | { stopped: true }
+export type LoopAnswer =
+  { undone: boolean } | { reel: string; samples: Float32Array[] } | { stopped: true } | { layer: Layer | null }
 
+export interface Layer {
+  number: number
+  start: number // audio time
+  seconds: number // that it takes, as long as the loop
+}
 // On the node, since it goes on when the prebake is evaluated again
 type LoopNode = AudioWorkletNode & {
   isByHand?: boolean // whether the code says when it records
-  since?: number | null // the audio time at which it began to
+  layer?: Layer | null // that is recorded now
+}
+export const watchLayers = (node: LoopNode) => {
+  node.port.addEventListener('message', ({ data }: MessageEvent<object>) => {
+    if ('layer' in data) node.layer = data.layer as Layer | null
+  })
+  node.port.start()
+  return node
 }
 export const setByHand = (node: LoopNode, v: Controls) => (node.isByHand = v.looprecord !== undefined)
-const isRecording = ({ parameters }: LoopNode) => {
-  const is = (name: string) => parameters.get(name)!.value > 0.5
-  return parameters.get('looper')!.value > 0 && is('looprecord') && !is('grainfreeze') && is('playing')
-}
 
 const ask = (node: AudioWorkletNode, message: object) =>
   new Promise<boolean>((resolve) => {
@@ -79,21 +88,14 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
     toast: () => (performance.now() < said.until ? said.text : null),
   }
-  const loops = () =>
-    Object.keys(strudel.audioController()?.nodes ?? {}).flatMap((orbit) => {
-      const node: LoopNode | undefined = nodeOn(+orbit)
-      return node ? [{ orbit: +orbit, node }] : []
-    })
-  const timer = setInterval(() => {
-    for (const { node } of loops()) node.since = isRecording(node) ? (node.since ?? node.context.currentTime) : null
-  }, 50)
-  rt.onCleanup(() => clearInterval(timer))
-  // how long each one has been recording. One that always records has nothing to tell.
+  // What is recorded, as for the takes. A loop that always records has nothing to tell.
   const status = (isSilent: (orbit: number) => boolean) => {
-    const now = loops().flatMap(({ orbit, node: { isByHand, since, context } }) => {
-      if (!isByHand || since == null || isSilent(orbit)) return []
-      const names = extensions().find((x) => x.tracksOn)?.tracksOn!(orbit) ?? []
-      return [`loop of ${names.join(' + ')}: ${((context.currentTime - since) * strudel.cps()).toFixed(1)} cycles`]
+    const now = Object.keys(strudel.audioController()?.nodes ?? {}).flatMap((orbit) => {
+      const { isByHand, layer, context }: Partial<LoopNode> = nodeOn(+orbit) ?? {}
+      if (!isByHand || !layer || isSilent(+orbit)) return []
+      const names = extensions().find((x) => x.tracksOn)?.tracksOn!(+orbit) ?? []
+      const left = Math.max(0, layer.start + layer.seconds - context!.currentTime) * strudel.cps()
+      return [`layer ${layer.number} of ${names.join(' + ')}: ${left.toFixed(1)} left`]
     })
     return [...new Set(now)]
   }

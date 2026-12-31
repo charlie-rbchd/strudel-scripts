@@ -129,9 +129,15 @@ export function createGrains(
   let quiet = 0 // samples that were recorded since then
   let resumed: number | null = null // how long ago recording went on after it was frozen, in samples that were recorded
   let begun: number | null = null // the same, for the time that something was last added
+  // Each time around in which something was added is a layer, and so is each time that recording went on
+  let layers = 0 // that are done
+  let isFilled = false // whether there is something in the one that is recorded now
+  let from: number | null = null // the audio time at which that began, in samples
+  let [first, last] = [0, 0] // how many there were when recording went on: now, and when something was last added
+  let told = ''
   let isClear = false
   let wasClear = false // by its control
-  let cleared: { there: number; since: number } | null = null // what there was to play, and how long ago, for undo
+  let cleared: { there: number; since: number; layers: number } | null = null // what there was to play, and how long ago, for undo
   let volume = 1 // and how loud it is heard
   let whole = 0 // how much more of it is recorded, after a time in which nothing faded
   const old = [0, 0] // what comes back of it
@@ -171,12 +177,19 @@ export function createGrains(
         const before = Math.min(SIZE, cleared.there + cleared.since)
         undone = loop.undo(head, before, cleared.since)
         if (undone) there = before
-        if (undone) isClear = false // also while it is still at 1
-        if (undone) cleared = null
+        if (undone) {
+          isClear = false // also while it is still at 1
+          layers = cleared.layers
+          isFilled = false
+          cleared = null
+        }
       } else {
         // all that was added since recording went on, or only the last time around when that is too long ago
         const undo = (since: number) => loop.undo(head, there, since)
-        undone = keep > 0 && isAdded && ((begun !== null && undo(begun + latency)) || undo(layer))
+        const isAll = keep > 0 && isAdded && begun !== null && undo(begun + latency)
+        undone = isAll || (keep > 0 && isAdded && undo(layer))
+        if (undone) layers = isAll ? last : isFilled ? layers : Math.max(0, layers - 1)
+        if (undone) isFilled = false
       }
       if (undone) isAdded = false
       if (undone) reel.changed()
@@ -345,6 +358,32 @@ export function createGrains(
     early = latency
     for (const grain of grains) grain.delay += moved
   }
+  const endLayer = () => {
+    if (isFilled) layers++
+    isFilled = false
+  }
+  const forgetLayers = () => {
+    layers = 0
+    isFilled = false
+    from = null
+  }
+  // tells which layer is recorded, when that changes
+  const countLayers = (isOn: boolean, frame: number) => {
+    const length = loop.length()
+    if (!isOn) from = null
+    else if (from === null) {
+      endLayer()
+      from = frame
+      first = layers
+    } else
+      while (frame - from >= length) {
+        from += length
+        endLayer()
+      }
+    const layer = from === null ? null : { number: layers + 1, start: from / rate, seconds: length / rate }
+    if (told === (told = JSON.stringify(layer))) return
+    ask({ layer })
+  }
   // It is empty at once, and again when it goes on, without what came in until then
   const clear = (p: GrainSettings) => {
     const wanted = p.loopclear > 0.5
@@ -353,12 +392,13 @@ export function createGrains(
     if (wanted === isClear) return // it was undone
     isClear = wanted
     if (recording === 0) thaw()
-    if (wanted && there > 0) cleared = { there, since: 0 }
+    if (wanted && there > 0) cleared = { there, since: 0, layers: layers + (isFilled ? 1 : 0) }
     loop.leave(head, there)
     there = 0
     loop.arrive(head, there)
     isAdded = false
     resumed = begun = null
+    forgetLayers()
     reel.changed()
     // when it is frozen, it first records something new
     isFrozen = false
@@ -388,6 +428,7 @@ export function createGrains(
       late = Infinity
       isAdded = false
       cleared = resumed = begun = null
+      forgetLayers()
     }
     wasUsed = isUsed
     const place = {
@@ -403,6 +444,7 @@ export function createGrains(
       there = change.there
       isAdded = false
       cleared = resumed = begun = null
+      forgetLayers()
       if (!change.isOnTime) loop.arrive(head, there)
       // it is a sound that can be frozen
       if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0]
@@ -415,7 +457,11 @@ export function createGrains(
     // to need it.
     stopped = p.playing > 0.5 ? 0 : stopped + output[0].length
     if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY)
-    if (stopped > 0) cleared = resumed = begun = null
+    if (stopped > 0) {
+      cleared = resumed = begun = null
+      forgetLayers()
+    }
+    countLayers(isRecording && p.looper > 0 && !stopped, frame)
     const kept = isClear ? 0 : p.looper
     const empty = reach(p)
     const isOpen = p.open > 0.5 || !(isFrozen || !isRecording || p.looper > 0) ? 1 : 0
@@ -483,7 +529,11 @@ export function createGrains(
           Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3
         quiet = isAdding ? 0 : quiet + 1
         isAdded ||= isAdding
-        if (isAdding) begun = resumed
+        if (isAdding) {
+          begun = resumed
+          last = first
+          isFilled = true
+        }
         if (isAdding || (isHeard && keep < 1)) reel.changed()
         if (latency > 0) {
           record(head, l, r, limitInput)

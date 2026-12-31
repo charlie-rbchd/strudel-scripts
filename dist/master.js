@@ -544,6 +544,11 @@ try {
     let quiet = 0;
     let resumed = null;
     let begun = null;
+    let layers = 0;
+    let isFilled = false;
+    let from = null;
+    let [first, last] = [0, 0];
+    let told = "";
     let isClear = false;
     let wasClear = false;
     let cleared = null;
@@ -582,11 +587,18 @@ try {
           const before = Math.min(SIZE, cleared.there + cleared.since);
           undone = loop.undo(head, before, cleared.since);
           if (undone) there = before;
-          if (undone) isClear = false;
-          if (undone) cleared = null;
+          if (undone) {
+            isClear = false;
+            layers = cleared.layers;
+            isFilled = false;
+            cleared = null;
+          }
         } else {
           const undo = (since2) => loop.undo(head, there, since2);
-          undone = keep > 0 && isAdded && (begun !== null && undo(begun + latency) || undo(layer));
+          const isAll = keep > 0 && isAdded && begun !== null && undo(begun + latency);
+          undone = isAll || keep > 0 && isAdded && undo(layer);
+          if (undone) layers = isAll ? last : isFilled ? layers : Math.max(0, layers - 1);
+          if (undone) isFilled = false;
         }
         if (undone) isAdded = false;
         if (undone) reel.changed();
@@ -742,6 +754,31 @@ try {
       early = latency;
       for (const grain of grains2) grain.delay += moved;
     };
+    const endLayer = () => {
+      if (isFilled) layers++;
+      isFilled = false;
+    };
+    const forgetLayers = () => {
+      layers = 0;
+      isFilled = false;
+      from = null;
+    };
+    const countLayers = (isOn2, frame) => {
+      const length = loop.length();
+      if (!isOn2) from = null;
+      else if (from === null) {
+        endLayer();
+        from = frame;
+        first = layers;
+      } else
+        while (frame - from >= length) {
+          from += length;
+          endLayer();
+        }
+      const layer = from === null ? null : { number: layers + 1, start: from / rate, seconds: length / rate };
+      if (told === (told = JSON.stringify(layer))) return;
+      ask2({ layer });
+    };
     const clear = (p) => {
       const wanted = p.loopclear > 0.5;
       if (wanted === wasClear) return;
@@ -749,12 +786,13 @@ try {
       if (wanted === isClear) return;
       isClear = wanted;
       if (recording === 0) thaw();
-      if (wanted && there > 0) cleared = { there, since: 0 };
+      if (wanted && there > 0) cleared = { there, since: 0, layers: layers + (isFilled ? 1 : 0) };
       loop.leave(head, there);
       there = 0;
       loop.arrive(head, there);
       isAdded = false;
       resumed = begun = null;
+      forgetLayers();
       reel.changed();
       isFrozen = false;
       silent = Infinity;
@@ -779,6 +817,7 @@ try {
         late = Infinity;
         isAdded = false;
         cleared = resumed = begun = null;
+        forgetLayers();
       }
       wasUsed = isUsed;
       const place = {
@@ -794,6 +833,7 @@ try {
         there = change.there;
         isAdded = false;
         cleared = resumed = begun = null;
+        forgetLayers();
         if (!change.isOnTime) loop.arrive(head, there);
         if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0];
       }
@@ -803,7 +843,11 @@ try {
       late = isRecording ? 0 : late + output[0].length;
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
-      if (stopped > 0) cleared = resumed = begun = null;
+      if (stopped > 0) {
+        cleared = resumed = begun = null;
+        forgetLayers();
+      }
+      countLayers(isRecording && p.looper > 0 && !stopped, frame);
       const kept = isClear ? 0 : p.looper;
       const empty = reach(p);
       const isOpen = p.open > 0.5 || !(isFrozen || !isRecording || p.looper > 0) ? 1 : 0;
@@ -866,7 +910,11 @@ try {
           const isAdding = Math.abs(l - old[0] * (keep + whole) + inLeft) + Math.abs(r - old[1] * (keep + whole) + inRight) > 1e-3;
           quiet = isAdding ? 0 : quiet + 1;
           isAdded ||= isAdding;
-          if (isAdding) begun = resumed;
+          if (isAdding) {
+            begun = resumed;
+            last = first;
+            isFilled = true;
+          }
           if (isAdding || isHeard && keep < 1) reel.changed();
           if (latency > 0) {
             record(head, l, r, limitInput);
@@ -1437,6 +1485,13 @@ try {
   };
 
   // src/effects/loops.ts
+  var watchLayers = (node) => {
+    node.port.addEventListener("message", ({ data }) => {
+      if ("layer" in data) node.layer = data.layer;
+    });
+    node.port.start();
+    return node;
+  };
   var setByHand = (node, v) => node.isByHand = v.looprecord !== void 0;
 
   // src/effects/shimmer.ts
@@ -1953,7 +2008,7 @@ try {
       // only for the loop: grains on their own play what you sing as soon as it is there
       also: (v) => ({ ...grainClock(), latency: v.looper === void 0 ? 0 : latencyOf(v) }),
       endless: ["grainfreeze", "grainfeedback", "looper", "looprecord"],
-      make: (context) => grains.create(context, STEREO),
+      make: (context) => watchLayers(grains.create(context, STEREO)),
       prepare: grains.prepare,
       names: ["loopreel"],
       follow(node, v, at) {
