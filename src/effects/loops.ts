@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import { extend, extensions, type ArmBinding } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
+import { installReelSounds } from './reel-sounds'
 import { reels } from './reels'
 
 // What you can do to the loops of looper() while they play, from the keyboard and the console
@@ -100,7 +101,7 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     return [...new Set(now)]
   }
   globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels }
-  rt.onCleanup(extend('loops', { arms: [arm], status }))
+  rt.onCleanup(extend('loops', { arms: [arm], status, reelChanged: installReelSounds(rt) }))
   rt.onCleanup(() => Reflect.deleteProperty(globalThis, 'loops'))
 }
 

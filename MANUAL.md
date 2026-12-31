@@ -550,6 +550,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 - **Below 1, `looper` fades what is saved too.** Use `looper(1)` to only add to it, or `looprecord(0)` to play it as it is.
 - **It fills the loop,** whatever its length and the tempo. So at another tempo, or with another `looptime`, it changes in pitch, as tape does.
 - **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.
+- **It is a sound too,** as it was last saved: `s("pads").loopAt(4)` plays all of it in 4 cycles, and `s("pads").loopAt(4).chop(8).rev()` plays it in pieces. So it can be cut, pitched and layered as any other sound. A name that is already a sound, such as `piano`, stays that sound.
 - **Use each name once at a time.** Two tracks with the same one overwrite each other.
 - **To get them out of the browser,** press Alt+L and then E: each one becomes a `.wav` file. Alt+L and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one.
 

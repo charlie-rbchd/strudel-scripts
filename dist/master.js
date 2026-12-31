@@ -1442,10 +1442,10 @@ try {
 
   // src/effects/reels.ts
   var use = database("looper", "reels");
+  var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
   var saveReel = (name, reel) => use("readwrite", (store) => {
     store.put(reel, name);
-    return () => {
-    };
+    return () => tell(name);
   }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err));
   var loadReel = (name) => use("readonly", (store) => {
     const request = store.get(name);

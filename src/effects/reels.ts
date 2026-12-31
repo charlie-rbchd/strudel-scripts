@@ -1,5 +1,6 @@
 import type { Controls } from '../shared/controls'
 import { database } from '../shared/database'
+import { extensions } from '../shared/extensions'
 import { choose, download, wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
 import type { LoopAnswer } from './loops'
@@ -7,15 +8,17 @@ import type { ReelMessage } from './reel'
 
 // The loops that have a name, by loopreel(). They are in IndexedDB, for all patterns, as the takes are.
 
-interface Reel {
+export interface Reel {
   samples: Float32Array[]
   rate: number
 }
 const use = database('looper', 'reels')
+// the sounds are in another file of ours, when this is the one for the whole mix
+const tell = (name: string) => extensions().forEach((x) => x.reelChanged?.(name))
 const saveReel = (name: string, reel: Reel) =>
   use('readwrite', (store) => {
     store.put(reel, name)
-    return () => {}
+    return () => tell(name)
   }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err))
 const loadReel = (name: string) =>
   use('readonly', (store) => {
@@ -28,19 +31,22 @@ const names = () =>
     return () => request.result.map(String)
   })
 
+export const interleave = (samples: Float32Array[]) =>
+  new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1])
+
 export const reels = {
   names,
+  load: loadReel,
   clear: (name: string) =>
     use('readwrite', (store) => {
       store.delete(name)
-      return () => {}
+      return () => tell(name)
     }),
   async exportAll() {
     const all = await names()
     for (const name of all) {
       const { samples, rate } = (await loadReel(name))!
-      const both = new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1])
-      download(`${name}.wav`, wav([both], { channels: 2, rate }))
+      download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate }))
     }
     return all
   },

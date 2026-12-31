@@ -291,8 +291,22 @@ test('keeps a loop with a name for other patterns, also after a reload', async (
       return samples.reduce((most, x) => Math.max(most, Math.abs(x)), 0)
     })
   }, TIME).toBeGreaterThan(0.05)
+  // it is a sound too, that changes with it
+  await stop()
+  await strudel.evaluate('setcps(1)\na: s("pads").slice(2, "<1 1 1 0>")\nb: note("c3").s("sine").gain(.1)')
+  await strudel.expectAudible('a')
+  await strudel.evaluate('setcps(1)\na: s("pads").slice(4, 0)\nb: note("c3").s("sine").gain(.1)')
+  await strudel.page.waitForTimeout(1500)
+  expect(await loudest('a')).toBeLessThan(0.001)
+  await stop()
+  await strudel.evaluate(
+    'setcps(1)\na: s("pads").slice(4, 0)\n' +
+      'b: note("[a4 ~]").s("sine").clip(.4).looper(1).looptime(1).loopreel("pads").looprecord("<1 0!63>")',
+  )
+  await listen(() => loudest('a'), TIME).toBeGreaterThan(0.01)
   await strudel.page.evaluate(() => (globalThis as any).loops.clearReel('pads'))
   expect(await reels()).toEqual([])
+  await expect.poll(() => strudel.page.evaluate(() => (globalThis as any).soundMap.get().pads)).toBeUndefined()
 })
 
 test('shimmers on one track, rings out after a fill, and leaves the other tracks alone', async ({ strudel }) => {

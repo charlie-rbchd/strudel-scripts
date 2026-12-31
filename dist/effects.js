@@ -5,6 +5,7 @@
 (() => {
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
+  var registerSound = (name, trigger, data) => globalThis.registerSound?.(name, trigger, data);
   function watchNotes(see) {
     const register = globalThis.registerChainEffect;
     register?.("duration", ({ value, audioContext, start }) => void see(value, audioContext, start));
@@ -104,26 +105,8 @@ try {
     };
   }
 
-  // src/shared/database.ts
-  var open = (name, store) => new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(store);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  var database = (name, store) => async (mode, fn) => {
-    const db = await open(name, store);
-    try {
-      return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(store, mode);
-        const result = fn(transaction.objectStore(store));
-        transaction.oncomplete = () => resolve(result());
-        transaction.onerror = transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-  };
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
 
   // src/shared/files.ts
   function download(name, content) {
@@ -176,12 +159,33 @@ try {
     return new Blob([header, data], { type: "audio/wav" });
   }
 
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+
   // src/effects/reels.ts
   var use = database("looper", "reels");
+  var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
   var saveReel = (name, reel) => use("readwrite", (store) => {
     store.put(reel, name);
-    return () => {
-    };
+    return () => tell(name);
   }).catch((err) => console.warn(`looper: could not save the reel "${name}":`, err));
   var loadReel = (name) => use("readonly", (store) => {
     const request = store.get(name);
@@ -191,19 +195,19 @@ try {
     const request = store.getAllKeys();
     return () => request.result.map(String);
   });
+  var interleave = (samples) => new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1]);
   var reels = {
     names,
+    load: loadReel,
     clear: (name) => use("readwrite", (store) => {
       store.delete(name);
-      return () => {
-      };
+      return () => tell(name);
     }),
     async exportAll() {
       const all2 = await names();
       for (const name of all2) {
         const { samples, rate } = await loadReel(name);
-        const both = new Float32Array(2 * samples[0].length).map((_, i) => samples[i % 2][i >> 1]);
-        download(`${name}.wav`, wav([both], { channels: 2, rate }));
+        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate }));
       }
       return all2;
     },
@@ -259,6 +263,66 @@ try {
     node.reel?.end();
     delete node.reel;
   };
+
+  // src/effects/reel-sounds.ts
+  var FADE = 3e-3;
+  var ATTACK = 5e-4;
+  var fileOf = ({ samples, rate }) => {
+    const both = interleave(samples);
+    const last = both.length - 2;
+    for (let i = 0; i < both.length; i++) {
+      const frame = i - i % 2;
+      both[i] *= Math.min(1, frame / 2 / (ATTACK * rate), (last - frame) / 2 / (FADE * rate));
+    }
+    return wav([both], { channels: 2, rate });
+  };
+  function installReelSounds(rt) {
+    const files = /* @__PURE__ */ new Map();
+    const make = async (name) => {
+      const reel = await reels.load(name);
+      return reel ? [URL.createObjectURL(fileOf(reel))] : [];
+    };
+    const triggerFor = (name) => async (time, value, onended = () => {
+    }) => {
+      if (!files.has(name)) files.set(name, make(name));
+      return globalThis.onTriggerSample?.(time, isControls(value) ? value : {}, onended, await files.get(name));
+    };
+    const keyOf = (name) => name.toLowerCase().replace(/\s+/g, "_");
+    const isOurs = (name) => globalThis.soundMap?.get()[keyOf(name)]?.data?.type === "reel";
+    const add = (name) => {
+      if (isOurs(name) || !globalThis.soundMap?.get()[keyOf(name)])
+        registerSound(name, triggerFor(name), { type: "reel" });
+    };
+    const remove = (name) => {
+      files.delete(name);
+      if (isOurs(name)) globalThis.soundMap.setKey(keyOf(name), void 0);
+    };
+    const added = /* @__PURE__ */ new Set();
+    const changed = async (name) => {
+      if (!(await reels.names()).includes(name)) return remove(name);
+      if (!added.has(name)) add(name);
+      added.add(name);
+      const before = files.get(name);
+      if (!before) return;
+      const urls = await make(name);
+      await globalThis.getSampleBufferSource?.({ s: name }, urls).catch(() => {
+      });
+      if (files.get(name) !== before) return;
+      files.set(name, Promise.resolve(urls));
+      const old = await before;
+      setTimeout(() => old.forEach((url) => URL.revokeObjectURL(url)), 1e4);
+    };
+    reels.names().then(
+      (names2) => names2.forEach((name) => (add(name), added.add(name))),
+      () => {
+      }
+      // no storage: then there are none
+    );
+    rt.onCleanup(() => {
+      if (!rt.reinstalling) added.forEach(remove);
+    });
+    return (name) => void changed(name).catch((err) => console.warn(`looper: the sound of "${name}":`, err));
+  }
 
   // src/effects/loops.ts
   var watchLayers = (node) => {
@@ -329,7 +393,7 @@ try {
       return [...new Set(now)];
     };
     globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels };
-    rt.onCleanup(extend("loops", { arms: [arm], status }));
+    rt.onCleanup(extend("loops", { arms: [arm], status, reelChanged: installReelSounds(rt) }));
     rt.onCleanup(() => Reflect.deleteProperty(globalThis, "loops"));
   }
 
@@ -441,7 +505,7 @@ try {
   // src/effects/loop.ts
   function createLoop(rate, tape2) {
     const SIZE = tape2[0].length;
-    const FADE2 = Math.round(0.01 * rate);
+    const FADE3 = Math.round(0.01 * rate);
     const EDGE = 5e-3 * rate;
     let length = 0;
     let before = 0;
@@ -449,8 +513,8 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
-    const heard = tape2.map(() => new Float32Array(FADE2));
-    const gone = tape2.map(() => new Float32Array(FADE2));
+    const heard = tape2.map(() => new Float32Array(FADE3));
+    const gone = tape2.map(() => new Float32Array(FADE3));
     let left = 0;
     const rest = [0, 0];
     const read = (data, length2, head, there) => {
@@ -460,10 +524,10 @@ try {
     const join = (head, there) => {
       joined = length;
       for (const data of tape2)
-        for (let i = 1; i < FADE2; i++) {
+        for (let i = 1; i < FADE3; i++) {
           const at = head - i & SIZE - 1;
           const before2 = i + length > there ? 0 : data[at - length & SIZE - 1];
-          data[at] += (before2 - data[at]) * (1 - i / FADE2);
+          data[at] += (before2 - data[at]) * (1 - i / FADE3);
         }
     };
     const soon = (data, i, head, there) => {
@@ -473,17 +537,17 @@ try {
     const leave = (head, there) => heard.forEach((data, c) => data.forEach((_, i) => data[i] = soon(tape2[c], i, head, there)));
     const arrive = (head, there) => {
       gone.forEach((data, c) => data.forEach((_, i) => data[i] = heard[c][i] - soon(tape2[c], i, head, there)));
-      left = FADE2;
+      left = FADE3;
     };
     return {
       set(wanted) {
-        let to = Math.max(2 * FADE2, Math.round(wanted));
-        while (to > SIZE - 2 * FADE2) to = Math.round(to / 2);
+        let to = Math.max(2 * FADE3, Math.round(wanted));
+        while (to > SIZE - 2 * FADE3) to = Math.round(to / 2);
         if (!length) length = to;
         if (to === length || fading > 0) return;
         before = length;
         length = to;
-        fading = FADE2;
+        fading = FADE3;
       },
       length: () => length,
       leave,
@@ -493,15 +557,15 @@ try {
       next(head, there) {
         for (let c = 0; c < 2; c++) {
           now[c] = read(tape2[c], length, head, there);
-          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE2;
+          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE3;
         }
         if (fading > 0) fading--;
-        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE2 - left] * left / FADE2 : 0;
+        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE3 - left] * left / FADE3 : 0;
         if (left > 0) left--;
         return now;
       },
       // how long ago the last layer began: the last time around in which something was added, which ended `quiet` samples ago
-      layer: (quiet) => Math.max(quiet, FADE2) + length,
+      layer: (quiet) => Math.max(quiet, FADE3) + length,
       // Puts back what there was `since` samples ago. The tape still has it. Returns whether it does.
       undo(head, there, since) {
         const times = Math.ceil(since / length) - 1;
@@ -524,8 +588,8 @@ try {
         copy(length, split, times);
         copy(split, 0, times + 1);
         for (const data of tape2)
-          for (let i = 0; i < Math.min(FADE2, split); i++)
-            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE2);
+          for (let i = 0; i < Math.min(FADE3, split); i++)
+            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE3);
         arrive(head, there);
         joined = 0;
         return true;
@@ -560,7 +624,7 @@ try {
   function createReel(rate, tape2, send) {
     const SIZE = tape2[0].length;
     const PART = 16384;
-    const FADE2 = Math.round(0.01 * rate);
+    const FADE3 = Math.round(0.01 * rate);
     const EVERY = 30 * rate;
     let name = null;
     let isWaiting = false;
@@ -589,7 +653,7 @@ try {
       for (let i = Math.max(done, length - there); i < end; i++) {
         const at = head - length + i;
         const left = length - i;
-        const other = left < FADE2 && there > length + FADE2 ? 1 - left / FADE2 : 0;
+        const other = left < FADE3 && there > length + FADE3 ? 1 - left / FADE3 : 0;
         for (let c = 0; c < 2; c++) {
           const x = tape2[c][at & SIZE - 1];
           samples[c][(start + i) % length] = x + (other && (tape2[c][at - length & SIZE - 1] - x) * other);
@@ -607,7 +671,7 @@ try {
       const size = samples[0].length;
       const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
       const end = Math.min(length, done + PART);
-      const isTwice = 2 * length + FADE2 < SIZE;
+      const isTwice = 2 * length + FADE3 < SIZE;
       for (let i = done; i < end; i++) {
         const place = (start + i) % length * speed;
         const whole = Math.floor(place);
@@ -670,7 +734,7 @@ try {
             else {
               const fresh = Math.max(0, Math.ceil(place.until - message.at * rate));
               loading = { ...place, name, done: 0, samples, fresh };
-              there = (2 * place.length + FADE2 < SIZE ? 2 * place.length : place.length) + FADE2;
+              there = (2 * place.length + FADE3 < SIZE ? 2 * place.length : place.length) + FADE3;
               isLoaded = true;
               isOnTime = start - message.at * rate < 0.02 * rate;
               isChanged = false;
@@ -735,7 +799,7 @@ try {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE = 256;
     const FARTHEST = SIZE - EDGE;
-    const FADE2 = 1 / (5e-3 * rate);
+    const FADE3 = 1 / (5e-3 * rate);
     const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate));
     const SMOOTH = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
@@ -870,7 +934,7 @@ try {
         p[name] = own(p, name, number);
       const cycle = p.cycle * rate;
       const playing2 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
+      if (playing2.length >= MOST2) playing2.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE3;
       const count = Math.min(MOST2, playing2.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
@@ -936,7 +1000,7 @@ try {
       let level = envelope * grain.gain;
       const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
       if (near < 1) level *= near * near * (3 - 2 * near);
-      if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE2);
+      if (grain.leaving < 1) level *= grain.leaving = Math.max(0, grain.leaving - FADE3);
       const place = head - 1 - delay + SIZE;
       const whole2 = Math.floor(place);
       const part = place - whole2;
@@ -1103,14 +1167,14 @@ try {
         amount += (p.grains - amount) * SMOOTH;
         if (p.grains === 0 && amount < 1e-5) amount = 0;
         feedback += (p.grainfeedback - feedback) * SMOOTH;
-        open2 += Math.min(FADE2, Math.max(-FADE2, isOpen - open2));
+        open2 += Math.min(FADE3, Math.max(-FADE3, isOpen - open2));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         keep += (p.looper - keep) * SMOOTH;
         if (Math.abs(p.looper - keep) < 1e-5) keep = p.looper;
         volume += (p.looplevel - volume) * SMOOTH;
         if (recording === 0 && !isHeld) thaw();
-        recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE2 : FADE2)));
+        recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE3 : FADE3)));
         if (keep > 0) {
           const next = loop.next(head, there);
           for (let c = 0; c < 2; c++) {
@@ -1128,7 +1192,7 @@ try {
         if (recording > 0) {
           const gain = feedback * feedback * 3;
           if (isMoving && enter === 0) latency = wantedLatency;
-          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE2 : FADE2)));
+          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE3 : FADE3)));
           if (early > 0) {
             early--;
             enter = 0;
@@ -1716,8 +1780,8 @@ try {
   function createStutter(rate, start) {
     const LONGEST = Math.ceil(4 * rate);
     const EARLY = Math.round(5e-3 * rate);
-    const FADE2 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST + 2 * (EARLY + FADE2);
+    const FADE3 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE3);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -1725,7 +1789,7 @@ try {
     let before = 0;
     let fading = 0;
     return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST, Math.max(FADE2, seconds * rate));
+      const length = Math.min(LONGEST, Math.max(FADE3, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -1735,7 +1799,7 @@ try {
         const to = on && since >= length ? begin + Math.floor(since % length) : now;
         if (to !== at + 1) {
           before = at + 1;
-          fading = at < 0 ? 0 : FADE2;
+          fading = at < 0 ? 0 : FADE3;
         }
         at = to;
         for (let c = 0; c < output.length; c++) {
@@ -1743,7 +1807,7 @@ try {
           if (isWriting) tape2[c][now % SIZE] = x;
           const y = at === now ? x : tape2[c][at % SIZE];
           const old = before === now ? x : tape2[c][before % SIZE];
-          output[c][i] = y + (old - y) * fading / FADE2;
+          output[c][i] = y + (old - y) * fading / FADE3;
         }
         if (fading > 0) {
           fading--;
@@ -1886,9 +1950,9 @@ try {
   function createTapeSpeed(rate) {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const SLIDE = 0.05 * rate;
-    const FADE2 = Math.round(5e-3 * rate);
+    const FADE3 = Math.round(5e-3 * rate);
     const EDGE = 3;
-    const FARTHEST = SIZE - 2 * FADE2 - 8;
+    const FARTHEST = SIZE - 2 * FADE3 - 8;
     const SHORTEST = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
@@ -1961,7 +2025,7 @@ try {
         }
         if (old.length) {
           for (const head2 of old) {
-            head2.level -= 1 / FADE2;
+            head2.level -= 1 / FADE3;
             if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
           }
           old = old.filter(({ level: level2 }) => level2 > 1e-6);
@@ -1986,7 +2050,7 @@ try {
   function createTapeStop(rate, start) {
     const LONGEST = Math.ceil(16 * rate);
     const SIZE = LONGEST / 2 + 4;
-    const FADE2 = Math.round(5e-3 * rate);
+    const FADE3 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
@@ -1998,7 +2062,7 @@ try {
         if (on && since < 0) {
           since = at = 0;
           mix = 1;
-        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE2));
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE3));
         if (mix === 0) since = -1;
         const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
         const level = Math.min(1, speed * 4) * mix;
@@ -2030,7 +2094,7 @@ try {
     const SMOOTH = 1 - Math.exp(-1 / (0.02 * rate));
     const [BRIGHT, DULL] = [18e3, 2500];
     const LOUD = 0.25;
-    const [HISS, HOLD, FADE2] = [0.03, rate, rate];
+    const [HISS, HOLD, FADE3] = [0.03, rate, rate];
     const HEARD = 1e-4;
     const amounts = { wear: 0, hiss: 0 };
     let isNew = true;
@@ -2086,7 +2150,7 @@ try {
         const near = gone > 0 ? pole(BRIGHT * (800 / BRIGHT) ** gone) : 1;
         const left = input[0]?.[i] ?? 0;
         silent = Math.abs(left) > HEARD || Math.abs(input[1]?.[i] ?? 0) > HEARD ? 0 : silent + 1;
-        gate = Math.min(1, Math.max(0, gate + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE2)));
+        gate = Math.min(1, Math.max(0, gate + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE3)));
         for (let c = 0; c < output.length; c++) {
           const s = channels[c];
           const x = (input[c] ?? input[0])?.[i] ?? 0;
@@ -2226,7 +2290,7 @@ try {
   var RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]);
 
   // src/effects/bypass.ts
-  var FADE = 0.01;
+  var FADE2 = 0.01;
   function createBypass(context, node) {
     const stereo = { channelCount: 2, channelCountMode: "explicit" };
     const [input, output, around] = [0, 1, 2].map(() => new GainNode(context, stereo));
@@ -2243,16 +2307,13 @@ try {
       turn(on, at) {
         for (const [gain, value] of [[through.gain, on ? 1 : 0], [around.gain, on ? 0 : 1]]) {
           gain.setValueAtTime(1 - value, at);
-          gain.linearRampToValueAtTime(value, at + FADE);
+          gain.linearRampToValueAtTime(value, at + FADE2);
         }
-        return at + FADE;
+        return at + FADE2;
       },
       remove: () => [input, node, around, through, output].forEach((node2) => node2.disconnect())
     };
   }
-
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
 
   // src/effects/look-ahead.ts
   var AHEAD = 8;
