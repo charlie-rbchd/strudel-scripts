@@ -399,6 +399,48 @@ test('plays what is imported over a reel, and nothing once it is deleted', async
   expect(await page.evaluate(() => (globalThis as any).loops.reels())).toEqual([])
 })
 
+test('plays the partials of a reel as a note, from the place that a knob sets', async ({ strudel }) => {
+  const { page } = strudel
+  // a dark half and a bright one
+  await strudel.evaluate(
+    'setcps(1)\na: note("a3 a3").s("sine sawtooth").looper(1).looptime(1).loopreel("pads").looprecord("<1 0!63>")',
+  )
+  await strudel.waitForCycle(1.5, 2.5, 64)
+  await listen(() => page.evaluate(() => (globalThis as any).loops.reels()), TIME).toEqual(['pads'])
+  await page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await page.waitForTimeout(500)
+  await strudel.evaluate(`setcps(1)\na: note("e4").s("wt_pads").slow(2).clip(1).wt(knob('a.place', .2, 0, 1))`)
+  await strudel.expectAudible('a')
+  const levels = async () => {
+    const orbit = await strudel.orbitOf('a')
+    return page.evaluate(async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 16384, smoothingTimeConstant: 0 })
+      nodes[orbit].output.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      const bins = new Float32Array(analyser.frequencyBinCount)
+      analyser.getFloatFrequencyData(bins)
+      nodes[orbit].output.disconnect(analyser)
+      return [220, 329.63, 659.26].map((hz) => {
+        const at = Math.round((hz / audioContext.sampleRate) * analyser.fftSize)
+        return Math.max(...bins.subarray(at - 1, at + 2))
+      })
+    }, orbit)
+  }
+  const [before, note, second] = await levels()
+  expect(note).toBeGreaterThan(before + 30)
+  expect(note).toBeGreaterThan(second + 25)
+  await strudel.mixer((m) => m.set('a.place', 0.8)) // while it rings
+  await expect
+    .poll(async () => {
+      const [, note, second] = await levels()
+      return note - second
+    }, TIME)
+    .toBeLessThan(12)
+  await page.evaluate(() => (globalThis as any).loops.clearReel('pads'))
+  await expect.poll(() => page.evaluate(() => (globalThis as any).soundMap.get().wt_pads)).toBeUndefined()
+})
+
 test('cuts a reel into splices with a key, and takes them to a file and back', async ({ strudel }) => {
   const { page } = strudel
   const markers = () => page.evaluate(() => (globalThis as any).loops.markers('pads') as Promise<number[]>)

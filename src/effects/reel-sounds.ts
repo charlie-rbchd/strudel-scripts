@@ -3,9 +3,10 @@ import { isControls } from '../shared/controls'
 import { wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
 import { interleave, reels, type Reel } from './reels'
+import { createWaves } from './reel-waves'
 
 // The reels as sounds that Strudel's sampler plays, as they were last saved. The first is all of it, and those after it are its
-// splices, so "pads:2" is the second one.
+// splices, so "pads:2" is the second one. Each is a wavetable as well, with `wt_` before its name, as Strudel's own are.
 
 const FADE = 0.003 // seconds at the end, so that it doesn't click
 const ATTACK = 0.0005 // and at the start, which may be a drum
@@ -55,15 +56,22 @@ export function installReelSounds(rt: FeatureContext) {
 
   // Strudel makes a name lower case. A sound of its own, or one that you loaded, keeps its name.
   const keyOf = (name: string) => name.toLowerCase().replace(/\s+/g, '_')
-  const isOurs = (name: string) => globalThis.soundMap?.get()[keyOf(name)]?.data?.type === 'reel'
-  const add = (name: string) => {
+  const isOurs = (name: string) => !!globalThis.soundMap?.get()[keyOf(name)]?.data?.isReel
+  const put = (name: string, trigger: Strudel.SoundTrigger, data: object) => {
     if (isOurs(name) || !globalThis.soundMap?.get()[keyOf(name)])
-      strudel.registerSound(name, triggerFor(name), { type: 'reel' })
+      strudel.registerSound(name, trigger, { ...data, isReel: true })
+  }
+  const waves = createWaves(reels.load)
+  const waveName = (name: string) => 'wt_' + name
+  const add = (name: string) => {
+    put(name, triggerFor(name), { type: 'reel' })
+    put(waveName(name), waves.triggerFor(name), { type: 'wavetable', tables: [name] })
   }
   const remove = (name: string) => {
     files.delete(name)
     spares.delete(name)
-    if (isOurs(name)) globalThis.soundMap!.setKey(keyOf(name), undefined)
+    waves.forget(name)
+    for (const sound of [name, waveName(name)]) if (isOurs(sound)) globalThis.soundMap!.setKey(keyOf(sound), undefined)
   }
   const added = new Set<string>()
   // it was saved or cleared
@@ -71,6 +79,7 @@ export function installReelSounds(rt: FeatureContext) {
     if (!(await reels.names()).includes(name)) return remove(name)
     if (!added.has(name)) add(name)
     added.add(name)
+    await waves.refresh(name)
     const reel = files.has(name) && (await reels.load(name))
     if (!reel) return
     // what plays goes on with the one before until this one is there

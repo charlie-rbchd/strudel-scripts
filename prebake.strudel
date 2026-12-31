@@ -757,8 +757,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const SIZE = 1 << 14;
     const MASK = SIZE - 1;
     const HOP = 128;
-    const LOWEST = 65;
-    const HIGHEST = 1100;
+    const LOWEST2 = 65;
+    const HIGHEST2 = 1100;
     const SUNG = 0.015;
     const heard = Array.from({ length: 128 }, () => ({
       pitch: 0,
@@ -777,7 +777,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const recent = new Float32Array(SIZE);
     const coarse = new Float32Array(SIZE);
     const step = Math.max(1, Math.round(rate / 12e3));
-    const match = new Float32Array(Math.ceil(rate / step / LOWEST) + 3);
+    const match = new Float32Array(Math.ceil(rate / step / LOWEST2) + 3);
     let sum = 0;
     let time = 0;
     let period = rate / 200;
@@ -844,7 +844,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     function findPeriod() {
       const end = Math.floor(time / step) + 1;
-      const shortest = Math.floor(rate / step / HIGHEST);
+      const shortest = Math.floor(rate / step / HIGHEST2);
       const longest = match.length - 2;
       let energy = 0;
       for (let i = 1; i <= longest; i++) energy += coarse[end - i & MASK] ** 2;
@@ -6109,7 +6109,7 @@ try {
 
   // src/synths/complex.ts
   function createComplex(rate, start) {
-    const LEVEL = 0.17;
+    const LEVEL2 = 0.17;
     const MOST5 = 12;
     const TURN = 2 * Math.PI;
     const SIZE = 2048;
@@ -6198,7 +6198,7 @@ try {
       });
       const power = (powers[0] + powers[1]) / 2;
       sides.forEach((side, i) => side.folds = FOLDS * Math.min(2, Math.sqrt(power / powers[i])));
-      level = LEVEL / Math.sqrt(0.5 + FOLDS * FOLDS * power);
+      level = LEVEL2 / Math.sqrt(0.5 + FOLDS * FOLDS * power);
     };
     const FOLDS = 1.4;
     return function play(_, output, params, frame) {
@@ -6263,7 +6263,7 @@ try {
         place = (place + TAPS - 1) % TAPS;
         half += step * TIMES2 / 2;
         half -= Math.floor(half);
-        const low = LEVEL * Math.SQRT2 * (sub[i * o] || 0) * sine(half);
+        const low = LEVEL2 * Math.SQRT2 * (sub[i * o] || 0) * sine(half);
         output[0][i] = left + low;
         if (output[1]) output[1][i] = right + low;
       }
@@ -6299,7 +6299,7 @@ try {
 
   // src/synths/dco.ts
   function createDco(rate, start) {
-    const LEVEL = 0.255;
+    const LEVEL2 = 0.255;
     let note = 0;
     let phase = 0;
     let high = false;
@@ -6390,7 +6390,7 @@ try {
         next[1] = next[2];
         next[2] = next[3];
         next[3] = 0;
-        output[i] = LEVEL * (1.45 * last - 0.225 * (before + now));
+        output[i] = LEVEL2 * (1.45 * last - 0.225 * (before + now));
         before = last;
         last = now;
       }
@@ -7800,6 +7800,143 @@ try {
     delete node.reel;
   };
 
+  // src/effects/reel-waves.ts
+  var MOMENTS = 128;
+  var LENGTH = 1024;
+  var WINDOW = 8192;
+  var PARTIALS = 64;
+  var LEVEL = 0.4;
+  var [SILENCE, LOUD] = [0.02, 0.7];
+  var [LOWEST, HIGHEST] = [45, 1200];
+  function spectrum(samples) {
+    const size = samples.length;
+    const [re, im] = [new Float64Array(size), new Float64Array(size)];
+    for (let i = 0, j = 0; i < size; i++) {
+      re[j] = samples[i] * (0.5 - 0.5 * Math.cos(2 * Math.PI * i / size));
+      let bit = size >> 1;
+      for (; j & bit; bit >>= 1) j ^= bit;
+      j ^= bit;
+    }
+    for (let half = 1; half < size; half *= 2) {
+      const [stepRe, stepIm] = [Math.cos(Math.PI / half), -Math.sin(Math.PI / half)];
+      for (let from = 0; from < size; from += 2 * half) {
+        let [c, s] = [1, 0];
+        for (let i = from; i < from + half; i++) {
+          const [a, b] = [re[i + half] * c - im[i + half] * s, re[i + half] * s + im[i + half] * c];
+          re[i + half] = re[i] - a;
+          im[i + half] = im[i] - b;
+          re[i] += a;
+          im[i] += b;
+          [c, s] = [c * stepRe - s * stepIm, c * stepIm + s * stepRe];
+        }
+      }
+    }
+    return Float64Array.from({ length: size / 2 }, (_, i) => 4 * Math.hypot(re[i], im[i]) / size);
+  }
+  function findNote(levels, from, to) {
+    const soft = levels.map((x) => Math.sqrt(x));
+    let [best, most] = [from, -1];
+    for (let note = from; note < to; note *= 2 ** (1 / 48)) {
+      let sum2 = 0;
+      for (let n = 1; n <= 12 && n * note < levels.length - 2; n++) {
+        const at = Math.round(n * note);
+        sum2 += 0.84 ** (n - 1) * Math.max(soft[at - 1], soft[at], soft[at + 1]);
+      }
+      if (sum2 > most) [best, most] = [note, sum2];
+    }
+    let [sum, weight] = [0, 0];
+    for (let n = 1; n <= 12 && n * best < levels.length - 4; n++) {
+      let at = Math.round(n * best);
+      for (let near = at - 2; near <= at + 2; near++) if (near > 0 && levels[near] > levels[at]) at = near;
+      const [a, b, c] = [levels[at - 1], levels[at], levels[at + 1]];
+      if (!(b > a && b >= c)) continue;
+      sum += n * b * (at + 0.5 * (a - c) / (a - 2 * b + c)) / n;
+      weight += n * b;
+    }
+    return weight ? sum / weight : best;
+  }
+  function partialsOf(levels, note) {
+    return Array.from({ length: PARTIALS }, (_, i) => {
+      let sum = 0;
+      const to = Math.min(levels.length, (i + 1.5) * note);
+      for (let at = Math.max(1, Math.ceil((i + 0.5) * note)); at < to; at++) sum += levels[at] ** 2;
+      return Math.sqrt(sum);
+    });
+  }
+  var PHASES = Array.from({ length: PARTIALS }, (_, i) => -Math.PI * i * (i + 1) / PARTIALS);
+  var SINES = Float64Array.from({ length: LENGTH }, (_, i) => Math.sin(2 * Math.PI * i / LENGTH));
+  var waveOf = (partials) => {
+    const wave = new Float32Array(LENGTH);
+    const all3 = Math.sqrt(partials.reduce((sum, x) => sum + x * x / 2, 0));
+    partials.forEach((level, n) => {
+      const phase = Math.round(PHASES[n] / (2 * Math.PI) * LENGTH) + LENGTH * PARTIALS;
+      for (let i = 0; i < LENGTH; i++) wave[i] += level * LEVEL / all3 * SINES[((n + 1) * i + phase) % LENGTH];
+    });
+    return wave;
+  };
+  async function wavesOf({ samples: [left, right], rate }, from, to) {
+    const step = rate / WINDOW;
+    const size = to - from;
+    const moments = [];
+    for (let i = 0; i < MOMENTS; i++) {
+      if (i % 8 === 7) await new Promise((resolve) => setTimeout(resolve));
+      const start = from + Math.round(i / (MOMENTS - 1) * Math.max(0, size - WINDOW));
+      const part = Float32Array.from({ length: WINDOW }, (_, j) => {
+        const at = from + (start - from + j) % size;
+        return (left[at] + right[at]) / 2;
+      });
+      const levels = spectrum(part);
+      const partials = partialsOf(levels, findNote(levels, LOWEST / step, HIGHEST / step));
+      moments.push({ partials, level: Math.hypot(...partials) });
+    }
+    const loudest = Math.max(...moments.map(({ level }) => level));
+    const isLoud = ({ level }) => level > LOUD * loudest;
+    let loud = moments.find(isLoud);
+    return moments.map((moment) => {
+      if (isLoud(moment)) loud = moment;
+      const heard = moment.level > SILENCE * loudest ? moment : loud;
+      return heard ? waveOf(heard.partials) : new Float32Array(LENGTH);
+    });
+  }
+  function createWaves(load) {
+    const made = /* @__PURE__ */ new Map();
+    const make = async (name, n) => {
+      const reel = await load(name);
+      if (!reel) return "";
+      const size = reel.samples[0].length;
+      const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size];
+      const count = edges.length > 2 ? edges.length : 1;
+      const splice = (n % count + count) % count;
+      const waves = await wavesOf(reel, splice ? edges[splice - 1] : 0, splice ? edges[splice] : size);
+      return URL.createObjectURL(wav(waves, { channels: 1, rate: 48e3 }));
+    };
+    return {
+      triggerFor: (name) => async (time, value, onended = () => {
+      }, cps2) => {
+        const v = isControls(value) ? value : {};
+        const n = Math.round(Number(v.n) || 0);
+        if (!made.has(name)) made.set(name, /* @__PURE__ */ new Map());
+        const splices = made.get(name);
+        if (!splices.has(n)) splices.set(n, make(name, n));
+        const url = await splices.get(n);
+        const context = audioController()?.audioContext;
+        if (!url || !context) return;
+        if (context.currentTime > time) return;
+        return globalThis.onTriggerSynth?.(time, { ...v, n: 0 }, onended, [url], cps2, LENGTH);
+      },
+      // it was saved: what plays goes on with those before until the new ones are there
+      async refresh(name) {
+        const splices = made.get(name);
+        if (!splices) return;
+        for (const n of [...splices.keys()]) {
+          const url = await make(name, n);
+          if (url) splices.set(n, Promise.resolve(url));
+        }
+      },
+      forget: (name) => void made.delete(name)
+    };
+  }
+
   // src/effects/reel-sounds.ts
   var FADE3 = 3e-3;
   var ATTACK2 = 5e-4;
@@ -7840,21 +7977,29 @@ try {
       return globalThis.onTriggerSample?.(time, isControls(value) ? value : {}, onended, await files.get(name));
     };
     const keyOf2 = (name) => name.toLowerCase().replace(/\s+/g, "_");
-    const isOurs = (name) => globalThis.soundMap?.get()[keyOf2(name)]?.data?.type === "reel";
-    const add = (name) => {
+    const isOurs = (name) => !!globalThis.soundMap?.get()[keyOf2(name)]?.data?.isReel;
+    const put = (name, trigger, data) => {
       if (isOurs(name) || !globalThis.soundMap?.get()[keyOf2(name)])
-        registerSound(name, triggerFor(name), { type: "reel" });
+        registerSound(name, trigger, { ...data, isReel: true });
+    };
+    const waves = createWaves(reels.load);
+    const waveName = (name) => "wt_" + name;
+    const add = (name) => {
+      put(name, triggerFor(name), { type: "reel" });
+      put(waveName(name), waves.triggerFor(name), { type: "wavetable", tables: [name] });
     };
     const remove = (name) => {
       files.delete(name);
       spares.delete(name);
-      if (isOurs(name)) globalThis.soundMap.setKey(keyOf2(name), void 0);
+      waves.forget(name);
+      for (const sound of [name, waveName(name)]) if (isOurs(sound)) globalThis.soundMap.setKey(keyOf2(sound), void 0);
     };
     const added = /* @__PURE__ */ new Set();
     const changed = async (name) => {
       if (!(await reels.names()).includes(name)) return remove(name);
       if (!added.has(name)) add(name);
       added.add(name);
+      await waves.refresh(name);
       const reel = files.has(name) && await reels.load(name);
       if (!reel) return;
       const before = await files.get(name);
@@ -9880,7 +10025,7 @@ try {
   function createWear(rate) {
     const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
     const [BRIGHT, DULL] = [18e3, 2500];
-    const LOUD = 0.25;
+    const LOUD2 = 0.25;
     const [HISS, HOLD, FADE5] = [0.03, rate, rate];
     const HEARD = 1e-4;
     const amounts = { wear: 0, hiss: 0 };
@@ -9913,7 +10058,7 @@ try {
       const lows = pole(20 + 100 * amounts.wear);
       const uneven = 1 - 0.3 * volume(size);
       const drive = 8 * Math.max(amounts.wear, 1e-3);
-      const level = LOUD / Math.tanh(drive * LOUD);
+      const level = LOUD2 / Math.tanh(drive * LOUD2);
       for (let i = 0; i < size; i++) {
         for (const name of ["wear", "hiss"]) {
           amounts[name] += (wanted[name] - amounts[name]) * SMOOTH2;

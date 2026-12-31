@@ -1549,6 +1549,12 @@ try {
     delete node.reel;
   };
 
+  // src/effects/reel-waves.ts
+  var LENGTH = 1024;
+  var PARTIALS = 64;
+  var PHASES = Array.from({ length: PARTIALS }, (_, i) => -Math.PI * i * (i + 1) / PARTIALS);
+  var SINES = Float64Array.from({ length: LENGTH }, (_, i) => Math.sin(2 * Math.PI * i / LENGTH));
+
   // src/effects/loops.ts
   var watchLayers = (node) => {
     node.port.addEventListener("message", ({ data }) => {

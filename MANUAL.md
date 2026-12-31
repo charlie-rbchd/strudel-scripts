@@ -606,6 +606,20 @@ s("pads").n("1 3 2 <4 5>").clip(1)
 - **They only change the sound,** not how the loop plays. To play the parts of a loop while it records, use [`grainseek`](#with-grains).
 - **They stay where they are** when you record more. With another `looptime`, they move along with the sound.
 
+##### As an oscillator
+
+With `wt_` before its name, a reel is an oscillator. Each moment of it becomes a wave with the partials that it has there, and `wt` goes through them, from the start at 0 to the end at 1:
+
+```js
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("wt_pads").wt(knob('pad.place', .3, 0, 1)).attack(.2).release(.5)
+bass: note("c2*4").s("wt_pads:2").wt(sine.slow(8)).lpf(1200) // only from the second splice
+```
+
+- **It plays in tune, whatever the reel.** It looks for the note in each moment, and what lies between the partials of that note goes to the nearest one. So a melody keeps its color and loses its notes, and a chord, a bell or noise turns into something like an organ.
+- **It is always as loud,** also where the reel is soft. In a silence, it stays on the last loud moment.
+- **It is one of Strudel's wavetables,** so it takes all of their controls: `wtenv` and `wtrate` to move `wt`, `warp` and `warpmode` to bend the wave, and `unison` and `detune`.
+- **The first note may be missing,** while it is made. After that, it changes when the reel is saved.
+
 ##### With a Morphagene
 
 Exported reels are as the Morphagene has them: 48 kHz, 32 bits, in stereo, with the splices as markers.
