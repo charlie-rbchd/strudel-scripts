@@ -1,5 +1,7 @@
 import type { FeatureContext } from '../feature'
+import type { Controls } from '../shared/controls'
 import { extend, extensions, type ArmBinding } from '../shared/extensions'
+import * as strudel from '../shared/strudel'
 import { reels } from './reels'
 
 // What you can do to the loops of looper() while they play, from the keyboard and the console
@@ -13,6 +15,17 @@ export interface Loops {
 }
 // what the grains answer, see grains.ts
 export type LoopAnswer = { undone: boolean } | { reel: string; samples: Float32Array[] } | { stopped: true }
+
+// On the node, since it goes on when the prebake is evaluated again
+type LoopNode = AudioWorkletNode & {
+  isByHand?: boolean // whether the code says when it records
+  since?: number | null // the audio time at which it began to
+}
+export const setByHand = (node: LoopNode, v: Controls) => (node.isByHand = v.looprecord !== undefined)
+const isRecording = ({ parameters }: LoopNode) => {
+  const is = (name: string) => parameters.get(name)!.value > 0.5
+  return parameters.get('looper')!.value > 0 && is('looprecord') && !is('grainfreeze') && is('playing')
+}
 
 const ask = (node: AudioWorkletNode, message: object) =>
   new Promise<boolean>((resolve) => {
@@ -66,8 +79,26 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
     toast: () => (performance.now() < said.until ? said.text : null),
   }
+  const loops = () =>
+    Object.keys(strudel.audioController()?.nodes ?? {}).flatMap((orbit) => {
+      const node: LoopNode | undefined = nodeOn(+orbit)
+      return node ? [{ orbit: +orbit, node }] : []
+    })
+  const timer = setInterval(() => {
+    for (const { node } of loops()) node.since = isRecording(node) ? (node.since ?? node.context.currentTime) : null
+  }, 50)
+  rt.onCleanup(() => clearInterval(timer))
+  // how long each one has been recording. One that always records has nothing to tell.
+  const status = (isSilent: (orbit: number) => boolean) => {
+    const now = loops().flatMap(({ orbit, node: { isByHand, since, context } }) => {
+      if (!isByHand || since == null || isSilent(orbit)) return []
+      const names = extensions().find((x) => x.tracksOn)?.tracksOn!(orbit) ?? []
+      return [`loop of ${names.join(' + ')}: ${((context.currentTime - since) * strudel.cps()).toFixed(1)} cycles`]
+    })
+    return [...new Set(now)]
+  }
   globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels }
-  rt.onCleanup(extend('loops', { arms: [arm] }))
+  rt.onCleanup(extend('loops', { arms: [arm], status }))
   rt.onCleanup(() => Reflect.deleteProperty(globalThis, 'loops'))
 }
 

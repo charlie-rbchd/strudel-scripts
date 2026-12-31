@@ -5921,6 +5921,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           const name = mutes.resolve(track);
           return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] };
         },
+        tracksOn: audio.tracksOn,
         soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
@@ -7633,6 +7634,11 @@ try {
   };
 
   // src/effects/loops.ts
+  var setByHand = (node, v) => node.isByHand = v.looprecord !== void 0;
+  var isRecording = ({ parameters }) => {
+    const is = (name) => parameters.get(name).value > 0.5;
+    return parameters.get("looper").value > 0 && is("looprecord") && !is("grainfreeze") && is("playing");
+  };
   var ask = (node, message) => new Promise((resolve) => {
     const hear = ({ data }) => {
       if (!("undone" in data)) return;
@@ -7682,8 +7688,24 @@ try {
       keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
       toast: () => performance.now() < said.until ? said.text : null
     };
+    const loops = () => Object.keys(audioController()?.nodes ?? {}).flatMap((orbit) => {
+      const node = nodeOn(+orbit);
+      return node ? [{ orbit: +orbit, node }] : [];
+    });
+    const timer = setInterval(() => {
+      for (const { node } of loops()) node.since = isRecording(node) ? node.since ?? node.context.currentTime : null;
+    }, 50);
+    rt.onCleanup(() => clearInterval(timer));
+    const status = (isSilent) => {
+      const now = loops().flatMap(({ orbit, node: { isByHand, since, context } }) => {
+        if (!isByHand || since == null || isSilent(orbit)) return [];
+        const names2 = extensions().find((x) => x.tracksOn)?.tracksOn(orbit) ?? [];
+        return [`loop of ${names2.join(" + ")}: ${((context.currentTime - since) * cps()).toFixed(1)} cycles`];
+      });
+      return [...new Set(now)];
+    };
     globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, exportReels, importReels };
-    rt.onCleanup(extend("loops", { arms: [arm] }));
+    rt.onCleanup(extend("loops", { arms: [arm], status }));
     rt.onCleanup(() => Reflect.deleteProperty(globalThis, "loops"));
   }
 
@@ -8381,14 +8403,14 @@ try {
       }
       clear(p);
       freeze(p, output[0].length);
-      const isRecording = p.looprecord > 0.5 && !isFrozen;
-      late = isRecording ? 0 : late + output[0].length;
+      const isRecording2 = p.looprecord > 0.5 && !isFrozen;
+      late = isRecording2 ? 0 : late + output[0].length;
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
       if (stopped > 0) cleared = resumed = begun = null;
       const kept = isClear ? 0 : p.looper;
       const empty = reach(p);
-      const isOpen = p.open > 0.5 || !(isFrozen || !isRecording || p.looper > 0) ? 1 : 0;
+      const isOpen = p.open > 0.5 || !(isFrozen || !isRecording2 || p.looper > 0) ? 1 : 0;
       if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.looplevel];
       const wantedLatency = Math.round(p.latency * rate);
       if (isNew) latency = wantedLatency;
@@ -9442,6 +9464,7 @@ try {
       follow(node, v, at) {
         feedGrains(node, v, at);
         setReel(node, v, at);
+        setByHand(node, v);
       },
       off: (node, at) => setReel(node, {}, at),
       end(node) {

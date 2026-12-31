@@ -489,7 +489,7 @@ voice: s("liveinput").looper(1)
   .loopclear(knob('voice.clear', 0, 0, 1, 1))
 ```
 
-- **It lights up while it records.** While it is off, the loop plays on without fading, and you hear what you play over it. Give the button a number to press it with Alt+K, and use [launch quantization](#launch-quantization) to start and stop on the beat.
+- **It lights up while it records,** and the mode line counts the cycles since it began. While it is off, the loop plays on without fading, and you hear what you play over it. Give the button a number to press it with Alt+K, and use [launch quantization](#launch-quantization) to start and stop on the beat.
 - **To record for as long as you hold it,** use momentary [mode](#modes).
 - **In the code,** `looprecord("<1 0!3>")` records one cycle out of four, and `loopclear("<1 0!7>")` starts over every 8 cycles.
 - **Alt+L and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.

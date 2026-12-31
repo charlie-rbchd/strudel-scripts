@@ -20,6 +20,7 @@ export interface Extension {
   inFills?(orbit: number): Set<string>
   latency?(v: Controls): number // seconds by which a note sounds later than you play it, as one with the live input does
   orbitsOf?(track: number | string): { name: string; orbits: number[] } // from the mixer, for a track by number or name
+  tracksOn?(orbit: number): string[] // from the mixer as well: the names of the tracks that play on an orbit
   soloed?(): string[] // also from the mixer: the names of the tracks that are soloed now
   // The mixer calls this all the time, with what it does to an orbit: for sounds that would go on while it is muted.
   // `at` is the audio time of a change that is still to come.

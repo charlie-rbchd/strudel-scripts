@@ -3,6 +3,7 @@ import { extensions } from '../shared/extensions'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
+import { setByHand } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
@@ -63,6 +64,7 @@ export const RUNNING: RunningEffect[] = [
     follow(node, v, at) {
       feedGrains(node, v, at)
       setReel(node, v, at)
+      setByHand(node, v)
     },
     off: (node, at) => setReel(node, {}, at),
     end(node) {

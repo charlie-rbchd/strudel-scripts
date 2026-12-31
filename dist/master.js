@@ -1436,6 +1436,9 @@ try {
     delete node.reel;
   };
 
+  // src/effects/loops.ts
+  var setByHand = (node, v) => node.isByHand = v.looprecord !== void 0;
+
   // src/effects/shimmer.ts
   var SETTINGS3 = {
     shimmer: [0, 0, 1],
@@ -1956,6 +1959,7 @@ try {
       follow(node, v, at) {
         feedGrains(node, v, at);
         setReel(node, v, at);
+        setByHand(node, v);
       },
       off: (node, at) => setReel(node, {}, at),
       end(node) {
