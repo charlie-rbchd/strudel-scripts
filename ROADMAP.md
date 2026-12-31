@@ -8,10 +8,9 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                 | For    | Size   | Builds on |
-| --- | --------------------------------------- | ------ | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers) | Mixer  | Large  |           |
-| 2   | [Bowed strings](#2-bowed-strings)       | Synths | Medium |           |
+| #   | Feature                                 | For   | Size  | Builds on |
+| --- | --------------------------------------- | ----- | ----- | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers) | Mixer | Large |           |
 
 ## 1. MIDI controllers
 
@@ -26,19 +25,6 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the dock. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
-
-## 2. Bowed strings
-
-A sound that lasts for as long as its note, from a cello to a string that is kept ringing by feedback. The [plucked and struck ones](MANUAL.md#strings-and-bells) can only fade.
-
-- It uses the string of `string`, with a bow that sticks to the string and slips off it, as in Elements by Mutable Instruments.
-- Its attack is part of the sound: a slow one scratches and swells, a fast one bites.
-- One control for how hard the bow presses, from airy, through a clear tone, to rough. `structure`, `brightness`, `damping` and `position` mean the same as on the others.
-- With [`glide`](MANUAL.md#glide) and `vib`, it plays lines that a plucked string can't.
-
-**In the way:** a bow can jump to another octave, or not get the string going at all, when it presses too hard or too softly for the note. It has to follow the pitch.
-
-**To decide:** its name, such as `bowed`, and whether each note bows a new string, or one goes on from note to note.
 
 ## To propose to Strudel
 
