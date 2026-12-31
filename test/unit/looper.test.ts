@@ -574,13 +574,17 @@ describe('looper', () => {
       const other = [0, 1].map(() => notes(1, [0.75]).slice(0, RATE))
       // something was added, and is being saved
       const replaced = (samples: Float32Array[] | null) =>
-        run(notes(6, [1.6]), { looper: 1 }, [...start, [2.45, { save: true }], loaded('a', 2.5, samples)])
+        run(notes(6, [1.6]), { looper: 1 }, [
+          ...start,
+          [2.45, { save: true }],
+          loaded('a', 2.5, samples, 0.2), // late, when the page is busy
+        ])
       const output = replaced(other)
       expect(at(output, 2.25)).toBeCloseTo(1, 1)
       for (const time of [3.75, 5.75]) expect(at(output, time)).toBeCloseTo(1, 1)
       for (const time of [3.25, 3.6, 5.25]) expect(at(output, time)).toBeLessThan(0.01)
       expect(saved().length).toBe(1) // before
-      expect(peak(replaced(null).subarray(2.6 * RATE))).toBeLessThan(0.001)
+      expect(peak(replaced(null).subarray(2.7 * RATE))).toBeLessThan(0.001)
       expect(saved().length).toBe(1)
     })
 

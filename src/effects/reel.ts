@@ -149,7 +149,8 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
             isChanged = false
           } else if (!samples) isChanged = true
           else {
-            const fresh = Math.max(0, Math.ceil(place.until - message.at * rate))
+            // what came in while it was loaded, unless that has the loop from before in it
+            const fresh = isReplaced ? 0 : Math.max(0, Math.ceil(place.until - message.at * rate))
             loading = { ...place, name, done: 0, samples, fresh }
             there = (2 * place.length + FADE < SIZE ? 2 * place.length : place.length) + FADE
             isLoaded = true

@@ -887,7 +887,7 @@ try {
               isChanged = false;
             } else if (!samples) isChanged = true;
             else {
-              const fresh = Math.max(0, Math.ceil(place.until - message.at * rate));
+              const fresh = isReplaced ? 0 : Math.max(0, Math.ceil(place.until - message.at * rate));
               loading = { ...place, name, done: 0, samples, fresh };
               there = (2 * place.length + FADE3 < SIZE ? 2 * place.length : place.length) + FADE3;
               isLoaded = true;
