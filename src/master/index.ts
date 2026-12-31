@@ -1,9 +1,9 @@
 import type { FeatureContext } from '../feature'
 import { installPerGrain } from '../effects/per-grain'
 import { createLookAhead } from '../effects/look-ahead'
-import { ENDLESS, NEUTRAL } from '../effects/running'
+import { ALIASES, ENDLESS, NEUTRAL } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
-import { extensions } from '../shared/extensions'
+import { extend, extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { OWN_CONTROLS, OWN_NAMES, prepareOwn, unknownIn } from './effects'
 import { createRoute, type Route } from './route'
@@ -37,7 +37,7 @@ const valuesOf = (haps: Strudel.Hap[]): [at: number, value: Controls][] => {
 }
 
 export function installMaster(rt: FeatureContext) {
-  OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name)) // Strudel has the others
+  OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name, ...(ALIASES[name] ?? []))) // Strudel has the others
   installPerGrain(rt)
   // survives evaluating the prebake again, so that the effects stay
   const M = (globalThis.__master ??= { effects: null, declared: null, coming: new WeakMap() })
@@ -156,6 +156,7 @@ export function installMaster(rt: FeatureContext) {
         set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
+  rt.onCleanup(extend('master', { mixLoop: () => M.route?.nodeOn('looper') as AudioWorkletNode | undefined }))
   const timer = setInterval(() => {
     try {
       follow()
@@ -168,7 +169,9 @@ export function installMaster(rt: FeatureContext) {
     clearInterval(timer)
     if (rt.reinstalling) return
     M.route?.remove()
-    OWN_CONTROLS.forEach((name) => Reflect.deleteProperty(Pattern.prototype, name))
+    OWN_CONTROLS.flatMap((name) => [name, ...(ALIASES[name] ?? [])]).forEach((name) =>
+      Reflect.deleteProperty(Pattern.prototype, name),
+    )
     Reflect.deleteProperty(globalThis, '__master')
   })
 }

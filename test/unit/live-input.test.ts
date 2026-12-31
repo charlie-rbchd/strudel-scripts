@@ -204,10 +204,10 @@ describe('with the mixer', () => {
 
   it('shows on the mode line while it runs, and has a key', async () => {
     expect(line()).not.toContain('mic')
-    press('KeyL')
+    press('KeyM')
     await vi.advanceTimersByTimeAsync(0)
     expect(line()).toContain('● mic')
-    press('KeyL')
+    press('KeyM')
     expect(line()).not.toContain('mic')
     key('keydown', 'Slash')
     expect(dock().help.textContent).toContain('toggle live input')
@@ -218,7 +218,7 @@ describe('with the mixer', () => {
     __liveInputCleanup!()
     key('keydown', 'Slash')
     expect(dock().help.textContent).not.toContain('live input')
-    expect(key('keydown', 'KeyL').defaultPrevented).toBe(false)
+    expect(key('keydown', 'KeyM').defaultPrevented).toBe(false)
     expect(mixer.diag()).not.toHaveProperty('inputLatency')
     install()
   })

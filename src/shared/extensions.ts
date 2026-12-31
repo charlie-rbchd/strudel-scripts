@@ -18,6 +18,13 @@ export interface Extension {
   fills?(make: () => Pattern, controls: Set<string>): Pattern
   // And the same for the tracks on an orbit, so that an effect can be there before a fill brings it in
   inFills?(orbit: number): Set<string>
+  latency?(v: Controls): number // seconds by which a note sounds later than you play it, as one with the live input does
+  orbitsOf?(track: number | string): { name: string; orbits: number[] } // from the mixer, for a track by number or name
+  tracksOn?(orbit: number): string[] // from the mixer as well: the names of the tracks that play on an orbit
+  sendBack?(v: Controls, control: string): void // from the mixer: turns off the button that a control got its value from
+  soloed?(): string[] // also from the mixer: the names of the tracks that are soloed now
+  mixLoop?(): AudioWorkletNode | undefined // from master(): the looper on the whole mix
+  reelChanged?(name: string): void // from the loops: the loop with that name was saved or cleared
   // The mixer calls this all the time, with what it does to an orbit: for sounds that would go on while it is muted.
   // `at` is the audio time of a change that is still to come.
   muted?(orbit: number, isMuted: boolean, at?: number): void
@@ -61,6 +68,7 @@ export interface LiveControl {
   ready?: (v: Controls) => boolean // whether the note has the parameter
   resets?: (v: Controls) => boolean // whether a note without the control sets it to its default
   jumps?: boolean // whether the value changes at once, not smoothly
+  springs?: boolean // whether a button on it goes back by itself, since only getting to 1 does something
 }
 
 const all = () => (globalThis.__extensions ??= new Map<string, Extension>())

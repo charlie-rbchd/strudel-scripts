@@ -1,8 +1,11 @@
 import type { Controls } from '../shared/controls'
+import { extensions } from '../shared/extensions'
 import { cps } from '../shared/strudel'
 import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
 import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
+import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
+import { endReel, setReel } from './reels'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
 import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
@@ -19,16 +22,19 @@ export interface Control {
   curved?: boolean // goes by setGainCurve
   to?: (value: number) => number // the value of the parameter, where that has another unit
   jumps?: boolean // changes at once, not smoothly
+  springs?: boolean // a button on it goes back by itself
 }
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
   controls: Record<string, Control>
-  also?(): Record<string, number> // parameters that aren't controls
+  names?: string[] // the controls whose values aren't numbers, which `follow` gets
+  also?(v: Controls): Record<string, number> // parameters that aren't controls
   endless?: string[] // the controls that keep it going when nothing plays, until they are at their default
   make(context: BaseAudioContext, v: Controls, start: number): AudioWorkletNode // `start` is when it is first heard
   prepare(context: BaseAudioContext): Promise<void>
   // for values that aren't numbers: gets them each time, and when the node goes
   follow?(node: AudioWorkletNode, v: Controls, at: number): void
+  off?(node: AudioWorkletNode, at: number): void // when a note doesn't have it
   end?(node: AudioWorkletNode): void
 }
 
@@ -43,18 +49,32 @@ export const STEREO: AudioWorkletNodeOptions = {
   channelCountMode: 'explicit',
   outputChannelCount: [2],
 }
+const latencyOf = (v: Controls) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0))
 export const RUNNING: RunningEffect[] = [
   {
-    on: 'grains',
+    on: ['looper', 'grains'],
     controls: Object.fromEntries(
-      GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
+      GRAIN_CONTROLS.map((name) => [
+        name,
+        { param: name, def: grainDefault(name), jumps: true, springs: name === 'loopclear' },
+      ]),
     ),
-    also: grainClock,
-    endless: ['grainfreeze', 'grainfeedback'],
-    make: (context) => grains.create(context, STEREO),
+    // only for the loop: grains on their own play what you sing as soon as it is there
+    also: (v) => ({ ...grainClock(), latency: v.looper === undefined ? 0 : latencyOf(v) }),
+    endless: ['grainfreeze', 'grainfeedback', 'looper', 'looprecord'],
+    make: (context) => watchLayers(grains.create(context, STEREO)),
     prepare: grains.prepare,
-    follow: feedGrains,
-    end: stopFeeding,
+    names: ['loopreel'],
+    follow(node, v, at) {
+      feedGrains(node, v, at)
+      setReel(node, v, at)
+      setByHand(node, v)
+    },
+    off: (node, at) => setReel(node, {}, at),
+    end(node) {
+      stopFeeding(node)
+      endReel(node)
+    },
   },
   {
     on: 'haze',
@@ -123,4 +143,8 @@ export const turnsOn = ({ on }: RunningEffect, names: Set<string>) => [on].flat(
 export const NEUTRAL = Object.fromEntries(
   RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def])),
 )
-export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls }) => Object.keys(controls))
+// the names that some had before
+export const ALIASES: Record<string, string[] | undefined> = {
+  loopwear: ['grainwear'],
+}
+export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names])

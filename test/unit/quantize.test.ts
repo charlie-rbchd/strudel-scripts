@@ -1,3 +1,4 @@
+import { extend } from '../../src/shared/extensions'
 import { note } from '@strudel/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -164,6 +165,121 @@ describe('other ways to play', () => {
     releaseAlt()
     reach(4.1)
     expect(muted()).toEqual(['a', 'b'])
+  })
+
+  it('makes a button wait, but not a knob', () => {
+    const code = () => {
+      note('c3')
+        .lpf(knob('x', 0, 0, 1, 1))
+        .gain(knob('y', 1))
+        .p('a')
+    }
+    evaluate(code)
+    mixer.assignKnob(1)
+    mixer.setLaunchQuant(4)
+    scheduler.lastEnd = 1.2
+    const pressK = () => {
+      key('keydown', 'KeyK')
+      press('Digit1')
+      key('keyup', 'KeyK')
+    }
+    const lpf = (cycle: number) => values('a', cycle)[0].cutoff
+    pressK()
+    mixer.set('y', 0.5)
+    expect(state().live.params).toEqual({ y: 0.5 })
+    expect([lpf(3), lpf(4)]).toEqual([0, 1])
+    pressK() // takes it back
+    expect(state().staged).toBeNull()
+    pressK()
+    reach(4.1)
+    expect(state().live.params).toEqual({ x: 1, y: 0.5 })
+    // on top of a scene that waits, and gone with the next one
+    mixer.storeScene(2)
+    scheduler.lastEnd = 4.2
+    const recall = () => {
+      key('keydown', 'KeyQ')
+      press('Digit2')
+      key('keyup', 'KeyQ')
+    }
+    recall()
+    pressK()
+    expect([lpf(7), lpf(8)]).toEqual([1, 0])
+    recall()
+    expect([lpf(7), lpf(8)]).toEqual([1, 1])
+    pressK()
+    mixer.set('x', 1) // the last change wins
+    reach(8.1)
+    expect(state().live.params.x).toBe(1)
+  })
+
+  it('sends a button back once it was heard, on a control for which that is all', () => {
+    const undo = extend('looper', {
+      live: { loopclear: { scale: (v) => v, params: () => [], springs: true } },
+    })
+    evaluate(() =>
+      note('c3')
+        .set(knob('x', 0, 0, 1, 1).withValue((loopclear) => ({ loopclear })))
+        .gain(knob('y', 0, 0, 1, 1))
+        .p('a'),
+    )
+    values('a', 0)
+    mixer.assignKnob(1)
+    const pressK = () => {
+      key('keydown', 'KeyK')
+      press('Digit1')
+      key('keyup', 'KeyK')
+    }
+    const x = () => state().live.params.x ?? 0
+    const goesBack = () => {
+      expect(x()).toBe(1)
+      wait(60)
+      expect(x()).toBe(1)
+      wait(100)
+      expect(x()).toBe(0)
+    }
+    pressK()
+    goesBack()
+    mixer.setMode('momentary') // not before that when the key is up
+    pressK()
+    goesBack()
+    mixer.setMode('immediate')
+    mixer.set('y', 1)
+    wait(500)
+    expect(state().live.params.y).toBe(1)
+    mixer.setLaunchQuant(4)
+    scheduler.lastEnd = 1.2
+    pressK()
+    wait(500)
+    expect(state().staged?.presses).toEqual({ x: 1 })
+    reach(4.1)
+    expect(x()).toBe(1)
+    wait(1000)
+    expect(x()).toBe(0)
+    undo()
+  })
+
+  it('lands a button during a morph, which leaves it alone from then on', () => {
+    evaluate(() => {
+      note('c3')
+        .lpf(knob('x', 0, 0, 1, 1))
+        .gain(knob('y', 0, 0, 1))
+        .p('a')
+    })
+    mixer.assignKnob(1)
+    mixer.set('y', 1)
+    mixer.storeScene(2)
+    mixer.set('y', 0)
+    mixer.setLaunchQuant(1)
+    mixer.morphScene(2, 8) // from 2 to 10
+    reach(3.2)
+    key('keydown', 'KeyK')
+    press('Digit1')
+    key('keyup', 'KeyK')
+    expect([3, 4, 9].map((cycle) => values('a', cycle)[0].cutoff)).toEqual([0, 1, 1])
+    reach(4.1)
+    expect(values('a', 9)[0]).toMatchObject({ cutoff: 1, gain: 0.875 })
+    reach(10.1)
+    expect(state().live.params).toEqual({ x: 1, y: 1 })
   })
 
   it('momentary: never waits', () => {

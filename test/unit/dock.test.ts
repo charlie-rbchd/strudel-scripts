@@ -14,7 +14,7 @@ describe('tracks', () => {
       knob('volume', 1)
       many(10)()
     })
-    expect(text(dock().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'T1 t10'])
+    expect(text(dock().cells)).toEqual([...Array.from({ length: 9 }, (_, i) => `${i + 1} t${i + 1}`), 'X1 t10'])
   })
 
   it('marks tracks that differ from the scene, and queued changes', () => {
@@ -91,6 +91,59 @@ describe('knob panel', () => {
     expect(state().live.params.x).toBe(0.5)
   })
 
+  it('shows a knob with two values as a button', () => {
+    const code = (step?: number) => () => {
+      knob('x', 0, 0, 1, step)
+      knob('y', 0, 0, 12, 12)
+      tracks('a')()
+    }
+    evaluate(code(1))
+    const text = () => [...dock().knobs.querySelectorAll('[data-r=val]')].map((el) => el.textContent)
+    const [x, y] = dock().knobs.querySelectorAll<HTMLElement>('[data-r=button]')
+    const click = (el: HTMLElement, init: MouseEventInit = {}) => {
+      el.setPointerCapture = () => {}
+      el.dispatchEvent(new MouseEvent('pointerdown', init))
+      const during = text()
+      el.dispatchEvent(new MouseEvent('pointerup'))
+      return during
+    }
+    expect(text()).toEqual(['off', '0'])
+    click(x, { button: 2 })
+    expect(text()).toEqual(['off', '0'])
+    click(x)
+    click(y)
+    expect(text()).toEqual(['on', '12'])
+    expect(state().live.params).toEqual({ x: 1, y: 12 })
+    expect(state().selected).toBe('y')
+    press('Minus')
+    expect(state().live.params.y).toBe(0)
+    press('Equal')
+    press('Equal')
+    expect(state().live.params.y).toBe(12)
+    press('Backspace')
+    expect(state().live.params.y).toBe(0)
+    // it lasts for as long as you hold it, and isn't saved
+    mixer.setMode('momentary')
+    expect(click(x)).toEqual(['off', '0'])
+    expect(text()).toEqual(['on', '0'])
+    const holding = (code: string) => {
+      key('keydown', code)
+      key('keydown', code, { repeat: true })
+      const during = text()
+      key('keyup', code)
+      return during
+    }
+    expect(holding('Minus')).toEqual(['off', '0'])
+    expect(text()).toEqual(['on', '0'])
+    expect(holding('Equal')).toEqual(['on', '0'])
+    expect(holding('Backspace')).toEqual(['off', '0'])
+    expect(text()).toEqual(['on', '0'])
+    expect(state().live.params.x).toBe(1)
+    evaluate(code())
+    expect(dials()).toHaveLength(1)
+    expect(dock().knobs.querySelectorAll('[data-r=button]')).toHaveLength(1)
+  })
+
   it('only drags with the main button, and stops when a release was missed', () => {
     evaluate(() => {
       knob('x', 0.5, 0, 1)
@@ -138,12 +191,13 @@ describe('the rest of the dock', () => {
     expect(dock().scenes.children).toHaveLength(6)
   })
 
-  it('shows the help panel while / is held', () => {
-    expect(dock().help.style.display).toBe('none')
+  it('shows the help panel in place of the knobs while / is held', () => {
+    const shown = () => [dock().help.style.display, dock().knobs.style.display]
+    expect(shown()).toEqual(['none', 'flex'])
     key('keydown', 'Slash')
-    expect(dock().help.style.display).toBe('grid')
+    expect(shown()).toEqual(['grid', 'none'])
     key('keyup', 'Slash')
-    expect(dock().help.style.display).toBe('none')
+    expect(shown()).toEqual(['none', 'flex'])
   })
 
   it('shows only the tracks, then nothing, then everything', () => {
@@ -204,7 +258,7 @@ describe('keyboard', () => {
   it('only takes alt shortcuts it knows', () => {
     evaluate(tracks('a'))
     expect(key('keydown', 'Digit1', { altKey: false }).defaultPrevented).toBe(false)
-    expect(key('keydown', 'KeyX').defaultPrevented).toBe(false)
+    expect(key('keydown', 'KeyV').defaultPrevented).toBe(false)
     expect(key('keydown', 'Digit1').defaultPrevented).toBe(true)
   })
 })

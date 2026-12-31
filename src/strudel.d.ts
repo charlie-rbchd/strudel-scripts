@@ -176,11 +176,17 @@ declare var onTriggerSample:
   | ((time: number, value: unknown, onended: () => void, files: string[]) => Promise<Strudel.SoundHandle | undefined>)
   | undefined
 declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
+declare var getLoadedBuffer: ((url: string) => AudioBuffer | undefined) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
 declare var registerChainEffect:
   ((name: string, effect: (note: Strudel.ChainNote) => AudioNode | undefined) => void) | undefined
-declare var soundMap: { setKey(name: string, sound: undefined): void } | undefined
-declare var registerControl: ((name: string) => unknown) | undefined
+declare var soundMap:
+  | {
+      get(): Record<string, { data?: { type?: string } } | undefined>
+      setKey(name: string, sound: undefined): void
+    }
+  | undefined
+declare var registerControl: ((name: string, ...aliases: string[]) => unknown) | undefined
 declare var registerSound: ((name: string, trigger: Strudel.SoundTrigger, data?: object) => void) | undefined
 
 // what the prebake adds

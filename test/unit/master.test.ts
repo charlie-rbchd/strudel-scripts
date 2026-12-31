@@ -346,7 +346,7 @@ describe('master', () => {
     expect(names()).toEqual(['Filter'])
     expect(vi.mocked(console.warn).mock.calls).toEqual([
       [
-        "master: grains, haze, shimmer, wow, flutter, tapespeed, wear, dropout, hiss, stutter, tapestop, limit can't be used: Error: blocked",
+        "master: looper, grains, haze, shimmer, wow, flutter, tapespeed, wear, dropout, hiss, stutter, tapestop, limit can't be used: Error: blocked",
       ],
     ])
   })

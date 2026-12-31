@@ -17,6 +17,7 @@ import {
   type Part,
 } from './live-targets'
 import type { Gating } from './audio'
+import type { Buttons } from './buttons'
 import { createDrawing } from './live-envelopes'
 
 // Live knobs: a note that is already ringing follows the knobs it was started with.
@@ -60,14 +61,22 @@ type Modulators = Record<string, object> & { __ids: Set<string> }
 // Which knob a control got its value from. Symbols, so that Strudel doesn't take them for controls.
 const OWN = new Set([...Object.keys(NOTE_TARGETS), ...Object.values(ENVELOPE_TARGETS).flatMap((t) => t.controls)])
 const marks: Record<string, symbol> = {}
+const SPRINGS = new Set<string>() // those that send their button back
 const markOf = (control: string): symbol | undefined => {
-  if (!marks[control] && (OWN.has(control) || orbitTargets()[control])) marks[control] = Symbol(control)
+  if (!marks[control]) {
+    const target = orbitTargets()[control]
+    if (OWN.has(control) || target) marks[control] = Symbol(control)
+    if (target?.springs) SPRINGS.add(control)
+  }
   return marks[control]
+}
+const markIn = (v: Controls, control: string) => {
+  const mark = markOf(control)
+  return mark && (v as Record<symbol, From | undefined>)[mark]
 }
 // the knob behind a control of an event, unless something changed the control after the knob set it
 const knobOf = (v: Controls, control: string, mix: Mix) => {
-  const mark = markOf(control)
-  const from = mark && (v as Record<symbol, From | undefined>)[mark]
+  const from = markIn(v, control)
   const value = v[control]
   return from && typeof value === 'number' && value === from.read(mix) ? { ...from, value } : null
 }
@@ -77,11 +86,13 @@ export function createLiveKnobs({
   M,
   quantize,
   audio,
+  buttons,
 }: {
   rt: FeatureContext
   M: State
   quantize: Quantize
   audio: Gating
+  buttons: Pick<Buttons, 'spring'>
 }) {
   // survives re-evaluation, since notes that ring are still connected to it
   const sources = (globalThis.__mixerKnobSources ??= new Map<string, Source>())
@@ -94,7 +105,9 @@ export function createLiveKnobs({
       return withValue.call(this, (v) => {
         const result = fn(v)
         if (!isControls(result)) return result
-        const symbols = Object.keys(result).flatMap((c) => (result[c] === v && markOf(c)) || [])
+        const controls = Object.keys(result).filter((c) => result[c] === v)
+        const symbols = controls.flatMap((c) => markOf(c) ?? [])
+        if (controls.some((c) => SPRINGS.has(c))) buttons.spring(key)
         return Object.assign(result, Object.fromEntries(symbols.map((mark) => [mark, { key, read }])))
       })
     }
@@ -394,7 +407,9 @@ export function createLiveKnobs({
   rt.onCleanup(strudel.nameWorkletParams())
   rt.onCleanup(() => clearInterval(timer))
 
-  return { mark, apply }
+  // the name of the knob that a control got its value from
+  const nameOf = (v: Controls, control: string) => markIn(v, control)?.key
+  return { mark, apply, nameOf }
 }
 
 export type LiveKnobs = ReturnType<typeof createLiveKnobs>

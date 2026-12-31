@@ -41,6 +41,40 @@ test('filters the whole mix, and a knob moves it while a note rings', async ({ s
   await listen(() => loudness(strudel)).toBeGreaterThan(open * 0.9)
 })
 
+test('sends the buttons of a loop on the whole mix back by themselves', async ({ strudel }) => {
+  await strudel.evaluate(
+    `setcps(1)\na: note("c7*4").s("sine").clip(.5)\nmaster(x => x.looper(1).looptime(1).looprounds(1)` +
+      `.looprecord(knob('rec', 0, 0, 1, 1)).loopclear(knob('clear', 0, 0, 1, 1)))`,
+  )
+  await strudel.expectAudible('a')
+  const mode = strudel.dock().locator('> div').last()
+  const [rec, clear] = [0, 1]
+  let layer = 0
+  for (const i of [rec, rec, clear]) {
+    const value = strudel.dock().locator('[data-r=val]').nth(i)
+    await strudel.dock().locator('[data-r=button]').nth(i).click()
+    await expect(value).toHaveText('on')
+    if (i === rec) await expect(mode).toContainText(`layer ${++layer} of master`)
+    await expect(value).toHaveText('off')
+  }
+})
+
+test('undoes a layer of a loop on the whole mix, and cuts it, with 0', async ({ strudel }) => {
+  const mode = strudel.dock().locator('> div').last()
+  await strudel.evaluate(
+    `setcps(1)\na: note("c7").s("sine").clip(.5).gain("<.8 .0001!63>")\n` +
+      `master(x => x.looper(1).looptime(1).loopreel("mix"))`,
+  )
+  await strudel.expectAudible('a')
+  await strudel.waitForCycle(1.6, 2.5, 64)
+  await strudel.alt('KeyL', 'Shift', 'Digit0')
+  await expect(mode).toContainText('mix: 2 splices')
+  expect(await loudness(strudel, 1200)).toBeGreaterThan(0.05)
+  await strudel.alt('KeyL', 'Digit0')
+  await expect(mode).toContainText('master: last layer undone')
+  await listen(() => loudness(strudel, 1200)).toBeLessThan(0.001)
+})
+
 test('fills the whole mix with the fill key, also when no track has a fill', async ({ strudel }) => {
   const { keyboard } = strudel.page
   await strudel.hold(`setcps(1)\n${RINGS}\nmaster(x => x.fill(x => x.lpf(50)))\nmaster(x => x.limit(0))`)
@@ -113,7 +147,7 @@ test('catches the attack of the beat it starts on, also in the first fill', asyn
 test('has every effect, and none of them stops in a silence', async ({ strudel }) => {
   const all =
     'x.gain(1).lpf(9000).hpf(100).bpf(2000).coarse(2).crush(12).distort("1:1:hard").compressor("-20:4").postgain(1)' +
-    '.djf(.5).haze(0).shimmer(0).wow(.2).flutter(.2).tapespeed(1).wear(.2).dropout(.2).hiss(0).stutter(0).tapestop(0).limit(0)'
+    '.djf(.5).looper(0).haze(0).shimmer(0).wow(.2).flutter(.2).tapespeed(1).wear(.2).dropout(.2).hiss(0).stutter(0).tapestop(0).limit(0)'
   await strudel.evaluate(`a: note("c7").s("sine").clip(.1).slow(2)\nmaster(x => ${all})`)
   const { page } = strudel
   await listen(() => loudness(strudel, 100)).toBeGreaterThan(0.05)

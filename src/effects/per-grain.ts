@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import * as strudel from '../shared/strudel'
+import type { LoopAnswer } from './loops'
 import { EACH, GRAIN_CONTROLS, grainClock, grainLimits, type EachGrain, type GrainValues } from './grains'
 
 // perGrain(): a pattern that gives each grain its own value, rather than each note. Those of a pattern with steps are
@@ -110,7 +111,8 @@ const createFeed = (node: AudioWorkletNode): Feed => {
     } catch (_) {} // told about when it was sent
   }
   // the grains ask for more
-  node.port.onmessage = ({ data }: MessageEvent<{ grain: number; density: number }>) => {
+  node.port.onmessage = ({ data }: MessageEvent<{ grain: number; density: number } | LoopAnswer>) => {
+    if (!('grain' in data)) return
     density = data.density
     send(data.grain)
   }

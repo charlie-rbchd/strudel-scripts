@@ -2,22 +2,26 @@ import type { FeatureContext } from '../feature'
 import type { Input } from '.'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
 import { isControls } from '../shared/controls'
-import type { ArmBinding } from '../shared/extensions'
+import { extensions, type ArmBinding } from '../shared/extensions'
 import { choose, download, wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
 import { loadTakes, saveTake } from './take-store'
 import { LEAD } from './tuner'
 
-// Takes: the live input, recorded in time with the pattern, as sounds that Strudel's sampler plays.
-// They are recorded before the pitch correction, which then works on them as it does on the live input.
+// Takes: the live input, or the tracks that are soloed, recorded in time with the pattern, as sounds that Strudel's
+// sampler plays. The live input is recorded before the pitch correction, which then works on them as it does on that.
+// Tracks are recorded before the effects on the whole mix, which are on the take as well when it plays.
 
 const FADE = 0.003 // seconds at both ends, so that they don't click
+const ATTACK = 0.0005 // and at the start of a track, which may be a drum
 
 export const nameOf = (n: number) => 'take' + n
 const slotOf = (n: number) => Number.isInteger(n) && n >= 1 && n <= 9
 
 interface Recording {
   n: number
+  tracks: string[] // that it records, or none for the live input
+  context?: BaseAudioContext
   start: number // audio time
   end: number
   capture?: Capture
@@ -38,7 +42,7 @@ export function createTakes({
   L: Input
   tuner: ReturnType<typeof import('./tuner').createTuner>
   turnOn: () => Promise<void> // the live input
-  latency: () => number | undefined // of the input
+  latency: () => number // seconds by which the live input is behind what you hear
   save: () => void // the settings
 }) {
   const takes = new Map<number, Blob>()
@@ -50,6 +54,8 @@ export function createTakes({
     said = { text, until: performance.now() + 4000 }
   }
   const length = () => L.takeLen ?? 4 // cycles
+  const escape = (text: string) => text.replace(/[&<]/g, (c) => `&#${c.charCodeAt(0)};`)
+  const soloed = () => extensions().find((x) => x.soloed)?.soloed!() ?? []
 
   // --- playing them
 
@@ -84,8 +90,9 @@ export function createTakes({
     takes.set(n, file)
     const url = URL.createObjectURL(file)
     strudel.registerSound(nameOf(n), triggerFor(url), { type: 'take' })
-    // so that it is ready for its first note. Only while there is audio: this would open it.
-    if (L.gain) globalThis.getSampleBufferSource?.({ s: nameOf(n) }, [url]).catch(() => {})
+    // so that it is ready for its first note. Only while there is audio, as the browser needs a click or a key for that.
+    if (strudel.audioController()?.audioContext?.state === 'running')
+      globalThis.getSampleBufferSource?.({ s: nameOf(n) }, [url]).catch(() => {})
   }
   const drop = (n: number) => {
     takes.delete(n)
@@ -111,44 +118,53 @@ export function createTakes({
 
   // the input is gone. A recording that didn't start yet may be what is opening it.
   const lost = () => {
-    if (recording?.capture) cancel()
+    if (recording?.capture && !recording.tracks.length) cancel()
   }
 
+  // what a recording listens to, and how much later that is than what you hear
+  const sourceOf = async ({ tracks }: Recording) => {
+    if (tracks.length) {
+      const mix = strudel.audioController()?.output?.channelMerger
+      if (!mix || !strudel.scheduler()) throw new Error('nothing plays')
+      return { source: mix, latency: 0, channels: 2 }
+    }
+    await turnOn()
+    const { gain } = L
+    if (!gain) throw new Error('the live input is not running')
+    return { source: gain, latency: latency(), channels: 1 }
+  }
   // from the next cycle that is a multiple of its length, so that it plays where it was sung
   const record = async (n: number, cycles = length()) => {
     if (!slotOf(n)) return console.warn('live input: takes go from 1 to 9')
     const again = recording?.n === n
     cancel()
     if (again) return
-    const r: Recording = { n, start: Infinity, end: Infinity, canceled: false }
+    const r: Recording = { n, tracks: soloed(), start: Infinity, end: Infinity, canceled: false }
     recording = r
     try {
-      await turnOn()
-      const { gain } = L
-      if (!gain) throw new Error('the live input is not running')
-      const { context } = gain
+      const { source, latency, channels } = await sourceOf(r)
+      const context = (r.context = source.context)
       await prepareCapture(context)
       if (r.canceled) return
       const s = strudel.scheduler()
       const first = s && Math.ceil((strudel.heardNow(s) + 0.02 * s.cps) / cycles) * cycles
       r.start = s ? strudel.heardAt(s, first!) : context.currentTime + 0.05
       r.end = r.start + cycles / strudel.cps()
-      // what you sing goes with what you hear, which is late, and then takes a moment to come in
-      const late = ((context as AudioContext).outputLatency || 0) + (latency() ?? 0)
       const blocks: Float32Array[] = []
-      r.capture = capture(gain, { channels: 1, start: r.start + late, onSamples: (block) => blocks.push(block) })
-      await r.capture.stopAt(r.end + late)
+      r.capture = capture(source, { channels, start: r.start + latency, onSamples: (block) => blocks.push(block) })
+      await r.capture.stopAt(r.end + latency)
       if (r.canceled) return
       recording = null
       const rate = context.sampleRate
       const samples = new Float32Array(blocks.reduce((sum, block) => sum + block.length, 0))
       blocks.reduce((at, block) => (samples.set(block, at), at + block.length), 0)
-      const fade = Math.round(FADE * rate)
-      for (let i = 0; i < fade && i < samples.length; i++) {
-        samples[i] *= i / fade
-        samples[samples.length - 1 - i] *= i / fade
+      const fades = [r.tracks.length ? ATTACK : FADE, FADE].map((seconds) => Math.round(seconds * rate) * channels)
+      for (let i = 0; i < samples.length; i++) {
+        const frame = i - (i % channels)
+        const left = samples.length - channels - frame
+        samples[i] *= Math.min(1, frame / fades[0], left / fades[1])
       }
-      await change([[n, wav([samples], { channels: 1, rate })]])
+      await change([[n, wav([samples], { channels, rate })]])
       say(`s("${nameOf(n)}") is ready`)
     } catch (err) {
       if (recording === r) recording = null
@@ -217,11 +233,11 @@ export function createTakes({
     clears = false
   }
   const arm: ArmBinding = {
-    code: 'KeyV',
-    label: 'V',
+    code: 'KeyT',
+    label: 'T',
     doc: 'takes',
     more: [
-      ['+1-9', 'record, again to cancel'],
+      ['+1-9', 'record the input or what is soloed, again to cancel'],
       ['- =', 'how many cycles'],
       ['+Delete', 'clear (twice = all)'],
       ['+E', 'export'],
@@ -230,7 +246,7 @@ export function createTakes({
     hint: () =>
       clears
         ? '<b>CLEAR</b> press 1-9 · delete again: ALL takes'
-        : `<b>TAKE</b> press 1-9 · records the input for ${length()} cycles, - = to change`,
+        : `<b>TAKE</b> press 1-9 · records ${escape(soloed().join(' + ')) || 'the input'} for ${length()} cycles, - = to change`,
     digit(n) {
       const clearing = clears
       clears = false
@@ -257,11 +273,12 @@ export function createTakes({
     // for the mode line
     status() {
       if (!recording) return ''
-      const now = L.gain?.context.currentTime ?? 0
-      const { n, start, end } = recording
+      const { n, tracks, context, start, end } = recording
+      const now = context?.currentTime ?? 0
+      const take = [`take ${n}`, ...(tracks.length ? [`of ${tracks.join(' + ')}`] : [])].join(' ')
       const cycles = (seconds: number) => (Math.max(0, seconds) * strudel.cps()).toFixed(1)
-      if (start === Infinity) return `take ${n}`
-      return now < start ? `take ${n} in ${cycles(start - now)}` : `take ${n}: ${cycles(end - now)} left`
+      if (start === Infinity) return take
+      return now < start ? `${take} in ${cycles(start - now)}` : `${take}: ${cycles(end - now)} left`
     },
     api: {
       recordTake: record,

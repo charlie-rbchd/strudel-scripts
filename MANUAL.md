@@ -6,7 +6,7 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mutes, solos, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
-| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, grains, echoes that wear out and a reverb that climbs |
+| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, notes that slide, and a low-pass gate |
 | [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, and movement that never repeats |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
@@ -52,7 +52,7 @@ Every `$:` or `name:` in your code is a track, numbered in order of appearance.
 
 | Function | What it does |
 | --- | --- |
-| `knob(name, def, min, max, curve)` | A knob, for any control. `min` is 0 unless you set it, and `max` twice `def`. `curve` is `'lin'` or `'log'`, or the size of its steps: `knob('pitch', 0, -12, 12, 1)`. |
+| `knob(name, def, min, max, curve)` | A knob, for any control. `min` is 0 unless you set it, and `max` twice `def`. `curve` is `'lin'` or `'log'`, or the size of its steps: `knob('pitch', 0, -12, 12, 1)`. With only two values, it is a [button](#buttons): `knob('hold', 0, 0, 1, 1)`. |
 | `knobLink(leader, min, max, curve, label)` | Follows the knob `leader`, in a range of its own. With `min` above `max`, it goes the other way. |
 | `.fill(alt)` | Plays `alt` instead of the track during a [fill](#fills). It is a pattern, or a function of the track: `.fill(x => x.ply(2))`. |
 | `.fillAdd(extra)` | Plays `extra` on top during a fill: `.fillAdd(x => x.add(note(12)))` |
@@ -65,49 +65,52 @@ A fill gets what comes before it in the code, and what comes after it applies to
 
 Hold Alt for all of them.
 
-| Keys | Action |
-| --- | --- |
-| 1-9 | Mute a track. With Shift, solo it. |
-| T, then 1-9 | The same for tracks 10-18 |
-| 0 | Clear all mutes. With Shift, all solos. |
-| . | Mute everything |
-| Q, then 1-9 | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
-| W, then 1-9 | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes. |
-| R | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
-| S | Save what you hear into the active scene |
-| F | Tap for one [fill](#fills), hold for as long as you hold it |
-| G | Choose the fill grid |
-| \[ and \] | Select the previous or next knob |
-| K, then 1-9 | Select the knob with that number. With Shift, give the number to the selected knob. |
-| - and = | Turn the selected knob. Ctrl makes the steps fine. |
-| Backspace | Put the selected knob back to its saved value |
-| P | [Prepare](#preparing-changes) several changes, which land when you release Alt |
-| B | Choose the [launch quantization](#launch-quantization) |
-| Tab | Switch between immediate and momentary [mode](#modes) |
-| Esc | Cancel what is waiting, and stop a morph |
-| Z | Undo the last change to the scenes or the [takes](#takes), or save a [recording](#recording) that you just deleted |
-| C | Start or stop [recording](#recording) |
-| H | Show only the tracks, hide the [dock](#dock), or show all of it |
-| L | Turn the [live input](#live-input) on or off |
-| V, then 1-9 | Record a [take](#takes) |
-| / | Show all shortcuts for as long as you hold it |
+| Keys | Think of | Action |
+| --- | --- | --- |
+| 1-9 | | Mute a track. With Shift, solo it. |
+| X, then 1-9 | X is ten in Roman numbers | The same for tracks 10-18 |
+| 0 | | Clear all mutes. With Shift, all solos. |
+| . | | Mute everything |
+| Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
+| W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes. |
+| R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
+| S | save | Save what you hear into the active scene |
+| F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
+| G | grid | Choose the fill grid |
+| \[ and \] | | Select the previous or next knob |
+| K, then 1-9 | knob | Select the knob with that number, or press it if it is a [button](#buttons). With Shift, give the number to the selected knob. |
+| - and = | | Turn the selected knob. Ctrl makes the steps fine. |
+| Backspace | | Put the selected knob back to its saved value |
+| P | prepare | [Prepare](#preparing-changes) several changes, which land when you release Alt |
+| B | beat | Choose the [launch quantization](#launch-quantization) |
+| Tab | | Switch between immediate and momentary [mode](#modes) |
+| Esc | | Cancel what is waiting, and stop a morph |
+| Z | as in Cmd+Z | Undo the last change to the scenes, the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
+| C | capture | Start or stop [recording](#recording) |
+| H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
+| M | microphone | Turn the [live input](#live-input) on or off |
+| T, then 1-9 | take | Record a [take](#takes) |
+| L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
+| / | | Show all shortcuts for as long as you hold it |
 
-**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and V for takes. Delete twice clears all of them.
+**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
+
+**Three of these do something else in Strudel.** There, Alt+. stops the music, and Alt+Q and Alt+W jump to the previous and next `$` in the code. With the mixer, use Ctrl+. to stop.
 
 #### Modes
 
 - **Immediate.** What you press stays.
-- **Momentary.** A mute, a solo or a scene lasts for as long as you hold its key. With several tracks, the first one decides whether they are muted or opened.
+- **Momentary.** A mute, a solo, a scene or a [button](#buttons) lasts for as long as you hold its key. With several tracks, the first one decides whether they are muted or opened.
 
 #### Preparing changes
 
-To change several things at the same moment, hold Alt, press P, and then the changes: P, 1, 3, T, 2 changes tracks 1, 3 and 11 when you release Alt. It works for mutes, solos, scenes, morphs, revert and restore, in both modes. Esc cancels them.
+To change several things at the same moment, hold Alt, press P, and then the changes: P, 1, 3, X, 2 changes tracks 1, 3 and 11 when you release Alt. It works for mutes, solos, buttons, scenes, morphs, revert and restore, in both modes. Esc cancels them.
 
 #### Launch quantization
 
 With Alt+B, changes wait for the next multiple of 1, 2, 4 or 8 cycles. Hold Alt and press B until you are at the one you want.
 
-- **What waits.** Mutes, solos, scenes, revert and restore, with the knobs that they bring. They show a dashed outline, and the mode line counts down. Pressing a track again takes its change back.
+- **What waits.** Mutes, solos, [buttons](#buttons), scenes, revert and restore, with the knobs that they bring. They show a dashed outline, and the mode line counts down. Pressing a track again takes its change back.
 - **What doesn't.** Turning a knob, saving, storing, fills, the console, and everything in momentary mode.
 - **Press a bit early.** Strudel plans notes up to 0.3 seconds ahead, so a change just before the boundary waits for the next one.
 
@@ -139,7 +142,7 @@ bass: pick([note("c2*4"), note("c2*8")], knob('part', 0, 0, 1, 1)).s("sawtooth")
 lead: pick([silence, note("c4 eb4 g4 bb4")], knob('part', 0, 0, 1, 1)).s("square")
 ```
 
-Store a scene with `part` at 0 and another at 1. The last `1` makes the knob move in whole steps.
+Store a scene with `part` at 0 and another at 1. The last `1` makes the knob move in whole steps, so here it is a [button](#buttons).
 
 #### Morphing
 
@@ -180,6 +183,16 @@ It only covers the pattern that it is on, and starts over when playback stops.
 - **With the mouse,** drag up or down. Shift makes it fine, and a double click goes back to the saved value.
 - **With the keyboard,** give the knobs that you play most a number: select one, and press Alt+K, Shift and a digit. The numbers belong to the pattern, and stay when the code changes.
 
+#### Buttons
+
+A knob with only two values is a button, such as `knob('voice.rec', 0, 0, 1, 1)`: from 0 to 1, in steps of 1. It suits what is on or off, such as [`looprecord`](#recording-a-loop).
+
+- **To press it,** click it, or press Alt+K and its number.
+- **It lands on the beat** with [launch quantization](#launch-quantization), and until then its outline is dashed. Pressing it again takes that back.
+- **In momentary mode,** it changes for as long as you hold it.
+- **On `loopclear`, it goes back by itself,** as that only empties the loop once. So each press clears it.
+- **In the code, it is a knob** like any other. Scenes keep it, and in a morph it changes halfway.
+
 #### Live knobs
 
 Notes that ring follow their knobs, wherever Strudel allows it. What counts is the control that the knob is on. The others change with the next note.
@@ -217,7 +230,7 @@ pad: note("c3").s("sawtooth").lpf(800)
 The dock is under the code, in the colors of your theme. Alt+H shows only the tracks, hides it, or shows all of it.
 
 - **Tracks** are green when they play, red when they are muted, yellow when they are soloed, and grey when the solo of another one silences them. A dot marks a difference with the active scene, and a dashed outline a change that is waiting.
-- **Knobs** are under their track. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
+- **Knobs** are under their track, and [buttons](#buttons) light up when they are on. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
 - **Scenes** are solid when they hold something, and the active one has an outline.
 - **The mode line** shows the mode, the fill grid, launch quantization, and what is going on.
 
@@ -274,7 +287,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -295,19 +308,20 @@ keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.
 master(x => x.wow(.3).hiss(.3))
 ```
 
-| Control | What it does |
-| --- | --- |
-| `wow` | Bends the pitch slowly, as a tape machine that turns unevenly, from 0 to 1. `wowrate` is how many times a second, 1 unless you set it. |
-| `flutter` | The same, but faster: a tremble. `flutterrate` is 12 unless you set it, and rough from about 30. |
-| `wear` | Ages the tape: the highs fade, loud parts saturate, and the level is uneven. From 0 to 1. |
-| `dropout` | Loses the sound for a moment, at random, from now and then, close to 0, to several times a second at 1 |
-| `hiss` | Adds the noise of a tape, from 0 to 1 |
-| [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
-| [`haze`](#haze) | Echoes that blur into a room and wear out |
-| [`shimmer`](#shimmer) | A reverb that climbs |
-| [`grains`](#grains) | A cloud of small pieces of the sound |
-| `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
-| `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
+| | Control | What it does |
+| --- | --- | --- |
+| **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
+| | [`looper`](#looper) | A loop that everything new is added to |
+| **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
+| | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
+| | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
+| **The sound of a tape** | `wow` | Bends the pitch slowly, as a tape machine that turns unevenly, from 0 to 1. `wowrate` is how many times a second, 1 unless you set it. |
+| | `flutter` | The same, but faster: a tremble. `flutterrate` is 12 unless you set it, and rough from about 30. |
+| | `wear` | Ages the tape: the highs fade, loud parts saturate, and the level is uneven. From 0 to 1. |
+| | `dropout` | Loses the sound for a moment, at random, from now and then, close to 0, to several times a second at 1 |
+| | `hiss` | Adds the noise of a tape, from 0 to 1 |
+| **Echoes and reverb** | [`haze`](#haze) | Echoes that blur into a room and wear out |
+| | [`shimmer`](#shimmer) | A reverb that climbs |
 
 - **They are on the whole track,** after everything else on it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
@@ -386,11 +400,11 @@ As with `haze`, notes can send different amounts. It comes after `grains` and `h
 
 ### Grains
 
-`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
+`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It shares its tape with the [looper](#looper). It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
 
 ```js
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).shimmer(.3)
-rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graintime("<.25 .5>")
+rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0).graindelay("<.25 .5>")
 ```
 
 | Control | Default | What it does |
@@ -398,13 +412,14 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grains` | | How much of it you hear, from 0 (only the sound) to 1 (only the grains) |
 | `graindensity` | 16 | How many there are in a cycle, up to 256 |
 | `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
-| `graintime` | 0 | How long ago they play from, in cycles, up to 10 seconds |
+| `graindelay` | 0 | How long ago they play from, in cycles, up to 40 seconds |
+| `grainseek` | | Where they play from in a [loop](#looper), from 0 to 1, instead of `graindelay` |
 | `grainsize` | 0.25 | How long they are, in cycles, up to 4 seconds. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
 | `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. |
-| `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there |
-| `grainwear` | 0 | How fast they wear out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` each time around |
+| `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there. When that is silence, it waits for a sound and records it first. |
+| `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or the [looper](#looper) each time around. `grainwear` is the same. |
 
 Muting a track lets its grains ring out, but silences frozen ones. When you stop playing, freeze and feedback end.
 
@@ -416,10 +431,10 @@ With `.perGrain()` at the end of a pattern, every grain takes a value of its own
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.7).graindensity(32).grainjitter(1)
   .grainpitch("0 7 12".perGrain())           // the next step for each grain
   .grainsize(rand.range(.1, .4).perGrain())  // random
-  .graintime(sine.slow(4).perGrain())        // where the sine is when the grain starts
+  .graindelay(sine.slow(4).perGrain())       // where the sine is when the grain starts
 ```
 
-It works on `graintime`, `grainsize`, `grainpitch` and `grainshape`. Steps are taken in turn, whatever their rhythm, and knobs in the pattern move the next grains at once.
+It works on `graindelay`, `grainseek`, `grainsize`, `grainpitch` and `grainshape`. Steps are taken in turn, whatever their rhythm, and knobs in the pattern move the next grains at once.
 
 #### As a delay, and as a loop
 
@@ -427,15 +442,148 @@ Grains that are as long as the time between them join up. That is a delay, of wh
 
 ```js
 echo: s("bd*2, hh*8").grains(.5).graindensity(16).grainsize(1/16).grainshape(0)
-  .graintime(3/16).grainfeedback(.6).grainpitch(12)
+  .graindelay(3/16).grainfeedback(.6).grainpitch(12)
 ```
 
 Frozen, they loop a piece of the sound, or play its parts in any order:
 
 ```js
 loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
-  .graintime(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
+  .graindelay(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
 ```
+
+### Looper
+
+`looper` is for sound on sound. It turns the tape into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Morphagene by Make Noise.
+
+**The looper and the [grains](#grains) of a track share one tape.** So the grains can play from the loop, and be recorded in it, and what stops the recording or empties the tape does so for both. The looper also works without grains:
+
+```js
+// a few random notes at a time become a texture
+layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)
+// a cloud out of all of the loop
+cloud: n(irand(8).segment(2)).scale("C:minor").s("sawtooth").lpf(900).gain(.4).looper(.8)
+  .grains(.6).graindelay(rand.range(0, 4).perGrain()).grainpitch("0 12".perGrain())
+// the grains are added to the loop too, an octave higher each time around
+climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).looper(.6).looptime(2)
+  .grains(.5).graindelay(2).grainpitch(12).grainfeedback(.5)
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `looper` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
+| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
+| `looprounds` | 0 | How many times around it records before it [stops by itself](#recording-a-loop). At 0 it goes on until you turn it off. |
+| `looptime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
+| `looplevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
+| `loopclear` | 0 | Empties the loop at once, each time that it gets to 1. |
+| `loopreel` | | A name for the loop, such as `loopreel("pads")`. It is then kept for all patterns, see [below](#reels). |
+
+[`loopwear`](#grains) makes the loop duller each time around. `loop`, `loopAt`, `loopBegin` and `loopEnd` have nothing to do with it: those are Strudel's, for samples.
+
+#### Recording a loop
+
+Without `looprecord`, it always records, which suits patterns that keep changing. To play it like a looper pedal, give it a [button](#buttons):
+
+```js
+voice: s("liveinput").looper(1)
+  .looprecord(knob('voice.rec', 0, 0, 1, 1))
+  .loopclear(knob('voice.clear', 0, 0, 1, 1))
+```
+
+- **It lights up while it records,** and the mode line shows which layer it is on, and how many cycles are left of it. Each time around in which you add something is a layer, and so is each time that you turn it on. While it is off, the loop plays on without fading, and you hear what you play over it. Give the button a number to press it with Alt+K, and use [launch quantization](#launch-quantization) to start and stop on the beat.
+- **To record one layer at a time,** add `.looprounds(1)`. It then records for as long as the loop is, from wherever it starts, and the button goes back to off by itself. Press it again to stop earlier. Without `looprecord`, it records when the track starts, and again after each `loopclear`.
+- **To record for as long as you hold it,** use momentary [mode](#modes).
+- **In the code,** `looprecord("<1 0!3>")` records one cycle out of four, and `loopclear("<1 0!7>")` starts over every 8 cycles.
+- **Alt+L and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. For a loop in `master`, it is 0. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.
+- **How far back undo goes.** The tape holds about 40 seconds, of the loop and what was there before. That time stands still while it doesn't record.
+- **Your voice loops in time.** The delay of the microphone is corrected, so that what you sing comes back on the beat. For that, it has to be a track of its own.
+- **`grainfreeze` stops recording too,** but if there is nothing in the loop yet, it records the first time around. So it suits grains, and `looprecord` a looper.
+
+#### What is recorded
+
+- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`. When you turn one of these, only what is new changes.
+- **Not in the loop:** the other [effects](#effects), such as `haze`, `wow`, `tapespeed` and `wear`. They come after it, whatever the order in the code, so they work on all of the loop.
+- **To filter what is in the loop already,** use `master`, which filters the whole mix, or record a [take](#takes) of it.
+- **In `master`,** the loop has the whole mix, after the filters, the compressor and all else that is above the looper in [its table](#master-effects).
+
+#### With grains
+
+With `grains`, these play from the loop:
+
+- **`grainseek`** plays from one place in it, from 0, where the loop starts, to 1. A knob slides through it: `grainseek(knob('cloud.seek', 0, 0, 1))`. With a value for each grain, its parts play in another order: `graindensity(8).grainsize(1/8).grainshape(0).grainseek("0 .5 .25 .75".perGrain())`.
+- **`graindelay`** counts back from now instead, so it moves along with the loop.
+- **`grainfeedback`** records the grains into it.
+
+As they share the tape, `grainfreeze` stops the loop from recording too. For a cloud that you can freeze while the loop goes on, give it a track of its own, which gets the notes through a bus:
+
+```js
+keys: note("c3 eb3 g3 bb3").s("triangle").looper(.85).bus(1)
+cloud: s("bus:1").grains(1).grainfreeze(knob('cloud.hold', 0, 0, 1, 1))
+```
+
+It only hears the notes, without the loop and the other effects of `keys`. To put grains in a loop just as you hear them, use the looper in [`master`](#master-effects), which records the whole mix, or a [take](#takes) of the track.
+
+#### Looper or take?
+
+Both give you a sound to play, chop and pitch: a loop once it is a [reel](#reels), and a [take](#takes) as it is.
+
+- **Use the looper to build something up.** It records one track in layers, for as long as you like, and needs `looper` in the code. It hears the notes before [most of the effects](#what-is-recorded).
+- **Use a take to capture something as it sounds.** It records what is soloed, also several tracks at once, with all the effects of those tracks. It needs no code, and stops by itself.
+- **For your voice,** a take keeps it without the pitch correction, so you can choose its notes afterwards. A loop has the correction in it.
+
+To go from one to the other, solo the track and record a take of the loop, or put a take on the tape with `s("take1").slow(4).looper(1)`.
+
+#### More about it
+
+- **Put a knob on how much stays:** `looper(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around and records. Turn it back up halfway, and only that part is gone.
+- **To turn it around or slow it down,** use `tapespeed`, with pieces as long as the loop: `tapespeed(-1).tapelength(4)`. That goes for the new sound too, and isn't recorded in the loop.
+- **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
+- **Muting** silences the loop, which goes on, and is there again when you unmute. Nothing new is recorded until then. Stopping erases it, and so does a note without `looper`, as 0 does. Give it [a name](#reels) to keep it.
+- **At another tempo,** what is in it is no longer on the beat.
+
+#### Reels
+
+A loop with a name is a reel: it is kept in your browser, as on the SD card of a Morphagene, and any pattern can go on with it:
+
+```js
+// one pattern records it
+layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.9).loopreel("pads")
+// and another one plays grains out of it, on some other day
+cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loopreel("pads")
+  .grains(1).grainseek(rand.perGrain())
+```
+
+- **It saves itself:** when you turn [`looprecord`](#recording-a-loop) off, after an undo or `loopclear`, when you stop playing, and about every 30 seconds while something changes. After that, you can only undo what you added since you started playing, so give it another name to keep both.
+- **Below 1, `looper` fades what is saved too.** Use `looper(1)` to only add to it, or `looprecord(0)` to play it as it is.
+- **It fills the loop,** whatever its length and the tempo. So at another tempo, or with another `looptime`, it changes in pitch, as tape does.
+- **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.
+- **It is a sound too,** as it was last saved: `s("pads").loopAt(4)` plays all of it in 4 cycles, and `s("pads").loopAt(4).chop(8).rev()` plays it in pieces. So it can be cut, pitched and layered as any other sound. A name that is already a sound, such as `piano`, stays that sound.
+- **Use each name once at a time.** Two tracks with the same one overwrite each other.
+- **To get them out of the browser,** press Alt+L and then E: each one becomes a `.wav` file. Alt+L and then I imports sound files, each as a reel with the name of the file. In the console, these are `loops.exportReels()` and `loops.importReels()`. `loops.reels()` lists them, and `loops.clearReel('pads')` deletes one. A loop with that name that is playing changes to what you import, or becomes empty.
+
+##### Splices
+
+Markers cut a reel into splices, as on the Morphagene, and each one is a sound with a number:
+
+```js
+s("pads")           // all of it
+s("pads:2").clip(1) // the second splice
+s("pads").n("1 3 2 <4 5>").clip(1)
+```
+
+- **To set a marker while the loop plays,** press Alt+L, then Shift and the number of its track, or 0 for `master`, when you hear where a splice should start. Alt+Z takes it back. The loop needs a name, by `loopreel`.
+- **To set them exactly,** use the console: `loops.setMarkers('pads', [.25, .5, .75])`, from 0 to 1. This replaces the ones that are there, so `[]` takes all of them away. `loops.markers('pads')` tells where they are.
+- **They only change the sound,** not how the loop plays. To play the parts of a loop while it records, use [`grainseek`](#with-grains).
+- **They stay where they are** when you record more. With another `looptime`, they move along with the sound.
+
+##### With a Morphagene
+
+Exported reels are as the Morphagene has them: 48 kHz, 32 bits, in stereo, with the splices as markers.
+
+- **To the module:** it only sees files with names from `mg1.wav` to `mg9.wav`, and from `mga.wav` to `mgw.wav`. Rename the file, or give the loop that name: `loopreel("mg1")`. Then put it on the SD card, not in a folder.
+- **From the module:** import the files of its card. `mg1.wav` becomes the reel `mg1`, with all its splices.
+- **A long reel** is best played as a sound, as `s("mg1:3")`. With `loopreel("mg1")`, all of it is squeezed into the loop. To loop one splice, put it on the tape: `s("mg1:3").slow(4).looper(1)`.
 
 ## Synths
 
@@ -714,7 +862,7 @@ drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', ra
 voice: s("liveinput").tunescale("C:minor").tunespeed(.1).room(.4)
 ```
 
-Turn it on with Alt+L in the mixer, or with `liveInput.start()` in the browser's console. **Use headphones,** as it doesn't cancel echoes. The mixer shows `● mic`, with the note that you sing and the one that it is corrected to.
+Turn it on with Alt+M in the mixer, or with `liveInput.start()` in the browser's console. **Use headphones,** as it doesn't cancel echoes. The mixer shows `● mic`, with the note that you sing and the one that it is corrected to.
 
 | In the console | |
 | --- | --- |
@@ -780,7 +928,7 @@ And these are for fine-tuning:
 
 ### Takes
 
-A take is the live input, recorded in time with the pattern. There are nine, which play as the sounds `take1` to `take9`:
+A take is the live input, or a track of yours, recorded in time with the pattern. There are nine, which play as the sounds `take1` to `take9`:
 
 ```js
 // four cycles, as you sang them
@@ -789,20 +937,25 @@ voice: s("take1").slow(4)
 voice: s("take1").chop(16).slow(4).speed("<1 -1>*8")
 // sung as chords, long after you sang it
 choir: s("take1").slow(4).note("<[c3,eb3,g3] [c3,f3,ab3]>").tunebreath(0)
+// a texture that you recorded, cut into 8 pieces, in another order
+pieces: s("take2").slice(8, "0 3 5 2 <6 1> 3 7 4").clip(1)
 ```
+
+**To record a track,** solo it first. While something is soloed, a take records that instead of the live input, and the mode line shows its name. So you can build a texture with [`looper`](#looper) and grains, and then play it as a new sound. See [which of the two to use](#looper-or-take).
 
 | Keys | Console | What it does |
 | --- | --- | --- |
-| Alt+V, then 1-9 | `liveInput.recordTake(1)` | Records a take. The same again cancels it. |
-| Alt+V, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64 |
-| Alt+V, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
+| Alt+T, then 1-9 | `liveInput.recordTake(1)` | Records a take, of what is soloed or else the live input. The same again cancels it. |
+| Alt+T, then - or = | `liveInput.setTakeLen(4)` | How many cycles a take lasts, from 1 to 64 |
+| Alt+T, Delete, then 1-9 | `liveInput.clearTake(1)` | Clears a take. Delete twice, or `liveInput.clearTakes()`, clears all of them. |
 | Alt+Z | `liveInput.undoTake()` | Undoes the last change |
-| Alt+V, then E | `liveInput.exportTakes()` | Downloads the takes as files |
-| Alt+V, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take. |
+| Alt+T, then E | `liveInput.exportTakes()` | Downloads the takes as files |
+| Alt+T, then I | `liveInput.importTakes()` | Adds audio files as takes. Files named `take1` to `take9` replace that take. |
 | | `liveInput.takes()` | The takes there are, by number |
 
 - **In time.** Recording starts at the next cycle that is a multiple of its length, and the mode line counts down to it.
-- **As you sang it,** after the gate and the boost, but without the pitch correction and effects. All [pitch controls](#pitch-and-formants) work on a take, so the notes can still change.
+- **A track is as you hear it,** in stereo and with its effects, but without those of [`master`](#master-effects), as the take goes through them when it plays. What still rings when it starts is on it too. With `gain(1)`, it is as loud as the track was.
+- **Your voice is as you sang it,** after the gate and the boost, but without the pitch correction and effects. All [pitch controls](#pitch-and-formants) work on a take, so the notes can still change.
 - **At another tempo,** use `.loopAt(4)`, which also changes the pitch, or chop it.
 - **They stay in this browser,** and don't travel with a link that you share. Export them to keep or move them.
 

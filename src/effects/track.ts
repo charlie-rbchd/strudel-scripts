@@ -122,10 +122,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       if (!has && (!slot || slot.since !== null || start <= slot.latest + SAME)) return
       slot ??= addSlot(orbit, insert, i, context, v, start)
       const set = (name: string, value: number) => param(slot, name)?.setValueAtTime(value, start)
+      if (!has && slot.since === null) effect.off?.(slot.node, start)
       slot.since = has ? null : start
       if (has) {
         slot.latest = start
-        Object.entries(effect.also?.() ?? {}).forEach(([name, value]) => set(name, value))
+        Object.entries(effect.also?.(v) ?? {}).forEach(([name, value]) => set(name, value))
         effect.follow?.(slot.node, v, start)
       }
       for (const [name, control] of Object.entries(effect.controls)) {
@@ -228,6 +229,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
           params: (orbit) => [param(inserts.get(orbit)?.slots[i], control.param)],
           resets: () => true,
           jumps: control.jumps,
+          springs: control.springs,
         },
       ]),
     ),
@@ -251,6 +253,9 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     inserts.forEach((insert, orbit) => remove(orbit, insert))
     Reflect.deleteProperty(globalThis, '__trackEffects')
   })
+  // the node of an effect on an orbit, while it is there
+  return (orbit: number, on: string) =>
+    inserts.get(nodesOf()[orbit])?.slots[RUNNING.findIndex((effect) => [effect.on].flat().includes(on))]?.node
 }
 
 declare global {

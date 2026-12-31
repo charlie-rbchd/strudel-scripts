@@ -31,7 +31,7 @@ export function createKnobs({
   const fromPos = (n: string, p: number) => snap(n, valIn(M.knobs[n], p))
 
   const def = (n: string) => M.knobs[n]?.def
-  const live = (n: string) => M.live.params[n] ?? def(n)
+  const live = (n: string) => M.pressed[n] ?? M.live.params[n] ?? def(n)
   const saved = (n: string) => M.saved.params[n] ?? def(n)
 
   // groups are the part of the name before the first dot, matched to track keys exactly
@@ -66,6 +66,7 @@ export function createKnobs({
   let seen = new Set<string>()
   const drop = (n: string) => {
     delete M.knobs[n]
+    delete M.pressed[n]
     store.dropParam(n)
   }
   evaluation.onStart(() => {
@@ -99,7 +100,7 @@ export function createKnobs({
     }
     seen.add(name)
     M.knobs[name] = { def: defaultValue, min, max, curve, ...(step && { step }) }
-    const read = (mix: Mix) => mix.params[name] ?? defaultValue
+    const read = (mix: Mix) => M.pressed[name] ?? mix.params[name] ?? defaultValue
     return liveKnobs.mark(
       signal((time, controls) => read(quantize.mixAt(time, controls))),
       name,
@@ -118,7 +119,7 @@ export function createKnobs({
     M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
     const read = (mix: Mix) => {
       const lead = M.knobs[leader]
-      return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min
+      return lead ? valIn(spec, posIn(lead, M.pressed[leader] ?? mix.params[leader] ?? lead.def)) : min
     }
     return liveKnobs.mark(
       signal((time, controls) => read(quantize.mixAt(time, controls))),

@@ -3,7 +3,6 @@ import { extensions, type ArmBinding, type Binding } from '../shared/extensions'
 import type { State } from './state'
 import type { Mixer } from './types'
 import type { Actions } from './actions'
-import type { Knobs } from './knobs'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
@@ -26,7 +25,6 @@ export function createKeyboard({
   M,
   mixer,
   actions,
-  knobs,
   quantize,
   morph,
   scenes,
@@ -36,7 +34,6 @@ export function createKeyboard({
   M: State
   mixer: Mixer
   actions: Actions
-  knobs: Knobs
   quantize: Quantize
   morph: Morphs
   scenes: Scenes
@@ -148,8 +145,8 @@ export function createKeyboard({
       },
     },
     {
-      code: 'KeyT',
-      label: 'T',
+      code: 'KeyX',
+      label: 'X',
       doc: 'tracks 10-18',
       more: [
         ['+1-9', 'mute'],
@@ -174,7 +171,7 @@ export function createKeyboard({
       label: 'K',
       doc: 'knobs',
       more: [
-        ['+1-9', 'select'],
+        ['+1-9', 'select, or press a button'],
         ['+Shift+1-9', 'give the selected one that number'],
         ['+Delete', 'clear a number (twice = all)'],
       ],
@@ -184,7 +181,7 @@ export function createKeyboard({
       digit(n, e) {
         if (clearing.knobs.digit(n)) return
         if (e.shiftKey) mixer.assignKnob(n)
-        else actions.selectKnob(n)
+        else actions.pickKnob(n, e.code)
       },
       keys: clearing.knobs.keys,
       ...clearing.knobs.hooks,
@@ -235,7 +232,7 @@ export function createKeyboard({
     },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last change to scenes or takes, or save a deleted recording',
+      doc: 'undo the last change to scenes, takes or splices, or save a deleted recording',
       run() {
         const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
         const last = all.sort((a, b) => b.at - a.at)[0]
@@ -248,7 +245,7 @@ export function createKeyboard({
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
-      run: actions.snapKnob,
+      run: (e) => actions.snapKnob(e.code),
     },
     Period: {
       label: '.',
@@ -281,12 +278,10 @@ export function createKeyboard({
     more: [['+Ctrl', 'fine']],
     repeat: true,
     run: (e) => {
-      const k = knobs.selected()
-      if (!k) return
       held = e.repeat ? held + 1 : 0
       const accel = 1 + Math.min(held / 8, 5)
       const step = (e.ctrlKey ? 0.002 : 0.02) * accel
-      mixer.nudgePos(k, e.code === 'Equal' ? step : -step)
+      actions.turnKnob(e.code === 'Equal' ? step : -step, e.code)
     },
   }
   KEYS.Minus = KEYS.Equal = nudgeKey

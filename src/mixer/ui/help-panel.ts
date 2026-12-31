@@ -6,14 +6,13 @@ import type { Keyboard } from '../keyboard'
 export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }): Component {
   const { esc, mix } = ui
   const el = ui.box(`
-    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:600px; box-sizing:border-box; text-align:left; padding:8px 12px;
+    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:min(600px, 100% - 24px); box-sizing:border-box; text-align:left; padding:8px 12px;
     border-radius:8px; color:var(--mx-fg);
     background:${mix('var(--mx-fg)', 12)}; border:1px solid ${mix('var(--mx-fg)', 22)};
   `)
   const key = (label: string) => `<b style="font-weight:500">${esc(label)}</b>`
-  // `more` only wraps in between two keys
   const more = ([label, doc]: [string, string]) =>
-    `<span style="white-space:nowrap">${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`
+    `<span>${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`
   const row = (b: Binding) => `
     ${key(b.label)}
     <div style="display:flex; flex-wrap:wrap; gap:2px 14px">

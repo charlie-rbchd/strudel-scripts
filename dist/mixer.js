@@ -229,7 +229,7 @@
     const snap = (n, v) => snapTo(M.knobs[n], v);
     const fromPos = (n, p) => snap(n, valIn(M.knobs[n], p));
     const def = (n) => M.knobs[n]?.def;
-    const live = (n) => M.live.params[n] ?? def(n);
+    const live = (n) => M.pressed[n] ?? M.live.params[n] ?? def(n);
     const saved = (n) => M.saved.params[n] ?? def(n);
     const trackOf = (g) => g !== null && M.tracks.includes(g) ? g : null;
     const groupOf = (n) => {
@@ -259,6 +259,7 @@
     let seen = /* @__PURE__ */ new Set();
     const drop = (n) => {
       delete M.knobs[n];
+      delete M.pressed[n];
       store.dropParam(n);
     };
     evaluation.onStart(() => {
@@ -290,7 +291,7 @@
       }
       seen.add(name);
       M.knobs[name] = { def: defaultValue, min, max, curve, ...step && { step } };
-      const read = (mix) => mix.params[name] ?? defaultValue;
+      const read = (mix) => M.pressed[name] ?? mix.params[name] ?? defaultValue;
       return liveKnobs.mark(
         signal((time, controls) => read(quantize.mixAt(time, controls))),
         name,
@@ -308,7 +309,7 @@
       M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
       const read = (mix) => {
         const lead = M.knobs[leader];
-        return lead ? valIn(spec, posIn(lead, mix.params[leader] ?? lead.def)) : min;
+        return lead ? valIn(spec, posIn(lead, M.pressed[leader] ?? mix.params[leader] ?? lead.def)) : min;
       };
       return liveKnobs.mark(
         signal((time, controls) => read(quantize.mixAt(time, controls))),
@@ -389,8 +390,8 @@
       store.enter(scene, { begin, end: Math.round(begin + M.morphLen) });
     };
     const launch = () => {
-      const { scene, restore, muted, soloed, params, over } = M.staged;
-      const to = { muted, soloed, params };
+      const { scene, restore, muted, soloed, params, presses, over } = M.staged;
+      const to = { muted, soloed, params: { ...params, ...presses } };
       if (scheduler()) start(restore?.scene ?? scene ?? M.scene, to, over, restore);
       else store.apply();
     };
@@ -448,6 +449,7 @@
     const setParam = (name, value) => {
       M.live.params[name] = value;
       if (M.staged?.params) M.staged.params[name] = value;
+      delete M.staged?.presses[name];
       const morph2 = morphOf(M);
       if (!morph2) return;
       delete morph2.from[name];
@@ -457,6 +459,7 @@
       const morphs = [M.morph, M.held?.morph];
       for (const s of [M.live, lasting(), M.saved, M.staged, ...morphs.map((g) => g?.to)]) delete s?.params?.[name];
       morphs.forEach((g) => delete g?.from[name]);
+      delete M.staged?.presses[name];
     };
     const enter = (n, span) => {
       if (!M.scenes[n]) return;
@@ -470,11 +473,11 @@
       M.held = null;
     };
     const queue = (change) => {
-      M.staged ??= { ...clone(M.live), params: null, restore: null, scene: null, over: null, at: null };
+      M.staged ??= { ...clone(M.live), params: null, presses: {}, restore: null, scene: null, over: null, at: null };
       if (M.preparing) M.staged.at = null;
       change(M.staged);
     };
-    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { scene: null, restore: null, over: null }, from));
+    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from));
     const queueRevert = (over = null) => queueMix(M.saved, { over });
     const queueRestore = (over = null) => {
       if (M.prev) queueMix(M.prev, { restore: M.prev.active, over });
@@ -485,6 +488,8 @@
     const same2 = (a, b) => a.size === b.size && [...a].every((k) => b.has(k));
     const queueChangesNothing = () => {
       const s = M.staged;
+      const isPressed = ([name, value]) => (M.live.params[name] ?? M.knobs[name]?.def) !== value;
+      if (s && Object.entries(s.presses).some(isPressed)) return false;
       return !s || !s.params && !s.scene && same2(s.muted, M.live.muted) && same2(s.soloed, M.live.soloed);
     };
     const landOn = (cycle) => {
@@ -516,7 +521,8 @@
         keepPrevious();
         M.morph = null;
       } else if (M.morph) carry(M.live, s, M.morph.to);
-      M.live = { muted: s.muted, soloed: s.soloed, params: s.params ?? M.live.params };
+      M.live = { muted: s.muted, soloed: s.soloed, params: { ...s.params ?? M.live.params } };
+      Object.entries(s.presses).forEach(([name, value]) => setParam(name, value));
       const scene = s.restore?.scene ?? s.scene;
       if (scene) settle(scene, s.restore);
     };
@@ -601,6 +607,7 @@
       links: [],
       marks: {},
       hold: {},
+      pressed: {},
       orbitOf: {},
       nextOrbit: 20,
       freeOrbits: [],
@@ -762,8 +769,8 @@
     }, 15);
     rt.onCleanup(() => clearInterval(timer));
     const upcoming = () => {
-      const { muted, soloed, params } = M.staged;
-      return { muted, soloed, params: params ?? M.live.params };
+      const { muted, soloed, params, presses } = M.staged;
+      return { muted, soloed, params: { ...params ?? M.live.params, ...presses } };
     };
     const read = (mix, fn) => {
       const before2 = reading;
@@ -780,7 +787,8 @@
       const mix = isUpcoming ? upcoming() : M.live;
       const morph = morphOf(M);
       if (!morph || isUpcoming && M.staged.params) return mix;
-      return glideAt(morph, M.knobs, mix, cycle);
+      const gliding = glideAt(morph, M.knobs, mix, cycle);
+      return isUpcoming ? { ...gliding, params: { ...gliding.params, ...M.staged.presses } } : gliding;
     };
     const mixAt = (time, controls) => reading ?? (time && controls?.cyclist ? mixOn(time.valueOf()) : time && controls?.heard && before && time.valueOf() < before.at ? before.mix : M.live);
     const track = (pat) => new Pattern((state) => {
@@ -916,12 +924,75 @@
     };
   }
 
+  // src/mixer/buttons.ts
+  var SPRING = 100;
+  var isButton = ({ min, max, step }) => !!step && Math.round((max - min) / step) <= 1;
+  function createButtons({
+    rt,
+    M,
+    mixer,
+    evaluation,
+    quantize
+  }) {
+    const is = (name) => !!M.knobs[name] && isButton(M.knobs[name]);
+    const isOn = (name, value) => snapTo(M.knobs[name], value) !== M.knobs[name].min;
+    const other = (name, params) => {
+      const spec = M.knobs[name];
+      return isOn(name, params[name] ?? spec.def) ? spec.min : snapTo(spec, spec.max);
+    };
+    const holds = /* @__PURE__ */ new Map();
+    const hold = (source, name, value = other(name, M.live.params)) => {
+      if (name in M.pressed) return;
+      M.pressed[name] = value;
+      holds.set(source, name);
+    };
+    const release = (source) => {
+      const name = holds.get(source);
+      if (name !== void 0) delete M.pressed[name];
+      holds.delete(source);
+    };
+    const releaseAll = () => [...holds.keys()].forEach(release);
+    const sendBack = (name) => {
+      if (!is(name)) return;
+      delete M.pressed[name];
+      if (isOn(name, M.live.params[name] ?? M.knobs[name].def)) mixer.set(name, M.knobs[name].min);
+    };
+    const springs = /* @__PURE__ */ new Set();
+    const since = /* @__PURE__ */ new Map();
+    let landed = 0;
+    evaluation.onStart(() => springs.clear());
+    quantize.onLand((time) => {
+      const now = audioController()?.audioContext.currentTime ?? 0;
+      landed = performance.now() + Math.max(0, time - now) * 1e3;
+    });
+    const timer = setInterval(() => {
+      for (const name of springs) {
+        if (!is(name) || !isOn(name, M.live.params[name] ?? M.knobs[name].def)) since.delete(name);
+        else if (!since.has(name)) since.set(name, Math.max(performance.now(), landed));
+        else if (performance.now() > since.get(name) + SPRING) sendBack(name);
+      }
+    }, 15);
+    rt.onCleanup(() => clearInterval(timer));
+    return {
+      is,
+      isOn,
+      other,
+      hold,
+      release,
+      releaseAll,
+      sendBack,
+      spring: (name) => void springs.add(name),
+      springs: (name) => springs.has(name)
+    };
+  }
+
   // src/mixer/session.ts
   function createSession({
     M,
     mixer,
     store,
     mutes,
+    buttons,
     scenes,
     morph,
     prefs,
@@ -936,6 +1007,7 @@
     };
     const releaseAll = () => {
       mutes.releaseAll();
+      buttons.releaseAll();
       scenes.releaseAll();
     };
     Object.assign(mixer, {
@@ -1096,13 +1168,26 @@
     }
     return view.buffer;
   };
+  var number = (value) => [4, value];
   var tag = (text) => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)];
-  function wav(samples, { channels, rate }) {
+  function wav(samples, { channels, rate, cues }) {
     const data = new Blob(samples);
     const frame = channels * 4;
+    const fact = cues ? [] : [tag("fact"), number(4), number(data.size / frame)];
+    const markers = cues?.length ? littleEndian([
+      tag("cue "),
+      number(4 + 24 * cues.length),
+      number(cues.length),
+      ...cues.flatMap((at, i) => [number(i + 1), number(at), tag("data"), number(0), number(0), number(at)]),
+      tag("LIST"),
+      number(4 + 14 * cues.length),
+      tag("adtl"),
+      // their names, which are empty
+      ...cues.flatMap((_, i) => [tag("labl"), number(5), number(i + 1), [2, 0]])
+    ]) : new ArrayBuffer(0);
     const header = littleEndian([
       tag("RIFF"),
-      [4, 48 + data.size],
+      number(36 + 4 * fact.length + data.size + markers.byteLength),
       tag("WAVE"),
       tag("fmt "),
       [4, 16],
@@ -1114,13 +1199,11 @@
       [2, frame],
       [2, 32],
       // bits
-      tag("fact"),
-      [4, 4],
-      [4, data.size / frame],
+      ...fact,
       tag("data"),
-      [4, data.size]
+      number(data.size)
     ]);
-    return new Blob([header, data], { type: "audio/wav" });
+    return new Blob([header, data, markers], { type: "audio/wav" });
   }
 
   // src/mixer/scenes.ts
@@ -1814,13 +1897,21 @@
   var UNIT = 0.3;
   var OWN = /* @__PURE__ */ new Set([...Object.keys(NOTE_TARGETS), ...Object.values(ENVELOPE_TARGETS).flatMap((t) => t.controls)]);
   var marks = {};
+  var SPRINGS = /* @__PURE__ */ new Set();
   var markOf = (control) => {
-    if (!marks[control] && (OWN.has(control) || orbitTargets()[control])) marks[control] = Symbol(control);
+    if (!marks[control]) {
+      const target = orbitTargets()[control];
+      if (OWN.has(control) || target) marks[control] = Symbol(control);
+      if (target?.springs) SPRINGS.add(control);
+    }
     return marks[control];
   };
-  var knobOf = (v, control, mix) => {
+  var markIn = (v, control) => {
     const mark = markOf(control);
-    const from = mark && v[mark];
+    return mark && v[mark];
+  };
+  var knobOf = (v, control, mix) => {
+    const from = markIn(v, control);
     const value = v[control];
     return from && typeof value === "number" && value === from.read(mix) ? { ...from, value } : null;
   };
@@ -1828,7 +1919,8 @@
     rt,
     M,
     quantize,
-    audio
+    audio,
+    buttons
   }) {
     const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
     const mark = (pat, key, read) => {
@@ -1837,7 +1929,9 @@
         return withValue.call(this, (v) => {
           const result = fn(v);
           if (!isControls(result)) return result;
-          const symbols = Object.keys(result).flatMap((c) => result[c] === v && markOf(c) || []);
+          const controls = Object.keys(result).filter((c) => result[c] === v);
+          const symbols = controls.flatMap((c) => markOf(c) ?? []);
+          if (controls.some((c) => SPRINGS.has(c))) buttons.spring(key);
           return Object.assign(result, Object.fromEntries(symbols.map((mark2) => [mark2, { key, read }])));
         });
       };
@@ -2101,7 +2195,8 @@
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    return { mark, apply };
+    const nameOf = (v, control) => markIn(v, control)?.key;
+    return { mark, apply, nameOf };
   }
 
   // src/mixer/fills.ts
@@ -2553,6 +2648,7 @@
       trackOf,
       uses,
       tracksOn,
+      orbitsFor: (key) => [...orbitsOf.get(key) ?? []],
       covered,
       forget
     };
@@ -2636,6 +2732,7 @@
     mixer,
     store,
     mutes,
+    buttons,
     scenes,
     morph,
     session,
@@ -2656,6 +2753,18 @@
       () => store.edit(fn),
       () => store.queue(fn)
     );
+    const switchTo = (name, value, source) => {
+      if (momentary()) return buttons.springs(name) ? mixer.set(name, value) : buttons.hold(source, name, value);
+      change(
+        () => mixer.set(name, value),
+        () => store.queue((s) => s.presses[name] = value)
+      );
+    };
+    const press = (name, source) => {
+      quantize.land();
+      const { params, presses } = !momentary() && M.staged || { params: null, presses: {} };
+      switchTo(name, buttons.other(name, { ...params ?? M.live.params, ...presses }), source);
+    };
     const goTo = (queue) => change(() => store.now(queue), queue);
     const settle = () => {
       const { launchQuant = M.launchQuant, fillGrid, view = M.view } = M.picked;
@@ -2723,18 +2832,30 @@
         morph.stop();
       },
       fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
-      // the knob that has this number
-      selectKnob(n) {
+      press,
+      // the knob that has this number. A button has nothing to turn, so that is pressed.
+      pickKnob(n, source) {
         const name = knobKeys.knobAt(n);
-        if (name && M.knobs[name]) M.selected = name;
+        if (!name || !M.knobs[name]) return;
+        if (buttons.is(name)) press(name, source);
+        else M.selected = name;
       },
-      snapKnob() {
+      turnKnob(by, source) {
         const name = knobs.selected();
-        if (name) mixer.set(name, knobs.saved(name));
+        if (!name) return;
+        if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source);
+        else mixer.nudgePos(name, by);
+      },
+      snapKnob(source) {
+        const name = knobs.selected();
+        if (!name) return;
+        if (buttons.is(name)) switchTo(name, knobs.saved(name), source);
+        else mixer.set(name, knobs.saved(name));
       },
       // a key or pad was let go
       release(source) {
         mutes.release(source);
+        buttons.release(source);
         scenes.release(source);
       },
       // what comes next in this gesture lands together at its end
@@ -2765,7 +2886,6 @@
     M,
     mixer,
     actions,
-    knobs,
     quantize,
     morph,
     scenes,
@@ -2869,8 +2989,8 @@
         }
       },
       {
-        code: "KeyT",
-        label: "T",
+        code: "KeyX",
+        label: "X",
         doc: "tracks 10-18",
         more: [
           ["+1-9", "mute"],
@@ -2895,7 +3015,7 @@
         label: "K",
         doc: "knobs",
         more: [
-          ["+1-9", "select"],
+          ["+1-9", "select, or press a button"],
           ["+Shift+1-9", "give the selected one that number"],
           ["+Delete", "clear a number (twice = all)"]
         ],
@@ -2903,7 +3023,7 @@
         digit(n, e) {
           if (clearing.knobs.digit(n)) return;
           if (e.shiftKey) mixer.assignKnob(n);
-          else actions.selectKnob(n);
+          else actions.pickKnob(n, e.code);
         },
         keys: clearing.knobs.keys,
         ...clearing.knobs.hooks
@@ -2952,7 +3072,7 @@
       },
       KeyZ: {
         label: "Z",
-        doc: "undo the last change to scenes or takes, or save a deleted recording",
+        doc: "undo the last change to scenes, takes or splices, or save a deleted recording",
         run() {
           const all3 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
           const last = all3.sort((a, b) => b.at - a.at)[0];
@@ -2965,7 +3085,7 @@
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
-        run: actions.snapKnob
+        run: (e) => actions.snapKnob(e.code)
       },
       Period: {
         label: ".",
@@ -2998,12 +3118,10 @@
       more: [["+Ctrl", "fine"]],
       repeat: true,
       run: (e) => {
-        const k = knobs.selected();
-        if (!k) return;
         held = e.repeat ? held + 1 : 0;
         const accel = 1 + Math.min(held / 8, 5);
         const step = (e.ctrlKey ? 2e-3 : 0.02) * accel;
-        mixer.nudgePos(k, e.code === "Equal" ? step : -step);
+        actions.turnKnob(e.code === "Equal" ? step : -step, e.code);
       }
     };
     KEYS.Minus = KEYS.Equal = nudgeKey;
@@ -3625,12 +3743,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createHelpPanel({ ui, keyboard }) {
     const { esc, mix } = ui;
     const el = ui.box(`
-    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:600px; box-sizing:border-box; text-align:left; padding:8px 12px;
+    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:min(600px, 100% - 24px); box-sizing:border-box; text-align:left; padding:8px 12px;
     border-radius:8px; color:var(--mx-fg);
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
   `);
     const key = (label) => `<b style="font-weight:500">${esc(label)}</b>`;
-    const more = ([label, doc]) => `<span style="white-space:nowrap">${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`;
+    const more = ([label, doc]) => `<span>${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`;
     const row = (b) => `
     ${key(b.label)}
     <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
@@ -3651,7 +3769,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/track-status.ts
-  var trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `T${i - 8}` : "·";
+  var trackLabel = (i) => i < 9 ? String(i + 1) : i < 18 ? `X${i - 8}` : "·";
   function trackStatus(M, mutes, track) {
     const target = M.staged ?? morphOf(M)?.to ?? M.live;
     const heard = mutes.status(track, M.live);
@@ -3662,7 +3780,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
 
   // src/mixer/ui/dials.ts
   var DIAL_WIDTH = 58;
-  function createDials({ ui, M, mixer, knobs }) {
+  function createDials({
+    ui,
+    M,
+    mixer,
+    buttons,
+    actions,
+    knobs
+  }) {
     const { short, def, live, saved, toPos, fromPos, valIn: valIn2, clamp01: clamp012 } = knobs;
     const { box, refs, setText, esc, mix, CHANGED: CHANGED2 } = ui;
     const CELL = `
@@ -3702,43 +3827,86 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const now = live(name);
       const was = saved(name);
       const next = M.staged?.params ?? morphOf(M)?.to.params;
-      const target = next ? next[name] ?? def(name) : now;
+      const target = M.staged?.presses[name] ?? (next ? next[name] ?? def(name) : now);
       return { now, was, target, pending: target !== now, dirty: now !== was };
     };
     const isChanged = (name) => {
       const { pending, dirty } = changeOf(name);
       return pending || dirty;
     };
-    const knob = (name) => {
+    const cell = (name, control) => {
       const el = box(`${CELL} color:var(--mx-fg); border-radius:4px;`);
       el.innerHTML = `
       <div data-r="label" title="${esc(name)}" style="${LABEL} color:var(--mx-dim)">${esc(name)}</div>
-      <div data-r="dial" style="
-        ${DIAL} background:${mix("var(--mx-fg)", 8)}; border:2px solid var(--mx-dim);
-        cursor:ns-resize; touch-action:none;
-      ">
-        <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
-        <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
-      </div>
+      ${control}
       <div data-r="val" style="font-weight:var(--mx-value, bold)"></div>
       <div data-r="was" style="
         font-size:10px; color:${CHANGED2}; height:12px;
         width:100%; text-align:center;
         white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
       "></div>`;
-      const r = refs(el, "label", "dial", "ghost", "needle", "val", "was");
-      makeDraggable(r.dial, name);
-      const render = ({ number, selected }) => {
+      const r = refs(el, "label", "val", "was");
+      const render = (control2, { number: number2, selected }, text) => {
         const { now, was, target, pending, dirty } = changeOf(name);
         el.style.outline = selected ? "1px solid var(--mx-fg)" : "1px solid transparent";
+        control2.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
+        control2.style.borderStyle = pending ? "dashed" : "solid";
+        setText(r.label, number2 ? `${number2} ${short(name)}` : short(name));
+        setText(r.val, text(now));
+        setText(r.was, pending ? `→ ${text(target)}` : dirty ? `was ${text(was)}` : "");
+      };
+      return { el, render };
+    };
+    const knob = (name) => {
+      const { el, render: renderCell } = cell(
+        name,
+        `
+      <div data-r="dial" style="
+        ${DIAL} background:${mix("var(--mx-fg)", 8)}; border:2px solid var(--mx-dim);
+        cursor:ns-resize; touch-action:none;
+      ">
+        <div data-r="ghost" style="${NEEDLE} background:var(--mx-dim); opacity:0"></div>
+        <div data-r="needle" style="${NEEDLE} background:var(--mx-fg)"></div>
+      </div>`
+      );
+      const r = refs(el, "dial", "ghost", "needle");
+      makeDraggable(r.dial, name);
+      const render = (props) => {
+        const { now, was, target, pending, dirty } = changeOf(name);
+        renderCell(r.dial, props, fmt);
         point(r.needle, toPos(name, now));
         point(r.ghost, toPos(name, pending ? target : was));
         r.ghost.style.opacity = dirty || pending ? "0.9" : "0";
-        r.dial.style.borderColor = dirty || pending ? CHANGED2 : "var(--mx-dim)";
-        r.dial.style.borderStyle = pending ? "dashed" : "solid";
-        setText(r.label, number ? `${number} ${short(name)}` : short(name));
-        setText(r.val, fmt(now));
-        setText(r.was, pending ? `→ ${fmt(target)}` : dirty ? `was ${fmt(was)}` : "");
+      };
+      return { el, render };
+    };
+    const button = (name) => {
+      const { el, render: renderCell } = cell(
+        name,
+        `<div data-r="button" style="
+        width:36px; height:36px; border-radius:6px; box-sizing:border-box; opacity:var(--mx-dial, 1);
+        border:2px solid var(--mx-dim); cursor:pointer; touch-action:none;
+      "></div>`
+      );
+      const { button: button2 } = refs(el, "button");
+      const end = () => actions.release(name);
+      button2.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0 || !M.knobs[name]) return;
+        button2.setPointerCapture(e.pointerId);
+        M.selected = name;
+        actions.press(name, name);
+      });
+      button2.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
+      button2.addEventListener("pointerup", end);
+      button2.addEventListener("pointercancel", end);
+      const render = (props) => {
+        const { min, max } = M.knobs[name];
+        renderCell(
+          button2,
+          props,
+          (value) => min === 0 && max === 1 ? buttons.isOn(name, value) ? "on" : "off" : fmt(value)
+        );
+        button2.style.background = buttons.isOn(name, live(name)) ? "var(--mx-fg)" : mix("var(--mx-fg)", 8);
       };
       return { el, render };
     };
@@ -3761,7 +3929,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       };
       return { el, render };
     };
-    return { knob, follower, isChanged };
+    return { knob, button, follower, isChanged };
   }
 
   // src/mixer/ui/knob-group.ts
@@ -3826,11 +3994,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     M,
     mixer,
     mutes,
+    buttons,
+    actions,
     knobs,
     knobKeys,
     fills
   }) {
-    const dials = createDials({ ui, M, mixer, knobs });
+    const dials = createDials({ ui, M, mixer, buttons, actions, knobs });
     const el = ui.box("display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;");
     const strip = ui.box(`
     position:relative; min-width:0;
@@ -3888,6 +4058,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       c.el.remove();
       map.delete(key);
     });
+    const keyOf = (name) => buttons.is(name) ? `b:${name}` : `k:${name}`;
     const layoutNow = () => {
       const byLeader = /* @__PURE__ */ new Map();
       M.links.forEach((l) => byLeader.set(l.leader, [...byLeader.get(l.leader) ?? [], l]));
@@ -3904,11 +4075,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       });
       const selected = knobs.selected();
       const knob = (name) => {
-        const key = `k:${name}`;
+        const key = keyOf(name);
         return {
           key,
           draw() {
-            const dial = ensure(knobDials, key, () => dials.knob(name));
+            const dial = ensure(knobDials, key, () => buttons.is(name) ? dials.button(name) : dials.knob(name));
             dial.render({ number: knobKeys.numberOf(name), selected: name === selected });
             return dial.el;
           }
@@ -3936,7 +4107,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const measure = () => {
       lastWidth = strip.scrollWidth;
       places = knobs.order().flatMap((name) => {
-        const dial = knobDials.get(`k:${name}`)?.el;
+        const dial = knobDials.get(keyOf(name))?.el;
         return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : [];
       });
       headers = new Map([...knobGroups].map(([group, { el: el2 }]) => [group, el2.offsetLeft + el2.offsetWidth / 2]));
@@ -4009,8 +4180,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     mixer,
     prefs,
     mutes,
+    buttons,
     knobs,
     knobKeys,
+    actions,
     keyboard,
     fills,
     audio,
@@ -4019,7 +4192,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const ui = createUi();
     const components = {
       help: createHelpPanel({ ui, keyboard }),
-      knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, knobKeys, fills }),
+      knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, fills }),
       scenes: createSceneSlots({ ui, M }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
@@ -4030,7 +4203,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     dock.id = "mixer-dock";
     const panels = ui.box("position:relative; align-self:stretch; padding:8px 12px 0;");
-    Object.assign(components.help.el.style, { position: "absolute", left: "12px", bottom: "0" });
+    Object.assign(components.help.el.style, { position: "absolute", right: "12px", bottom: "0" });
     panels.append(components.knobs.el, components.help.el);
     const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
@@ -4077,7 +4250,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       dock.style.display = isHidden && !M.picked.view ? "none" : "flex";
       if (dock.style.display === "none") return makeRoom(0);
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
-      for (const name in components) attempt(name, components[name].render);
+      const isHelp = keyboard.helpShown();
+      components.knobs.el.style.display = isHelp ? "none" : "flex";
+      for (const name in components) if (name !== "knobs" || !isHelp) attempt(name, components[name].render);
       makeRoom(dock.offsetHeight);
     };
     rt.onCleanup(() => cancelAnimationFrame(raf));
@@ -4209,12 +4384,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const evaluation = createEvaluation({ rt });
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
+    const buttons = createButtons({ rt, M, mixer, evaluation, quantize });
     const keep = createKeep({ rt, M, mixes, store });
     const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep });
     const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize });
-    const session = createSession({ M, mixer, store, mutes, scenes, morph, prefs, quantize });
+    const session = createSession({ M, mixer, store, mutes, buttons, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
-    const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize, audio, buttons });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const knobKeys = createKnobKeys({ M, mixer, knobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });
@@ -4222,15 +4398,38 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       extend("mixer", {
         follow: liveKnobs.mark,
         fills: fills.applyOther,
+        orbitsOf(track) {
+          const name = mutes.resolve(track);
+          return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] };
+        },
+        tracksOn: audio.tracksOn,
+        sendBack(v, control) {
+          const name = liveKnobs.nameOf(v, control);
+          if (name !== void 0) buttons.sendBack(name);
+        },
+        soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
     );
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, evaluation, quantize });
     evaluation.hookPlaying((pat) => fills.decide(liveKnobs.apply(tracks.mute(pat))));
-    const actions = createActions({ M, mixer, store, mutes, scenes, morph, session, knobs, knobKeys, fills, quantize });
+    const actions = createActions({
+      M,
+      mixer,
+      store,
+      mutes,
+      buttons,
+      scenes,
+      morph,
+      session,
+      knobs,
+      knobKeys,
+      fills,
+      quantize
+    });
     const recorder = createRecorder({ rt, mixer });
-    const keyboard = createKeyboard({ rt, M, mixer, actions, knobs, quantize, morph, scenes, recorder });
-    createDock({ rt, M, mixer, prefs, mutes, knobs, knobKeys, keyboard, fills, audio, recorder });
+    const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, recorder });
+    createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
   }

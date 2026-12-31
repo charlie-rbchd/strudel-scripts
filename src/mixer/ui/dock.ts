@@ -3,6 +3,8 @@ import type { State } from '../state'
 import { followingView, type Mixer, VIEWS } from '../types'
 import type { Prefs } from '../prefs'
 import type { Mutes } from '../mutes'
+import type { Buttons } from '../buttons'
+import type { Actions } from '../actions'
 import type { Knobs } from '../knobs'
 import type { KnobKeys } from '../knob-keys'
 import type { Keyboard } from '../keyboard'
@@ -24,8 +26,10 @@ export function createDock({
   mixer,
   prefs,
   mutes,
+  buttons,
   knobs,
   knobKeys,
+  actions,
   keyboard,
   fills,
   audio,
@@ -36,8 +40,10 @@ export function createDock({
   mixer: Mixer
   prefs: Prefs
   mutes: Mutes
+  buttons: Buttons
   knobs: Knobs
   knobKeys: KnobKeys
+  actions: Actions
   keyboard: Keyboard
   fills: Fills
   audio: Gating
@@ -46,7 +52,7 @@ export function createDock({
   const ui = createUi()
   const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
-    knobs: createKnobPanel({ ui, M, mixer, mutes, knobs, knobKeys, fills }),
+    knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, fills }),
     scenes: createSceneSlots({ ui, M }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
@@ -59,7 +65,7 @@ export function createDock({
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
   // tracks with their knobs
   const panels = ui.box('position:relative; align-self:stretch; padding:8px 12px 0;')
-  Object.assign(components.help.el.style, { position: 'absolute', left: '12px', bottom: '0' }) // on top of the rest
+  Object.assign(components.help.el.style, { position: 'absolute', right: '12px', bottom: '0' }) // where the code is shortest
   panels.append(components.knobs.el, components.help.el)
   const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
@@ -114,7 +120,9 @@ export function createDock({
     dock.style.display = isHidden && !M.picked.view ? 'none' : 'flex'
     if (dock.style.display === 'none') return makeRoom(0)
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
-    for (const name in components) attempt(name, components[name].render)
+    const isHelp = keyboard.helpShown() // in place of the knobs, which leaves more room for the code
+    components.knobs.el.style.display = isHelp ? 'none' : 'flex'
+    for (const name in components) if (name !== 'knobs' || !isHelp) attempt(name, components[name].render) // they can't be measured while hidden
     makeRoom(dock.offsetHeight)
   }
   rt.onCleanup(() => cancelAnimationFrame(raf))

@@ -2,6 +2,7 @@ import type { State } from './state'
 import { MODES, type Mixer, type Mode } from './types'
 import type { MixStore } from './mix-store'
 import type { Mutes } from './mutes'
+import type { Buttons } from './buttons'
 import type { Prefs } from './prefs'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
@@ -13,6 +14,7 @@ export function createSession({
   mixer,
   store,
   mutes,
+  buttons,
   scenes,
   morph,
   prefs,
@@ -22,6 +24,7 @@ export function createSession({
   mixer: Mixer
   store: MixStore
   mutes: Mutes
+  buttons: Buttons
   scenes: Scenes
   morph: Morphs
   prefs: Prefs
@@ -40,6 +43,7 @@ export function createSession({
   // let go of everything that only lasts while its key is down
   const releaseAll = () => {
     mutes.releaseAll()
+    buttons.releaseAll()
     scenes.releaseAll()
   }
 

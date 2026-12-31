@@ -152,6 +152,26 @@ test('the editor keeps its shortcuts after a click on a knob', async ({ strudel 
   await expect.poll(started).toBe(true)
 })
 
+test('a button waits for the beat, and only lasts while you hold it in momentary mode', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(1)\na: s("sine*8").gain(knob('a.on', 0, 0, 1, 1))`)
+  await strudel.expectSilent('a')
+  await strudel.mixer((m) => m.setLaunchQuant(2))
+  const button = strudel.dock().locator('[data-r=button]')
+  const value = strudel.dock().locator('[data-r=val]')
+  await button.click()
+  await expect(strudel.dock().locator('[data-r=was]')).toHaveText('→ on')
+  await expect(value).toHaveText('on')
+  await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.setMode('momentary'))
+  await button.hover()
+  await strudel.page.mouse.down()
+  await expect(value).toHaveText('off')
+  await strudel.expectSilent('a')
+  await strudel.page.mouse.up()
+  await expect(value).toHaveText('on')
+  await strudel.expectAudible('a')
+})
+
 test('a knob lets go when its dial moved while you dragged it', async ({ strudel }) => {
   const code = (...names: string[]) => names.map((n) => `${n}: s("sine").gain(knob('${n}.gain', 0.5, 0, 1))`).join('\n')
   const { mouse } = strudel.page
@@ -221,7 +241,7 @@ test('the numbers of tracks out of sight are in line with the arrows', async ({ 
     return new Set(boxes.map((box) => Math.round(box!.x + box!.width / 2))).size
   }
   await strudel.page.setViewportSize({ width: 1400, height: 800 }) // from the ninth on
-  await expect(away).toHaveText(['T1', 'T2', 'T3'])
+  await expect(away).toHaveText(['X1', 'X2', 'X3'])
   expect(await middles()).toBe(1)
   const { height } = (await strudel.dock().boundingBox())!
   await strudel.page.setViewportSize({ width: 850, height: 800 }) // more than fit in a column
@@ -355,9 +375,9 @@ test('prepares changes that land together, also in momentary mode', async ({ str
   await keyboard.press('KeyP')
   await expect(strudel.dock()).toContainText('PREPARE')
   await keyboard.press('Digit1')
-  await keyboard.down('KeyT')
+  await keyboard.down('KeyX')
   await keyboard.press('Digit2')
-  await keyboard.up('KeyT')
+  await keyboard.up('KeyX')
   await expect(strudel.dock()).toContainText('RELEASE to apply')
   await strudel.expectAudible('t1')
   await strudel.expectAudible('t11')
@@ -460,4 +480,16 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   }).toPass()
   await page.waitForTimeout(200)
   expect(await isInside(15)).toBe(true) // it stays there, away from the selected knob
+
+  // the help takes their place, with more room for the code, and they come back as they were
+  const code = async () => (await boxOf(page.locator('.cm-scroller'))).height
+  const room = await code()
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('Slash')
+  await expect(strip).toBeHidden()
+  await expect.poll(code).toBeGreaterThan(room + height - 2)
+  await page.keyboard.up('Slash')
+  await page.keyboard.up('Alt')
+  await expect.poll(code).toBe(room)
+  expect(await isInside(15)).toBe(true)
 })

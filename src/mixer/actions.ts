@@ -1,6 +1,7 @@
 import type { State } from './state'
 import type { MixStore, MuteState } from './mix-store'
 import type { Mutes } from './mutes'
+import type { Buttons } from './buttons'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
 import type { Session } from './session'
@@ -19,6 +20,7 @@ export function createActions({
   mixer,
   store,
   mutes,
+  buttons,
   scenes,
   morph,
   session,
@@ -31,6 +33,7 @@ export function createActions({
   mixer: Mixer
   store: MixStore
   mutes: Mutes
+  buttons: Buttons
   scenes: Scenes
   morph: Morphs
   session: Session
@@ -54,6 +57,18 @@ export function createActions({
       () => store.edit(fn),
       () => store.queue(fn),
     )
+  const switchTo = (name: string, value: number, source: string) => {
+    if (momentary()) return buttons.springs(name) ? mixer.set(name, value) : buttons.hold(source, name, value)
+    change(
+      () => mixer.set(name, value),
+      () => store.queue((s) => (s.presses[name] = value)),
+    )
+  }
+  const press = (name: string, source: string) => {
+    quantize.land()
+    const { params, presses } = (!momentary() && M.staged) || { params: null, presses: {} }
+    switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }), source)
+  }
   const goTo = (queue: () => void) => change(() => store.now(queue), queue)
 
   // what was picked applies: alt was released, or another key was pressed
@@ -127,19 +142,31 @@ export function createActions({
 
     fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
 
-    // the knob that has this number
-    selectKnob(n: number) {
+    press,
+    // the knob that has this number. A button has nothing to turn, so that is pressed.
+    pickKnob(n: number, source: string) {
       const name = knobKeys.knobAt(n)
-      if (name && M.knobs[name]) M.selected = name
+      if (!name || !M.knobs[name]) return
+      if (buttons.is(name)) press(name, source)
+      else M.selected = name
     },
-    snapKnob() {
+    turnKnob(by: number, source: string) {
       const name = knobs.selected()
-      if (name) mixer.set(name, knobs.saved(name))
+      if (!name) return
+      if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source)
+      else mixer.nudgePos(name, by)
+    },
+    snapKnob(source: string) {
+      const name = knobs.selected()
+      if (!name) return
+      if (buttons.is(name)) switchTo(name, knobs.saved(name), source)
+      else mixer.set(name, knobs.saved(name))
     },
 
     // a key or pad was let go
     release(source: string) {
       mutes.release(source)
+      buttons.release(source)
       scenes.release(source)
     },
     // what comes next in this gesture lands together at its end

@@ -2,6 +2,8 @@ import { type Component, type Ui, viewOf } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Mutes } from '../mutes'
+import type { Buttons } from '../buttons'
+import type { Actions } from '../actions'
 import type { Knobs } from '../knobs'
 import type { KnobKeys } from '../knob-keys'
 import type { Fills } from '../fills'
@@ -31,6 +33,8 @@ export function createKnobPanel({
   M,
   mixer,
   mutes,
+  buttons,
+  actions,
   knobs,
   knobKeys,
   fills,
@@ -39,11 +43,13 @@ export function createKnobPanel({
   M: State
   mixer: Mixer
   mutes: Mutes
+  buttons: Buttons
+  actions: Actions
   knobs: Knobs
   knobKeys: KnobKeys
   fills: Fills
 }): Component {
-  const dials = createDials({ ui, M, mixer, knobs })
+  const dials = createDials({ ui, M, mixer, buttons, actions, knobs })
   // the dock ignores the mouse, only the knobs take clicks
   const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
   const strip = ui.box(`
@@ -108,6 +114,8 @@ export function createKnobPanel({
       map.delete(key)
     })
 
+  // the code can make a button of a dial
+  const keyOf = (name: string) => (buttons.is(name) ? `b:${name}` : `k:${name}`)
   // what should be on screen, in display order
   const layoutNow = (): Group[] => {
     const byLeader = new Map<string, KnobLink[]>()
@@ -127,11 +135,11 @@ export function createKnobPanel({
 
     const selected = knobs.selected()
     const knob = (name: string): Item => {
-      const key = `k:${name}`
+      const key = keyOf(name)
       return {
         key,
         draw() {
-          const dial = ensure(knobDials, key, () => dials.knob(name))
+          const dial = ensure(knobDials, key, () => (buttons.is(name) ? dials.button(name) : dials.knob(name)))
           dial.render({ number: knobKeys.numberOf(name), selected: name === selected })
           return dial.el
         },
@@ -166,7 +174,7 @@ export function createKnobPanel({
   const measure = () => {
     lastWidth = strip.scrollWidth
     places = knobs.order().flatMap((name) => {
-      const dial = knobDials.get(`k:${name}`)?.el
+      const dial = knobDials.get(keyOf(name))?.el
       return dial ? [{ name, left: dial.offsetLeft, right: dial.offsetLeft + dial.offsetWidth }] : []
     })
     headers = new Map([...knobGroups].map(([group, { el }]) => [group, el.offsetLeft + el.offsetWidth / 2]))
