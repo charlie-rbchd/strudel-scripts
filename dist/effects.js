@@ -1141,7 +1141,7 @@ try {
           if (isAdding) {
             begun = resumed;
             last = first;
-            isFilled = true;
+            isFilled ||= from !== null;
           }
           if (isAdding || isHeard && keep < 1) reel.changed();
           if (latency > 0) {

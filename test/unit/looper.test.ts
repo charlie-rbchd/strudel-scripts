@@ -253,6 +253,9 @@ describe('looper', () => {
       // nothing was added from 2.5 on
       const first = [null, [1, 0.5, 1], [2, 1.5, 1], [3, 2.5, 1], [3, 3.5, 1], null]
       expect(told()).toEqual([...first, [3, 5.2, 1], null, [4, 7.6, 1], [5, 8.6, 1]])
+      // it comes in a moment after its first note
+      run(notes(3, [0.6]), (t) => ({ looper: t < 0.603 ? 0 : 1 }))
+      expect(told().slice(0, 2)).toEqual([null, [1, 0.6, 1]])
       // it is as many as are left after an undo, and after that of a clear
       run(notes(9, [0.6, 1.7, 5.3, 6.3]), from(0.5, 2.3, 5.2, 6.6, 7.6), [7])
       expect(told().at(-2)).toEqual([3, 7.6, 1])

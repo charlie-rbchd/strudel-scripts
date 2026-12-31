@@ -532,7 +532,7 @@ export function createGrains(
         if (isAdding) {
           begun = resumed
           last = first
-          isFilled = true
+          isFilled ||= from !== null // not what came in just before the loop
         }
         if (isAdding || (isHeard && keep < 1)) reel.changed()
         if (latency > 0) {
