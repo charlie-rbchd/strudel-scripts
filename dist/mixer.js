@@ -952,6 +952,11 @@
       holds.delete(source);
     };
     const releaseAll = () => [...holds.keys()].forEach(release);
+    const sendBack = (name) => {
+      if (!is(name)) return;
+      delete M.pressed[name];
+      if (isOn(name, M.live.params[name] ?? M.knobs[name].def)) mixer.set(name, M.knobs[name].min);
+    };
     const springs = /* @__PURE__ */ new Set();
     const since = /* @__PURE__ */ new Map();
     let landed = 0;
@@ -964,7 +969,7 @@
       for (const name of springs) {
         if (!is(name) || !isOn(name, M.live.params[name] ?? M.knobs[name].def)) since.delete(name);
         else if (!since.has(name)) since.set(name, Math.max(performance.now(), landed));
-        else if (performance.now() > since.get(name) + SPRING) mixer.set(name, M.knobs[name].min);
+        else if (performance.now() > since.get(name) + SPRING) sendBack(name);
       }
     }, 15);
     rt.onCleanup(() => clearInterval(timer));
@@ -975,6 +980,7 @@
       hold,
       release,
       releaseAll,
+      sendBack,
       spring: (name) => void springs.add(name),
       springs: (name) => springs.has(name)
     };
@@ -2112,7 +2118,7 @@
         const from = ready2?.(v) === false ? null : find(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
-          following.set(id, { orbit: v.orbit, control, read: from.read, last });
+          following.set(id, { orbit: v.orbit, control, key: from.key, read: from.read, last });
         } else if (v[control] !== void 0 || resets2?.(v)) {
           following.delete(id);
         }
@@ -2186,7 +2192,8 @@
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    return { mark, apply };
+    const on = (orbit, control) => following.get(orbit + ":" + control)?.key;
+    return { mark, apply, on };
   }
 
   // src/mixer/fills.ts
@@ -4393,6 +4400,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] };
         },
         tracksOn: audio.tracksOn,
+        sendBack(orbit, control) {
+          const name = liveKnobs.on(orbit, control);
+          if (name !== void 0) buttons.sendBack(name);
+        },
         soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === "solo"),
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })

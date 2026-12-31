@@ -406,11 +406,15 @@ try {
   var watchLayers = (node) => {
     node.port.addEventListener("message", ({ data }) => {
       if ("layer" in data) node.layer = data.layer;
+      if ("over" in data && node.orbit !== void 0) extensions().forEach((x) => x.sendBack?.(node.orbit, "looprecord"));
     });
     node.port.start();
     return node;
   };
-  var setByHand = (node, v) => node.isByHand = v.looprecord !== void 0;
+  var setByHand = (node, v) => {
+    node.isByHand = v.looprecord !== void 0 || Number(v.looprounds) > 0;
+    node.orbit = v.orbit;
+  };
   var ask = (node, message, answer) => new Promise((resolve) => {
     const hear = ({ data }) => {
       if (!(answer in data)) return;
@@ -891,6 +895,8 @@ try {
     looper: [0, 0, 1],
     looprecord: [1, 0, 1],
     // below 0.5, nothing is recorded
+    looprounds: [0, 0, 1e3],
+    // times around, after which it stops recording. At 0 it goes on.
     looptime: [4, 0, 1e3],
     // cycles
     looplevel: [1, 0, 2],
@@ -931,6 +937,9 @@ try {
     let isFrozen = false;
     let wasUsed = false;
     let wasHeld = false;
+    let started = null;
+    let lead = 0;
+    let isOver = false;
     let isHeld = false;
     let late = Infinity;
     let early = 0;
@@ -1193,6 +1202,18 @@ try {
       if (told === (told = JSON.stringify(layer))) return;
       ask3({ layer });
     };
+    const countRounds = (p, frame, size) => {
+      if (p.looprecord <= 0.5 || p.looprounds === 0 || p.looper === 0 || p.playing <= 0.5) {
+        started = null;
+        isOver = false;
+        return;
+      }
+      if (started === null) lead = recording > 0 ? 1 / FADE3 + size : 0;
+      started ??= frame;
+      if (isOver || frame - started < p.looprounds * loop.length() - lead) return;
+      isOver = true;
+      ask3({ over: true });
+    };
     const clear = (p) => {
       const isAsked2 = p.loopclear > 0.5;
       if (isAsked2 === wasClear) return;
@@ -1206,6 +1227,8 @@ try {
       isAdded = false;
       resumed = begun = null;
       forgetLayers();
+      started = null;
+      isOver = false;
       reel.changed();
       reel.done();
       isFrozen = false;
@@ -1255,7 +1278,8 @@ try {
       }
       clear(p);
       freeze(p, output[0].length);
-      const isRecording = p.looprecord > 0.5 && !isFrozen;
+      countRounds(p, frame, output[0].length);
+      const isRecording = p.looprecord > 0.5 && !isFrozen && !isOver;
       late = isRecording ? 0 : late + output[0].length;
       stopped = p.playing > 0.5 ? 0 : stopped + output[0].length;
       if (stopped > 0 && stopped < rate) there = Math.min(there, EARLY);
@@ -1358,15 +1382,15 @@ try {
           for (const one of waiting) one.left--;
         }
         both[0] = both[1] = 0;
-        let isOver = false;
+        let isOver2 = false;
         let [sum, squares] = [0, 0];
         for (const grain of grains2) {
           const level = render(grain);
           sum += level;
           squares += level * level;
-          isOver ||= grain.leaving <= 0 || grain.envelope.isDone();
+          isOver2 ||= grain.leaving <= 0 || grain.envelope.isDone();
         }
-        if (isOver) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
+        if (isOver2) grains2 = grains2.filter(({ leaving, envelope }) => leaving > 0 && !envelope.isDone());
         loud += (2 * (alike * sum + (1 - alike) * Math.sqrt(squares)) - loud) * AVERAGE;
         if (loud > 1) for (let c = 0; c < 2; c++) both[c] /= loud;
         for (let c = 0; c < 2; c++) {

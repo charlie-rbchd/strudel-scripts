@@ -21,6 +21,7 @@ export interface Loops {
 export type LoopAnswer =
   | { undone: boolean }
   | { marked: number | null }
+  | { over: true }
   | { reel: string; samples: Float32Array[] }
   | { stopped: true }
   | { layer: Layer | null }
@@ -33,16 +34,22 @@ export interface Layer {
 // On the node, since it goes on when the prebake is evaluated again
 type LoopNode = AudioWorkletNode & {
   isByHand?: boolean // whether the code says when it records
+  orbit?: number
   layer?: Layer | null // that is recorded now
 }
 export const watchLayers = (node: LoopNode) => {
   node.port.addEventListener('message', ({ data }: MessageEvent<object>) => {
     if ('layer' in data) node.layer = data.layer as Layer | null
+    // it has recorded as long as it should
+    if ('over' in data && node.orbit !== undefined) extensions().forEach((x) => x.sendBack?.(node.orbit!, 'looprecord'))
   })
   node.port.start()
   return node
 }
-export const setByHand = (node: LoopNode, v: Controls) => (node.isByHand = v.looprecord !== undefined)
+export const setByHand = (node: LoopNode, v: Controls) => {
+  node.isByHand = v.looprecord !== undefined || Number(v.looprounds) > 0
+  node.orbit = v.orbit
+}
 
 const ask = <T>(node: AudioWorkletNode, message: object, answer: string) =>
   new Promise<T>((resolve) => {

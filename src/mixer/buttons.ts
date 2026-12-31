@@ -46,6 +46,12 @@ export function createButtons({
   }
   const releaseAll = () => [...holds.keys()].forEach(release)
 
+  const sendBack = (name: string) => {
+    if (!is(name)) return
+    delete M.pressed[name] // also while it is held
+    if (isOn(name, M.live.params[name] ?? M.knobs[name].def)) mixer.set(name, M.knobs[name].min)
+  }
+
   // Those on a control that only does something when it gets to 1, such as loopclear. They go back once that is heard.
   const springs = new Set<string>()
   const since = new Map<string, number>() // when each one got there, by performance.now()
@@ -59,7 +65,7 @@ export function createButtons({
     for (const name of springs) {
       if (!is(name) || !isOn(name, M.live.params[name] ?? M.knobs[name].def)) since.delete(name)
       else if (!since.has(name)) since.set(name, Math.max(performance.now(), landed))
-      else if (performance.now() > since.get(name)! + SPRING) mixer.set(name, M.knobs[name].min)
+      else if (performance.now() > since.get(name)! + SPRING) sendBack(name)
     }
   }, 15)
   rt.onCleanup(() => clearInterval(timer))
@@ -71,6 +77,7 @@ export function createButtons({
     hold,
     release,
     releaseAll,
+    sendBack,
     spring: (name: string) => void springs.add(name),
     springs: (name: string) => springs.has(name),
   }

@@ -247,6 +247,30 @@ describe('looper', () => {
       expect(peak(first.subarray(4.1 * RATE))).toBeLessThan(0.001)
     })
 
+    it('stops by itself after some times around, until it is asked again', () => {
+      const all = [2.25, 2.7, 3.05, 3.4, 4.55, 6.85, 7.4]
+      const output = run(notes(12, all), (t) => ({ ...from(2.2, 6.1, 6.2)(t), looprounds: 1 }))
+      // from 2.2 to 3.2, and from 6.2 to 7.2
+      for (const time of [0.05, 0.25, 0.7, 0.85]) expect(at(output, 9 + time), `${time}`).toBeCloseTo(1, 1)
+      for (const time of [0.4, 0.55]) expect(at(output, 9 + time), `${time}`).toBeLessThan(0.01)
+      expect(peak(output.subarray(4.41 * RATE, 4.54 * RATE))).toBeLessThan(0.01)
+      expect(answers).toEqual([{ over: true }, { over: true }])
+      expect(layers.map((x) => x && x.number)).toEqual([null, 1, null, 2, null])
+      const twice = run(notes(9, [2.25, 3.6, 4.4]), (t) => ({ ...from(2.2)(t), looprounds: 2 }))
+      for (const time of [0.25, 0.6]) expect(at(twice, 7 + time)).toBeCloseTo(1, 1)
+      expect(at(twice, 7.4)).toBeLessThan(0.01)
+    })
+
+    it('stops by itself when it always records, also on the beat, and goes on after a clear', () => {
+      const beat = [0, 1, 2, 3, 4, 5, 6]
+      const once = run(notes(8, beat), { looper: 1, looprounds: 1 })
+      expect(at(once, 7)).toBeCloseTo(1, 1)
+      expect(peak(once.subarray(7 * RATE, 7.02 * RATE))).toBeLessThan(0.21) // nothing of the second one
+      const output = run(notes(8, [0.2, 3.3]), (t) => ({ looper: 1, looprounds: 1, loopclear: t > 3 ? 1 : 0 }))
+      expect(at(output, 6.3)).toBeCloseTo(1, 1)
+      expect(at(output, 6.2)).toBeLessThan(0.01)
+    })
+
     it('counts the layers: each time around with something new, and each time that it goes on', () => {
       const told = () => layers.map((x) => x && [x.number, +x.start.toFixed(1), x.seconds])
       run(notes(9, [0.6, 1.7, 5.3, 7.7]), from(0.5, 3.8, 5.2, 5.6, 7.6))

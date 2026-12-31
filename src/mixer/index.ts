@@ -58,6 +58,10 @@ export function installPerformanceMixer(rt: FeatureContext) {
         return { name: name ?? `track ${track}`, orbits: name ? audio.orbitsFor(name) : [] }
       },
       tracksOn: audio.tracksOn,
+      sendBack(orbit, control) {
+        const name = liveKnobs.on(orbit, control)
+        if (name !== undefined) buttons.sendBack(name)
+      },
       soloed: () => M.tracks.filter((key) => mutes.status(key, M.live) === 'solo'),
       inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)])),
     }),

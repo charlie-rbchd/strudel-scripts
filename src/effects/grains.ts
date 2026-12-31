@@ -24,6 +24,7 @@ const SETTINGS = {
   loopwear: [0, 0, 1],
   looper: [0, 0, 1],
   looprecord: [1, 0, 1], // below 0.5, nothing is recorded
+  looprounds: [0, 0, 1000], // times around, after which it stops recording. At 0 it goes on.
   looptime: [4, 0, 1000], // cycles
   looplevel: [1, 0, 2],
   loopclear: [0, 0, 1], // empties the loop each time it gets to 0.5
@@ -104,6 +105,9 @@ export function createGrains(
   let isFrozen = false
   let wasUsed = false
   let wasHeld = false
+  let started: number | null = null // for looprounds: the audio time at which it began, in samples
+  let lead = 0 // samples by which it ends earlier
+  let isOver = false // until it is asked to record again
   let isHeld = false // nothing is recorded, as it is frozen or by looprecord
   let late = Infinity // samples since it should be held. What was played until then still has to come in.
   let early = 0 // samples that were played before it went on
@@ -386,6 +390,19 @@ export function createGrains(
     if (told === (told = JSON.stringify(layer))) return
     ask({ layer })
   }
+  // It fades out as it ends, over where it faded in. If it was recording already, that has to be before there.
+  const countRounds = (p: GrainSettings, frame: number, size: number) => {
+    if (p.looprecord <= 0.5 || p.looprounds === 0 || p.looper === 0 || p.playing <= 0.5) {
+      started = null
+      isOver = false
+      return
+    }
+    if (started === null) lead = recording > 0 ? 1 / FADE + size : 0
+    started ??= frame
+    if (isOver || frame - started < p.looprounds * loop.length() - lead) return
+    isOver = true
+    ask({ over: true })
+  }
   // It is empty at once, each time that this gets to 1
   const clear = (p: GrainSettings) => {
     const isAsked = p.loopclear > 0.5
@@ -400,6 +417,8 @@ export function createGrains(
     isAdded = false
     resumed = begun = null
     forgetLayers()
+    started = null
+    isOver = false
     reel.changed()
     reel.done()
     // when it is frozen, it first records something new
@@ -455,7 +474,8 @@ export function createGrains(
     }
     clear(p)
     freeze(p, output[0].length)
-    const isRecording = p.looprecord > 0.5 && !isFrozen
+    countRounds(p, frame, output[0].length)
+    const isRecording = p.looprecord > 0.5 && !isFrozen && !isOver
     late = isRecording ? 0 : late + output[0].length
     // The loop starts over after a stop, without what rings then. What comes later counts, as a fill may be the first
     // to need it.

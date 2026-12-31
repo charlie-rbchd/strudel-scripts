@@ -300,7 +300,7 @@ export function createLiveKnobs({
   }
 
   // the settings of orbits that follow a knob. `last` is the value of the knob, as of the last sync.
-  const following = new Map<string, { orbit: number; control: string; read: Read; last: number }>()
+  const following = new Map<string, { orbit: number; control: string; key: string; read: Read; last: number }>()
   // Notes of a chord can have different values, calculated from one knob. Those can't follow it together.
   const chords = new Map<string, { begin: number; value: unknown; differ: boolean }>()
   const differs = (id: string, begin: number, value: unknown, starts: boolean) => {
@@ -321,7 +321,7 @@ export function createLiveKnobs({
       const from = ready?.(v) === false ? null : find(control)
       if (from) {
         const last = (from.note ? undefined : following.get(id)?.last) ?? from.read(M.live)
-        following.set(id, { orbit: v.orbit, control, read: from.read, last })
+        following.set(id, { orbit: v.orbit, control, key: from.key, read: from.read, last })
       } else if (v[control] !== undefined || resets?.(v)) {
         following.delete(id) // another note set it, if only to the default
       }
@@ -404,7 +404,9 @@ export function createLiveKnobs({
   rt.onCleanup(strudel.nameWorkletParams())
   rt.onCleanup(() => clearInterval(timer))
 
-  return { mark, apply }
+  // the name of the knob that a setting of an orbit follows
+  const on = (orbit: number, control: string) => following.get(orbit + ':' + control)?.key
+  return { mark, apply, on }
 }
 
 export type LiveKnobs = ReturnType<typeof createLiveKnobs>
