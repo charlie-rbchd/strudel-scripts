@@ -83,6 +83,17 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 
 The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and `viewingPatternData`, and the `userPatterns` key are not promised by Strudel. After an update of Strudel, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
 
+### Workarounds for live knobs
+
+[Live knobs](../MANUAL.md#live-knobs) move a note that rings through `bmod`. These parts of Strudel are in the way, as of the version pinned in `scripts/strudel.mjs`:
+
+- **Parts without a name.** `bmod` finds the nodes of a note by name, and the level envelope and FM have none. So the mixer finds them by how they are connected, and names them (`live-targets.ts`, `partName`). An update of Strudel can break that, and the integration tests would show it.
+- **Parameters under another name.** Strudel lists the speed of filter LFOs and the resonance of the ladder filter under names that its worklets don't have, and fails on them. `nameWorkletParams` adds those names.
+- **LFOs that cut off.** An LFO keeps to the depth it started with. `watchLfo` and `freeLfo` lift that limit once a knob changes the depth.
+- **Clicks.** A modulator is connected a few milliseconds after the note starts, which clicks when it already has a value by then. The mixer fades in its own (`live-knobs.ts`). A `bmod` in a pattern can still click.
+- **Shapes of LFOs.** Any value between two shapes stops an LFO with an error for the rest of the note. There is no way around it, so `lpshape` and the like aren't live.
+- **Frequencies out of range.** `clampWithWaveShaper` should keep modulated frequencies in range, but returns the signal from before the nodes that do. So nothing is limited.
+
 ## Master effects
 
 Adds the global `master` and the controls `glow`, `peaks` and `sway` and their settings, `fxorder`, `level`, `looper`, `looprecord`, `looprounds`, `looptime`, `looplevel`, `loopclear`, `loopreel`, `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
@@ -125,4 +136,8 @@ Adds a `<style id='strudel-theme-overrides'>` element in the head, which also se
 
 ## Strudel fixes
 
-`AudioWorkletNode` is wrapped, so that notes of `pulse`, `bytebeat` and `goabd`, LFOs and envelopes start out with a `begin` and `end` far in the future. `createBiquadFilter` is wrapped until the first note with a filter, and then `BiquadFilterNode.prototype` gets a property that keeps Strudel from using filters again. All of it is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.
+All of these are in `src/strudel-fixes.ts`, and put back on teardown.
+
+- **Notes that end before they begin.** The worklets of `pulse`, `bytebeat`, `goabd`, LFOs and envelopes have an `end` of 0 until Strudel sets it, right after making them. If the browser is busy in between, they stop for good. So `AudioWorkletNode` is wrapped, to give them a `begin` and `end` far in the future. An integration test fails once Strudel has fixed this, and then the fix can go.
+- **Filters that are used again.** Strudel keeps the `BiquadFilterNode` of a note for a later one (`nodePools.mjs`), and now and then that is silent for the whole note. The browser probably turns off a disconnected filter a little later, when it is connected again. So `createBiquadFilter` is wrapped until the first note with a filter, and then `BiquadFilterNode.prototype` gets a property that keeps Strudel from using them again.
+- **Hydra at the old size.** `getDrawContext` resizes the canvas with the window, but doesn't tell hydra. So this calls hydra's `setResolution`, if there is a hydra canvas.
