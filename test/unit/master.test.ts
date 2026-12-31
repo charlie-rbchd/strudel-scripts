@@ -252,16 +252,18 @@ describe('master', () => {
 
   it('changes the order of its own effects while they play, with nothing else in between', async () => {
     const withOrder = (order: string) => () =>
-      master((x: any) => x.tapestop(0.5).stutter(8).peaks(1).lpf(800).limit(-1).fxorder(order))
+      master((x: any) => x.djf(0.4).tapestop(0.5).stutter(8).peaks(1).lpf(800).limit(-1).fxorder(order))
     evaluate(withOrder('peaks'))
     await vi.advanceTimersByTimeAsync(0)
     pass(0.2)
     const nodes = effects()
     const own = (nodes.slice(1) as Worklet[]).map(({ name }) => name)
-    expect(own.map((name) => name.replace(/-[^-]*$/, ''))).toEqual(['peaks', 'stutter', 'tape-stop', 'limiter'])
+    expect(own.map((name) => name.replace(/-[^-]*$/, ''))).toEqual(['peaks', 'stutter', 'tape-stop', 'djf', 'limiter'])
     evaluate(withOrder('tapestop:peaks'))
-    const [filter, peaks, stutter, tapestop, limiter] = nodes
-    expect(effects()).toEqual([filter, stutter, tapestop, peaks, limiter])
+    const [filter, peaks, stutter, tapestop, djf, limiter] = nodes
+    expect(effects()).toEqual([filter, stutter, tapestop, peaks, djf, limiter])
+    evaluate(withOrder('peaks:djf'))
+    expect(effects()).toEqual([filter, peaks, djf, stutter, tapestop, limiter])
     evaluate(() => master((x: any) => x.peaks(1).stutter(8)))
     expect(effects()).toEqual([peaks, stutter])
   })

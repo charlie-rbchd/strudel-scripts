@@ -686,3 +686,23 @@ test('fxorder changes the order without a gap or a click', async ({ strudel }) =
   const steepest = left.reduce((max, x, i) => (i ? Math.max(max, Math.abs(x - left[i - 1])) : 0), 0)
   expect(steepest).toBeLessThan((2 * usual * 2 * Math.PI * 220) / rate)
 })
+
+test('the djf filters what rings in the other effects, unless fxorder puts it before them', async ({ strudel }) => {
+  const code = (order: string) =>
+    `a: note("a5*4").s("sine").haze(.7).hazedecay(.97).djf(knob('a.djf', .5, 0, 1))${order}`
+  const level = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await strudel.hold(code(''))
+  await strudel.page.waitForTimeout(1000)
+  const before = await level()
+  await strudel.mixer((m) => m.set('a.djf', 0.1))
+  await listen(level).toBeLessThan(0.05 * before)
+  await strudel.mixer((m) => m.set('a.djf', 0.5))
+  await listen(level).toBeGreaterThan(0.5 * before)
+  await strudel.evaluate(code('.fxorder("djf:haze")'))
+  await strudel.page.waitForTimeout(1500)
+  await strudel.mixer((m) => m.set('a.djf', 0.1))
+  await strudel.page.waitForTimeout(500)
+  expect(await level()).toBeGreaterThan(0.1 * before) // the echoes go on
+  await strudel.evaluate(`a: note("a5*4").s("sine").djf(.5)`)
+  await strudel.expectAudible('a')
+})

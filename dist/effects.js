@@ -3496,7 +3496,6 @@ try {
   var ALIASES = {
     loopwear: ["grainwear"]
   };
-  var NAMES = RUNNING.flatMap(({ on }) => on);
   var RUNNING_CONTROLS = [
     ...RUNNING.flatMap(({ controls, names: names2 = [] }) => [...Object.keys(controls), ...names2]),
     "fxorder"
@@ -3610,7 +3609,9 @@ try {
   }
 
   // src/effects/order.ts
-  var USUAL = RUNNING.map((_, i) => i);
+  var MOVABLE = [...RUNNING.map(({ on }) => [on].flat()), ["djf"]];
+  var DJF = MOVABLE.length - 1;
+  var USUAL = MOVABLE.map((_, i) => i);
   var orders = /* @__PURE__ */ new Map();
   function orderOf(value) {
     if (value === void 0) return USUAL;
@@ -3621,8 +3622,8 @@ try {
     let order = USUAL;
     const named = [];
     for (const word of words.filter((word2) => word2)) {
-      const i = RUNNING.findIndex(({ on }) => [on].flat().includes(word));
-      if (i < 0) console.warn(`fxorder: can't move "${word}", only ${NAMES.join(", ")}`);
+      const i = MOVABLE.findIndex((names2) => names2.includes(word));
+      if (i < 0) console.warn(`fxorder: can't move "${word}", only ${MOVABLE.flat().join(", ")}`);
       if (i < 0 || named.includes(i)) continue;
       if (named.length) {
         order = order.filter((x) => x !== i).flatMap((x) => x === named.at(-1) ? [x, i] : [x]);
@@ -3703,37 +3704,49 @@ try {
     const inserts = globalThis.__trackEffects ??= /* @__PURE__ */ new Map();
     const param5 = (slot, name) => slot?.node.parameters.get(name);
     const nodesOf = () => audioController()?.nodes ?? {};
-    const row = ({ slots }, order) => order.flatMap((i) => slots[i]?.bypass ?? []);
-    const first = (orbit) => orbit.djfNode ?? orbit.summingNode;
-    const before = (orbit, insert, i) => row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? first(orbit);
-    const after = (insert, i) => row(insert, insert.order.slice(i === void 0 ? 0 : insert.order.indexOf(i) + 1))[0]?.input ?? insert.end.input;
+    const row = ({ slots, djf }, order) => order.flatMap((i) => (i === DJF ? djf : slots[i]?.bypass) ?? []);
+    const before = (orbit, insert, i) => row(insert, insert.order.slice(0, insert.order.indexOf(i))).at(-1)?.output ?? orbit.summingNode;
+    const after = (insert, i) => row(insert, insert.order.slice(insert.order.indexOf(i) + 1))[0]?.input ?? insert.end.input;
     const arrange = (orbit, insert, context, order) => {
       insert.wanted = order;
       if (insert.finish) return;
       const [now, then] = [row(insert, insert.order), row(insert, order)];
-      if (now.every((bypass, i) => bypass === then[i])) {
+      if (now.every((stage, i) => stage === then[i])) {
         insert.order = order;
         return;
       }
-      insert.finish = rearrange(context, [first(orbit), now, then, insert.end], () => {
+      insert.finish = rearrange(context, [orbit.summingNode, now, then, insert.end], () => {
         insert.order = order;
         insert.finish = void 0;
         arrange(orbit, insert, context, insert.wanted);
       });
     };
+    const addDjf = (orbit, insert, djf) => {
+      orbit.summingNode.disconnect(djf);
+      const stage = { ...createEntry(djf.context, djf), output: djf };
+      const [from, to] = [before(orbit, insert, DJF), after(insert, DJF)];
+      from.disconnect(to);
+      from.connect(stage.input);
+      djf.connect(to);
+      insert.djf = stage;
+    };
     const addInsert = (orbit) => {
       const end2 = createEntry(orbit.output.context, orbit.output);
       const insert = { slots: [], order: USUAL, wanted: USUAL, ordered: -Infinity, end: end2, isResting: false };
-      first(orbit).disconnect(orbit.output);
-      first(orbit).connect(end2.input);
+      const first = orbit.djfNode ?? orbit.summingNode;
+      first.disconnect(orbit.output);
+      orbit.summingNode.connect(end2.input);
+      if (orbit.djfNode) addDjf(orbit, insert, orbit.djfNode);
       if (orbit.getDjf) {
         insert.own = orbit.getDjf;
         orbit.getDjf = function(...args) {
           const isNew = !orbit.djfNode;
+          while (isNew && insert.finish) insert.finish();
           const djf = insert.own.apply(orbit, args);
           if (isNew) {
             djf.disconnect(orbit.output);
-            djf.connect(after(insert));
+            orbit.summingNode.connect(row(insert, insert.order)[0]?.input ?? insert.end.input);
+            addDjf(orbit, insert, djf);
           }
           return djf;
         };
@@ -3774,12 +3787,17 @@ try {
     };
     const remove = (orbit, insert) => {
       insert.slots.forEach((slot, i) => slot && removeSlot(orbit, insert, i));
+      while (insert.finish) insert.finish();
+      const { djf, end: end2 } = insert;
       try {
-        first(orbit).disconnect(insert.end.input);
-        first(orbit).connect(orbit.output);
+        orbit.summingNode.disconnect((djf ?? end2).input);
+        djf?.output.disconnect(end2.input);
+        if (djf) orbit.summingNode.connect(djf.output);
+        (djf?.output ?? orbit.summingNode).connect(orbit.output);
       } catch (_) {
       }
-      Object.values(insert.end).forEach((node) => node.disconnect());
+      ;
+      [end2.input, end2.second, djf?.input, djf?.second].forEach((node) => node?.disconnect());
       if (insert.own) orbit.getDjf = insert.own;
       inserts.delete(orbit);
     };

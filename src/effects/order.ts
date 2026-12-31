@@ -1,12 +1,14 @@
-import { NAMES, RUNNING } from './running'
-import type { Bypass, Entry } from './bypass'
+import { RUNNING } from './running'
+import type { Entry, Stage } from './bypass'
 import { createWire } from './wire'
 
-// The order of the running effects, which fxorder("haze:peaks") changes: the first one stays where it is, and each of
+// The order of the running effects and of Strudel's djf, which fxorder("haze:peaks") changes: the first one stays where it is, and each of
 // the others comes right after the one before it. The rest keep their order.
 
-export type Order = readonly number[] // places in RUNNING
-export const USUAL: Order = RUNNING.map((_, i) => i)
+const MOVABLE = [...RUNNING.map(({ on }) => [on].flat()), ['djf']]
+export const DJF = MOVABLE.length - 1
+export type Order = readonly number[] // places in RUNNING, and DJF
+export const USUAL: Order = MOVABLE.map((_, i) => i)
 
 const orders = new Map<string, Order>()
 export function orderOf(value: unknown): Order {
@@ -18,8 +20,8 @@ export function orderOf(value: unknown): Order {
   let order = USUAL
   const named: number[] = []
   for (const word of words.filter((word) => word)) {
-    const i = RUNNING.findIndex(({ on }) => [on].flat().includes(word))
-    if (i < 0) console.warn(`fxorder: can't move "${word}", only ${NAMES.join(', ')}`)
+    const i = MOVABLE.findIndex((names) => names.includes(word))
+    if (i < 0) console.warn(`fxorder: can't move "${word}", only ${MOVABLE.flat().join(', ')}`)
     if (i < 0 || named.includes(i)) continue // some are one effect, such as the looper and the grains
     if (named.length) {
       order = order.filter((x) => x !== i).flatMap((x) => (x === named.at(-1) ? [x, i] : [x]))
@@ -35,13 +37,13 @@ export function orderOf(value: unknown): Order {
 // without the wires. Returns how to finish it right away.
 export function rearrange(
   context: BaseAudioContext,
-  [from, now, then, to]: [from: AudioNode, now: Bypass[], then: Bypass[], to: Entry],
+  [from, now, then, to]: [from: AudioNode, now: Stage[], then: Stage[], to: Entry],
   done: () => void,
 ) {
   const SOON = 0.01 // seconds
   const FADE = 0.008
   const SHORT = 0.003 // for the same sound with and without a wire, as some tones cancel each other out halfway
-  const pairs = (row: Bypass[]) =>
+  const pairs = (row: Stage[]) =>
     [from, ...row.map(({ output }) => output)].map((node, i): [AudioNode, Entry] => [node, row[i] ?? to])
   const without = (all: [AudioNode, Entry][], others: [AudioNode, Entry][]) =>
     all.filter(([a, b]) => !others.some(([c, d]) => a === c && b === d))

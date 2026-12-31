@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { orderOf, USUAL } from '../../src/effects/order'
+import { DJF, orderOf, USUAL } from '../../src/effects/order'
 import { RUNNING } from '../../src/effects/running'
 
-const first = (i: number) => [RUNNING[i].on].flat()[0]
+const first = (i: number) => (i === DJF ? 'djf' : [RUNNING[i].on].flat()[0])
 const names = (value: unknown) => orderOf(value).map(first)
 const usual = USUAL.map(first)
 
@@ -16,6 +16,11 @@ describe('fxorder', () => {
     // Strudel gives the words between colons as a list
     for (const value of ['haze:peaks:glow', ['haze', 'peaks', 'glow'], ' haze peaks, glow'])
       expect(names(value)).toEqual([...others.slice(0, at), 'haze', 'peaks', 'glow', ...others.slice(at)])
+  })
+
+  it('has the djf last, and moves it as the others', () => {
+    expect(usual.at(-1)).toBe('djf')
+    expect(names('peaks:djf').slice(0, 4)).toEqual(['glow', 'peaks', 'djf', 'sway'])
   })
 
   it('moves an effect up too, and leaves it all as it is with one name', () => {

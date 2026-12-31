@@ -9,6 +9,7 @@ export function createEntry(context: BaseAudioContext, ...to: AudioNode[]) {
   return { input, second }
 }
 export type Entry = ReturnType<typeof createEntry>
+export type Stage = Entry & { output: AudioNode } // of a row of effects
 
 // An effect that can come and go while others play before and after it. It is off at first: the sound goes around it, and
 // also into it.

@@ -6,7 +6,7 @@ import { prepareWire } from '../effects/wire'
 import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
-// same nodes, defaults and order. Those of our own come after them, and the limiter last.
+// same nodes, defaults and order. Those of our own come after them, then the djf, and the limiter last.
 
 type Params = Record<string, AudioParam | undefined>
 interface Effect {
@@ -61,20 +61,17 @@ const EFFECTS: Effect[] = [
     make: (context) => new DynamicsCompressorNode(context),
   },
   gain('postgain'),
-  worklet('djf', 'djf-processor', 'value', 0.5),
 ]
 
-const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
-  ...RUNNING,
-  {
-    on: 'limit',
-    controls: { limit: { param: 'ceiling', def: 0 } },
-    make: (context) => limiter.create(context, STEREO),
-    prepare: limiter.prepare,
-  },
-]
-const FIRST_OWN = EFFECTS.length
-EFFECTS.push(...OWN)
+const LIMIT = {
+  on: 'limit',
+  controls: { limit: { param: 'ceiling', def: 0 } },
+  make: (context: BaseAudioContext) => limiter.create(context, STEREO),
+  prepare: limiter.prepare,
+}
+const OWN = [...RUNNING, LIMIT]
+const FIRST_MOVABLE = EFFECTS.length
+EFFECTS.push(...RUNNING, worklet('djf', 'djf-processor', 'value', 0.5), LIMIT) // see order.ts
 export const OWN_NAMES = OWN.flatMap(({ on }) => on)
 export const OWN_CONTROLS = [
   ...new Set([...RUNNING_CONTROLS, ...OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())]),
@@ -123,10 +120,9 @@ export function createChain(context: BaseAudioContext): Chain {
   let [order, wanted] = [USUAL, USUAL]
   let finish: (() => void) | undefined // of the change to another order, right away
   const sorted = (all: Link[], order: Order) => {
-    // only those that run all the time can move
     const at = ({ place }: Link) => {
-      const i = order.indexOf(place - FIRST_OWN)
-      return i < 0 ? place : FIRST_OWN + i
+      const i = order.indexOf(place - FIRST_MOVABLE)
+      return i < 0 ? place : FIRST_MOVABLE + i // the others stay where they are
     }
     return [...all].sort((a, b) => at(a) - at(b))
   }

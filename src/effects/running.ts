@@ -178,7 +178,6 @@ export const NEUTRAL = Object.fromEntries(
 export const ALIASES: Record<string, string[] | undefined> = {
   loopwear: ['grainwear'],
 }
-export const NAMES = RUNNING.flatMap(({ on }) => on)
 export const RUNNING_CONTROLS = [
   ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
   'fxorder', // see order.ts

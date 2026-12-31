@@ -286,11 +286,11 @@ It goes on a line of its own, anywhere in the code. They go in this order, whate
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
-| DJ filter | `djf` |
 | [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| DJ filter | `djf` |
 | Limiter | `limit`, only here |
 
-[`fxorder`](#order) moves the effects of the second to last row among themselves.
+[`fxorder`](#order) changes the order of the effects and the DJ filter.
 
 Other controls do nothing, and the browser's console tells which ones.
 
@@ -338,9 +338,9 @@ master(x => x.wow(.3).hiss(.3))
 
 ### Order
 
-The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay`, `room` and `djf`, and then these:
+The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
 
-`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop`
+`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf`
 
 `fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
 
@@ -348,10 +348,11 @@ The order in the code makes no difference. On a track, Strudel's own effects on 
 pad: note("c3 eb3 g3 bb3").s("sawtooth").haze(.5).peaks(1).peaksfreq(sine.range(300, 2000).slow(8)).fxorder("haze:peaks") // filters the echoes too
 stop: s("bd*2, hh*8").haze(.4).fill(x => x.tapestop(1)).fxorder("tapestop:haze") // the echoes go on when the tape stops
 master(x => x.shimmer(.2).glow(.3).fxorder("shimmer:glow"))
+loop: s("bd*2, hh*8").djf(.3).looper(.9).fxorder("djf:looper") // only filters what goes into the loop, not the loop
 ```
 
 - **Those that share a place** above move together, whichever of them you name.
-- **It moves only these effects,** not Strudel's own or `lpg`. The browser's console tells which names it doesn't know.
+- **It moves only these,** not `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
 - **A track has one order,** from its latest note with one of these effects. Its layers share it.
 - **It can change while they play,** also in a fill: `x.fill(x => x.fxorder("haze:peaks"))` puts the filter over the echoes that ring for as long as you hold Alt+F.
 
@@ -617,7 +618,7 @@ voice: s("liveinput").looper(1)
 
 #### What is recorded
 
-- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`, and with [`glow`](#glow). When you turn one of these, only what is new changes.
+- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room` and `delay`, and with [`glow`](#glow). When you turn one of these, only what is new changes.
 - **Not in the loop:** the other [effects](#effects), such as `haze`, `wow`, `tapespeed` and `wear`. They come after it, whatever the order in the code, so they work on all of the loop.
 - **To filter what is in the loop already,** use `master`, which filters the whole mix, or record a [take](#takes) of it.
 - **In `master`,** the loop has the whole mix, after the filters, the compressor and all else that is above the looper in [its table](#master-effects).

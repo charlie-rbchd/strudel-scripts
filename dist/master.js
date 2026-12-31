@@ -2962,7 +2962,6 @@ try {
   var ALIASES = {
     loopwear: ["grainwear"]
   };
-  var NAMES = RUNNING.flatMap(({ on }) => on);
   var RUNNING_CONTROLS = [
     ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
     "fxorder"
@@ -3054,7 +3053,9 @@ try {
   }
 
   // src/effects/order.ts
-  var USUAL = RUNNING.map((_, i) => i);
+  var MOVABLE = [...RUNNING.map(({ on }) => [on].flat()), ["djf"]];
+  var DJF = MOVABLE.length - 1;
+  var USUAL = MOVABLE.map((_, i) => i);
   var orders = /* @__PURE__ */ new Map();
   function orderOf(value) {
     if (value === void 0) return USUAL;
@@ -3065,8 +3066,8 @@ try {
     let order = USUAL;
     const named = [];
     for (const word of words.filter((word2) => word2)) {
-      const i = RUNNING.findIndex(({ on }) => [on].flat().includes(word));
-      if (i < 0) console.warn(`fxorder: can't move "${word}", only ${NAMES.join(", ")}`);
+      const i = MOVABLE.findIndex((names) => names.includes(word));
+      if (i < 0) console.warn(`fxorder: can't move "${word}", only ${MOVABLE.flat().join(", ")}`);
       if (i < 0 || named.includes(i)) continue;
       if (named.length) {
         order = order.filter((x) => x !== i).flatMap((x) => x === named.at(-1) ? [x, i] : [x]);
@@ -3222,20 +3223,17 @@ try {
       },
       make: (context) => new DynamicsCompressorNode(context)
     },
-    gain("postgain"),
-    worklet("djf", "djf-processor", "value", 0.5)
+    gain("postgain")
   ];
-  var OWN = [
-    ...RUNNING,
-    {
-      on: "limit",
-      controls: { limit: { param: "ceiling", def: 0 } },
-      make: (context) => limiter.create(context, STEREO),
-      prepare: limiter.prepare
-    }
-  ];
-  var FIRST_OWN = EFFECTS.length;
-  EFFECTS.push(...OWN);
+  var LIMIT = {
+    on: "limit",
+    controls: { limit: { param: "ceiling", def: 0 } },
+    make: (context) => limiter.create(context, STEREO),
+    prepare: limiter.prepare
+  };
+  var OWN = [...RUNNING, LIMIT];
+  var FIRST_MOVABLE = EFFECTS.length;
+  EFFECTS.push(...RUNNING, worklet("djf", "djf-processor", "value", 0.5), LIMIT);
   var OWN_NAMES = OWN.flatMap(({ on }) => on);
   var OWN_CONTROLS = [
     .../* @__PURE__ */ new Set([...RUNNING_CONTROLS, ...OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())])
@@ -3261,8 +3259,8 @@ try {
     let finish;
     const sorted = (all2, order2) => {
       const at = ({ place }) => {
-        const i = order2.indexOf(place - FIRST_OWN);
-        return i < 0 ? place : FIRST_OWN + i;
+        const i = order2.indexOf(place - FIRST_MOVABLE);
+        return i < 0 ? place : FIRST_MOVABLE + i;
       };
       return [...all2].sort((a, b) => at(a) - at(b));
     };
