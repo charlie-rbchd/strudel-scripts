@@ -7,6 +7,7 @@ import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
 import type { Chain } from './chain'
+import type { All } from './all'
 import type { Recorder } from './recorder'
 
 // an alt+key shortcut
@@ -30,6 +31,7 @@ export function createKeyboard({
   morph,
   scenes,
   chain,
+  all,
   recorder,
 }: {
   rt: FeatureContext
@@ -40,6 +42,7 @@ export function createKeyboard({
   morph: Morphs
   scenes: Scenes
   chain: Chain
+  all: All
   recorder: Recorder
 }) {
   const down = new Set<string>() // arm keys currently held with alt
@@ -213,6 +216,19 @@ export function createKeyboard({
       },
       keys: clearing.knobs.keys,
       ...clearing.knobs.hooks,
+    },
+    {
+      code: 'KeyA',
+      label: 'A',
+      doc: 'all: turn the same knob of every track',
+      more: [
+        ['- =', 'or drag one'],
+        ['+Backspace', 'back to their saved values'],
+      ],
+      hint: () => `<b>ALL</b> - = or drag, to turn this knob on every track${holds() ? ' until you let go' : ''}`,
+      down: all.down,
+      up: all.up,
+      reset: all.up,
     },
     {
       code: 'KeyC',

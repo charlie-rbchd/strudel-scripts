@@ -2,6 +2,7 @@ import type { Component, Ui } from './shared'
 import type { KnobLink, State } from '../state'
 import type { Mixer } from '../types'
 import type { Knobs } from '../knobs'
+import type { All } from '../all'
 import type { Buttons } from '../buttons'
 import type { Actions } from '../actions'
 import { morphOf } from '../morph'
@@ -26,6 +27,7 @@ export function createDials({
   buttons,
   actions,
   knobs,
+  all,
 }: {
   ui: Ui
   M: State
@@ -33,6 +35,7 @@ export function createDials({
   buttons: Buttons
   actions: Actions
   knobs: Knobs
+  all: All
 }) {
   const { short, def, live, saved, toPos, fromPos, valIn, clamp01 } = knobs
   const { box, refs, setText, esc, mix, CHANGED } = ui
@@ -52,7 +55,7 @@ export function createDials({
   }
 
   const makeDraggable = (dial: HTMLElement, name: string) => {
-    let drag: { y: number; p: number } | null = null
+    let drag: { y: number; p: number; by: number; isAll: boolean } | null = null // by: how far it is
     const end = () => {
       drag = null
     }
@@ -60,18 +63,25 @@ export function createDials({
       if (e.button !== 0) return
       dial.setPointerCapture(e.pointerId)
       M.selected = name
-      drag = { y: e.clientY, p: toPos(name, live(name)) }
+      drag = { y: e.clientY, p: toPos(name, live(name)), by: 0, isAll: false }
     })
     dial.addEventListener('pointermove', (e) => {
       // the release can go elsewhere: to a context menu, or when the dial was moved on the page during the drag
       if (!(e.buttons & 1)) end()
       if (!drag || !M.knobs[name]) return
       const sens = e.shiftKey ? 1500 : 150 // px for the full travel; hold shift for fine
-      mixer.set(name, fromPos(name, clamp01(drag.p + (drag.y - e.clientY) / sens)))
+      const by = (drag.y - e.clientY) / sens
+      if (all.isOn()) {
+        actions.turnAll(name, by - drag.by)
+        drag.isAll = true
+      } else if (drag.isAll)
+        return end() // the key was let go
+      else mixer.set(name, fromPos(name, clamp01(drag.p + by)))
+      drag.by = by
     })
     dial.addEventListener('pointerup', end)
     dial.addEventListener('pointercancel', end)
-    dial.addEventListener('dblclick', () => mixer.set(name, saved(name))) // snap back to saved
+    dial.addEventListener('dblclick', () => actions.snapKnob(name)) // snap back to saved
   }
 
   const changeOf = (name: string) => {

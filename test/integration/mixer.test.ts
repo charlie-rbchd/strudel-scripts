@@ -140,6 +140,33 @@ test('dragging a knob changes the sound', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+test('sweeps the same knob of every track, which jumps back on the beat', async ({ strudel }) => {
+  const code = (n: string) => drone(n, `.slow(32).gain(knob('${n}.gain', 0.8, 0, 1))`)
+  await strudel.evaluate(`setcps(1)\n${code('a')}\n${code('b')}`)
+  await strudel.expectAudible('a')
+  await strudel.expectAudible('b')
+  await strudel.mixer((m) => {
+    m.setMode('momentary')
+    m.setLaunchQuant(4)
+  })
+  const dial = (await strudel.dock().locator('[data-r=dial]').first().boundingBox())!
+  const [x, y] = [dial.x + dial.width / 2, dial.y + dial.height / 2]
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyA')
+  await strudel.page.mouse.move(x, y)
+  await strudel.page.mouse.down()
+  await strudel.page.mouse.move(x, y + 160, { steps: 4 })
+  await strudel.expectSilent('a')
+  await strudel.expectSilent('b')
+  await strudel.page.keyboard.up('KeyA')
+  await strudel.page.mouse.up()
+  await strudel.page.keyboard.up('Alt')
+  await expect(strudel.dock()).toContainText('LANDS in')
+  await strudel.expectAudible('a')
+  await strudel.expectAudible('b')
+  await expect(strudel.dock().locator('[data-r=val]')).toHaveText(['0.8', '0.8'])
+})
+
 test('the editor keeps its shortcuts after a click on a knob', async ({ strudel }) => {
   const started = () => strudel.page.evaluate(() => (globalThis as any).strudelMirror.repl.scheduler.started as boolean)
   await strudel.evaluate(`a: s("sine").gain(knob('a.gain', 0.5, 0, 1))`)

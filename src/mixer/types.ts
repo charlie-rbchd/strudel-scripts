@@ -74,6 +74,7 @@ export interface Mixer {
   set(name: string, value: number): void
   nudge(name: string, delta: number): void
   nudgePos(name: string, deltaPosition: number): void
+  nudgeAll(name: string, deltaPosition: number): void // with the same knob of the other tracks
   selectKnob(direction: number): void
   assignKnob(n: number): void // to the selected knob
   clearKnobKey(n: number): void

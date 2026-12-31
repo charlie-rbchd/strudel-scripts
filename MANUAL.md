@@ -82,6 +82,7 @@ Hold Alt for all of them.
 | G | grid | Choose the fill grid |
 | \[ and \] | | Select the previous or next knob, or the [fader](#crossfader) |
 | K, then 1-9 | knob | Select the knob with that number, or press it if it is a [button](#buttons). With Shift, give the number to the selected knob. |
+| A, with - or = | all | Turn the same knob of [every track](#turning-a-knob-on-every-track), also with a drag |
 | - and = | | Turn the selected knob. Ctrl makes the steps fine. |
 | Backspace | | Put the selected knob back to its saved value |
 | P | prepare | [Prepare](#preparing-changes) several changes, which land when you release Alt |
@@ -103,7 +104,7 @@ Hold Alt for all of them.
 #### Modes
 
 - **Immediate.** What you press stays.
-- **Momentary.** A mute, a solo, a scene or a [button](#buttons) lasts for as long as you hold its key. With several tracks, the first one decides whether they are muted or opened.
+- **Momentary.** A mute, a solo, a scene, a [button](#buttons) or a turn of [all knobs](#turning-a-knob-on-every-track) lasts for as long as you hold its key. With several tracks, the first one decides whether they are muted or opened.
 
 #### Preparing changes
 
@@ -114,7 +115,7 @@ To change several things at the same moment, hold Alt, press P, and then the cha
 With Alt+B, changes wait for the next multiple of 1, 2, 4 or 8 cycles. Hold Alt and press B until you are at the one you want.
 
 - **What waits.** Mutes, solos, [buttons](#buttons), scenes, revert and restore, with the knobs that they bring. They show a dashed outline, and the mode line counts down. Pressing a track again takes its change back.
-- **What doesn't.** Turning a knob, saving, storing, fills, the console, and everything in momentary mode.
+- **What doesn't.** Turning a knob, saving, storing, fills, the console, and everything in momentary mode but the jump back of [all knobs](#turning-a-knob-on-every-track).
 - **Press a bit early.** Strudel plans notes up to 0.3 seconds ahead, so a change just before the boundary waits for the next one.
 
 #### Which change wins
@@ -215,6 +216,15 @@ It only covers the pattern that it is on, and starts over when playback stops.
 - **With the mouse,** drag up or down. Shift makes it fine, and a double click goes back to the saved value.
 - **With the keyboard,** give the knobs that you play most a number: select one, and press Alt+K, Shift and a digit. The numbers belong to the pattern, and stay when the code changes.
 
+#### Turning a knob on every track
+
+Hold Alt+A to sweep all filters shut, and let go on the drop. With `bass.lpf` selected, - and = then also turn `keys.lpf` and `pad.lpf`, and so does a drag of any of them. The dock outlines all that turn.
+
+- **Which ones:** those with the same name after the dot, also of muted tracks. A knob in [`master`](#master-effects) and [buttons](#buttons) turn alone.
+- **They move by the same share** of their range. One that gets to its end waits there, so turning back before you let go brings the differences back.
+- **Backspace** puts all of them back to their saved values.
+- **When you let go,** they stay where they are. In momentary mode, they jump back to what they were, and with [launch quantization](#launch-quantization) that lands on the beat.
+
 #### Buttons
 
 A knob with only two values is a button, such as `knob('voice.rec', 0, 0, 1, 1)`: from 0 to 1, in steps of 1. It suits what is on or off, such as [`looprecord`](#recording-a-loop).
@@ -282,7 +292,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 | | Methods |
 | --- | --- |
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
-| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)`, `clearKnobKey(number)`, `clearKnobKeys` |
+| Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `nudgeAll(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)`, `clearKnobKey(number)`, `clearKnobKeys` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
 | Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true }])`, `stopChain`, `setChainLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)`, where 0 is off, `cycleLaunchQuant` |

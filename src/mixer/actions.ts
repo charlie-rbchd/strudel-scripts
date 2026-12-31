@@ -7,6 +7,7 @@ import type { Scenes } from './scenes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
 import type { KnobKeys } from './knob-keys'
+import type { All } from './all'
 import { followingView, type Mixer } from './types'
 import type { Fills } from './fills'
 import type { Quantize } from './quantize'
@@ -28,6 +29,7 @@ export function createActions({
   session,
   knobs,
   knobKeys,
+  all,
   fills,
   quantize,
 }: {
@@ -41,6 +43,7 @@ export function createActions({
   session: Session
   knobs: Knobs
   knobKeys: KnobKeys
+  all: All
   fills: Fills
   quantize: Quantize
 }) {
@@ -171,13 +174,19 @@ export function createActions({
       const name = knobs.selected()
       if (!name) return
       if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source)
-      else mixer.nudgePos(name, by)
+      else if (all.isOn()) {
+        const { min, max, step = 0 } = M.knobs[name]
+        all.turn(name, Math.sign(by) * Math.max(Math.abs(by), step / (max - min)), momentary()) // at least a whole step
+      } else mixer.nudgePos(name, by)
     },
+    // by a drag of one of them
+    turnAll: (name: string, by: number) => all.turn(name, by, momentary()),
     snapKnob(source: string) {
       if (isFaderSelected(M)) return moveFader(0)
       const name = knobs.selected()
       if (!name) return
       if (buttons.is(name)) switchTo(name, knobs.saved(name), source)
+      else if (all.isOn()) all.snap(name, momentary())
       else mixer.set(name, knobs.saved(name))
     },
 

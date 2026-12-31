@@ -7,6 +7,7 @@ import type { Buttons } from '../buttons'
 import type { Actions } from '../actions'
 import type { Knobs } from '../knobs'
 import type { KnobKeys } from '../knob-keys'
+import type { All } from '../all'
 import type { Keyboard } from '../keyboard'
 import type { Chain } from '../chain'
 import type { Fills } from '../fills'
@@ -32,6 +33,7 @@ export function createDock({
   buttons,
   knobs,
   knobKeys,
+  all,
   actions,
   keyboard,
   chain,
@@ -47,6 +49,7 @@ export function createDock({
   buttons: Buttons
   knobs: Knobs
   knobKeys: KnobKeys
+  all: All
   actions: Actions
   keyboard: Keyboard
   chain: Chain
@@ -57,7 +60,7 @@ export function createDock({
   const ui = createUi()
   const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
-    knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, fills }),
+    knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all, fills }),
     scenes: createSceneSlots({ ui, M }),
     chain: createChainSteps({ ui, chain }),
     fader: createFaderSlot({ ui, M, actions, chain }),

@@ -159,7 +159,7 @@ export function createKnobs({
     },
   } satisfies Partial<Mixer>)
 
-  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected }
+  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected }
 }
 
 export type Knobs = ReturnType<typeof createKnobs>

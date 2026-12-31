@@ -7,6 +7,7 @@ import type { Buttons } from '../buttons'
 import type { Actions } from '../actions'
 import type { Knobs } from '../knobs'
 import type { KnobKeys } from '../knob-keys'
+import type { All } from '../all'
 import type { Fills } from '../fills'
 import { trackLabel, trackStatus } from './track-status'
 import { createDials, type Dials } from './dials'
@@ -38,6 +39,7 @@ export function createKnobPanel({
   actions,
   knobs,
   knobKeys,
+  all,
   fills,
 }: {
   ui: Ui
@@ -48,9 +50,10 @@ export function createKnobPanel({
   actions: Actions
   knobs: Knobs
   knobKeys: KnobKeys
+  all: All
   fills: Fills
 }): Component {
-  const dials = createDials({ ui, M, mixer, buttons, actions, knobs })
+  const dials = createDials({ ui, M, mixer, buttons, actions, knobs, all })
   // the dock ignores the mouse, only the knobs take clicks
   const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
   const strip = ui.box(`
@@ -134,14 +137,15 @@ export function createKnobPanel({
         }
       })
 
-    const selected = knobs.selected()
+    const selected = isFaderSelected(M) ? null : knobs.selected()
+    const outlined = selected !== null && all.isOn() ? all.sameAs(selected) : [selected]
     const knob = (name: string): Item => {
       const key = keyOf(name)
       return {
         key,
         draw() {
           const dial = ensure(knobDials, key, () => (buttons.is(name) ? dials.button(name) : dials.knob(name)))
-          dial.render({ number: knobKeys.numberOf(name), selected: name === selected && !isFaderSelected(M) })
+          dial.render({ number: knobKeys.numberOf(name), selected: outlined.includes(name) })
           return dial.el
         },
       }

@@ -13,6 +13,7 @@ import { createMutes } from './mutes'
 import { createButtons } from './buttons'
 import { createMorph } from './morph'
 import { createChain } from './chain'
+import { createAll } from './all'
 import { createSession } from './session'
 import { createKeep } from './keep'
 import { createScenes } from './scenes'
@@ -47,11 +48,12 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep })
   const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize })
   const chain = createChain({ rt, M, mixer, mixes, store, morph, quantize })
-  const session = createSession({ M, mixer, store, mutes, buttons, scenes, morph, prefs, quantize })
   const audio = createAudio({ rt, M, mutes, evaluation, quantize })
   const liveKnobs = createLiveKnobs({ rt, M, quantize, audio, buttons })
   const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs })
   const knobKeys = createKnobKeys({ M, mixer, knobs })
+  const all = createAll({ M, mixer, store, buttons, knobs, quantize })
+  const session = createSession({ M, mixer, store, mutes, buttons, all, scenes, morph, prefs, quantize })
   const fills = createFills({ rt, M, mixer, prefs, evaluation })
   rt.onCleanup(
     extend('mixer', {
@@ -83,12 +85,29 @@ export function installPerformanceMixer(rt: FeatureContext) {
     session,
     knobs,
     knobKeys,
+    all,
     fills,
     quantize,
   })
   const recorder = createRecorder({ rt, mixer })
-  const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, chain, recorder })
-  createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, chain, fills, audio, recorder })
+  const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, chain, all, recorder })
+  createDock({
+    rt,
+    M,
+    mixer,
+    prefs,
+    mutes,
+    buttons,
+    knobs,
+    knobKeys,
+    all,
+    actions,
+    keyboard,
+    chain,
+    fills,
+    audio,
+    recorder,
+  })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
   addToReference(rt, MIXER_DOCS)

@@ -8,11 +8,10 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                         | For   | Size   | Builds on |
-| --- | --------------------------------------------------------------- | ----- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer | Large  |           |
-| 2   | [Turning a knob on all tracks](#2-turning-a-knob-on-all-tracks) | Mixer | Medium | Knobs     |
-| 3   | [Recording every track](#3-recording-every-track)               | Mixer | Medium | Recording |
+| #   | Feature                                           | For   | Size   | Builds on |
+| --- | ------------------------------------------------- | ----- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)           | Mixer | Large  |           |
+| 2   | [Recording every track](#2-recording-every-track) | Mixer | Medium | Recording |
 
 ## 1. MIDI controllers
 
@@ -28,20 +27,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Turning a knob on all tracks
-
-One turn moves the same knob of every track, as with Control All on Elektron's boxes: hold, sweep every filter shut, and let go on the drop.
-
-- Hold Alt+A, for "all", and press \- or =, or drag a knob. Ctrl makes the steps fine, as it does for a single knob. Backspace puts all of them back to their saved values.
-- Which knobs are the same goes by their name after the dot: with `bass.lpf` selected, `keys.lpf` and `pad.lpf` turn too. All of them light up in the dock while A is held.
-- They move by the same share of their range, so they keep their difference until one gets to its end.
-- When you let go, they stay in immediate mode, and jump back in momentary mode, as [buttons](MANUAL.md#buttons) do. With launch quantization, the jump back lands on the beat.
-
-**In the way:** it only does something when knobs have the same name on several tracks. For a filter on everything, a knob in [`master`](MANUAL.md#master-effects) does it already.
-
-**To decide:** whether muted tracks turn too, and whether one that got to its end keeps its difference when you turn back.
-
-## 3. Recording every track
+## 2. Recording every track
 
 A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 

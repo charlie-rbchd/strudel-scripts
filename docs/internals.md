@@ -48,6 +48,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createButtons` | Knobs with only two values: what a press does, momentary holds |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createKnobKeys` | The numbers that you give to knobs, for each pattern |
+| `createAll` | One turn for the same knob of every track, and what goes back when its key is let go |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |
