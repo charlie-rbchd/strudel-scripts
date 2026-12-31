@@ -9,6 +9,7 @@ import { endReel, setReel } from './reels'
 import { glow, GLOW_CONTROLS, glowDefault, resonatorOf } from './glow'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
+import { sway, SWAY_CONTROLS, swayDefault } from './sway'
 import { peaks, PEAKS_CONTROLS, peaksDefault, typeOf } from './peaks'
 import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
 import { tapeSpeed } from './tape-speed'
@@ -72,6 +73,14 @@ export const RUNNING: RunningEffect[] = [
     also: typeOf,
     make: (context) => peaks.create(context, STEREO),
     prepare: peaks.prepare,
+  },
+  {
+    on: 'sway',
+    controls: Object.fromEntries(
+      SWAY_CONTROLS.map((name) => [name, { param: name, def: swayDefault(name), jumps: true }]),
+    ),
+    make: (context) => sway.create(context, STEREO),
+    prepare: sway.prepare,
   },
   {
     on: ['looper', 'grains'],

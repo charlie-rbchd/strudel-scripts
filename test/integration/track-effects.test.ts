@@ -613,3 +613,34 @@ test('peaks filters a track and the mix, and a knob moves its peaks at once', as
   )
   await strudel.expectAudible('a')
 })
+
+test('sway pulls the sides of a track and the mix apart, and a knob brings it in at once', async ({ strudel }) => {
+  const apart = async () => {
+    const orbit = await strudel.orbitOf('a')
+    return strudel.page.evaluate(async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const { output } = nodes[orbit]
+      const splitter: ChannelSplitterNode = new ChannelSplitterNode(audioContext, { numberOfOutputs: 2 })
+      const sides = [0, 1].map((side) => {
+        const analyser = new AnalyserNode(audioContext, { fftSize: 8192 })
+        splitter.connect(analyser, side)
+        return { analyser, data: new Float32Array(analyser.fftSize) }
+      })
+      output.connect(splitter)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      sides.forEach(({ analyser, data }) => analyser.getFloatTimeDomainData(data))
+      output.disconnect(splitter)
+      const [left, right] = sides.map(({ data }) => data)
+      const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+      return peak(left.map((v, i) => v - right[i])) / peak(left)
+    }, orbit)
+  }
+  await strudel.hold(`a: s("sawtooth").note("a4").gain(.5).slow(64).sway(knob('a.sway', 0, 0, 1))`)
+  expect(await apart()).toBeLessThan(0.001)
+  await strudel.mixer((m) => m.set('a.sway', 0.5))
+  await listen(apart).toBeGreaterThan(0.2)
+  await strudel.mixer((m) => m.set('a.sway', 0))
+  await listen(apart).toBeLessThan(0.001)
+  await strudel.evaluate(`a: s("sawtooth*4").note("c2")\nmaster(x => x.sway(1).swayrate("<4 6>"))`)
+  await strudel.expectAudible('a')
+})

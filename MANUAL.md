@@ -287,7 +287,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `glow`, `peaks`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -315,6 +315,7 @@ master(x => x.wow(.3).hiss(.3))
 | **Another instrument** | [`glow`](#glow) | Bells, strings and chords that ring when the sound strikes them |
 | **Filters** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
 | | [`lpg`](#low-pass-gate) | A low-pass gate, which makes a woody pluck of each note |
+| **Movement** | [`sway`](#sway) | From a wide chorus to a vibrato |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
@@ -386,6 +387,26 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 - **For vowels,** use `"bp"` and low notes, and keep it moving. `peaksfreq` alone makes the voice bigger or smaller, from a giant to a child.
 - **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
 - **It comes after [`glow`](#glow) and before the others,** so a loop records what it does.
+
+### Sway
+
+`sway` goes from a chorus to a vibrato. It makes a copy of the sound whose pitch goes up and down, and mixes the two:
+
+```js
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).sway(.5)
+lead: note("c4 eb4 g4 bb4").s("triangle").sway(1).swayrate(6).swaydepth(30).swaywidth(0) // a vibrato
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `sway` | | How much of the copy you hear: 0 is only the sound, 0.5 is the fullest chorus, and 1 is only the copy, which is a vibrato |
+| `swayrate` | 0.5 | How many times a second it goes up and down, from 0.05 to 10 |
+| `swaydepth` | 8 | How far the pitch bends each way, in cents, up to 100. A slow one can't go as far: at the default rate, up to about 28. |
+| `swaywidth` | 1 | How different left and right are. At 1 they move in opposite directions, and at 0 together. |
+
+- **The Juno-106:** its button I is what you get with `.sway(.5)`, and II is close to `.sway(.5).swayrate(.84).swaydepth(10)`. Unlike there, the copy stays in stereo, and there is no noise.
+- **`sway` or `wow`?** `sway` is even, and can be mixed with the sound. `wow` is as uneven as a tape, and bends all of the sound.
+- **It delays the copy** by a few milliseconds, up to 17 when it is slow and deep.
 
 ### Low-pass gate
 

@@ -1889,7 +1889,7 @@ try {
     const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
     const names2 = Object.keys(mix);
     const steps = { ...mix };
-    let [sway, still] = [0, Infinity];
+    let [sway2, still] = [0, Infinity];
     let [loud, usual, heard] = [0, 0, 0];
     let makeup = 1;
     let [filter, q] = [0, 0];
@@ -1968,13 +1968,13 @@ try {
       for (const name of names2) steps[name] = (next[name] - mix[name]) / size;
       const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
       if (isNew) makeup = fuller;
-      sway += 0.7 * size / rate;
+      sway2 += 0.7 * size / rate;
       const count = blend > 0 || mix.blend > 1e-9 ? 8 : 4;
       LINES.forEach((line, n) => {
         const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster));
         if (isNew) line.keep = keep;
         line.step = (keep - line.keep) / size;
-        const off = (12e-4 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway * (1 + 0.13 * n) + n / 4));
+        const off = (12e-4 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway2 * (1 + 0.13 * n) + n / 4));
         line.swayStep = (off - line.sway) / size;
       });
       const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
@@ -2792,8 +2792,123 @@ try {
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
   );
 
-  // src/effects/peaks.ts
+  // src/effects/line.ts
+  function createLine(size) {
+    const data = new Float32Array(size);
+    let at = 0;
+    return {
+      write(x) {
+        data[at] = x;
+        at = (at + 1) % size;
+      },
+      // `delay` is in samples, from 1 to 3 less than the size
+      read(delay) {
+        const place = at - 1 - delay + size;
+        const whole = Math.floor(place);
+        const part = place - whole;
+        const [a, b, c, d] = [
+          data[(whole - 1 + size) % size],
+          data[whole % size],
+          data[(whole + 1) % size],
+          data[(whole + 2) % size]
+        ];
+        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
+      }
+    };
+  }
+
+  // src/effects/sway.ts
   var SETTINGS5 = {
+    sway: [0, 0, 1],
+    // default, from, to
+    swayrate: [0.5, 0.05, 10],
+    // Hz
+    swaydepth: [8, 0, 100],
+    // cents
+    swaywidth: [1, 0, 1]
+  };
+  var SWAY_CONTROLS = Object.keys(SETTINGS5);
+  var swayDefault = (control) => SETTINGS5[control][0];
+  function createSway(rate, line) {
+    const SHORTEST = 12e-4 * rate;
+    const LONGEST = 8e-3 * rate;
+    const STEP2 = 8;
+    const FADE3 = 1 - Math.exp(-1 / (0.01 * rate));
+    const settle = 1 - Math.exp(-STEP2 / (0.3 * rate));
+    const w = 2 * Math.PI * 12e3 / rate;
+    const alpha = Math.sin(w) / Math.SQRT2;
+    const [b0, a1, a2] = [(1 - Math.cos(w)) / 2, -2 * Math.cos(w), 1 - alpha].map((x) => x / (1 + alpha));
+    const createFilter2 = () => {
+      let [s1, s2] = [0, 0];
+      return (x) => {
+        const y = b0 * x + s1;
+        s1 = 2 * b0 * x - a1 * y + s2;
+        s2 = b0 * x - a2 * y;
+        return y;
+      };
+    };
+    const sides = [0, 1].map(() => ({
+      line: line(Math.ceil(SHORTEST + 2 * LONGEST) + 4),
+      filters: [createFilter2(), createFilter2()],
+      delay: 0,
+      slope: 0
+    }));
+    let now;
+    let [amount, turns] = [0, 0];
+    const shape = (turn, hz) => {
+      const at = turn - Math.floor(turn);
+      const round = Math.min(1, Math.max(0, Math.log2(hz) / 2));
+      const triangle = 1 - 4 * Math.abs(at - 0.5);
+      return triangle + (-(2 / Math.PI) * Math.cos(2 * Math.PI * at) - triangle) * round;
+    };
+    const look = ({ swayrate, swaydepth, swaywidth }, side) => {
+      const reach = Math.min(LONGEST, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
+      return SHORTEST + reach * (1 + shape(turns + side * swaywidth / 2, swayrate));
+    };
+    return function play(input, output, wanted, frame) {
+      if (!now && wanted.sway > 0) {
+        now = { ...wanted };
+        turns = frame / rate * now.swayrate;
+        sides.forEach((side, c) => side.delay = look(now, c));
+      }
+      for (let i = 0; i < output[0].length; i++) {
+        if (now && i % STEP2 === 0) {
+          now.swayrate *= (wanted.swayrate / now.swayrate) ** settle;
+          now.swaydepth += (wanted.swaydepth - now.swaydepth) * settle;
+          now.swaywidth += (wanted.swaywidth - now.swaywidth) * settle;
+          turns += now.swayrate * STEP2 / rate;
+          for (let c = 0; c < 2; c++) sides[c].slope = (look(now, c) - sides[c].delay) / STEP2;
+        }
+        amount += (wanted.sway - amount) * FADE3;
+        if (wanted.sway === 0 && amount < 1e-5) {
+          amount = 0;
+          now = void 0;
+        }
+        const dry = Math.cos(amount * Math.PI / 2);
+        const wet = Math.sin(amount * Math.PI / 2);
+        for (let c = 0; c < 2; c++) {
+          const side = sides[c];
+          const x = (input[c] ?? input[0])?.[i] ?? 0;
+          side.line.write(x);
+          side.delay += side.slope;
+          const copy = now ? side.filters[1](side.filters[0](side.line.read(side.delay))) : 0;
+          if (output[c]) output[c][i] = now ? x * dry + copy * wet : x;
+        }
+      }
+    };
+  }
+  var sway = defineWorklet(
+    "sway",
+    SWAY_CONTROLS.map((name) => {
+      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
+      return { name, defaultValue, minValue, maxValue };
+    }),
+    { createLine, createSway },
+    `createSway(sampleRate, createLine)`
+  );
+
+  // src/effects/peaks.ts
+  var SETTINGS6 = {
     peaks: [0, 0, 1],
     // default, from, to
     peaksfreq: [800, 20, 2e4],
@@ -2803,8 +2918,8 @@ try {
     peakswidth: [0, 0, 1],
     peaksq: [0.5, 0, 1]
   };
-  var PEAKS_CONTROLS = Object.keys(SETTINGS5);
-  var peaksDefault = (control) => SETTINGS5[control][0];
+  var PEAKS_CONTROLS = Object.keys(SETTINGS6);
+  var peaksDefault = (control) => SETTINGS6[control][0];
   var TYPES = ["bp", "lp", "hp", "smile"];
   function createPeaks(rate) {
     const BLOCK = 32;
@@ -2914,38 +3029,13 @@ try {
   });
   var peaks = defineWorklet(
     "peaks",
-    [...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS5[name])), param4("type", [0, 0, TYPES.length - 1])],
+    [...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS6[name])), param4("type", [0, 0, TYPES.length - 1])],
     { createPeaks },
     `createPeaks(sampleRate)`
   );
 
-  // src/effects/line.ts
-  function createLine(size) {
-    const data = new Float32Array(size);
-    let at = 0;
-    return {
-      write(x) {
-        data[at] = x;
-        at = (at + 1) % size;
-      },
-      // `delay` is in samples, from 1 to 3 less than the size
-      read(delay) {
-        const place = at - 1 - delay + size;
-        const whole = Math.floor(place);
-        const part = place - whole;
-        const [a, b, c, d] = [
-          data[(whole - 1 + size) % size],
-          data[whole % size],
-          data[(whole + 1) % size],
-          data[(whole + 2) % size]
-        ];
-        return b + 0.5 * part * (c - a + part * (2 * a - 5 * b + 4 * c - d + part * (3 * (b - c) + d - a)));
-      }
-    };
-  }
-
   // src/effects/tape.ts
-  var SETTINGS6 = {
+  var SETTINGS7 = {
     wow: [0, 0, 1],
     // default, from, to
     wowrate: [1, 0.1, 10],
@@ -2953,8 +3043,8 @@ try {
     flutter: [0, 0, 1],
     flutterrate: [12, 10, 100]
   };
-  var TAPE_CONTROLS = Object.keys(SETTINGS6);
-  var tapeDefault = (control) => SETTINGS6[control][0];
+  var TAPE_CONTROLS = Object.keys(SETTINGS7);
+  var tapeDefault = (control) => SETTINGS7[control][0];
   function createTape(rate, line) {
     const [WOW, FLUTTER] = [70, 35];
     const LONGEST = 0.015;
@@ -3030,7 +3120,7 @@ try {
   var tape = defineWorklet(
     "tape",
     TAPE_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS6[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS7[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createLine, createTape },
@@ -3302,6 +3392,14 @@ try {
       also: typeOf,
       make: (context) => peaks.create(context, STEREO),
       prepare: peaks.prepare
+    },
+    {
+      on: "sway",
+      controls: Object.fromEntries(
+        SWAY_CONTROLS.map((name) => [name, { param: name, def: swayDefault(name), jumps: true }])
+      ),
+      make: (context) => sway.create(context, STEREO),
+      prepare: sway.prepare
     },
     {
       on: ["looper", "grains"],

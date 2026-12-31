@@ -115,6 +115,7 @@ For a track or the whole mix, but for `lpg`, which is for tracks:
 - **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
 - **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
 - **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
+- **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 
@@ -125,6 +126,7 @@ lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(
 layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)
 bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>")
 vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).sway(.5)
 pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 ```
