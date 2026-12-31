@@ -1607,7 +1607,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         arms: [takes.arm],
         undo: takes.undo,
         keys: {
-          KeyM: { label: "M", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
+          KeyI: { label: "I", doc: 'toggle live input (the microphone, as s("liveinput"))', run: () => api.toggle() }
         },
         live: tuner.live,
         latency: (v) => running() && (v.s === "liveinput" || v.vocoder && v.vocoderbus === void 0) ? latency() : 0,
