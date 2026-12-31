@@ -1045,8 +1045,6 @@ pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(levelOf('liveinput', 20
 lead: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 ```
 
-`inputLevel(min, max, curve)` and `inputPitch(scale)` do the same without `patterns.js`.
-
 ### Vocoder
 
 `.vocoder(16)` makes any sound say what you say. The sound is the synth's, and only the vowels and consonants are yours.

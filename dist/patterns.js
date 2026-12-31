@@ -101,21 +101,12 @@
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
 
-  // src/shared/range.ts
-  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
-
   // src/shared/follow.ts
   var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
   var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
-  function levelSignal(caller, key, read, min = 0, max = 1, shape = "lin") {
-    let curve = wordOf(shape) === "log" ? "log" : "lin";
-    if (curve === "log" && (min <= 0 || max <= 0)) {
-      console.warn(`${caller}: log curve needs min > 0 and max > 0, using linear`);
-      curve = "lin";
-    }
-    const value = () => valIn({ min, max, curve }, read());
-    return following(signal(value), [key, min, max, curve].join(":"), value);
-  }
+
+  // src/shared/range.ts
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
 
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
@@ -273,12 +264,18 @@ try {
         });
       });
     }, 50);
-    globalThis.levelOf = (track, min, max, curve) => {
+    globalThis.levelOf = (track, min = 0, max = 1, shape = "lin") => {
       const name = wordOf(track);
       named.add(name);
       if (other(name) === void 0 && !followed.has(name))
         followed.set(name, { since: performance.now(), ears: /* @__PURE__ */ new Map() });
-      return levelSignal("levelOf", "level:" + name, () => levelOf(name), min, max, curve);
+      let curve = wordOf(shape) === "log" ? "log" : "lin";
+      if (curve === "log" && (min <= 0 || max <= 0)) {
+        console.warn("levelOf: log curve needs min > 0 and max > 0, using linear");
+        curve = "lin";
+      }
+      const read = () => valIn({ min, max, curve }, levelOf(name));
+      return following(signal(read), ["level", name, min, max, curve].join(":"), read);
     };
     rt.onCleanup(() => {
       clearInterval(timer);

@@ -185,20 +185,18 @@ test.describe('with permission for the microphone', () => {
   test('plays a synth at the pitch you sing', async ({ strudel }) => {
     await expect(strudel.dock()).toContainText('mic A4') // no pitch, no note
     for (const [scale, hz] of [
-      ['', 440],
-      ['"C:minor:pentatonic"', 466.16],
-      ["'C:minor:pentatonic'", 466.16],
+      ["'liveinput'", 440],
+      ['"liveinput", "C:minor:pentatonic"', 466.16],
+      ["'liveinput', 'C:minor:pentatonic'", 466.16],
     ] as const) {
-      await strudel.evaluate(`a: s("sawtooth*4").note(inputPitch(${scale}))`)
+      await strudel.evaluate(`a: s("sawtooth*4").note(pitchOf(${scale}))`)
       await listen(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
     }
-    await strudel.evaluate('a: s("sawtooth*4").note(pitchOf("liveinput"))')
-    await listen(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
   })
 
   test('moves the pitch of a held note along with yours', async ({ strudel }) => {
     await expect(strudel.dock()).toContainText('mic A4')
-    await strudel.hold('a: s("sawtooth").slow(64).note(inputPitch())')
+    await strudel.hold(`a: s("sawtooth").slow(64).note(pitchOf('liveinput'))`)
     await listen(async () => Math.abs((await pitch(strudel)) - 440)).toBeLessThan(2)
     await strudel.page.evaluate(() => {
       const { gain, source, gateNode } = globalThis.__liveInput!
@@ -215,7 +213,7 @@ test.describe('with permission for the microphone', () => {
   })
 
   test('moves a control by how loud you sing, also while a note rings', async ({ strudel }) => {
-    await strudel.hold('a: s("sawtooth").slow(64).note("c3").gain(inputLevel(0.05, 1))')
+    await strudel.hold(`a: s("sawtooth").slow(64).note("c3").gain(levelOf('liveinput', 0.05, 1))`)
     const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
     const singing = await loud()
     await strudel.mixer(() => liveInput.setGate(0))
@@ -379,8 +377,8 @@ test('without permission, waits for you to start the microphone', async ({ strud
 
 test.describe('without the mixer', () => {
   const LINES = readFileSync(new URL('../../README.md', import.meta.url), 'utf8').split('\n')
-  const line = LINES.find((line) => line.startsWith('await import') && line.includes('live-input.js'))!
-  test.use({ permissions: ['microphone'], prebake: line })
+  const lines = LINES.filter((line) => /^await import.*(live-input|patterns)\.js/.test(line))
+  test.use({ permissions: ['microphone'], prebake: lines.join('\n') })
 
   test('sings by itself', async ({ strudel }) => {
     await expect(strudel.dock()).toHaveCount(0)
@@ -388,7 +386,9 @@ test.describe('without the mixer', () => {
     await strudel.evaluate('a: s("liveinput").clip(1).tunescale("C:minor").orbit(2)')
     await listen(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     // the input as a control needs a new note to be heard
-    await strudel.evaluate('a: s("sawtooth*8").note(inputPitch("C:minor")).gain(inputLevel()).orbit(2)')
+    await strudel.evaluate(
+      `a: s("sawtooth*8").note(pitchOf('liveinput', "C:minor")).gain(levelOf('liveinput')).orbit(2)`,
+    )
     await listen(() => strudel.peak(2, 200)).toBeGreaterThan(0.01)
     await strudel.page.evaluate(() => liveInput.stop())
     await listen(() => strudel.peak(2, 200)).toBeLessThan(0.0001)

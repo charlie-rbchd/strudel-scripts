@@ -56,35 +56,20 @@
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
-  // src/shared/range.ts
-  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
-
   // src/shared/follow.ts
-  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
   var following = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read2) ?? pat;
-  function levelSignal(caller, key, read2, min = 0, max = 1, shape = "lin") {
-    let curve = wordOf(shape) === "log" ? "log" : "lin";
-    if (curve === "log" && (min <= 0 || max <= 0)) {
-      console.warn(`${caller}: log curve needs min > 0 and max > 0, using linear`);
-      curve = "lin";
-    }
-    const value = () => valIn({ min, max, curve }, read2());
-    return following(signal(value), [key, min, max, curve].join(":"), value);
-  }
 
   // src/live-input/follow.ts
   function installFollow({ rt, tuner }) {
     const { heard, notesOf } = tuner;
-    const NAME3 = "liveinput";
-    globalThis.inputLevel = (min, max, curve) => levelSignal("inputLevel", "level:" + NAME3, () => heard.level, min, max, curve);
-    globalThis.inputPitch = (scale) => {
+    const pitch = (scale) => {
       const scales = scale === void 0 ? void 0 : reify(scale);
       const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
       let notes = scales && notesOf(scaleAt(0));
       let last = 0;
       const read2 = () => {
-        const { pitch } = heard;
-        if (pitch) last = notes === void 0 ? pitch : closest(pitch, notes, last);
+        const sung = heard.pitch;
+        if (sung) last = notes === void 0 ? sung : closest(sung, notes, last);
         return last;
       };
       const pat = signal((time) => {
@@ -93,14 +78,7 @@
       }).filterValues((v) => v !== void 0);
       return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
-    rt.onCleanup(
-      extend("heard", { level: (name) => name === NAME3 ? heard.level : void 0, pitch: globalThis.inputPitch })
-    );
-    rt.onCleanup(() => {
-      if (rt.reinstalling) return;
-      Reflect.deleteProperty(globalThis, "inputLevel");
-      Reflect.deleteProperty(globalThis, "inputPitch");
-    });
+    rt.onCleanup(extend("heard", { level: (name) => name === "liveinput" ? heard.level : void 0, pitch }));
   }
   function closest(pitch, notes, last) {
     const distance = (note) => Math.abs(note - pitch) - (note === last ? 0.15 : 0);

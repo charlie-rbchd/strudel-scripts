@@ -1,7 +1,8 @@
 import type { FeatureContext } from '../feature'
 import { createMeter } from '../live-input/meter'
 import { extensions } from '../shared/extensions'
-import { levelSignal, type Word, wordOf } from '../shared/follow'
+import { following, type Word, wordOf } from '../shared/follow'
+import { valIn } from '../shared/range'
 import * as strudel from '../shared/strudel'
 import { defineWorklet, preload } from '../shared/worklet'
 
@@ -104,12 +105,18 @@ export function installLevelOf(rt: FeatureContext) {
     })
   }, 50)
 
-  globalThis.levelOf = (track, min, max, curve) => {
+  globalThis.levelOf = (track, min = 0, max = 1, shape = 'lin') => {
     const name = wordOf(track)
     named.add(name)
     if (other(name) === undefined && !followed.has(name))
       followed.set(name, { since: performance.now(), ears: new Map() })
-    return levelSignal('levelOf', 'level:' + name, () => levelOf(name), min, max, curve)
+    let curve = wordOf(shape) === 'log' ? ('log' as const) : ('lin' as const)
+    if (curve === 'log' && (min <= 0 || max <= 0)) {
+      console.warn('levelOf: log curve needs min > 0 and max > 0, using linear')
+      curve = 'lin'
+    }
+    const read = () => valIn({ min, max, curve }, levelOf(name))
+    return following(signal(read), ['level', name, min, max, curve].join(':'), read)
   }
 
   rt.onCleanup(() => {

@@ -103,10 +103,10 @@ Adds the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the
 | `registerSound('liveinput')`, `take1` to `take9` | Registers the sounds, and a take only once there is one |
 | `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant`, `vocoder`, `vocoderbus` | Added, and removed on teardown |
 | `registerChainEffect('vocoder')` | Registers the vocoder. It does nothing after teardown. |
-| Globals | `liveInput`, `inputLevel`, `inputPitch` |
+| Globals | `liveInput` |
 | Writes | `localStorage['live-input']`: whether it is on, its boost, its gate, the device you chose and the length of takes. The takes are in IndexedDB, in `live-input`. |
 
-It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the input as a control. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, of the live input or of Strudel's `channelMerger`, which it only listens to, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has what `levelOf` and `pitchOf` follow. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, of the live input or of Strudel's `channelMerger`, which it only listens to, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 
