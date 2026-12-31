@@ -10,10 +10,22 @@ What may come next for the mixer, and what won't. Nothing here is built yet.
 
 | #   | Feature                                           | Size   | Builds on |
 | --- | ------------------------------------------------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)           | Large  |           |
-| 2   | [Recording every track](#2-recording-every-track) | Medium | Recording |
+| 1   | [Knob motion](#1-knob-motion)                     | Medium | Knobs     |
+| 2   | [MIDI controllers](#2-midi-controllers)           | Large  |           |
+| 3   | [Recording every track](#3-recording-every-track) | Medium | Recording |
 
-## 1. MIDI controllers
+## 1. Knob motion
+
+Record what you do with a knob, and have it go on by itself, as with the live recording of parameter locks on Elektron's boxes. So both hands are free for something else.
+
+- Hold a key, turn a knob, by drag or by keys, and let go. The movement then loops over a number of cycles, in time with the music.
+- It works for any knob that the code declares, and nothing about it is in the code.
+- Several knobs can move at once, each with a loop of its own.
+- The dock shows which knobs move by themselves.
+
+**To decide:** the key, how long a loop is, whether scenes store the movement, and what ends it: touching the knob, a scene that lands, or both.
+
+## 2. MIDI controllers
 
 Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and fills.
 
@@ -27,7 +39,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Recording every track
+## 3. Recording every track
 
 A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 
