@@ -5,10 +5,11 @@ import { createWire } from './wire'
 // The order of the running effects and of Strudel's djf, which fxorder("haze:peaks") changes: the first one stays where it is, and each of
 // the others comes right after the one before it. The rest keep their order.
 
-const MOVABLE = [...RUNNING.map(({ on }) => [on].flat()), ['djf']]
+const MOVABLE = [...RUNNING.map(({ on, isLast }) => (isLast ? [] : [on].flat())), ['djf']]
 export const DJF = MOVABLE.length - 1
 export type Order = readonly number[] // places in RUNNING, and DJF
-export const USUAL: Order = MOVABLE.map((_, i) => i)
+const isLast = (i: number) => Number(RUNNING[i]?.isLast ?? false)
+export const USUAL: Order = MOVABLE.map((_, i) => i).sort((a, b) => isLast(a) - isLast(b))
 
 const orders = new Map<string, Order>()
 export function orderOf(value: unknown): Order {

@@ -18,8 +18,9 @@ describe('fxorder', () => {
       expect(names(value)).toEqual([...others.slice(0, at), 'haze', 'peaks', 'glow', ...others.slice(at)])
   })
 
-  it('has the djf last, and moves it as the others', () => {
-    expect(usual.at(-1)).toBe('djf')
+  it('has the djf at the end, only before the level, and moves it as the others', () => {
+    expect(usual.slice(-2)).toEqual(['djf', 'level'])
+    expect(names('djf:haze').slice(-3)).toEqual(['djf', 'haze', 'level'])
     expect(names('peaks:djf').slice(0, 4)).toEqual(['glow', 'peaks', 'djf', 'sway'])
   })
 

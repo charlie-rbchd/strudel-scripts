@@ -7,6 +7,7 @@ import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
 import { glow, GLOW_CONTROLS, glowDefault, resonatorOf } from './glow'
+import { level } from './level'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
 import { sway, SWAY_CONTROLS, swayDefault } from './sway'
@@ -29,6 +30,7 @@ export interface Control {
 }
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
+  isLast?: boolean // after the others and the djf, whatever the order
   controls: Record<string, Control>
   names?: string[] // the controls whose values aren't numbers, which `follow` gets
   also?(v: Controls): Record<string, number> // parameters that aren't controls
@@ -162,6 +164,16 @@ export const RUNNING: RunningEffect[] = [
     controls: { tapestop: { param: 'seconds', def: 0, to: (cycles) => cycles / cps(), jumps: true } },
     make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
     prepare: tapeStop.prepare,
+  },
+  {
+    on: 'level',
+    isLast: true,
+    controls: {
+      // goes by setGainCurve, as gain does
+      level: { param: 'level', def: 1, to: (x) => (globalThis.applyGainCurve ?? ((x) => x))(x), jumps: true },
+    },
+    make: (context) => level.create(context, STEREO),
+    prepare: level.prepare,
   },
 ]
 // and the values that end them

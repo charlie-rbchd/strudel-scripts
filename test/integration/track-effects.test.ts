@@ -706,3 +706,35 @@ test('the djf filters what rings in the other effects, unless fxorder puts it be
   await strudel.evaluate(`a: note("a5*4").s("sine").djf(.5)`)
   await strudel.expectAudible('a')
 })
+
+test('level fades what rings in a track and in the mix, and stays last', async ({ strudel }) => {
+  const code = (track: string, master: string) =>
+    `a: note("a5*4").s("sine").haze(.7).hazedecay(.97)${track}\nmaster(x => x.shimmer(.3)${master})`
+  const level = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await strudel.hold(
+    code(`.level(knob('a.level', 1, 0, 1)).fxorder("djf:haze")`, `.level(knob('master.level', 1, 0, 1))`),
+  )
+  await strudel.page.waitForTimeout(1000)
+  const before = await level()
+  await strudel.mixer((m) => m.set('a.level', 0.5)) // a quarter, by the gain curve of the prebake
+  await listen(async () => (await level()) / before).toBeLessThan(0.5)
+  expect(await level()).toBeGreaterThan(0.05 * before)
+  await strudel.mixer((m) => m.set('a.level', 0))
+  await listen(level).toBe(0)
+  await strudel.mixer((m) => m.set('a.level', 1))
+  await listen(level).toBeGreaterThan(0.5 * before)
+  const mix = () =>
+    strudel.page.evaluate(async () => {
+      const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 8192 })
+      output.destinationGain.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const samples = new Float32Array(8192)
+      analyser.getFloatTimeDomainData(samples)
+      output.destinationGain.disconnect(analyser)
+      return samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0)
+    })
+  expect(await mix()).toBeGreaterThan(0.001)
+  await strudel.mixer((m) => m.set('master.level', 0))
+  await listen(mix).toBe(0)
+})

@@ -285,9 +285,10 @@ It goes on a line of its own, anywhere in the code. They go in this order, whate
 | Lo-fi | `coarse`, `crush` |
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
-| Level at the end | `postgain` |
+| Level after them | `postgain` |
 | [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | DJ filter | `djf` |
+| Level at the end | [`level`](#level) |
 | Limiter | `limit`, only here |
 
 [`fxorder`](#order) changes the order of the effects and the DJ filter.
@@ -328,6 +329,7 @@ master(x => x.wow(.3).hiss(.3))
 | | `hiss` | Adds the noise of a tape, from 0 to 1 |
 | **Echoes and reverb** | [`haze`](#haze) | Echoes that blur into a room and wear out |
 | | [`shimmer`](#shimmer) | A reverb that climbs |
+| **At the end** | [`level`](#level) | Turns all of it up or down, also what still rings |
 
 - **They are on the whole track,** after everything else on it. Only `lpg` is on each note, as every hit opens it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
@@ -340,7 +342,7 @@ master(x => x.wow(.3).hiss(.3))
 
 The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
 
-`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf`
+`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → `level`
 
 `fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
 
@@ -352,9 +354,20 @@ loop: s("bd*2, hh*8").djf(.3).looper(.9).fxorder("djf:looper") // only filters w
 ```
 
 - **Those that share a place** above move together, whichever of them you name.
-- **It moves only these,** not `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
+- **It moves only these,** not `level`, which stays last, `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
 - **A track has one order,** from its latest note with one of these effects. Its layers share it.
 - **It can change while they play,** also in a fill: `x.fill(x => x.fxorder("haze:peaks"))` puts the filter over the echoes that ring for as long as you hold Alt+F.
+
+### Level
+
+`level` turns the whole track up or down, after all of its effects. So it also fades out echoes and loops, which go on ringing with `gain(0)` or `postgain(0)`:
+
+```js
+drone: note("c2 ~ eb2 ~").s("sawtooth").haze(.7).hazedecay(.97).level(knob('drone.level', 1, 0, 1))
+master(x => x.shimmer(.2).level(knob('master.level', 1, 0, 1)).limit(-1))
+```
+
+It is 1 unless you set it, and 0 is silent. As with the other effects, it goes by the latest note: `level("1 .5")` also turns down what still rings. For notes that are softer than others, use `gain`.
 
 ### Glow
 
