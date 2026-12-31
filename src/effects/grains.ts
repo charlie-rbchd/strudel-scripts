@@ -469,6 +469,11 @@ export function createGrains(
       cleared = resumed = begun = null
       forgetLayers()
       if (!change.isOnTime) loop.arrive(head, there)
+      // it is empty, so it records again, as after a clear
+      if (there === 0) {
+        started = null
+        isOver = false
+      }
       // it is a sound that can be frozen
       if (change.isLoaded) [silent, age, wait] = [0, Infinity, 0]
     }

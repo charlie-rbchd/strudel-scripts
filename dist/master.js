@@ -872,6 +872,10 @@ try {
         cleared = resumed = begun = null;
         forgetLayers();
         if (!change2.isOnTime) loop.arrive(head, there);
+        if (there === 0) {
+          started = null;
+          isOver = false;
+        }
         if (change2.isLoaded) [silent, age, wait] = [0, Infinity, 0];
       }
       clear(p);

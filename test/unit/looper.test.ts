@@ -588,6 +588,17 @@ describe('looper', () => {
       expect(saved().length).toBe(1)
     })
 
+    it('records again with looprounds once it is deleted, as after a clear', () => {
+      const output = run(notes(7, [0.2, 3.3]), { looper: 1, looprounds: 1 }, [
+        named('a', 0),
+        loaded('a', 0, null),
+        loaded('a', 3, null),
+      ])
+      expect(at(output, 2.2)).toBeCloseTo(1, 1)
+      expect(at(output, 6.3)).toBeCloseTo(1, 1)
+      expect(at(output, 6.2)).toBeLessThan(0.01)
+    })
+
     it('is not saved before it was loaded, or erased by a note without it', () => {
       run(notes(3, [0.1]), stopAt(2), [named('a', 0)])
       expect(saved()).toEqual([])
