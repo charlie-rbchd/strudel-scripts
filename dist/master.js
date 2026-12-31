@@ -31,6 +31,92 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/reference.ts
+  var TAG = "strudel-scripts";
+  var escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  var prose = (text) => escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  var COLORS = { string: "#C3E88D", number: "#F78C6C", call: "#82AAFF", sign: "#89DDFF", comment: "#545454" };
+  var TOKENS = /(?<comment>\/\/.*)|(?<string>"[^"]*"|'[^']*')|(?<number>(?<!\w)-?(?:\d+\.?\d*|\.\d+))|(?<call>[a-z]\w*(?=\())|(?<sign>[.,:|=*/+-]|=>)/gi;
+  var highlight = (code) => {
+    let html = "";
+    let end2 = 0;
+    for (const { 0: text, index, groups = {} } of code.matchAll(TOKENS)) {
+      const kind = Object.keys(COLORS).find((name) => groups[name] !== void 0);
+      html += `${escape(code.slice(end2, index))}<span style="color:${COLORS[kind]}">${escape(text)}</span>`;
+      end2 = index + text.length;
+    }
+    html += escape(code.slice(end2));
+    return `<pre class="shiki" style="background-color:#212121;color:#EEFFFF"><code>${html}</code></pre>`;
+  };
+  function entryOf(name, { text, args = {}, syntax, example, synonyms = [] }, isMethod) {
+    const names = [name, ...synonyms];
+    const call = (name2) => `${isMethod ? "pattern." : ""}${name2}(${Object.keys(args).join(", ")})`;
+    const params = Object.entries(args);
+    const entry = {
+      name,
+      longname: (isMethod ? "Pattern#" : "") + name,
+      allNames: names.join(" "),
+      synonyms,
+      synonyms_text: synonyms.join(", "),
+      tags: [TAG],
+      description: `<p>${prose(text).replace(/\n/g, "</p><p>")}</p>`,
+      syntaxHtml: highlight(syntax ?? names.map(call).join("\n")),
+      params: params.map(([name2, [text2]]) => ({ name: name2, description: escape(text2) })),
+      paramsHtml: params.map(
+        ([name2, [, otherwise, type = "number | Pattern"]]) => highlight(`${name2} : ${type}${otherwise === void 0 ? "" : ` = ${otherwise}`}`)
+      ),
+      examples: [example],
+      examplesHtml: [highlight(example)]
+    };
+    return entry;
+  }
+  function find() {
+    for (const element of document.querySelectorAll("body *")) {
+      const key = Object.keys(element).find((key2) => key2.startsWith("__reactFiber"));
+      let fiber = key ? element[key] : null;
+      while (fiber && !fiber.memoizedProps?.docs) fiber = fiber.return;
+      if (fiber) return fiber.memoizedProps.docs;
+    }
+  }
+  var WAIT = 500;
+  function addToReference(rt, docs) {
+    let undo = () => {
+    };
+    let timer;
+    const add = (tries) => {
+      const list = find();
+      if (!list?.["Pattern#lpf"]) {
+        if (tries > 0) timer = setTimeout(() => add(tries - 1), WAIT);
+        return;
+      }
+      const added = Object.entries(docs).map(([name, doc]) => {
+        const entry = entryOf(name, doc, name in Pattern.prototype);
+        if (Object.values(list).some((other) => other.name === name && !other.tags?.includes(TAG)))
+          entry.name = "." + name;
+        list[entry.longname] = entry;
+        return entry;
+      });
+      undo = () => added.forEach((entry) => {
+        if (list[entry.longname] === entry) Reflect.deleteProperty(list, entry.longname);
+      });
+    };
+    add(20);
+    rt.onCleanup(() => {
+      clearTimeout(timer);
+      undo();
+    });
+  }
+
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
+
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
@@ -53,6 +139,13 @@
   };
 
   // src/shared/worklet.ts
+  var byMod = (name) => ({
+    name,
+    defaultValue: 0,
+    minValue: -1e9,
+    maxValue: 1e9,
+    each: true
+  });
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
     const code = `
@@ -213,7 +306,7 @@ try {
   // src/effects/loop.ts
   function createLoop(rate, tape2) {
     const SIZE = tape2[0].length;
-    const FADE2 = Math.round(0.01 * rate);
+    const FADE3 = Math.round(0.01 * rate);
     const EDGE = 5e-3 * rate;
     let length = 0;
     let before = 0;
@@ -221,8 +314,8 @@ try {
     let ran = 0;
     let joined = 0;
     const now = [0, 0];
-    const heard = tape2.map(() => new Float32Array(FADE2));
-    const gone = tape2.map(() => new Float32Array(FADE2));
+    const heard = tape2.map(() => new Float32Array(FADE3));
+    const gone = tape2.map(() => new Float32Array(FADE3));
     let left = 0;
     const rest = [0, 0];
     const read = (data, length2, head, there) => {
@@ -232,10 +325,10 @@ try {
     const join = (head, there) => {
       joined = length;
       for (const data of tape2)
-        for (let i = 1; i < FADE2; i++) {
+        for (let i = 1; i < FADE3; i++) {
           const at = head - i & SIZE - 1;
           const before2 = i + length > there ? 0 : data[at - length & SIZE - 1];
-          data[at] += (before2 - data[at]) * (1 - i / FADE2);
+          data[at] += (before2 - data[at]) * (1 - i / FADE3);
         }
     };
     const soon = (data, i, head, there) => {
@@ -245,17 +338,17 @@ try {
     const leave = (head, there) => heard.forEach((data, c) => data.forEach((_, i) => data[i] = soon(tape2[c], i, head, there)));
     const arrive = (head, there) => {
       gone.forEach((data, c) => data.forEach((_, i) => data[i] = heard[c][i] - soon(tape2[c], i, head, there)));
-      left = FADE2;
+      left = FADE3;
     };
     return {
       set(wanted) {
-        let to = Math.max(2 * FADE2, Math.round(wanted));
-        while (to > SIZE - 2 * FADE2) to = Math.round(to / 2);
+        let to = Math.max(2 * FADE3, Math.round(wanted));
+        while (to > SIZE - 2 * FADE3) to = Math.round(to / 2);
         if (!length) length = to;
         if (to === length || fading > 0) return;
         before = length;
         length = to;
-        fading = FADE2;
+        fading = FADE3;
       },
       length: () => length,
       leave,
@@ -265,15 +358,15 @@ try {
       next(head, there) {
         for (let c = 0; c < 2; c++) {
           now[c] = read(tape2[c], length, head, there);
-          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE2;
+          if (fading > 0) now[c] += (read(tape2[c], before, head, there) - now[c]) * fading / FADE3;
         }
         if (fading > 0) fading--;
-        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE2 - left] * left / FADE2 : 0;
+        for (let c = 0; c < 2; c++) rest[c] = left > 0 ? gone[c][FADE3 - left] * left / FADE3 : 0;
         if (left > 0) left--;
         return now;
       },
       // how long ago the last layer began: the last time around in which something was added, which ended `quiet` samples ago
-      layer: (quiet) => Math.max(quiet, FADE2) + length,
+      layer: (quiet) => Math.max(quiet, FADE3) + length,
       // Puts back what there was `since` samples ago. The tape still has it. Returns whether it does.
       undo(head, there, since) {
         const times = Math.ceil(since / length) - 1;
@@ -296,8 +389,8 @@ try {
         copy(length, split, times);
         copy(split, 0, times + 1);
         for (const data of tape2)
-          for (let i = 0; i < Math.min(FADE2, split); i++)
-            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE2);
+          for (let i = 0; i < Math.min(FADE3, split); i++)
+            data[at(split - i)] += (data[at(split - i + times * length)] - data[at(split - i)]) * (1 - i / FADE3);
         arrive(head, there);
         joined = 0;
         return true;
@@ -332,7 +425,7 @@ try {
   function createReel(rate, tape2, send) {
     const SIZE = tape2[0].length;
     const PART = 16384;
-    const FADE2 = Math.round(0.01 * rate);
+    const FADE3 = Math.round(0.01 * rate);
     const EVERY = 30 * rate;
     let name = null;
     let isWaiting = false;
@@ -361,7 +454,7 @@ try {
       for (let i = Math.max(done, length - there); i < end2; i++) {
         const at = head - length + i;
         const left = length - i;
-        const other = left < FADE2 && there > length + FADE2 ? 1 - left / FADE2 : 0;
+        const other = left < FADE3 && there > length + FADE3 ? 1 - left / FADE3 : 0;
         for (let c = 0; c < 2; c++) {
           const x = tape2[c][at & SIZE - 1];
           samples[c][(start + i) % length] = x + (other && (tape2[c][at - length & SIZE - 1] - x) * other);
@@ -379,7 +472,7 @@ try {
       const size = samples[0].length;
       const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
       const end2 = Math.min(length, done + PART);
-      const isTwice = 2 * length + FADE2 < SIZE;
+      const isTwice = 2 * length + FADE3 < SIZE;
       for (let i = done; i < end2; i++) {
         const place = (start + i) % length * speed;
         const whole = Math.floor(place);
@@ -453,7 +546,7 @@ try {
             else {
               const fresh = isReplaced ? 0 : Math.max(0, Math.ceil(place.until - message.at * rate));
               loading = { ...place, name, done: 0, samples, fresh };
-              there = (2 * place.length + FADE2 < SIZE ? 2 * place.length : place.length) + FADE2;
+              there = (2 * place.length + FADE3 < SIZE ? 2 * place.length : place.length) + FADE3;
               isLoaded = true;
               isOnTime = start - message.at * rate < 0.02 * rate;
               isChanged = false;
@@ -520,9 +613,9 @@ try {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE = 256;
     const FARTHEST = SIZE - EDGE;
-    const FADE2 = 1 / (5e-3 * rate);
+    const FADE3 = 1 / (5e-3 * rate);
     const AVERAGE = 1 - Math.exp(-1 / (0.1 * rate));
-    const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
+    const SMOOTH3 = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 40 / rate);
     const JUST = 0.05 * rate;
     const OFFSET = 1 - Math.exp(-2 * Math.PI * 5 / rate);
@@ -658,7 +751,7 @@ try {
         p[name] = own(p, name, number);
       const cycle = p.cycle * rate;
       const playing3 = grains2.filter(({ leaving }) => leaving === 1);
-      if (playing3.length >= MOST2) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE2;
+      if (playing3.length >= MOST2) playing3.reduce((a, b) => b.left < a.left ? b : a).leaving -= FADE3;
       const count2 = Math.min(MOST2, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
@@ -724,7 +817,7 @@ try {
       let level2 = envelope * grain.gain;
       const near = Math.min(delay, SIZE - 4 - delay) / EDGE;
       if (near < 1) level2 *= near * near * (3 - 2 * near);
-      if (grain.leaving < 1) level2 *= grain.leaving = Math.max(0, grain.leaving - FADE2);
+      if (grain.leaving < 1) level2 *= grain.leaving = Math.max(0, grain.leaving - FADE3);
       const place = head - 1 - delay + SIZE;
       const whole2 = Math.floor(place);
       const part = place - whole2;
@@ -806,7 +899,7 @@ try {
         isOver = false;
         return;
       }
-      if (started === null) lead = recording > 0 ? 1 / FADE2 + size : 0;
+      if (started === null) lead = recording > 0 ? 1 / FADE3 + size : 0;
       started ??= frame;
       if (isOver || frame - started < p.looprounds * loop.length() - lead) return;
       isOver = true;
@@ -907,24 +1000,24 @@ try {
       const highs = 1 - Math.exp(-2 * Math.PI * 18e3 * 0.1 ** p.loopwear / rate);
       const worn = Math.min(1, p.loopwear * 20);
       for (let i = 0; i < output[0].length; i++) {
-        amount += (p.grains - amount) * SMOOTH2;
+        amount += (p.grains - amount) * SMOOTH3;
         if (p.grains === 0 && amount < 1e-5) amount = 0;
-        feedback += (p.grainfeedback - feedback) * SMOOTH2;
-        open2 += Math.min(FADE2, Math.max(-FADE2, isOpen - open2));
+        feedback += (p.grainfeedback - feedback) * SMOOTH3;
+        open2 += Math.min(FADE3, Math.max(-FADE3, isOpen - open2));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
-        keep += (p.looper - keep) * SMOOTH2;
+        keep += (p.looper - keep) * SMOOTH3;
         if (Math.abs(p.looper - keep) < 1e-5) keep = p.looper;
-        volume += (p.looplevel - volume) * SMOOTH2;
+        volume += (p.looplevel - volume) * SMOOTH3;
         if (recording === 0 && !isHeld) thaw();
-        recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE2 : FADE2)));
+        recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE3 : FADE3)));
         if (keep > 0) {
           const next = loop.next(head, there);
           for (let c = 0; c < 2; c++) {
             oldDull[c] += (Math.tanh(next[c] * drive) / drive - oldDull[c]) * highs;
             old[c] = next[c] + (oldDull[c] - next[c]) * worn;
           }
-          whole -= whole * SMOOTH2;
+          whole -= whole * SMOOTH3;
           if (recording === 0) loop.hold(head, there);
         } else {
           old[0] = old[1] = 0;
@@ -935,7 +1028,7 @@ try {
         if (recording > 0) {
           const gain2 = feedback * feedback * 3;
           if (isMoving && enter === 0) latency = wantedLatency;
-          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE2 : FADE2)));
+          enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE3 : FADE3)));
           if (early > 0) {
             early--;
             enter = 0;
@@ -1031,6 +1124,398 @@ try {
     { createEnvelope, createLimiter, createLoop, createReel, randomPan, createGrains },
     `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, createReel, randomPan }, (m) => this.port.postMessage(m))`
   );
+
+  // src/effects/haze.ts
+  var SETTINGS2 = {
+    haze: [0, 0, 1],
+    // default, from, to
+    hazedensity: [0.3, 0, 1],
+    hazetime: [0.1875, 0, 8],
+    // cycles
+    hazewidth: [0, 0, 1],
+    hazedecay: [0.5, 0, 1],
+    hazefilter: [0.4, 0, 1],
+    hazeq: [0, 0, 1],
+    hazedegrade: [0.2, 0, 1],
+    hazeself: [0, 0, 1]
+  };
+  var HAZE_CONTROLS = Object.keys(SETTINGS2);
+  var hazeDefault = (control) => SETTINGS2[control][0];
+  function createHaze(rate, parts) {
+    const LONGEST = 5;
+    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST * rate + 8));
+    const SMOOTH3 = 1 - Math.exp(-1 / (0.03 * rate));
+    const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
+    const FASTEST = 0.8;
+    const QUIET = 1e-5;
+    const FILTER = 1 - Math.exp(-1 / (0.12 * rate));
+    const pole = (hz) => 1 - Math.exp(-2 * Math.PI * Math.min(hz, 0.45 * rate) / rate);
+    const LINES = [
+      { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
+      { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
+      { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
+      { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] },
+      // only in a room, which needs many for it not to sound like metal
+      { echo: 0.93, room: 0.93, smear: [0.149, 0.061], first: [0, 0] },
+      { echo: 0.79, room: 0.79, smear: [0.181, 0.079], first: [0, 0] },
+      { echo: 0.65, room: 0.65, smear: [0.211, 0.089], first: [0, 0] },
+      { echo: 0.49, room: 0.49, smear: [0.241, 0.103], first: [0, 0] }
+    ].map((line) => ({
+      ...line,
+      data: new Float32Array(SIZE),
+      smears: line.smear.map(() => new Float32Array(SIZE / 4)),
+      keep: 0,
+      // what is left of it after each time around
+      step: 0,
+      // of that, for each sample
+      sway: 0,
+      // samples, how far its length is off
+      swayStep: 0,
+      out: 0,
+      dull: 0,
+      duller: 0,
+      low: 0,
+      noise: 0,
+      filter: [0, 0],
+      clock: 0,
+      // from 0 to 1, until the next sample of the chip
+      held: 0
+    }));
+    const limit = parts.createLimiter(1 / (4 * rate), 0.9);
+    let head = 0;
+    const read = (data, delay) => {
+      const mask = data.length - 1;
+      const place = head - delay + data.length;
+      const whole = Math.floor(place);
+      const [a, b] = [data[whole & mask], data[whole + 1 & mask]];
+      return a + (b - a) * (place - whole);
+    };
+    let last;
+    let [amount, density] = [0, 0];
+    const times = [0, 0];
+    const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
+    const names = Object.keys(mix);
+    const steps = { ...mix };
+    let [sway2, still] = [0, Infinity];
+    let [loud, usual, heard] = [0, 0, 0];
+    let makeup = 1;
+    let [filter2, q] = [0, 0];
+    let silent = Infinity;
+    let floor = 0;
+    let empty = 0;
+    const now = LINES.map(() => 0);
+    const turnPair = (a, b, cos, sin) => {
+      const x = now[a];
+      now[a] = cos * x - sin * now[b];
+      now[b] = sin * x + cos * now[b];
+    };
+    return function play(input, output, p) {
+      const isNew = !last;
+      if (!last || p.haze > 0) last = { ...p };
+      const { hazedensity, hazetime, hazedegrade, hazeself } = last;
+      let seconds = Math.max(4e-3, hazetime * p.cycle);
+      while (seconds * 1.03 > LONGEST) seconds /= 2;
+      const faster = 1 - last.hazewidth / 2;
+      const size = output[0].length;
+      const follow = (seconds2) => 1 - Math.exp(-size / (seconds2 * rate));
+      loud += (Math.sqrt(heard / size) - loud) * follow(0.04);
+      usual += (loud - usual) * follow(1.5);
+      heard = 0;
+      const push = hazeself > 0 ? hazeself * Math.tanh(2 * (loud - usual) / (usual + 2e-3)) : 0;
+      const wanted = [faster, 1].map((x) => seconds * rate * x * (1 + 0.1 * hazeself * push));
+      if (isNew) amount = p.haze;
+      if (isNew || still > SIZE) {
+        wanted.forEach((x, i) => times[i] = x);
+        density = hazedensity;
+        [filter2, q] = [last.hazefilter, last.hazeq];
+      }
+      const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
+      const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
+      const time = times[1];
+      const block = 1 - (1 - SMOOTH3) ** size;
+      const opened = last.hazefilter + (last.hazefilter > 0.5 ? -0.2 : 0.2) * push;
+      const target = last.hazefilter > 0.5 ? Math.min(1, Math.max(0.5, opened)) : Math.min(0.5, Math.max(0, opened));
+      filter2 += (target - filter2) * (1 - (1 - FILTER) ** size);
+      q += ((most < 1 ? 0 : last.hazeq) - q) * block;
+      const memory = Math.min(14e3, 1100 / (time / rate));
+      const top = 18e3 * (memory / 18e3) ** (0.8 * hazedegrade);
+      const [highs, lows] = [pole(top), pole(10)];
+      const isHigh = filter2 > 0.5;
+      const open2 = Math.min(12e3, 1.2 * top);
+      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open2 * (250 / open2) ** (1 - 2 * filter2);
+      const depth = Math.min(1, Math.abs(filter2 - 0.5) / 0.03);
+      const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
+      const kept = 1 / (1 + (cutoff / top) ** 2);
+      const dirt = Math.max(0, (hazedegrade - 0.35) / 0.65);
+      const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt);
+      const hiss = 6e-3 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate)));
+      const isDrone = around >= 1;
+      const grit = 0.2 * dirt * dirt * Math.min(1, 0.3 + time / rate);
+      const drive = 1 + 4 * hazedegrade;
+      const lean = 0.5 * Math.min(1, 1.6 * hazedegrade);
+      const [leans, steep] = [Math.tanh(lean), 1 / (drive * (1 - Math.tanh(lean) ** 2))];
+      const press = 1 + 3 * hazedegrade;
+      const level2 = Math.max(0.12, 1 - around * around) ** 0.35;
+      density += (hazedensity - density) * block;
+      const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
+      const blend = room * room * (3 - 2 * room);
+      const turn = Math.PI / 4 * Math.min(1, density * 1.5);
+      const more = Math.min(1, density * 2.5);
+      const next = {
+        cos: Math.cos(turn),
+        sin: Math.sin(turn),
+        smear: 0.65 * blend,
+        enter: more,
+        fresh: level2 / Math.sqrt(1 + more * more + 2 * blend * blend),
+        blend,
+        wideCos: Math.cos(Math.PI / 4 * blend),
+        wideSin: Math.sin(Math.PI / 4 * blend)
+      };
+      if (isNew) Object.assign(mix, next);
+      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
+      const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
+      if (isNew) makeup = fuller;
+      sway2 += 0.7 * size / rate;
+      const count2 = blend > 0 || mix.blend > 1e-9 ? 8 : 4;
+      LINES.forEach((line, n) => {
+        const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster));
+        if (isNew) line.keep = keep;
+        line.step = (keep - line.keep) / size;
+        const off = (12e-4 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway2 * (1 + 0.13 * n) + n / 4));
+        line.swayStep = (off - line.sway) / size;
+      });
+      const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
+      const damps = LINES.map(({ keep }) => {
+        const least = Math.min(Math.SQRT2, Math.max(0.15, keep * kept / ring));
+        return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q);
+      });
+      const tame = 25 * q;
+      for (let i = 0; i < output[0].length; i++) {
+        amount += (p.haze - amount) * SMOOTH3;
+        if (p.haze === 0 && amount < 1e-5) amount = 0;
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        const send = amount * (2 - amount);
+        const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
+        still = isHeard ? 0 : still + 1;
+        silent = isHeard ? 0 : silent + 1;
+        let [wetLeft, wetRight] = [0, 0];
+        for (const name of names) mix[name] += steps[name];
+        for (const line of LINES) {
+          line.keep += line.step;
+          line.sway += line.swayStep;
+        }
+        if (still <= SIZE) {
+          const { cos, sin, smear, enter, fresh, blend: blend2, wideCos, wideSin } = mix;
+          for (let side = 0; side < 2; side++)
+            times[side] += Math.min(FASTEST, Math.max(-FASTEST, (wanted[side] - times[side]) * MOVE));
+          const hides = most === 1 && (isDrone || silent < rate / 2);
+          floor += ((hides ? 1 : 0) - floor) * (2 / rate);
+          for (let n = 0; n < count2; n++) {
+            const line = LINES[n];
+            const time2 = times[n % 2];
+            const whole = time2 * line.echo;
+            const part = whole * (line.smear[0] + line.smear[1]);
+            let x = blend2 < 1 ? read(line.data, Math.max(1, whole + line.sway - part)) : 0;
+            if (blend2 > 0) x += (read(line.data, Math.max(1, time2 * line.room + line.sway - part)) - x) * blend2;
+            for (let k = 0; k < 2; k++) {
+              const data = line.smears[k];
+              const before = read(data, Math.max(1, whole * line.smear[k]));
+              const into = x - smear * before;
+              data[head & data.length - 1] = into;
+              x = before + smear * into;
+            }
+            line.dull += (x - line.dull) * highs;
+            line.duller += (line.dull - line.duller) * highs;
+            line.low += (line.duller - line.low) * lows;
+            let y = line.duller - line.low;
+            if (chip < 1) {
+              line.clock += chip;
+              if (line.clock >= 1) {
+                line.clock -= 1;
+                line.held = y;
+              }
+              y = line.held;
+            }
+            if (grit > 0) {
+              line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
+              y += (y * grit * 4 + hiss * floor) * line.noise;
+            }
+            if (hazedegrade > 0) y = Math.tanh(y * press) / press;
+            const { filter: filter3 } = line;
+            const damp = Math.min(2, damps[n] + tame * filter3[0] * filter3[0]);
+            const band = (filter3[0] + tune * (y - filter3[1])) / (1 + tune * (tune + damp));
+            const low = filter3[1] + tune * band;
+            filter3[0] = 2 * band - filter3[0];
+            filter3[1] = 2 * low - filter3[1];
+            y += ((isHigh ? y - damp * band - low : low) - y) * depth;
+            line.out = y;
+            now[n] = y * line.keep;
+          }
+          for (let n = 0; n < count2; n += 4) {
+            turnPair(n, n + 1, cos, sin);
+            turnPair(n + 2, n + 3, cos, sin);
+            turnPair(n, n + 2, cos, sin);
+            turnPair(n + 1, n + 3, cos, sin);
+          }
+          if (count2 > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin);
+          let loudest = 0;
+          empty = count2 > 4 ? 0 : empty + 1;
+          for (let n = 0; n < (empty > SIZE ? 4 : 8); n++) {
+            const line = LINES[n];
+            const { first, data, smears } = line;
+            if (n >= count2) {
+              line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0;
+              data[head & SIZE - 1] = 0;
+              for (const old of smears) old[head & old.length - 1] = 0;
+              continue;
+            }
+            const side = n % 2 ? right : left;
+            const x = now[n] + side * (n > 3 ? blend2 : first[n % 2] || enter) * send * fresh;
+            data[head & SIZE - 1] = (Math.tanh(x * drive + lean) - leans) * steep;
+            loudest = Math.max(loudest, Math.abs(now[n]));
+          }
+          if (loudest > QUIET) still = 0;
+          head = head + 1 & SIZE - 1;
+          makeup += (fuller - makeup) * SMOOTH3;
+          wetLeft = (LINES[0].out + LINES[2].out * enter + (LINES[4].out + LINES[6].out) * blend2) * makeup;
+          wetRight = (LINES[1].out + LINES[3].out * enter + (LINES[5].out + LINES[7].out) * blend2) * makeup;
+          const down = limit(wetLeft, wetRight);
+          wetLeft *= down;
+          wetRight *= down;
+          heard += (wetLeft * wetLeft + wetRight * wetRight) / 2;
+        }
+        const dry = (1 - amount) * (1 + amount);
+        output[0][i] = left * dry + wetLeft;
+        if (output[1]) output[1][i] = right * dry + wetRight;
+      }
+    };
+  }
+  var haze = defineWorklet(
+    "haze",
+    [
+      ...HAZE_CONTROLS.map((name) => {
+        const [defaultValue, minValue, maxValue] = SETTINGS2[name];
+        return { name, defaultValue, minValue, maxValue };
+      }),
+      { name: "cycle", defaultValue: 1, minValue: 0.01, maxValue: 1e3 },
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+    ],
+    { createLimiter, createHaze },
+    `createHaze(sampleRate, { createLimiter })`
+  );
+
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/shared/database.ts
+  var open = (name, store) => new Promise((resolve, reject) => {
+    const request = indexedDB.open(name, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore(store);
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  var database = (name, store) => async (mode, fn) => {
+    const db = await open(name, store);
+    try {
+      return await new Promise((resolve, reject) => {
+        const transaction = db.transaction(store, mode);
+        const result = fn(transaction.objectStore(store));
+        transaction.oncomplete = () => resolve(result());
+        transaction.onerror = transaction.onabort = () => reject(transaction.error);
+      });
+    } finally {
+      db.close();
+    }
+  };
+
+  // src/effects/reels.ts
+  var use = database("looper", "reels");
+  var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
+  var change = (name, fn) => use("readwrite", (store) => {
+    const request = store.get(name);
+    request.onsuccess = () => {
+      const reel = fn(request.result);
+      if (reel) store.put(reel, name);
+    };
+    return () => {
+      tell(name);
+      return request.result;
+    };
+  });
+  var saveReel = (name, reel) => change(name, (before) => ({ markers: before?.markers, ...reel })).catch(
+    (err) => console.warn(`looper: could not save the reel "${name}":`, err)
+  );
+  var loadReel = (name) => use("readonly", (store) => {
+    const request = store.get(name);
+    return () => request.result;
+  });
+  var playing2 = () => globalThis.__reels ??= /* @__PURE__ */ new Set();
+  var createKept = (node) => {
+    const post = (message) => node.port.postMessage(message);
+    node.port.addEventListener("message", ({ data }) => {
+      if ("reel" in data) void saveReel(data.reel, { samples: data.samples, rate: node.context.sampleRate });
+      if ("stopped" in data) kept.name = void 0;
+    });
+    node.port.start();
+    const hide = () => document.visibilityState === "hidden" && post({ save: true });
+    document.addEventListener("visibilitychange", hide);
+    let since = 0;
+    const kept = {
+      name: void 0,
+      set(name, at) {
+        if (name === kept.name) return;
+        kept.name = name;
+        since = at;
+        post({ reel: name ?? null, at });
+        if (name === void 0) return;
+        loadReel(name).then(
+          (reel) => post({ load: name, at, samples: reel?.samples ?? null }),
+          // then it isn't saved either, or that would replace what is there
+          (err) => console.warn(`looper: could not load the reel "${name}":`, err)
+        );
+      },
+      replace(samples) {
+        if (kept.name !== void 0) post({ load: kept.name, at: Math.max(since, node.context.currentTime), samples });
+      },
+      end() {
+        playing2().delete(kept);
+        document.removeEventListener("visibilitychange", hide);
+        post({ save: true });
+      }
+    };
+    playing2().add(kept);
+    return kept;
+  };
+  var setReel = (node, v, at) => {
+    const isNamed = v.looper !== void 0 && v.loopreel !== void 0;
+    const name = isNamed ? [v.loopreel].flat().join(":") : void 0;
+    if (name !== void 0 || node.reel) (node.reel ??= createKept(node)).set(name, at);
+  };
+  var endReel = (node) => {
+    node.reel?.end();
+    delete node.reel;
+  };
+
+  // src/effects/reel-waves.ts
+  var LENGTH = 1024;
+  var PARTIALS = 64;
+  var PHASES = Array.from({ length: PARTIALS }, (_, i) => -Math.PI * i * (i + 1) / PARTIALS);
+  var SINES = Float64Array.from({ length: LENGTH }, (_, i) => Math.sin(2 * Math.PI * i / LENGTH));
+
+  // src/effects/loops.ts
+  var watchLayers = (node) => {
+    node.port.addEventListener("message", ({ data }) => {
+      if ("layer" in data) node.layer = data.layer;
+      if ("over" in data && node.values) extensions().forEach((x) => x.sendBack?.(node.values, "looprecord"));
+    });
+    node.port.start();
+    return node;
+  };
+  var setByHand = (node, v) => {
+    node.isByHand = v.looprecord !== void 0 || Number(v.looprounds) > 0;
+    node.values = v;
+  };
 
   // src/effects/per-grain.ts
   var MANY = 128;
@@ -1143,430 +1628,6 @@ try {
   var stopFeeding = (node) => {
     node.perGrain?.stop();
     delete node.perGrain;
-  };
-
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
-
-  // src/effects/look-ahead.ts
-  var AHEAD = 8;
-  var STEP = 1 / 4;
-  var MOST = 4;
-  function createLookAhead() {
-    let pattern;
-    let next = 0;
-    let isDone = false;
-    return function look(pat, now, see) {
-      if (pat !== pattern) isDone = false;
-      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
-      pattern = pat;
-      for (const end2 = performance.now() + MOST; next < now + AHEAD && performance.now() < end2; ) {
-        const from = next;
-        next += STEP;
-        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
-      }
-      isDone ||= next >= now + AHEAD;
-      return isDone;
-    };
-  }
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
-  function extend(name, extension) {
-    all().set(name, extension);
-    return () => {
-      if (all().get(name) === extension) all().delete(name);
-    };
-  }
-
-  // src/effects/haze.ts
-  var SETTINGS2 = {
-    haze: [0, 0, 1],
-    // default, from, to
-    hazedensity: [0.3, 0, 1],
-    hazetime: [0.1875, 0, 8],
-    // cycles
-    hazewidth: [0, 0, 1],
-    hazedecay: [0.5, 0, 1],
-    hazefilter: [0.4, 0, 1],
-    hazeq: [0, 0, 1],
-    hazedegrade: [0.2, 0, 1],
-    hazeself: [0, 0, 1]
-  };
-  var HAZE_CONTROLS = Object.keys(SETTINGS2);
-  var hazeDefault = (control) => SETTINGS2[control][0];
-  function createHaze(rate, parts) {
-    const LONGEST = 5;
-    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST * rate + 8));
-    const SMOOTH2 = 1 - Math.exp(-1 / (0.03 * rate));
-    const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
-    const FASTEST = 0.8;
-    const QUIET = 1e-5;
-    const FILTER = 1 - Math.exp(-1 / (0.12 * rate));
-    const pole = (hz) => 1 - Math.exp(-2 * Math.PI * Math.min(hz, 0.45 * rate) / rate);
-    const LINES = [
-      { echo: 1, room: 1.03, smear: [0.13, 0.083], first: [1, 0] },
-      { echo: 1, room: 0.87, smear: [0.17, 0.071], first: [0, 1] },
-      { echo: 0.75, room: 0.71, smear: [0.19, 0.097], first: [0, 0] },
-      { echo: 0.5, room: 0.59, smear: [0.23, 0.109], first: [0, 0] },
-      // only in a room, which needs many for it not to sound like metal
-      { echo: 0.93, room: 0.93, smear: [0.149, 0.061], first: [0, 0] },
-      { echo: 0.79, room: 0.79, smear: [0.181, 0.079], first: [0, 0] },
-      { echo: 0.65, room: 0.65, smear: [0.211, 0.089], first: [0, 0] },
-      { echo: 0.49, room: 0.49, smear: [0.241, 0.103], first: [0, 0] }
-    ].map((line) => ({
-      ...line,
-      data: new Float32Array(SIZE),
-      smears: line.smear.map(() => new Float32Array(SIZE / 4)),
-      keep: 0,
-      // what is left of it after each time around
-      step: 0,
-      // of that, for each sample
-      sway: 0,
-      // samples, how far its length is off
-      swayStep: 0,
-      out: 0,
-      dull: 0,
-      duller: 0,
-      low: 0,
-      noise: 0,
-      filter: [0, 0],
-      clock: 0,
-      // from 0 to 1, until the next sample of the chip
-      held: 0
-    }));
-    const limit = parts.createLimiter(1 / (4 * rate), 0.9);
-    let head = 0;
-    const read = (data, delay) => {
-      const mask = data.length - 1;
-      const place = head - delay + data.length;
-      const whole = Math.floor(place);
-      const [a, b] = [data[whole & mask], data[whole + 1 & mask]];
-      return a + (b - a) * (place - whole);
-    };
-    let last;
-    let [amount, density] = [0, 0];
-    const times = [0, 0];
-    const mix = { cos: 1, sin: 0, smear: 0, enter: 0, fresh: 1, blend: 0, wideCos: 1, wideSin: 0 };
-    const names = Object.keys(mix);
-    const steps = { ...mix };
-    let [sway2, still] = [0, Infinity];
-    let [loud, usual, heard] = [0, 0, 0];
-    let makeup = 1;
-    let [filter2, q] = [0, 0];
-    let silent = Infinity;
-    let floor = 0;
-    let empty = 0;
-    const now = LINES.map(() => 0);
-    const turnPair = (a, b, cos, sin) => {
-      const x = now[a];
-      now[a] = cos * x - sin * now[b];
-      now[b] = sin * x + cos * now[b];
-    };
-    return function play(input, output, p) {
-      const isNew = !last;
-      if (!last || p.haze > 0) last = { ...p };
-      const { hazedensity, hazetime, hazedegrade, hazeself } = last;
-      let seconds = Math.max(4e-3, hazetime * p.cycle);
-      while (seconds * 1.03 > LONGEST) seconds /= 2;
-      const faster = 1 - last.hazewidth / 2;
-      const size = output[0].length;
-      const follow = (seconds2) => 1 - Math.exp(-size / (seconds2 * rate));
-      loud += (Math.sqrt(heard / size) - loud) * follow(0.04);
-      usual += (loud - usual) * follow(1.5);
-      heard = 0;
-      const push = hazeself > 0 ? hazeself * Math.tanh(2 * (loud - usual) / (usual + 2e-3)) : 0;
-      const wanted = [faster, 1].map((x) => seconds * rate * x * (1 + 0.1 * hazeself * push));
-      if (isNew) amount = p.haze;
-      if (isNew || still > SIZE) {
-        wanted.forEach((x, i) => times[i] = x);
-        density = hazedensity;
-        [filter2, q] = [last.hazefilter, last.hazeq];
-      }
-      const most = p.haze > 0 && p.open > 0 ? 1 : 0.85;
-      const around = 1.06 * Math.min(most, last.hazedecay) ** 0.8;
-      const time = times[1];
-      const block = 1 - (1 - SMOOTH2) ** size;
-      const opened = last.hazefilter + (last.hazefilter > 0.5 ? -0.2 : 0.2) * push;
-      const target = last.hazefilter > 0.5 ? Math.min(1, Math.max(0.5, opened)) : Math.min(0.5, Math.max(0, opened));
-      filter2 += (target - filter2) * (1 - (1 - FILTER) ** size);
-      q += ((most < 1 ? 0 : last.hazeq) - q) * block;
-      const memory = Math.min(14e3, 1100 / (time / rate));
-      const top = 18e3 * (memory / 18e3) ** (0.8 * hazedegrade);
-      const [highs, lows] = [pole(top), pole(10)];
-      const isHigh = filter2 > 0.5;
-      const open2 = Math.min(12e3, 1.2 * top);
-      const cutoff = isHigh ? 35 * (2500 / 35) ** (2 * filter2 - 1) : open2 * (250 / open2) ** (1 - 2 * filter2);
-      const depth = Math.min(1, Math.abs(filter2 - 0.5) / 0.03);
-      const tune = Math.tan(Math.PI * Math.min(cutoff, 0.4 * rate) / rate);
-      const kept = 1 / (1 + (cutoff / top) ** 2);
-      const dirt = Math.max(0, (hazedegrade - 0.35) / 0.65);
-      const chip = Math.min(1, (Math.min(rate, 1.8 * memory) / rate) ** dirt);
-      const hiss = 6e-3 * dirt * dirt * Math.min(5, Math.max(0.2, time / (0.4 * rate)));
-      const isDrone = around >= 1;
-      const grit = 0.2 * dirt * dirt * Math.min(1, 0.3 + time / rate);
-      const drive = 1 + 4 * hazedegrade;
-      const lean = 0.5 * Math.min(1, 1.6 * hazedegrade);
-      const [leans, steep] = [Math.tanh(lean), 1 / (drive * (1 - Math.tanh(lean) ** 2))];
-      const press = 1 + 3 * hazedegrade;
-      const level2 = Math.max(0.12, 1 - around * around) ** 0.35;
-      density += (hazedensity - density) * block;
-      const room = Math.min(1, Math.max(0, (density - 0.35) / 0.5));
-      const blend = room * room * (3 - 2 * room);
-      const turn = Math.PI / 4 * Math.min(1, density * 1.5);
-      const more = Math.min(1, density * 2.5);
-      const next = {
-        cos: Math.cos(turn),
-        sin: Math.sin(turn),
-        smear: 0.65 * blend,
-        enter: more,
-        fresh: level2 / Math.sqrt(1 + more * more + 2 * blend * blend),
-        blend,
-        wideCos: Math.cos(Math.PI / 4 * blend),
-        wideSin: Math.sin(Math.PI / 4 * blend)
-      };
-      if (isNew) Object.assign(mix, next);
-      for (const name of names) steps[name] = (next[name] - mix[name]) / size;
-      const fuller = (1 + 0.6 * blend * time / (time + 0.04 * rate)) * drive ** 0.25;
-      if (isNew) makeup = fuller;
-      sway2 += 0.7 * size / rate;
-      const count2 = blend > 0 || mix.blend > 1e-9 ? 8 : 4;
-      LINES.forEach((line, n) => {
-        const keep = around ** ((line.echo + (line.room - line.echo) * blend) * (n % 2 ? 1 : faster));
-        if (isNew) line.keep = keep;
-        line.step = (keep - line.keep) / size;
-        const off = (12e-4 * hazedegrade * times[n % 2] + 7 * blend) * Math.sin(2 * Math.PI * (sway2 * (1 + 0.13 * n) + n / 4));
-        line.swayStep = (off - line.sway) / size;
-      });
-      const ring = 0.8 + 0.17 * q + 0.35 * q ** 8;
-      const damps = LINES.map(({ keep }) => {
-        const least = Math.min(Math.SQRT2, Math.max(0.15, keep * kept / ring));
-        return Math.SQRT2 * (least / Math.SQRT2) ** Math.sqrt(q);
-      });
-      const tame = 25 * q;
-      for (let i = 0; i < output[0].length; i++) {
-        amount += (p.haze - amount) * SMOOTH2;
-        if (p.haze === 0 && amount < 1e-5) amount = 0;
-        const left = input[0]?.[i] ?? 0;
-        const right = (input[1] ?? input[0])?.[i] ?? 0;
-        const send = amount * (2 - amount);
-        const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
-        still = isHeard ? 0 : still + 1;
-        silent = isHeard ? 0 : silent + 1;
-        let [wetLeft, wetRight] = [0, 0];
-        for (const name of names) mix[name] += steps[name];
-        for (const line of LINES) {
-          line.keep += line.step;
-          line.sway += line.swayStep;
-        }
-        if (still <= SIZE) {
-          const { cos, sin, smear, enter, fresh, blend: blend2, wideCos, wideSin } = mix;
-          for (let side = 0; side < 2; side++)
-            times[side] += Math.min(FASTEST, Math.max(-FASTEST, (wanted[side] - times[side]) * MOVE));
-          const hides = most === 1 && (isDrone || silent < rate / 2);
-          floor += ((hides ? 1 : 0) - floor) * (2 / rate);
-          for (let n = 0; n < count2; n++) {
-            const line = LINES[n];
-            const time2 = times[n % 2];
-            const whole = time2 * line.echo;
-            const part = whole * (line.smear[0] + line.smear[1]);
-            let x = blend2 < 1 ? read(line.data, Math.max(1, whole + line.sway - part)) : 0;
-            if (blend2 > 0) x += (read(line.data, Math.max(1, time2 * line.room + line.sway - part)) - x) * blend2;
-            for (let k = 0; k < 2; k++) {
-              const data = line.smears[k];
-              const before = read(data, Math.max(1, whole * line.smear[k]));
-              const into = x - smear * before;
-              data[head & data.length - 1] = into;
-              x = before + smear * into;
-            }
-            line.dull += (x - line.dull) * highs;
-            line.duller += (line.dull - line.duller) * highs;
-            line.low += (line.duller - line.low) * lows;
-            let y = line.duller - line.low;
-            if (chip < 1) {
-              line.clock += chip;
-              if (line.clock >= 1) {
-                line.clock -= 1;
-                line.held = y;
-              }
-              y = line.held;
-            }
-            if (grit > 0) {
-              line.noise += (2 * Math.random() - 1 - line.noise) * 0.4;
-              y += (y * grit * 4 + hiss * floor) * line.noise;
-            }
-            if (hazedegrade > 0) y = Math.tanh(y * press) / press;
-            const { filter: filter3 } = line;
-            const damp = Math.min(2, damps[n] + tame * filter3[0] * filter3[0]);
-            const band = (filter3[0] + tune * (y - filter3[1])) / (1 + tune * (tune + damp));
-            const low = filter3[1] + tune * band;
-            filter3[0] = 2 * band - filter3[0];
-            filter3[1] = 2 * low - filter3[1];
-            y += ((isHigh ? y - damp * band - low : low) - y) * depth;
-            line.out = y;
-            now[n] = y * line.keep;
-          }
-          for (let n = 0; n < count2; n += 4) {
-            turnPair(n, n + 1, cos, sin);
-            turnPair(n + 2, n + 3, cos, sin);
-            turnPair(n, n + 2, cos, sin);
-            turnPair(n + 1, n + 3, cos, sin);
-          }
-          if (count2 > 4) for (let n = 0; n < 4; n++) turnPair(n, n + 4, wideCos, wideSin);
-          let loudest = 0;
-          empty = count2 > 4 ? 0 : empty + 1;
-          for (let n = 0; n < (empty > SIZE ? 4 : 8); n++) {
-            const line = LINES[n];
-            const { first, data, smears } = line;
-            if (n >= count2) {
-              line.dull = line.duller = line.low = line.held = line.filter[0] = line.filter[1] = 0;
-              data[head & SIZE - 1] = 0;
-              for (const old of smears) old[head & old.length - 1] = 0;
-              continue;
-            }
-            const side = n % 2 ? right : left;
-            const x = now[n] + side * (n > 3 ? blend2 : first[n % 2] || enter) * send * fresh;
-            data[head & SIZE - 1] = (Math.tanh(x * drive + lean) - leans) * steep;
-            loudest = Math.max(loudest, Math.abs(now[n]));
-          }
-          if (loudest > QUIET) still = 0;
-          head = head + 1 & SIZE - 1;
-          makeup += (fuller - makeup) * SMOOTH2;
-          wetLeft = (LINES[0].out + LINES[2].out * enter + (LINES[4].out + LINES[6].out) * blend2) * makeup;
-          wetRight = (LINES[1].out + LINES[3].out * enter + (LINES[5].out + LINES[7].out) * blend2) * makeup;
-          const down = limit(wetLeft, wetRight);
-          wetLeft *= down;
-          wetRight *= down;
-          heard += (wetLeft * wetLeft + wetRight * wetRight) / 2;
-        }
-        const dry = (1 - amount) * (1 + amount);
-        output[0][i] = left * dry + wetLeft;
-        if (output[1]) output[1][i] = right * dry + wetRight;
-      }
-    };
-  }
-  var haze = defineWorklet(
-    "haze",
-    [
-      ...HAZE_CONTROLS.map((name) => {
-        const [defaultValue, minValue, maxValue] = SETTINGS2[name];
-        return { name, defaultValue, minValue, maxValue };
-      }),
-      { name: "cycle", defaultValue: 1, minValue: 0.01, maxValue: 1e3 },
-      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
-    ],
-    { createLimiter, createHaze },
-    `createHaze(sampleRate, { createLimiter })`
-  );
-
-  // src/shared/database.ts
-  var open = (name, store) => new Promise((resolve, reject) => {
-    const request = indexedDB.open(name, 1);
-    request.onupgradeneeded = () => request.result.createObjectStore(store);
-    request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
-  });
-  var database = (name, store) => async (mode, fn) => {
-    const db = await open(name, store);
-    try {
-      return await new Promise((resolve, reject) => {
-        const transaction = db.transaction(store, mode);
-        const result = fn(transaction.objectStore(store));
-        transaction.oncomplete = () => resolve(result());
-        transaction.onerror = transaction.onabort = () => reject(transaction.error);
-      });
-    } finally {
-      db.close();
-    }
-  };
-
-  // src/effects/reels.ts
-  var use = database("looper", "reels");
-  var tell = (name) => extensions().forEach((x) => x.reelChanged?.(name));
-  var change = (name, fn) => use("readwrite", (store) => {
-    const request = store.get(name);
-    request.onsuccess = () => {
-      const reel = fn(request.result);
-      if (reel) store.put(reel, name);
-    };
-    return () => {
-      tell(name);
-      return request.result;
-    };
-  });
-  var saveReel = (name, reel) => change(name, (before) => ({ markers: before?.markers, ...reel })).catch(
-    (err) => console.warn(`looper: could not save the reel "${name}":`, err)
-  );
-  var loadReel = (name) => use("readonly", (store) => {
-    const request = store.get(name);
-    return () => request.result;
-  });
-  var playing2 = () => globalThis.__reels ??= /* @__PURE__ */ new Set();
-  var createKept = (node) => {
-    const post = (message) => node.port.postMessage(message);
-    node.port.addEventListener("message", ({ data }) => {
-      if ("reel" in data) void saveReel(data.reel, { samples: data.samples, rate: node.context.sampleRate });
-      if ("stopped" in data) kept.name = void 0;
-    });
-    node.port.start();
-    const hide = () => document.visibilityState === "hidden" && post({ save: true });
-    document.addEventListener("visibilitychange", hide);
-    let since = 0;
-    const kept = {
-      name: void 0,
-      set(name, at) {
-        if (name === kept.name) return;
-        kept.name = name;
-        since = at;
-        post({ reel: name ?? null, at });
-        if (name === void 0) return;
-        loadReel(name).then(
-          (reel) => post({ load: name, at, samples: reel?.samples ?? null }),
-          // then it isn't saved either, or that would replace what is there
-          (err) => console.warn(`looper: could not load the reel "${name}":`, err)
-        );
-      },
-      replace(samples) {
-        if (kept.name !== void 0) post({ load: kept.name, at: Math.max(since, node.context.currentTime), samples });
-      },
-      end() {
-        playing2().delete(kept);
-        document.removeEventListener("visibilitychange", hide);
-        post({ save: true });
-      }
-    };
-    playing2().add(kept);
-    return kept;
-  };
-  var setReel = (node, v, at) => {
-    const isNamed = v.looper !== void 0 && v.loopreel !== void 0;
-    const name = isNamed ? [v.loopreel].flat().join(":") : void 0;
-    if (name !== void 0 || node.reel) (node.reel ??= createKept(node)).set(name, at);
-  };
-  var endReel = (node) => {
-    node.reel?.end();
-    delete node.reel;
-  };
-
-  // src/effects/reel-waves.ts
-  var LENGTH = 1024;
-  var PARTIALS = 64;
-  var PHASES = Array.from({ length: PARTIALS }, (_, i) => -Math.PI * i * (i + 1) / PARTIALS);
-  var SINES = Float64Array.from({ length: LENGTH }, (_, i) => Math.sin(2 * Math.PI * i / LENGTH));
-
-  // src/effects/loops.ts
-  var watchLayers = (node) => {
-    node.port.addEventListener("message", ({ data }) => {
-      if ("layer" in data) node.layer = data.layer;
-      if ("over" in data && node.values) extensions().forEach((x) => x.sendBack?.(node.values, "looprecord"));
-    });
-    node.port.start();
-    return node;
-  };
-  var setByHand = (node, v) => {
-    node.isByHand = v.looprecord !== void 0 || Number(v.looprounds) > 0;
-    node.values = v;
   };
 
   // src/synths/resonator.ts
@@ -1988,10 +2049,10 @@ try {
     const BLOCK = 32;
     const RINGING = [8, 8, 6];
     const GAIN = [1.6, 1, 0.6];
-    const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
+    const SMOOTH3 = 1 - Math.exp(-1 / (0.01 * rate));
     const LOWS = 1 - Math.exp(-2 * Math.PI * 10 / rate);
     const SAG = Math.exp(-1 / (0.09 * rate));
-    const FADE2 = BLOCK / (0.01 * rate);
+    const FADE3 = BLOCK / (0.01 * rate);
     const QUIET = 1e-5;
     let voices = [];
     let last;
@@ -2023,7 +2084,7 @@ try {
       }
       const others = voices.filter((voice) => !voice.isStruck && voice.level === 1);
       const most = Math.max(0, RINGING[p.model] - notes.length);
-      others.slice(0, Math.max(0, others.length - most)).forEach((voice) => voice.level -= FADE2);
+      others.slice(0, Math.max(0, others.length - most)).forEach((voice) => voice.level -= FADE3);
     };
     const ring = (voice, p, length) => {
       const { model, note, body } = voice;
@@ -2040,7 +2101,7 @@ try {
       output.fill(0);
       body.ring(input, output, length, f, settings, Math.min(1, pull), true);
       let peak = 0;
-      const step = voice.level < 1 ? -FADE2 / BLOCK : 0;
+      const step = voice.level < 1 ? -FADE3 / BLOCK : 0;
       for (let j = 0; j < length; j++) {
         const x = output[j] * Math.max(0, voice.level);
         voice.level += step;
@@ -2061,7 +2122,7 @@ try {
         let isHeard = false;
         const before = amount;
         for (let j = 0; j < length; j++) {
-          amount += (p.glow - amount) * SMOOTH2;
+          amount += (p.glow - amount) * SMOOTH3;
           if (p.glow === 0 && amount < 1e-5) amount = 0;
           const left = from[0]?.[i + j] ?? 0;
           const x = (left + ((from[1] ?? from[0])?.[i + j] ?? 0)) / 2;
@@ -2078,7 +2139,7 @@ try {
         voices = voices.filter((voice) => voice.level > 0 && (voice.isStruck || voice.quiet < 0.1 * rate));
         let now = before;
         for (let j = 0; j < length; j++) {
-          now += (p.glow - now) * SMOOTH2;
+          now += (p.glow - now) * SMOOTH3;
           if (p.glow === 0 && now < 1e-5) now = 0;
           const wet = limit(sum[j]);
           const dry = (1 - now) * (1 + now);
@@ -2119,17 +2180,17 @@ try {
 
   // src/effects/level.ts
   function createLevel(rate) {
-    const SMOOTH2 = 1 - Math.exp(-1 / (5e-3 * rate));
+    const SMOOTH3 = 1 - Math.exp(-1 / (5e-3 * rate));
     let now = -1;
-    return function play(input, output, { level: level2 }) {
+    return function play(input, output, { level: level2, levelby: by = [0] }) {
       if (now < 0 || input.every((side) => side.every((x) => x === 0))) now = level2;
       const from = now;
       output.forEach((side, c) => {
         const x = input[c] ?? input[0];
         now = from;
         for (let i = 0; i < side.length; i++) {
-          now += (level2 - now) * SMOOTH2;
-          side[i] = (x?.[i] ?? 0) * now;
+          now += (level2 - now) * SMOOTH3;
+          side[i] = (x?.[i] ?? 0) * (now + by[by.length > 1 ? i : 0]);
         }
       });
       if (Math.abs(level2 - now) < 1e-5) now = level2;
@@ -2137,7 +2198,7 @@ try {
   }
   var level = defineWorklet(
     "level",
-    [{ name: "level", defaultValue: 1, minValue: 0, maxValue: 10 }],
+    [{ name: "level", defaultValue: 1, minValue: 0, maxValue: 10 }, byMod("levelby")],
     { createLevel },
     `createLevel(sampleRate)`
   );
@@ -2154,7 +2215,7 @@ try {
   var SHIMMER_CONTROLS = Object.keys(SETTINGS4);
   var shimmerDefault = (control) => SETTINGS4[control][0];
   function createShimmer(rate, parts) {
-    const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
+    const SMOOTH3 = 1 - Math.exp(-1 / (0.02 * rate));
     const PIECE = Math.round(0.16 * rate);
     const SPREAD = 0.04 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(4 * PIECE + SPREAD + 4));
@@ -2179,10 +2240,10 @@ try {
       const speed = 2 ** (shimmerpitch / 12);
       const highs = pole(Math.min(9e3, 0.4 * rate / speed));
       for (let i = 0; i < output[0].length; i++) {
-        amount += (p.shimmer - amount) * SMOOTH2;
+        amount += (p.shimmer - amount) * SMOOTH3;
         if (p.shimmer === 0 && amount < 1e-5) amount = 0;
-        size += (shimmersize - size) * SMOOTH2;
-        feedback += (shimmerfeedback - feedback) * SMOOTH2;
+        size += (shimmersize - size) * SMOOTH3;
+        feedback += (shimmerfeedback - feedback) * SMOOTH3;
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         const send = amount * (2 - amount);
@@ -2240,8 +2301,8 @@ try {
   function createStutter(rate, start) {
     const LONGEST = Math.ceil(4 * rate);
     const EARLY = Math.round(5e-3 * rate);
-    const FADE2 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST + 2 * (EARLY + FADE2);
+    const FADE3 = Math.round(3e-3 * rate);
+    const SIZE = LONGEST + 2 * (EARLY + FADE3);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -2249,7 +2310,7 @@ try {
     let before = 0;
     let fading = 0;
     return function play(input, output, seconds, frame) {
-      const length = Math.min(LONGEST, Math.max(FADE2, seconds * rate));
+      const length = Math.min(LONGEST, Math.max(FADE3, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -2259,7 +2320,7 @@ try {
         const to = on && since >= length ? begin + Math.floor(since % length) : now;
         if (to !== at + 1) {
           before = at + 1;
-          fading = at < 0 ? 0 : FADE2;
+          fading = at < 0 ? 0 : FADE3;
         }
         at = to;
         for (let c = 0; c < output.length; c++) {
@@ -2267,7 +2328,7 @@ try {
           if (isWriting) tape2[c][now % SIZE] = x;
           const y = at === now ? x : tape2[c][at % SIZE];
           const old = before === now ? x : tape2[c][before % SIZE];
-          output[c][i] = y + (old - y) * fading / FADE2;
+          output[c][i] = y + (old - y) * fading / FADE3;
         }
         if (fading > 0) {
           fading--;
@@ -2329,7 +2390,7 @@ try {
     const SHORTEST = 12e-4 * rate;
     const LONGEST = 8e-3 * rate;
     const STEP3 = 8;
-    const FADE2 = 1 - Math.exp(-1 / (0.01 * rate));
+    const FADE3 = 1 - Math.exp(-1 / (0.01 * rate));
     const settle = 1 - Math.exp(-STEP3 / (0.3 * rate));
     const w = 2 * Math.PI * 12e3 / rate;
     const alpha = Math.sin(w) / Math.SQRT2;
@@ -2375,7 +2436,7 @@ try {
           turns += now.swayrate * STEP3 / rate;
           for (let c = 0; c < 2; c++) sides[c].slope = (look(now, c) - sides[c].delay) / STEP3;
         }
-        amount += (wanted.sway - amount) * FADE2;
+        amount += (wanted.sway - amount) * FADE3;
         if (wanted.sway === 0 && amount < 1e-5) {
           amount = 0;
           now = void 0;
@@ -2422,8 +2483,8 @@ try {
     const CEILING = 0.9;
     const [Q_FROM, Q_TO] = [0.8, 40];
     const [LEVEL, BAND_LEVEL] = [1.2, 1.4];
-    const SMOOTH2 = 1 - Math.exp(-BLOCK / (8e-3 * rate));
-    const FADE2 = 1 - Math.exp(-1 / (0.01 * rate));
+    const SMOOTH3 = 1 - Math.exp(-BLOCK / (8e-3 * rate));
+    const FADE3 = 1 - Math.exp(-1 / (0.01 * rate));
     const LET_GO = Math.exp(-1 / (0.2 * rate));
     const QUIET = 1e-15;
     const createCore = () => {
@@ -2462,7 +2523,7 @@ try {
     let last;
     let [amount, loudest, k, boost, level2] = [0, 0, 1, 0, 0];
     const tune = (p, isNew) => {
-      const by = isNew ? 1 : SMOOTH2;
+      const by = isNew ? 1 : SMOOTH3;
       now.freq += (Math.log2(p.peaksfreq) - now.freq) * by;
       now.spread += (p.peaksspread - now.spread) * by;
       now.width += (p.peakswidth - now.width) * by;
@@ -2472,16 +2533,22 @@ try {
       k = 1 / q;
       boost = Math.max(0, q - 1);
       level2 = LEVEL / Math.sqrt(Math.max(1, q));
+    };
+    const inRange = (hz) => Math.min(0.45 * rate, Math.max(20, hz));
+    const place = (peak, hz) => {
+      peak.g = Math.tan(Math.PI * hz / rate);
+      peak.a = 1 / (1 + peak.g * (peak.g + k));
+    };
+    const placeAll = (hz, octaves) => {
+      const middle = inRange(2 ** now.freq + hz);
+      const spread = Math.max(0, now.spread + octaves);
       sides.forEach((side, c) => {
-        const half = now.spread * (1 + (c ? 1 : -1) * now.width) / 2;
-        const [low, high] = [now.freq - half, now.freq + half].map(
-          (octave) => Math.min(0.45 * rate, Math.max(20, 2 ** octave))
-        );
-        [side.lower, side.upper].forEach((peak, i) => {
-          peak.g = Math.tan(Math.PI * (i ? high : low) / rate);
-          peak.a = 1 / (1 + peak.g * (peak.g + k));
-        });
+        const apart = 2 ** (spread * (1 + (c ? 1 : -1) * now.width) / 2);
+        const [low, high] = [inRange(middle / apart), inRange(middle * apart)];
+        place(side.lower, low);
+        place(side.upper, high);
         const ratio = low / high;
+        const q = 1 / k;
         const both = q / Math.hypot(1 - ratio ** 2, ratio * k);
         side.band = BAND_LEVEL / Math.sqrt(Math.max(1, both));
       });
@@ -2492,17 +2559,25 @@ try {
       last2.run(lower.core.high, upper.g, k, upper.a);
       return types[0] * band * last2.low + types[1] * level2 * (upper.core.low + boost * lower.core.band) + types[2] * level2 * (lower.core.high + boost * upper.core.band) + types[3] * level2 * (lower.core.low + upper.core.high);
     };
+    const NONE = [0];
     return function play(input, output, p) {
+      const { peaksfreqby: freqBy = NONE, peaksspreadby: spreadBy = NONE } = p;
+      const isFast = freqBy.length > 1 || spreadBy.length > 1;
+      const at = (by, i) => by[by.length > 1 ? i : 0];
       if (p.peaks > 0) last = { ...p };
       const size = output[0].length;
       for (let start = 0; start < size; start += BLOCK) {
-        if (last && (p.peaks > 0 || amount > 0)) tune(last, amount === 0);
+        if (last && (p.peaks > 0 || amount > 0)) {
+          tune(last, amount === 0);
+          placeAll(at(freqBy, start), at(spreadBy, start));
+        }
         for (let i = start; i < Math.min(size, start + BLOCK); i++) {
-          amount += (p.peaks - amount) * FADE2;
+          amount += (p.peaks - amount) * FADE3;
           if (p.peaks === 0 && amount < 1e-5) amount = 0;
           const left = input[0]?.[i] ?? 0;
           const right = (input[1] ?? input[0])?.[i] ?? 0;
           if (amount > 0) {
+            if (isFast) placeAll(at(freqBy, i), at(spreadBy, i));
             wet[0] = filter2(left, sides[0]);
             wet[1] = filter2(right, sides[1]);
             loudest = Math.max(Math.abs(wet[0]), Math.abs(wet[1]), loudest * LET_GO);
@@ -2525,7 +2600,12 @@ try {
   });
   var peaks = defineWorklet(
     "peaks",
-    [...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS6[name])), param4("type", [0, 0, TYPES.length - 1])],
+    [
+      ...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS6[name])),
+      param4("type", [0, 0, TYPES.length - 1]),
+      byMod("peaksfreqby"),
+      byMod("peaksspreadby")
+    ],
     { createPeaks },
     `createPeaks(sampleRate)`
   );
@@ -2627,9 +2707,9 @@ try {
   function createTapeSpeed(rate) {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const SLIDE = 0.05 * rate;
-    const FADE2 = Math.round(5e-3 * rate);
+    const FADE3 = Math.round(5e-3 * rate);
     const EDGE = 3;
-    const FARTHEST = SIZE - 2 * FADE2 - 8;
+    const FARTHEST = SIZE - 2 * FADE3 - 8;
     const SHORTEST = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
@@ -2702,7 +2782,7 @@ try {
         }
         if (old.length) {
           for (const head2 of old) {
-            head2.level -= 1 / FADE2;
+            head2.level -= 1 / FADE3;
             if (!head2.isLive) head2.delay = Math.max(EDGE, head2.delay + 1 - head2.speed);
           }
           old = old.filter(({ level: level3 }) => level3 > 1e-6);
@@ -2727,7 +2807,7 @@ try {
   function createTapeStop(rate, start) {
     const LONGEST = Math.ceil(16 * rate);
     const SIZE = LONGEST / 2 + 4;
-    const FADE2 = Math.round(5e-3 * rate);
+    const FADE3 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
@@ -2739,7 +2819,7 @@ try {
         if (on && since < 0) {
           since = at = 0;
           mix = 1;
-        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE2));
+        } else mix = Math.min(1, Math.max(0, mix + (on ? 1 : -1) / FADE3));
         if (mix === 0) since = -1;
         const speed = since < 0 ? 0 : Math.max(0, 1 - since / length || 0);
         const level2 = Math.min(1, speed * 4) * mix;
@@ -2768,10 +2848,10 @@ try {
 
   // src/effects/wear.ts
   function createWear(rate) {
-    const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
+    const SMOOTH3 = 1 - Math.exp(-1 / (0.02 * rate));
     const [BRIGHT, DULL] = [18e3, 2500];
     const LOUD = 0.25;
-    const [HISS, HOLD, FADE2] = [0.03, rate, rate];
+    const [HISS, HOLD, FADE3] = [0.03, rate, rate];
     const HEARD = 1e-4;
     const amounts = { wear: 0, hiss: 0 };
     let isNew = true;
@@ -2806,7 +2886,7 @@ try {
       const level2 = LOUD / Math.tanh(drive * LOUD);
       for (let i = 0; i < size; i++) {
         for (const name of ["wear", "hiss"]) {
-          amounts[name] += (wanted[name] - amounts[name]) * SMOOTH2;
+          amounts[name] += (wanted[name] - amounts[name]) * SMOOTH3;
           if (wanted[name] === 0 && amounts[name] < 1e-5) amounts[name] = 0;
         }
         const isWorn = Math.min(1, amounts.wear * 20);
@@ -2827,7 +2907,7 @@ try {
         const near = gone > 0 ? pole(BRIGHT * (800 / BRIGHT) ** gone) : 1;
         const left = input[0]?.[i] ?? 0;
         silent = Math.abs(left) > HEARD || Math.abs(input[1]?.[i] ?? 0) > HEARD ? 0 : silent + 1;
-        gate = Math.min(1, Math.max(0, gate + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE2)));
+        gate = Math.min(1, Math.max(0, gate + (silent < HOLD ? 1 / (0.02 * rate) : -1 / FADE3)));
         for (let c = 0; c < output.length; c++) {
           const s = channels[c];
           const x = (input[c] ?? input[0])?.[i] ?? 0;
@@ -2858,6 +2938,11 @@ try {
   );
 
   // src/effects/running.ts
+  var curved = (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x);
+  var canModulate = (effects, v) => (name) => effects.some(({ on, controls }) => {
+    const isOn2 = [on].flat().some((control) => v[control] !== void 0);
+    return isOn2 && controls[name] && !controls[name].isFixed;
+  });
   var STEREO = {
     channelCount: 2,
     channelCountMode: "explicit",
@@ -2878,7 +2963,15 @@ try {
     {
       on: "peaks",
       controls: Object.fromEntries(
-        PEAKS_CONTROLS.map((name) => [name, { param: name, def: peaksDefault(name), jumps: true }])
+        PEAKS_CONTROLS.map((name) => [
+          name,
+          {
+            param: name,
+            def: peaksDefault(name),
+            jumps: true,
+            by: ["peaksfreq", "peaksspread"].includes(name) ? name + "by" : void 0
+          }
+        ])
       ),
       names: ["peakstype"],
       also: typeOf,
@@ -2965,7 +3058,9 @@ try {
     {
       on: "stutter",
       // repeats a cycle
-      controls: { stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true } },
+      controls: {
+        stutter: { param: "seconds", def: 0, to: (n) => n > 0 ? 1 / n / cps() : 0, jumps: true, isFixed: true }
+      },
       endless: ["stutter"],
       make: (context, _, start) => stutter.create(context, { ...STEREO, processorOptions: { start } }),
       prepare: stutter.prepare
@@ -2973,7 +3068,7 @@ try {
     {
       on: "tapestop",
       // cycles
-      controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true } },
+      controls: { tapestop: { param: "seconds", def: 0, to: (cycles) => cycles / cps(), jumps: true, isFixed: true } },
       make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
       prepare: tapeStop.prepare
     },
@@ -2981,8 +3076,7 @@ try {
       on: "level",
       isLast: true,
       controls: {
-        // goes by setGainCurve, as gain does
-        level: { param: "level", def: 1, to: (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x), jumps: true }
+        level: { param: "level", def: 1, to: curved, jumps: true, by: "levelby" }
       },
       make: (context) => level.create(context, STEREO),
       prepare: level.prepare
@@ -2995,13 +3089,416 @@ try {
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
   var ALIASES = {
+    fxbusgain: ["fxbgain"],
+    // as Strudel has bgain
+    grainfeedback: ["grainfb"],
+    // and delayfb
+    shimmerfeedback: ["shimmerfb"],
+    looprecord: ["looprec"],
     loopwear: ["grainwear"]
+    // what it was before
   };
   var RUNNING_CONTROLS = [
     ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
     "fxorder"
     // see order.ts
   ];
+  var LISTS = {
+    glow: ["glownote", "glowmodel", "glowstructure", "glowbrightness", "glowdamping", "glowposition"],
+    peaks: ["peaksfreq", "peaksspread", "peakswidth", "peaksq", "peakstype"],
+    sway: ["swayrate", "swaydepth", "swaywidth"],
+    grains: [
+      ...["graindensity", "grainjitter", "graindelay", "grainsize", "grainpitch", "grainshape", "grainfeedback"],
+      ...["grainfreeze", "grainseek"]
+    ],
+    looper: ["looptime", "looplevel", "looprecord", "looprounds", "loopclear", "loopreel"],
+    haze: ["hazetime", "hazedecay", "hazedensity", "hazewidth", "hazefilter", "hazeq", "hazedegrade", "hazeself"],
+    shimmer: ["shimmersize", "shimmerfeedback", "shimmerpitch"],
+    wow: ["wowrate"],
+    flutter: ["flutterrate"],
+    tapespeed: ["tapelength"]
+  };
+  function registerRunning(controls) {
+    for (const name of controls)
+      globalThis.registerControl(LISTS[name] ? [name, ...LISTS[name]] : name, ...ALIASES[name] ?? []);
+    return () => controls.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach((name) => Reflect.deleteProperty(Pattern.prototype, name));
+  }
+
+  // src/effects/reference.ts
+  var DOCS = {
+    glow: {
+      text: "Lets the sound strike something that rings: a bar, a string or a chord. So drums play notes.",
+      args: { amount: ["from 0 (only the sound) to 1 (only what rings)"] },
+      example: 's("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>")'
+    },
+    glownote: {
+      text: 'The note that `glow` rings at, or up to four of them, as in `"c3:eb3:g3"`.',
+      args: { note: ["a name or a MIDI number", "c3", "string | number | Pattern"] },
+      example: 's("hh*8").glow(.9).glowmodel("sympathetic").glownote("<c3:eb3:g3 ab2:c3:eb3>")'
+    },
+    glowmodel: {
+      text: 'What is struck by `glow`: `"modal"` for bars, plates and bells, `"string"`, or `"sympathetic"` for a string with seven others that ring along.',
+      args: { model: ['"modal", "string" or "sympathetic"', "modal", "string | Pattern"] },
+      example: 's("bd*2, ~ sd").glow(.7).glowmodel("string").glownote("<c2 c2 eb2 g1>")'
+    },
+    glowstructure: {
+      text: "What the thing that rings in `glow` is made of, as `structure` for the synth of that name. Unless you set it, it is what suits the model.",
+      args: { amount: ["from 0 to 1"] },
+      example: 's("bd*2, ~ sd").glow(.7).glowmodel("string").glowstructure(.1).glownote("<c2 c2 eb2 g1>")'
+    },
+    glowbrightness: {
+      text: "How bright `glow` is: from wood and nylon to glass and steel.",
+      args: { amount: ["from 0 to 1", 0.5] },
+      example: 's("bd*2, hh*8").glow(.6).glowbrightness("<.2 .5 .8>")'
+    },
+    glowdamping: {
+      text: "How long `glow` rings, and higher is longer: from about 0.2 to 15 seconds.",
+      args: { amount: ["from 0 to 1", 0.5] },
+      example: 's("bd*2, hh*8").glow(.6).glowdamping("<.2 .5 .8>")'
+    },
+    glowposition: {
+      text: "Where `glow` is struck: hollow in the middle, at 0.5, and thin near the ends. Unless you set it, it is what suits the model.",
+      args: { place: ["from 0 to 1"] },
+      example: 's("hh*8").glow(.8).glowmodel("string").glowposition("<.1 .3 .5>")'
+    },
+    peaks: {
+      text: "A stereo filter with two peaks on each side, which you can pull apart, up to vowels.",
+      args: { amount: ["from 0 (only the sound) to 1 (only the filter)"] },
+      example: 'note("c2*4").s("sawtooth").peaks(1).peaksfreq("<400 800 1600>").peaksq(.7)'
+    },
+    peaksfreq: {
+      text: "The frequency halfway between the two peaks of `peaks`.",
+      args: { frequency: ["in Hz, from 20 to 20000", 800] },
+      example: 'note("c2*4").s("sawtooth").peaks(1).peaksfreq(sine.rangex(200, 4000).slow(4))'
+    },
+    peaksspread: {
+      text: "How far the two peaks of `peaks` are from each other. At 0 they are one.",
+      args: { octaves: ["from 0 to 8", 1] },
+      example: 'note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")'
+    },
+    peakswidth: {
+      text: "How different left and right are in `peaks`. The peaks get closer on the left and move further apart on the right.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 's("white*8").decay(.15).sustain(0).peaks(1).peaksq(.8).peakswidth(.6)'
+    },
+    peaksq: {
+      text: "The resonance of `peaks`: from a soft color to peaks that ring.",
+      args: { amount: ["from 0 to 1", 0.5] },
+      example: 'note("c2*4").s("sawtooth").peaks(1).peaksq("<.2 .5 .8>")'
+    },
+    peakstype: {
+      text: 'What else gets through `peaks`: `"bp"` for what is between the peaks, `"lp"` for all that is below too, `"hp"` for all that is above, or `"smile"` for what is below and above, but not between.',
+      args: { type: ['"bp", "lp", "hp" or "smile"', "bp", "string | Pattern"] },
+      example: 'note("c2*4").s("sawtooth").peaks(1).peakstype("<bp lp hp smile>")'
+    },
+    sway: {
+      text: "From a chorus to a vibrato: a copy of the sound whose pitch goes up and down.",
+      args: { amount: ["0 is only the sound, 0.5 the fullest chorus, and 1 only the copy, which is a vibrato"] },
+      example: 'note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).sway(.5)'
+    },
+    swayrate: {
+      text: "How many times a second `sway` goes up and down.",
+      args: { frequency: ["in Hz, from 0.05 to 10", 0.5] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").sway(1).swayrate(6).swaydepth(30)'
+    },
+    swaydepth: {
+      text: "How far `sway` bends the pitch each way. A slow one can't go as far.",
+      args: { cents: ["from 0 to 100", 8] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").sway(1).swayrate(6).swaydepth("<10 30 60>")'
+    },
+    swaywidth: {
+      text: "How different left and right are in `sway`. At 1 they move in opposite directions, and at 0 together.",
+      args: { amount: ["from 0 to 1", 1] },
+      example: 'note("<c3 ab2>").s("sawtooth").sway(.5).swaywidth("<0 1>")'
+    },
+    grains: {
+      text: "Records the sound all the time, and plays many short pieces of it at once: a cloud or a rhythm.",
+      args: { amount: ["from 0 (only the sound) to 1 (only the grains)"] },
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1)'
+    },
+    graindensity: {
+      text: "How many `grains` there are in a cycle.",
+      args: { count: ["from 0 to 256", 16] },
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").grains(.7).graindensity("<8 32 128>")'
+    },
+    grainjitter: {
+      text: "How irregular the `grains` are: from on the beat to random.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 's("bd*2, hh*8").grains(.6).grainsize(.06).graindelay(.25).grainjitter("<0 1>")'
+    },
+    graindelay: {
+      text: "How long ago the `grains` play from, up to 40 seconds.",
+      args: { cycles: ["0 is now", 0] },
+      example: 's("bd*2, hh*8").grains(.6).grainsize(.06).grainshape(0).graindelay("<.25 .5>")'
+    },
+    grainsize: {
+      text: "How long the `grains` are, up to 4 seconds. Below 0, they play backwards.",
+      args: { cycles: ["such as .5, or -.5 for backwards", 0.25] },
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").grains(.7).graindelay(.5).grainsize("<.1 .4 -.4>")'
+    },
+    grainpitch: {
+      text: "How much higher the `grains` play.",
+      args: { semitones: ["from -48 to 48", 0] },
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.7).grainpitch("0 7 12".perGrain())'
+    },
+    grainshape: {
+      text: "How each of the `grains` starts and ends: from even, through a sharp attack and a bell, to a slow attack that ends at once.",
+      args: { shape: ["from 0 to 1, where 0.5 is a bell", 0.5] },
+      example: 's("bd*2, hh*8").grains(.6).grainsize(.06).graindelay(.25).grainshape("<0 .3 1>")'
+    },
+    grainfeedback: {
+      text: "How much of the `grains` is recorded again. With `grainpitch`, they climb each time around.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 's("bd*2, hh*8").grains(.5).grainsize(.0625).grainshape(0).graindelay(.1875).grainfeedback(.6).grainpitch(12)'
+    },
+    grainfreeze: {
+      text: "Stops the recording, so that the `grains` go on with what is there.",
+      args: { freeze: ["1 to freeze, 0 to record", 0] },
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").grains(.8).grainjitter(1).grainfreeze("<0 1 1 1>")'
+    },
+    grainseek: {
+      text: "Where the `grains` play from in a loop of `looper`, instead of `graindelay`.",
+      args: { place: ["from 0, where the loop starts, to 1"] },
+      example: 'n(irand(8).segment(2)).scale("C:minor").s("sawtooth").looper(.8).grains(.8).grainseek("0 .5 .25 .75".perGrain())'
+    },
+    loopwear: {
+      text: "How fast the sound of a `looper` or of frozen `grains` wears out each time around.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.5).looper(.95).loopwear(.4)'
+    },
+    perGrain: {
+      text: "Gives each grain a value of its own, rather than each note. It goes at the end of a pattern for `graindelay`, `grainseek`, `grainsize`, `grainpitch` or `grainshape`.",
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").grains(.7).grainsize(rand.range(.1, .4).perGrain()).grainpitch("0 7 12".perGrain())'
+    },
+    looper: {
+      text: "A loop that everything new is added to, so that a track builds up out of its own past.",
+      args: { amount: ["how much of the old sound stays each time around, from 0 to 1, where everything piles up"] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)'
+    },
+    looptime: {
+      text: "How long the loop of `looper` is, up to about 40 seconds. A longer one is halved until it fits.",
+      args: { cycles: ["such as 2", 4] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.4).looper(.7).looptime(2)'
+    },
+    looplevel: {
+      text: "How loud you hear the loop of `looper` next to what is new. It doesn't change what stays in it.",
+      args: { level: ["from 0 to 2", 1] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.4).looper(.8).looplevel("<1 .3>")'
+    },
+    looprecord: {
+      text: "Whether `looper` adds what is new to its loop. When it doesn't, the loop plays on as it is.",
+      args: { record: ["1 to record, 0 to only play", 1] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.4).looper(1).looprecord("<1 0!3>")'
+    },
+    looprounds: {
+      text: "How many times around `looper` records before it stops by itself.",
+      args: { count: ["0 for as long as it is on", 0] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.4).looper(1).looprounds(2)'
+    },
+    loopclear: {
+      text: "Empties the loop of `looper` at once, each time that it gets to 1.",
+      args: { clear: ["1 to empty it", 0] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.4).looper(1).loopclear("<1 0!7>")'
+    },
+    loopreel: {
+      text: "A name for the loop of `looper`. It is then kept in your browser for all patterns, and is a sound with that name too.",
+      args: { name: ['such as "pads"', void 0, "string | Pattern"] },
+      example: 'n(irand(12).segment(4)).scale("C:minor").s("triangle").gain(.4).looper(.9).loopreel("pads")'
+    },
+    haze: {
+      text: "Echoes that blur into a room, and get darker and dirtier each time around, up to a drone.",
+      args: { amount: ["from 0 (only the sound) to 1 (only the echoes)"] },
+      example: 'note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(".4:.1875:.7")'
+    },
+    hazetime: {
+      text: "The time between the echoes of `haze`, or the size of the room. Up to about 5 seconds.",
+      args: { cycles: ["from 0 to 8", 0.1875] },
+      example: 'note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazetime("<.1875 .25>")'
+    },
+    hazedecay: {
+      text: "How much of `haze` is left after each time around. From about 0.95, it goes on forever.",
+      args: { amount: ["from 0 to 1", 0.5] },
+      example: 'note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay("<.3 .8>")'
+    },
+    hazedensity: {
+      text: "How many echoes `haze` has: one on each side at 0, then more in rhythm. From about 0.4 they blur, and at 1 they are a room.",
+      args: { amount: ["from 0 to 1", 0.3] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").haze(.5).hazedensity("<0 .3 .6 1>")'
+    },
+    hazewidth: {
+      text: "Makes the echoes of `haze` on the left faster than those on the right.",
+      args: { amount: ["from 0 to 1, where they are twice as fast", 0] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").haze(.5).hazedensity(0).hazewidth("<0 .33 1>")'
+    },
+    hazefilter: {
+      text: "The filter that the echoes of `haze` go through each time around: it takes the highs below 0.5, and the lows above it.",
+      args: { amount: ["from 0 to 1", 0.4] },
+      example: 'note("c3 ~ eb3 ~").s("sawtooth").haze(.5).hazedecay(.8).hazefilter("<.3 .5 .7>")'
+    },
+    hazeq: {
+      text: "The resonance of `hazefilter`. It colors the echoes, then rings, and whistles from about 0.9.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 'note("c3 ~ eb3 ~").s("sawtooth").haze(.5).hazedecay(.8).hazeq("<0 .6>")'
+    },
+    hazedegrade: {
+      text: "How cheap the delay of `haze` is: clean at 0, then warmer and duller. From about 0.4, you hear its clock, and it hisses.",
+      args: { amount: ["from 0 to 1", 0.2] },
+      example: 'note("c3 ~ eb3 ~").s("sawtooth").haze(.5).hazedecay(.8).hazedegrade("<0 .4 .8>")'
+    },
+    hazeself: {
+      text: "How much the echoes of `haze` influence themselves. From about 0.2, a drone keeps moving by itself, and from about 0.6, the pitch goes all over the place.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 'note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedecay(.96).hazedegrade(.8).hazeself(.3)'
+    },
+    shimmer: {
+      text: "A reverb of which the tail goes around again an octave higher, and then another, so that it climbs.",
+      args: { amount: ["from 0 (only the sound) to 1 (only the reverb)"] },
+      example: 'note("<c3 eb3>").s("sawtooth").lpf(2000).shimmer(.5)'
+    },
+    shimmersize: {
+      text: "How large `shimmer` is, and how long it lasts.",
+      args: { amount: ["from 0 to 1", 0.7] },
+      example: 'note("c3 eb3 g3 ~").s("triangle").shimmer(.5).shimmersize("<.3 .9>")'
+    },
+    shimmerfeedback: {
+      text: "How much of the tail of `shimmer` climbs again. At 0, it is a plain reverb.",
+      args: { amount: ["from 0 to 1", 0.5] },
+      example: 's("bd*2, hh*8").shimmer(.2).shimmerfeedback(0)'
+    },
+    shimmerpitch: {
+      text: "How far `shimmer` climbs each time: 7 for fifths, and below 0 to go down.",
+      args: { semitones: ["from -24 to 24", 12] },
+      example: 'note("<c3 eb3>").s("sawtooth").lpf(2000).shimmer(.5).shimmerpitch("<12 7 -12>")'
+    },
+    wow: {
+      text: "Bends the pitch slowly, as a tape machine that turns unevenly.",
+      args: { amount: ["from 0 to 1"] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").wow(.6)'
+    },
+    wowrate: {
+      text: "How many times a second `wow` bends the pitch.",
+      args: { frequency: ["in Hz, from 0.1 to 10", 1] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").wow(.6).wowrate("<.5 3>")'
+    },
+    flutter: {
+      text: "Bends the pitch fast, as the tremble of a tape machine.",
+      args: { amount: ["from 0 to 1"] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").flutter(.5)'
+    },
+    flutterrate: {
+      text: "How many times a second `flutter` bends the pitch. It is rough from about 30.",
+      args: { frequency: ["in Hz, from 10 to 100", 12] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").flutter(.5).flutterrate("<12 40>")'
+    },
+    tapespeed: {
+      text: "Plays the sound slower, faster or backwards, and its pitch goes along. It plays in pieces that start over on the beat.",
+      args: { speed: ["from -4 to 4. Below 0 is backwards, and at 0 it stands still.", 1] },
+      example: 's("bd hh sd hh").tapespeed("<1 1 -1 .5>")'
+    },
+    tapelength: {
+      text: "How long the pieces are that `tapespeed` plays.",
+      args: { cycles: ["such as .25 for a beat", 1] },
+      example: 's("bd hh sd hh").tapespeed(-1).tapelength(.25)'
+    },
+    wear: {
+      text: "Ages the tape: the highs fade, loud parts saturate, and the level is uneven.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 'note("c4 eb4 g4 bb4").s("sawtooth").wear("<0 .5 1>")'
+    },
+    dropout: {
+      text: "Loses the sound for a moment, at random, as a worn tape does.",
+      args: { amount: ["from now and then, close to 0, to several times a second at 1", 0] },
+      example: 'note("c4 eb4 g4 bb4").s("sawtooth").dropout(.5)'
+    },
+    hiss: {
+      text: "Adds the noise of a tape.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 'note("c4 eb4 g4 bb4").s("triangle").hiss(.3)'
+    },
+    stutter: {
+      text: "Repeats the first bit of sound that it hears.",
+      args: { count: ["how many of them fit in a cycle: 16 repeats a 1/16, and 0 brings the sound back"] },
+      example: 's("bd hh sd hh").stutter("<0 0 0 [8 16]>")'
+    },
+    tapestop: {
+      text: "Slows the sound down until it stands still.",
+      args: { cycles: ["how long that takes. 0 brings the sound back."] },
+      example: 's("bd hh sd hh").tapestop("<0 0 0 1>")'
+    },
+    level: {
+      text: "Turns the whole track up or down, after all of its effects. So it also fades out what still rings.",
+      args: { level: ["0 is silent", 1] },
+      example: 'note("c2 ~ eb2 ~").s("sawtooth").haze(.7).level("<1 .5>")'
+    },
+    fxorder: {
+      text: "Changes the order of the effects of strudel-scripts and of `djf`. The first one that it names stays where it is, and each of the others comes right after the one before it.",
+      args: { names: ['separated by a colon, as in "haze:peaks"', void 0, "string | Pattern"] },
+      example: 'note("c3 eb3 g3 bb3").s("sawtooth").haze(.5).peaks(1).peaksfreq("<300 900 2000>").fxorder("haze:peaks")'
+    }
+  };
+  var ON_TRACKS = {
+    lpg: {
+      text: "A low-pass gate, which turns any sound into a woody pluck: the level and the brightness of each note close together. Loud notes, by `velocity`, ring longer.",
+      args: { ring: ["how long it rings, from 0 to 1"] },
+      example: 'note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)'
+    },
+    fxbus: {
+      text: 'Sends the finished sound of a track, with all of its effects, to a bus. Another track can play it with `s("bus:1")`.',
+      args: { bus: ['the number of a bus, or several, as in "1:2"'] },
+      example: 'stack(s("bd*2, hh*8").glow(.6).orbit(1).fxbus(1), s("bus:1").orbit(2).attack(.01).distort(2).lpf(800))'
+    },
+    fxbusgain: {
+      text: "How much goes to the bus of `fxbus`.",
+      args: { gain: ["0 is nothing", 1] },
+      example: 'stack(s("hh*8").haze(.3).orbit(1).fxbus(1).fxbusgain(.3), s("bus:1").orbit(2).attack(.01).shimmer(1))'
+    }
+  };
+  var complete = (docs) => Object.fromEntries(
+    Object.entries(docs).map(([name, doc]) => {
+      const list = LISTS[name] && `
+Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].join(":")}\``;
+      return [name, { ...doc, text: doc.text + (list ?? ""), synonyms: ALIASES[name] }];
+    })
+  );
+  var RUNNING_DOCS = complete(DOCS);
+  var EFFECT_DOCS = { ...RUNNING_DOCS, ...complete(ON_TRACKS) };
+
+  // src/master/reference.ts
+  var MASTER_DOCS = {
+    ...RUNNING_DOCS,
+    master: {
+      text: "Puts effects on the whole mix, after all tracks. It goes on a line of its own, anywhere in the code.",
+      args: { change: ["a function that adds effects to a pattern", void 0, "function"] },
+      example: 'master(x => x.compressor("-20:4").lpf(8000).limit(-1))'
+    },
+    limit: {
+      text: "Keeps every peak of the whole mix below a level. Only in `master`.",
+      args: { ceiling: ["in dB, 0 or below"] },
+      example: "master(x => x.postgain(1.5).limit(-1))"
+    }
+  };
+
+  // src/effects/look-ahead.ts
+  var AHEAD = 8;
+  var STEP = 1 / 4;
+  var MOST = 4;
+  function createLookAhead() {
+    let pattern;
+    let next = 0;
+    let isDone = false;
+    return function look(pat, now, see) {
+      if (pat !== pattern) isDone = false;
+      if (pat !== pattern || next < now || next > now + AHEAD + 1) next = Math.floor(now);
+      pattern = pat;
+      for (const end2 = performance.now() + MOST; next < now + AHEAD && performance.now() < end2; ) {
+        const from = next;
+        next += STEP;
+        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+      }
+      isDone ||= next >= now + AHEAD;
+      return isDone;
+    };
+  }
 
   // src/effects/bypass.ts
   var FADE = 0.01;
@@ -3036,8 +3533,237 @@ try {
     };
   }
 
+  // src/effects/modulate.ts
+  var SAME = 1e-3;
+  var FADE2 = 5e-3;
+  var SMOOTH = 5e-3;
+  var BUS_UNIT = 0.3;
+  var ENDLESS2 = 1e9;
+  var TYPES2 = ["lfo", "env", "bmod"];
+  var num = (value, otherwise) => {
+    const given = Number(value ?? otherwise);
+    return Number.isFinite(given) ? given : otherwise;
+  };
+  var PARAMS = {
+    lfo: {
+      "": "frequency",
+      rate: "frequency",
+      sync: "frequency",
+      depth: "depth",
+      depthabs: "depth",
+      skew: "skew",
+      curve: "curve",
+      dcoffset: "dcoffset"
+    },
+    env: { "": "depth", depth: "depth", depthabs: "depth" },
+    bmod: {}
+  };
+  function takeModulations(v, isOurs, types = TYPES2) {
+    const all2 = types.flatMap((type) => {
+      const group = v[type];
+      return [...group?.__ids ?? []].map((id) => ({ type, id, name: `${type}_${id}`, settings: group[id] }));
+    });
+    const taken = /* @__PURE__ */ new Set();
+    const take = ({ type, name, settings }, param5) => {
+      taken.add(name);
+      const by = all2.flatMap((other) => {
+        const param6 = PARAMS[type][String(other.settings.subControl ?? "")];
+        return other.settings.control === name && param6 && !taken.has(other.name) ? [take(other, param6)] : [];
+      });
+      return { type, name, settings, param: param5, by };
+    };
+    const on = /* @__PURE__ */ new Map();
+    for (const modulator of all2) {
+      const control = String(modulator.settings.control);
+      if (isOurs(control)) on.set(control, [...on.get(control) ?? [], take(modulator)]);
+    }
+    const rest = {};
+    for (const type of types) {
+      const [own, left] = [all2, all2.filter(({ name }) => !taken.has(name))].map((x) => x.filter((y) => y.type === type));
+      if (left.length === own.length) continue;
+      rest[type] = left.length ? { ...v[type], __ids: new Set(left.map(({ id }) => id)) } : void 0;
+    }
+    return { on, rest };
+  }
+  var CORNERS = 65;
+  function envelopeOf(settings, held) {
+    const time = (value, otherwise) => Math.max(0, num(value, otherwise));
+    const [attack, decay] = [time(settings.attack, 5e-3), time(settings.decay, 0.14)];
+    const sustain = Math.min(1, time(settings.sustain, 0));
+    const stage = (at, seconds, from, to, curve) => {
+      const bend = Math.min(1, Math.max(-1, num(curve, 0)));
+      const warp = (x) => bend > 0 ? 1 - (1 - x) ** (1 + 8 * bend) : x ** (1 - 8 * bend);
+      const values = Float32Array.from({ length: CORNERS }, (_, i) => from + (to - from) * warp(i / (CORNERS - 1)));
+      return { at, seconds, values };
+    };
+    return [
+      stage(0, attack, 0, 1, settings.acurve),
+      stage(attack, decay, 1, sustain, settings.dcurve),
+      stage(Math.max(attack + decay, held), time(settings.release, 0.1), sustain, 0, settings.rcurve)
+    ];
+  }
+  var depthOf = ({ depth, depthabs }, value) => depthabs != null ? num(depthabs, 0) : num(depth, 1) * (value || 1);
+  var SHAPES = { tri: 0, triangle: 0, sine: 1, ramp: 2, saw: 3, square: 4 };
+  var shapeOf = (shape) => typeof shape === "number" ? shape % 5 : SHAPES[String(shape ?? "tri")] ?? 0;
+  var lfo = {
+    plan({ settings, by }, value) {
+      const { rate, sync, shape, phaseoffset, retrig } = settings;
+      const frequency = sync !== void 0 ? num(sync, 1) * cps() : num(rate, 1);
+      const depth = depthOf(settings, value);
+      const dcoffset = num(settings.dcoffset, -0.5);
+      const ends = [dcoffset * depth, (dcoffset + 1) * depth].sort((a, b) => a - b);
+      const [min, max] = by.some(({ param: param5 }) => param5 === "depth" || param5 === "dcoffset") ? [-ENDLESS2, ENDLESS2] : ends;
+      return {
+        // one in cycles stays with those, and one in Hz goes on from where it was
+        is: [shape, phaseoffset, sync !== void 0 && frequency],
+        values: { frequency, depth, dcoffset, skew: num(settings.skew, 0.5), curve: num(settings.curve, 1), min, max },
+        isPerNote: num(retrig, 0) > 0.5
+      };
+    },
+    make(context, { settings }, { values, isPerNote }, at) {
+      const parameterData = {
+        ...values,
+        begin: at,
+        end: ENDLESS2,
+        time: isPerNote ? 0 : at - (startOf(0) ?? at),
+        phaseoffset: num(settings.phaseoffset, 0),
+        shape: shapeOf(settings.shape)
+      };
+      const node = new AudioWorkletNode(context, "lfo-processor", { parameterData });
+      const gate = new GainNode(context, { gain: 0 });
+      node.connect(gate);
+      const params = Object.fromEntries(node.parameters);
+      return {
+        out: gate,
+        gate,
+        params,
+        end: (at2) => params.end?.setValueAtTime(0, at2),
+        // while it is still connected, or it would never end
+        remove: () => node.disconnect()
+      };
+    }
+  };
+  var env = {
+    plan: ({ settings }, value) => ({ is: [], values: { depth: depthOf(settings, value) }, isPerNote: true }),
+    make(context, { settings }, { values }, at, held) {
+      const node = new ConstantSourceNode(context, { offset: 0 });
+      const [gate, depth] = [new GainNode(context, { gain: 0 }), new GainNode(context, { gain: values.depth })];
+      let end2 = at;
+      for (const stage of envelopeOf(settings, held)) {
+        const start = at + stage.at;
+        end2 = start + stage.seconds;
+        if (stage.seconds > 1e-3) node.offset.setValueCurveAtTime(stage.values, start, stage.seconds - 1e-4);
+        else node.offset.setValueAtTime(stage.values[CORNERS - 1], start);
+      }
+      node.connect(gate).connect(depth);
+      node.start();
+      node.stop(end2 + 0.01);
+      return { out: depth, gate, params: { depth: depth.gain }, remove: () => node.disconnect() };
+    }
+  };
+  var bmod = {
+    plan: ({ settings }, value) => ({
+      is: [settings.bus],
+      values: { depth: depthOf(settings, value) / BUS_UNIT, dc: num(settings.dc, 0) }
+    }),
+    make(context, { settings }, { values }, at) {
+      const bus = audioController()?.getBus?.(settings.bus);
+      const dc = new ConstantSourceNode(context, { offset: values.dc });
+      const [gate, depth] = [
+        new GainNode(context, { gain: 0, channelCount: 1, channelCountMode: "explicit" }),
+        new GainNode(context, { gain: values.depth })
+      ];
+      bus?.connect(gate);
+      dc.connect(gate);
+      gate.connect(depth);
+      dc.start(at);
+      const remove = () => {
+        dc.stop();
+        dc.disconnect();
+        try {
+          bus?.disconnect(gate);
+        } catch (_) {
+        }
+      };
+      return { out: depth, gate, params: { depth: depth.gain, dc: dc.offset }, remove };
+    }
+  };
+  var KINDS = { lfo, env, bmod };
+  function createModulators(context) {
+    let all2 = [];
+    const end2 = (running, at) => {
+      const { source, start } = running;
+      const { gain: gain2 } = source.gate;
+      const from = Math.max(at, context.currentTime);
+      gain2.cancelScheduledValues(from);
+      if (from <= start + SAME) gain2.setValueAtTime(0, from);
+      else gain2.setValueAtTime(1, from).linearRampToValueAtTime(0, from + FADE2);
+      running.over = from + FADE2;
+      source.end?.(running.over);
+      const params = Object.values(source.params);
+      all2.filter(({ target, over }) => over === void 0 && params.includes(target)).forEach((on) => end2(on, from));
+    };
+    const drop = ({ source }) => {
+      source.remove();
+      source.gate.disconnect();
+      source.out.disconnect();
+    };
+    const tidy = () => {
+      const isOver = ({ over = Infinity }) => context.currentTime > over + 0.1;
+      all2.filter(isOver).forEach(drop);
+      all2 = all2.filter((running) => !isOver(running));
+    };
+    const set = (target, value, wanted, start, noteEnd) => {
+      const at = Math.max(start, context.currentTime);
+      const now = all2.filter((running) => running.target === target && running.over === void 0);
+      now.filter(({ name }) => !wanted.some((modulation) => modulation.name === name)).forEach((gone) => end2(gone, at));
+      for (const modulation of wanted) {
+        const { name, type, by } = modulation;
+        const plan = KINDS[type].plan(modulation, value);
+        let running = now.find((running2) => running2.name === name);
+        const isAgain = plan.isPerNote && noteEnd !== void 0 && running && at > running.start + SAME;
+        if (running && (isAgain || running.plan.is.some((value2, i) => value2 !== plan.is[i]))) {
+          end2(running, at);
+          running = void 0;
+        }
+        if (!running) {
+          const source2 = KINDS[type].make(context, modulation, plan, at, Math.max(0, (noteEnd ?? at) - at));
+          source2.gate.gain.setValueAtTime(0, at).linearRampToValueAtTime(1, at + FADE2);
+          source2.out.connect(target);
+          running = { name, target, source: source2, plan, start: at };
+          all2.push(running);
+        }
+        const { source, plan: last } = running;
+        for (const [param5, value2] of Object.entries(plan.values)) {
+          const to = source.params[param5];
+          if (!to) continue;
+          if (value2 !== last.values[param5]) to.setTargetAtTime(value2, at, SMOOTH);
+          const others = by.filter((other) => other.param === param5);
+          set(to, value2, others, start, noteEnd);
+        }
+        running.plan = plan;
+      }
+    };
+    return {
+      set,
+      tidy,
+      remove() {
+        all2.forEach((running) => {
+          if (running.over === void 0) end2(running, 0);
+        });
+        all2.forEach(drop);
+        all2 = [];
+      }
+    };
+  }
+
   // src/effects/wire.ts
-  function createWireEnd(wires, id, isStart, tell2) {
+  function createWireEnd(wires, { id, isStart, isLimited }, tell2) {
+    const [SOFT, MOST2] = [0.7, 1];
+    const limit = (x) => {
+      const over = Math.abs(x) - SOFT;
+      return over > 0 ? Math.sign(x) * (SOFT + (MOST2 - SOFT) * Math.tanh(over / (MOST2 - SOFT))) : x;
+    };
     const blocks = wires.get(id) ?? [];
     if (wires.has(id)) wires.delete(id);
     else wires.set(id, blocks);
@@ -3050,7 +3776,7 @@ try {
       }
       const block = blocks.find((x) => x.frame === frame - output[0].length);
       if (!block) return;
-      output.forEach((side, c) => side.set(block.sides[c]));
+      output.forEach((side, c) => side.set(isLimited ? block.sides[c].map(limit) : block.sides[c]));
       if (!isRunning) tell2();
       isRunning = true;
     };
@@ -3059,29 +3785,36 @@ try {
     "wire",
     [],
     { createWireEnd },
-    `createWireEnd(globalThis.__wires ??= new Map(), options.id, options.isStart, () => this.port.postMessage(1))`
+    `createWireEnd(globalThis.__wires ??= new Map(), options, () => this.port.postMessage(1))`
   );
   var prepareWire = end.prepare;
   var count = 0;
-  function createWire(context) {
+  function createWire(context, isLimited = false) {
     const id = `${Date.now()}-${count++}`;
     const [start, out] = [true, false].map(
       (isStart) => end.create(context, {
         channelCount: 2,
         channelCountMode: "explicit",
         outputChannelCount: [2],
-        processorOptions: { id, isStart }
+        processorOptions: { id, isStart, isLimited }
       })
     );
     start.connect(context.destination);
+    const awake = new ConstantSourceNode(context, { offset: 0 });
+    awake.connect(start);
+    awake.start();
     const wire = {
       start,
       out,
       isRunning: false,
-      remove: () => [start, out].forEach((node) => {
-        node.disconnect();
-        node.port.postMessage(0);
-      })
+      remove() {
+        awake.stop();
+        awake.disconnect();
+        for (const node of [start, out]) {
+          node.disconnect();
+          node.port.postMessage(0);
+        }
+      }
     };
     out.port.onmessage = () => wire.isRunning = true;
     return wire;
@@ -3090,8 +3823,9 @@ try {
   // src/effects/order.ts
   var MOVABLE = [...RUNNING.map(({ on, isLast: isLast2 }) => isLast2 ? [] : [on].flat()), ["djf"]];
   var DJF = MOVABLE.length - 1;
-  var isLast = (i) => Number(RUNNING[i]?.isLast ?? false);
-  var USUAL = MOVABLE.map((_, i) => i).sort((a, b) => isLast(a) - isLast(b));
+  var TAP = MOVABLE.length;
+  var isLast = (i) => RUNNING[i]?.isLast ? 2 : i === TAP ? 1 : 0;
+  var USUAL = [...MOVABLE.keys(), TAP].sort((a, b) => isLast(a) - isLast(b));
   var orders = /* @__PURE__ */ new Map();
   function orderOf(value) {
     if (value === void 0) return USUAL;
@@ -3115,7 +3849,7 @@ try {
   }
   function rearrange(context, [from, now, then, to], done) {
     const SOON = 0.01;
-    const FADE2 = 8e-3;
+    const FADE3 = 8e-3;
     const SHORT = 3e-3;
     const pairs = (row) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i] ?? to]);
     const without = (all2, others) => all2.filter(([a, b]) => !others.some(([c, d]) => a === c && b === d));
@@ -3137,7 +3871,7 @@ try {
     let end2 = 0;
     const fade = (toSecond, isAtOnce) => {
       const at = context.currentTime + SOON;
-      end2 = at + (toSecond ? FADE2 : SHORT);
+      end2 = at + (toSecond ? FADE3 : SHORT);
       for (const [, { input, second }] of fresh)
         for (const [{ gain: gain2 }, value] of [[input, toSecond ? 0 : 1], [second, toSecond ? 1 : 0]]) {
           if (isAtOnce) gain2.cancelScheduledValues(0);
@@ -3227,7 +3961,7 @@ try {
   });
   var gain = (on) => ({
     on,
-    controls: { [on]: { param: "gain", def: 1, curved: true } },
+    controls: { [on]: { param: "gain", def: 1, to: curved } },
     make: (context) => new GainNode(context)
   });
   var worklet = (on, name, param5, def) => ({
@@ -3245,7 +3979,7 @@ try {
     {
       on: "distort",
       is: "distorttype",
-      controls: { distort: { param: "distort", def: 0 }, distortvol: { param: "postgain", def: 1, curved: true } },
+      controls: { distort: { param: "distort", def: 0 }, distortvol: { param: "postgain", def: 1, to: curved } },
       make: (context, { distorttype: algorithm = 0 }) => new AudioWorkletNode(context, "distort-processor", { processorOptions: { algorithm } })
     },
     {
@@ -3280,8 +4014,13 @@ try {
     ...EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...is ? [is] : []])
   ]);
   var isOn = (v) => (effect) => [effect.on].flat().some((control) => v[control] !== void 0);
-  var unknownIn = (v) => Object.keys(v).filter((control) => !KNOWN.has(control));
-  var SMOOTH = 0.01;
+  var MODULATIONS = ["lfo", "bmod"];
+  var modulationsIn = (v) => takeModulations(v, canModulate(EFFECTS, v), MODULATIONS);
+  var unknownIn = (v) => {
+    const left = { ...v, ...modulationsIn(v).rest };
+    return Object.keys(v).filter((control) => !KNOWN.has(control) && left[control] !== void 0);
+  };
+  var SMOOTH2 = 0.01;
   function createChain(context) {
     const stereo = { channelCount: 2, channelCountMode: "explicit" };
     const [input, output] = [0, 1].map(() => new GainNode(context, stereo));
@@ -3312,7 +4051,10 @@ try {
       link.bypass.output.connect(to);
       from.disconnect(to);
     };
-    const end2 = ({ effect, node }) => node instanceof AudioWorkletNode && effect.end?.(node);
+    const end2 = ({ effect, node, modulators }) => {
+      modulators.remove();
+      if (node instanceof AudioWorkletNode) effect.end?.(node);
+    };
     const drop = (link) => {
       clearTimeout(link.leaving);
       while (finish) finish();
@@ -3339,17 +4081,18 @@ try {
         arrange(wanted);
       });
     };
-    const setLink = ({ effect: { controls, also, follow }, node, last: last2 }, v, at) => {
+    const setLink = ({ effect, node, last: last2, modulators }, v, on, at) => {
+      const { controls, also, follow } = effect;
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
-      for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
+      for (const [control, { param: name, def, to = (x) => x, jumps, by = name }] of Object.entries(controls)) {
         const param5 = params[name];
         const given = Number(v[control] ?? def);
         if (!param5 || !Number.isFinite(given)) continue;
-        const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-        const value = Math.min(param5.maxValue, Math.max(param5.minValue, curve(to(given))));
+        const value = Math.min(param5.maxValue, Math.max(param5.minValue, to(given)));
+        if (params[by]) modulators.set(params[by], value, on.get(control) ?? [], at);
         if (value === last2.get(param5)) continue;
         if (last2.has(param5) && jumps) param5.setValueAtTime(value, at);
-        else if (last2.has(param5)) param5.setTargetAtTime(value, at, SMOOTH);
+        else if (last2.has(param5)) param5.setTargetAtTime(value, at, SMOOTH2);
         else param5.value = value;
         last2.set(param5, value);
       }
@@ -3376,7 +4119,15 @@ try {
           const link = links.find((x) => !x.leaving && x.place === place && x.is === is);
           if (link) return stays.add(link);
           const node = effect.make(context, v, start);
-          added.push({ place, is, effect, node, bypass: createBypass(context, node), last: /* @__PURE__ */ new Map() });
+          added.push({
+            place,
+            is,
+            effect,
+            node,
+            bypass: createBypass(context, node),
+            last: /* @__PURE__ */ new Map(),
+            modulators: createModulators(context)
+          });
         });
         const gone = links.filter((link) => !link.leaving && !stays.has(link));
         added.forEach(add);
@@ -3387,7 +4138,9 @@ try {
           const end3 = link.bypass.turn(false, turn);
           link.leaving = setTimeout(() => drop(link), (end3 - context.currentTime + 0.1) * 1e3);
         });
-        links.forEach((link) => link.leaving || setLink(link, v, at));
+        const { on } = modulationsIn(v);
+        links.forEach((link) => link.leaving || setLink(link, v, on, at));
+        links.forEach(({ modulators }) => modulators.tidy());
       },
       nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
       dispose() {
@@ -3460,7 +4213,7 @@ try {
     ]);
   };
   function installMaster(rt) {
-    OWN_CONTROLS.forEach((name) => globalThis.registerControl?.(name, ...ALIASES[name] ?? []));
+    const unregister = globalThis.registerControl && registerRunning(OWN_CONTROLS);
     installPerGrain(rt);
     const M = globalThis.__master ??= { effects: null, declared: null, coming: /* @__PURE__ */ new WeakMap() };
     const settle = () => {
@@ -3485,6 +4238,7 @@ try {
       M.coming.set(M.declared, controls);
       return silence;
     };
+    addToReference(rt, MASTER_DOCS);
     const warned = /* @__PURE__ */ new Set();
     const warn = (text) => {
       if (!warned.has(text)) console.warn("master: " + text);
@@ -3578,9 +4332,7 @@ try {
       clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
-      OWN_CONTROLS.flatMap((name) => [name, ...ALIASES[name] ?? []]).forEach(
-        (name) => Reflect.deleteProperty(Pattern.prototype, name)
-      );
+      unregister?.();
       Reflect.deleteProperty(globalThis, "__master");
     });
   }

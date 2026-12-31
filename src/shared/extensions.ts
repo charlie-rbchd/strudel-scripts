@@ -19,6 +19,7 @@ export interface Extension {
   // And the same for the tracks on an orbit, so that an effect can be there before a fill brings it in
   inFills?(orbit: number): Set<string>
   level?(name: string): number | undefined // how loud something is that isn't a track, from 0 to 1
+  source?(name: string): AudioNode | null | undefined // the sound of it, or null while there is none
   pitch?(scale?: string | Pattern): Pattern // from the live input: the note that is sung
   latency?(v: Controls): number // seconds by which a note sounds later than you play it, as one with the live input does
   orbitsOf?(track: number | string): { name: string; orbits: number[] } // from the mixer, for a track by number or name

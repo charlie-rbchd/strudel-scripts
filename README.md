@@ -107,7 +107,7 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 
 ### Effects
 
-For a track or the whole mix, but for `lpg`, which is for tracks:
+For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
 - **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
@@ -118,6 +118,8 @@ For a track or the whole mix, but for `lpg`, which is for tracks:
 - **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
+- **`fxbus`** sends a track with all of its effects to another one, also back again as feedback.
+- **`lfo`, `env` and `bmod`** move the settings of these too, for some of them up to the speed of a sound.
 - **`level`** fades a track with all that rings in it, and **`fxorder`** changes the order of the effects: `fxorder("haze:peaks")` filters the echoes too.
 
 <!-- prettier-ignore -->
@@ -154,11 +156,12 @@ bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 
 Ideas from modular synths for making notes and movement, with any sound:
 
-- **`mutate`** lets a loop change a note at a time, as on a Turing Machine.
+- **`mutate`** lets a loop change a note at a time, as on a Turing Machine, and **`branch`** grows variations out of one that you wrote.
+- **`lengths`** gives each note a length of its own, for rhythms without a grid.
 - **`open`** opens a scale from its root to all of its notes.
 - **`trail`** makes chords of the last notes of a melody, **`tie`** joins equal notes, and **`strum`** plays a chord as a hand does on a guitar.
 - **`lorenz` and `rossler`** are LFOs that never go around the same way twice. `lfo` gets two random shapes, `steps` and `drift`.
-- **`levelOf`** lets a track move another one, as an envelope follower does. It needs the mixer.
+- **`levelOf`** lets a track move another one, as an envelope follower does, and **`trigBy`** plays a note with each of its hits. They need the mixer.
 
 <!-- prettier-ignore -->
 ```js

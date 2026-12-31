@@ -31,6 +31,229 @@
     if (typeof own === "function") cleanups.push(own);
   }
 
+  // src/shared/reference.ts
+  var TAG = "strudel-scripts";
+  var escape = (text) => text.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  var prose = (text) => escape(text).replace(/`([^`]+)`/g, "<code>$1</code>");
+  var COLORS = { string: "#C3E88D", number: "#F78C6C", call: "#82AAFF", sign: "#89DDFF", comment: "#545454" };
+  var TOKENS = /(?<comment>\/\/.*)|(?<string>"[^"]*"|'[^']*')|(?<number>(?<!\w)-?(?:\d+\.?\d*|\.\d+))|(?<call>[a-z]\w*(?=\())|(?<sign>[.,:|=*/+-]|=>)/gi;
+  var highlight = (code) => {
+    let html = "";
+    let end = 0;
+    for (const { 0: text, index, groups = {} } of code.matchAll(TOKENS)) {
+      const kind = Object.keys(COLORS).find((name) => groups[name] !== void 0);
+      html += `${escape(code.slice(end, index))}<span style="color:${COLORS[kind]}">${escape(text)}</span>`;
+      end = index + text.length;
+    }
+    html += escape(code.slice(end));
+    return `<pre class="shiki" style="background-color:#212121;color:#EEFFFF"><code>${html}</code></pre>`;
+  };
+  function entryOf(name, { text, args = {}, syntax, example, synonyms = [] }, isMethod) {
+    const names = [name, ...synonyms];
+    const call = (name2) => `${isMethod ? "pattern." : ""}${name2}(${Object.keys(args).join(", ")})`;
+    const params = Object.entries(args);
+    const entry = {
+      name,
+      longname: (isMethod ? "Pattern#" : "") + name,
+      allNames: names.join(" "),
+      synonyms,
+      synonyms_text: synonyms.join(", "),
+      tags: [TAG],
+      description: `<p>${prose(text).replace(/\n/g, "</p><p>")}</p>`,
+      syntaxHtml: highlight(syntax ?? names.map(call).join("\n")),
+      params: params.map(([name2, [text2]]) => ({ name: name2, description: escape(text2) })),
+      paramsHtml: params.map(
+        ([name2, [, otherwise, type = "number | Pattern"]]) => highlight(`${name2} : ${type}${otherwise === void 0 ? "" : ` = ${otherwise}`}`)
+      ),
+      examples: [example],
+      examplesHtml: [highlight(example)]
+    };
+    return entry;
+  }
+  function find() {
+    for (const element of document.querySelectorAll("body *")) {
+      const key = Object.keys(element).find((key2) => key2.startsWith("__reactFiber"));
+      let fiber = key ? element[key] : null;
+      while (fiber && !fiber.memoizedProps?.docs) fiber = fiber.return;
+      if (fiber) return fiber.memoizedProps.docs;
+    }
+  }
+  var WAIT = 500;
+  function addToReference(rt, docs) {
+    let undo = () => {
+    };
+    let timer;
+    const add = (tries) => {
+      const list = find();
+      if (!list?.["Pattern#lpf"]) {
+        if (tries > 0) timer = setTimeout(() => add(tries - 1), WAIT);
+        return;
+      }
+      const added = Object.entries(docs).map(([name, doc]) => {
+        const entry = entryOf(name, doc, name in Pattern.prototype);
+        if (Object.values(list).some((other) => other.name === name && !other.tags?.includes(TAG)))
+          entry.name = "." + name;
+        list[entry.longname] = entry;
+        return entry;
+      });
+      undo = () => added.forEach((entry) => {
+        if (list[entry.longname] === entry) Reflect.deleteProperty(list, entry.longname);
+      });
+    };
+    add(20);
+    rt.onCleanup(() => {
+      clearTimeout(timer);
+      undo();
+    });
+  }
+
+  // src/patterns/reference.ts
+  var PATTERN_DOCS = {
+    strum: {
+      text: "Plays the notes of a chord one after the other, as a hand does on a guitar or a harp.",
+      args: { seconds: ["between the first note and the last. Below 0, it starts with the last one."] },
+      example: 'note("<[a2,e3,a3,c4,e4] [f2,c3,f3,a3,c4,f4]>").struct("x ~ x x").strum("[.06 -.06]*2").s("string").clip(1)'
+    },
+    mutate: {
+      text: "Repeats the first cycle of a pattern, and replaces some of its steps by those of later cycles.",
+      args: { amount: ["how far the loop has changed: 0 is the first one, and at 1 every step has been replaced once"] },
+      example: 'n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").s("triangle")'
+    },
+    branch: {
+      text: "Plays a cycle of a melody, and then variations of it, each made from the one before. It comes before `scale`.",
+      args: {
+        count: ["how many variations, up to 16"],
+        path: ["which changes they go through: with 3 variations, from 0 to 7", 0]
+      },
+      example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")'
+    },
+    lengths: {
+      text: "Gives each note a length of its own, and the next one starts when it ends.",
+      args: { cycles: ["how long the notes are, in cycles, one after the other"] },
+      example: 'n("0 4 2 7 5").lengths("<.25 .5 .125 .75>").scale("C:minor").s("triangle")'
+    },
+    open: {
+      text: "Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.",
+      args: { count: ["from 1, only the root, to 7, the whole scale"] },
+      example: 'n("0 2 4 5 7 5 4 2").scale("C:minor").open("<1 3 5 7>").s("triangle")'
+    },
+    tie: {
+      text: "Joins equal notes that follow each other into one long note, up to 4 cycles.",
+      example: 'chord("<C Am F Fm>").voicing().tie().s("sawtooth").lpf(800).attack(.1).release(.3)'
+    },
+    trail: {
+      text: "Plays each note together with those that came just before it, so that a melody makes its own chords.",
+      args: {
+        count: ["how many notes, with the newest, up to 8"],
+        change: ["a function of the pattern and its number, where 0 is the newest (optional)", void 0, "function"]
+      },
+      example: 'n(irand(10).segment(4)).scale("D:dorian").trail(3).s("sawtooth").lpf(700).attack(.2).release(.5)'
+    },
+    lorenz: {
+      text: "Signals from 0 to 1, between an LFO and randomness. They circle on one side for a while, and flip to the other when you don't expect it. The three belong together.",
+      syntax: "lorenz.x\nlorenz.y\nlorenz.z",
+      example: 'note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(lorenz.y.slow(2))'
+    },
+    rossler: {
+      text: "Signals from 0 to 1, between an LFO and randomness. They go around evenly, but for `rossler.z`, which stays close to 0 until it suddenly jumps up. The three belong together.",
+      syntax: "rossler.x\nrossler.y\nrossler.z",
+      example: 'note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1))'
+    },
+    trigBy: {
+      text: "Plays the next note of a pattern each time that another track makes a hit, or that you do on the microphone with `'liveinput'`. For a track, it needs the mixer.",
+      args: {
+        track: ["the name of the track", void 0, "string"],
+        grid: ["in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.", 0],
+        threshold: ["how loud a hit has to be, in dB", -40]
+      },
+      example: `drums: s("white*8").decay(.05).sustain(0).gain("1 0 0 .8 0 0 1 0")
+keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).sustain(0)`
+    },
+    levelOf: {
+      text: "Follows how loud another track is, or your voice with `'liveinput'`, to move any control. For a track, it needs the mixer.",
+      args: {
+        track: ["the name of the track, or its number", void 0, "string | number"],
+        min: ["the value at -50 dB", 0, "number"],
+        max: ["the value at -10 dB", 1, "number"],
+        curve: ["'lin' or 'log'", "'lin'", "string"]
+      },
+      example: `drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3")
+pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
+    },
+    pitchOf: {
+      text: "The note that you sing into the live input, or without a scale the exact pitch.",
+      args: {
+        sound: ["only 'liveinput'", void 0, "string"],
+        scale: ['such as "C:minor" (optional)', void 0, "string | Pattern"]
+      },
+      example: `s("supersaw*8").note(pitchOf('liveinput', "C:minor"))`
+    }
+  };
+
+  // src/patterns/branch.ts
+  var MOST = 16;
+  var modulo = (x, by) => (x % by + by) % by;
+  var stepOf = (value) => {
+    if (typeof value === "number") return value;
+    const { n, s } = value ?? {};
+    return typeof n === "number" && s === void 0 ? n : void 0;
+  };
+  var move = (melody, to) => melody.withValue((value) => {
+    const step = stepOf(value);
+    if (step === void 0) return value;
+    return typeof value === "number" ? to(step) : { ...value, n: to(step) };
+  });
+  var higher = (melody) => move(melody, (step) => step + 2);
+  var fromMiddle = (melody, notes) => {
+    const starts = notes.map(({ whole }) => whole.begin).sort((a, b) => a.valueOf() - b.valueOf());
+    const times = starts.filter((time, i) => i === 0 || time.valueOf() > starts[i - 1].valueOf());
+    const middle = times[Math.floor(times.length / 2)];
+    return middle ? melody.early(middle) : melody;
+  };
+  var backwards = (melody) => melody.rev();
+  var upsideDown = (melody, notes) => {
+    const steps = notes.map(({ value }) => stepOf(value)).filter((step) => step !== void 0);
+    const both = Math.min(...steps) + Math.max(...steps);
+    return move(melody, (step) => both - step);
+  };
+  var CHANGES = [
+    [higher, fromMiddle],
+    [backwards, upsideDown]
+  ];
+  function installBranch(rt) {
+    Pattern.prototype.branch = function(count, path = 0) {
+      const [counts, paths] = [reify(count), reify(path)];
+      const numberAt = (pat, cycle, controls) => Math.round(Number(pat.queryArc(cycle, cycle, controls)[0]?.value) || 0);
+      const repeat = (cycle) => new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const by = Math.floor(span.begin.valueOf()) - cycle;
+          return this.query(state.setSpan(span.withTime((t) => t.sub(by)))).map(
+            (hap) => hap.withSpan((s) => s.withTime((t) => t.add(by)))
+          );
+        })
+      );
+      return new Pattern(
+        (state) => state.span.spanCycles.flatMap((span) => {
+          const { controls } = state;
+          const start = span.begin.sam();
+          const cycle = start.valueOf();
+          const branches = Math.min(MOST, Math.max(0, numberAt(counts, start, controls)));
+          const place = modulo(cycle, branches + 1);
+          const round = (cycle - place) / (branches + 1);
+          let choices = modulo(numberAt(paths, start.sub(place), controls), 2 ** branches);
+          let melody = repeat(round);
+          for (let i = 0; i < place; i++) {
+            const notes = melody.queryArc(0, 1, controls).filter((hap) => hap.whole && hap.hasOnset());
+            melody = CHANGES[i % CHANGES.length][choices % 2](melody, notes);
+            choices = Math.floor(choices / 2);
+          }
+          return melody.query(state.setSpan(span));
+        })
+      );
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "branch"));
+  }
+
   // src/patterns/chaos.ts
   var LORENZ = {
     flow: ([x, y, z]) => [10 * (y - x), x * (28 - z) - y, x * y - 8 / 3 * z],
@@ -101,17 +324,18 @@
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
 
-  // src/shared/follow.ts
-  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
-  var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
-
-  // src/shared/range.ts
-  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
-
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
+  var scheduler = () => {
+    const s = repl()?.scheduler;
+    return s?.started ? s : void 0;
+  };
   var playing = () => repl()?.scheduler?.pattern;
+  var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
   // src/shared/worklet.ts
   var TAIL = 0.03;
@@ -185,23 +409,57 @@ try {
     return isReady;
   }
 
-  // src/patterns/level-of.ts
+  // src/patterns/ears.ts
+  var THRESHOLD = -40;
   var FALL = 0.04;
   var PATIENCE = 2e3;
-  function createEarOf(meter, rate, fall) {
+  function createHits(rate) {
+    const RISE = 3;
+    const APART = 0.05 * rate;
+    const [up, down, along, back] = [1e-3, 0.02, 0.06, 0.015].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let [now, before, since] = [-1, 0, Infinity];
+    let isOver = true;
+    return function hear(input, threshold) {
+      const least = 10 ** (threshold / 10);
+      let isHit = false;
+      if (now < 0) now = before = input.reduce((sum, x) => sum + x * x, 0) / input.length;
+      for (const x of input) {
+        const energy = x * x;
+        now += (energy - now) * (energy > now ? up : down);
+        before += (now - before) * (now > before ? along : back);
+        since++;
+        const isRise = now > least && now > RISE * before;
+        if (isRise && isOver && since > APART) {
+          isHit = true;
+          since = 0;
+        }
+        isOver = !isRise && (isOver || now < 1.5 * before);
+      }
+      return isHit;
+    };
+  }
+  function createEar(meter, hits, rate, fall) {
     const hear = meter(rate, fall);
+    const isHit = hits(rate);
     let blocks = 0;
     let last = 0;
-    return function listen([input]) {
+    return function listen([input], _output, { threshold }, frame) {
       const level = input ? hear(input) : 0;
+      if (input && isHit(input, threshold)) this.port.postMessage({ hit: frame / rate });
       if (blocks++ % 4 || level === last) return;
       this.port.postMessage(last = level);
     };
   }
-  var ear = defineWorklet("level", [], { createMeter, createEarOf }, `createEarOf(createMeter, sampleRate, ${FALL})`);
-  function installLevelOf(rt) {
-    const followed = globalThis.__levels ??= /* @__PURE__ */ new Map();
+  var ear = defineWorklet(
+    "ear",
+    [{ name: "threshold", defaultValue: THRESHOLD, minValue: -100, maxValue: 0 }],
+    { createMeter, createHits, createEar },
+    `createEar(createMeter, createHits, sampleRate, ${FALL})`
+  );
+  function createEars(rt) {
+    const followed = globalThis.__ears ??= /* @__PURE__ */ new Map();
     const isReady = preload(rt, "patterns", [ear]);
+    const hitFns = [];
     const add = (output) => {
       const { context } = output;
       const node = ear.create(context, { channelCount: 1, channelCountMode: "explicit" });
@@ -209,9 +467,13 @@ try {
       awake.connect(node);
       awake.start();
       output.connect(node);
-      const one = { node, awake, level: 0 };
-      node.port.onmessage = ({ data }) => one.level = data;
-      return one;
+      return { node, awake, level: 0 };
+    };
+    const hear = (key, one) => {
+      one.node.port.onmessage = ({ data }) => {
+        if (typeof data === "number") one.level = data;
+        else hitFns.forEach((fn) => fn(key, data.hit));
+      };
     };
     const remove = (output, { node, awake }) => {
       node.port.onmessage = null;
@@ -222,67 +484,156 @@ try {
       } catch (_) {
       }
     };
-    const forget = (name) => {
-      followed.get(name)?.ears.forEach((one, output) => remove(output, one));
-      followed.delete(name);
+    const forget = (key) => {
+      followed.get(key)?.ears.forEach((one, output) => remove(output, one));
+      followed.delete(key);
     };
-    const other = (name) => extensions().find((x) => x.level)?.level(name);
-    const levelOf = (name) => {
-      const level = other(name);
-      if (level !== void 0) return level;
-      return Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level: level2 }) => level2));
-    };
-    const warn = (name, one) => {
+    followed.forEach(({ ears }, key) => ears.forEach((one) => hear(key, one)));
+    const other = (name) => extensions().find((x) => x.source?.(name) !== void 0)?.source(name);
+    const warn = (one) => {
+      const { name } = one;
       if (one.warned || performance.now() < one.since + PATIENCE) return;
       const { mixer } = globalThis;
-      if (mixer?.tracks.includes(name)) return;
+      if (mixer?.tracks.includes(name) || other(name) !== void 0) return;
       one.warned = true;
       console.warn(
-        mixer ? `levelOf: there is no track called ${name}` : `levelOf: tracks have no names without the mixer`
+        mixer ? `${one.by}: there is no track called ${name}` : `${one.by}: tracks have no names without the mixer`
       );
     };
-    let named = /* @__PURE__ */ new Set();
+    let wanted = /* @__PURE__ */ new Set();
     let playing2 = playing();
     const timer = setInterval(() => {
       if (playing2 !== (playing2 = playing())) {
         ;
-        [...followed.keys()].filter((name) => !named.has(name)).forEach(forget);
-        named = /* @__PURE__ */ new Set();
+        [...followed.keys()].filter((key) => !wanted.has(key)).forEach(forget);
+        wanted = /* @__PURE__ */ new Set();
       }
-      followed.forEach((one, name) => {
-        warn(name, one);
+      followed.forEach((one, key) => {
+        const { name } = one;
+        warn(one);
         const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf(name).orbits ?? [];
         const nodes = audioController()?.nodes ?? {};
-        const outputs = new Set(orbits.flatMap((orbit) => nodes[orbit]?.output ?? []));
+        const outputs = new Set([other(name) ?? [], orbits.flatMap((orbit) => nodes[orbit]?.output ?? [])].flat());
         one.ears.forEach((ear2, output) => {
           if (outputs.has(output)) return;
           remove(output, ear2);
           one.ears.delete(output);
         });
         outputs.forEach((output) => {
-          if (!one.ears.has(output) && isReady(output.context)) one.ears.set(output, add(output));
+          if (one.ears.has(output) || !isReady(output.context)) return;
+          const made = add(output);
+          hear(key, made);
+          one.ears.set(output, made);
         });
+        const threshold = one.threshold?.();
+        if (threshold !== void 0) one.ears.forEach(({ node }) => node.parameters.get("threshold").value = threshold);
       });
     }, 50);
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      [...followed.keys()].forEach(forget);
+      Reflect.deleteProperty(globalThis, "__ears");
+    });
+    return {
+      follow(name, by, key = name, threshold) {
+        wanted.add(key);
+        if (!followed.has(key)) followed.set(key, { name, by, threshold, since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      },
+      level: (name) => Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level }) => level)),
+      onHit: (fn) => void hitFns.push(fn)
+      // `time` is that of the audio
+    };
+  }
+
+  // src/patterns/steps.ts
+  var LOOK_AHEAD = 32;
+  var SMALL = 1e-6;
+  var startOf = (hap) => hap.whole.begin.valueOf();
+  function stepAfter(pattern, last, controls) {
+    const from = Math.max(0, Math.floor(last));
+    for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
+      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf(hap) > last + SMALL);
+      if (!notes.length) continue;
+      const first = Math.min(...notes.map(startOf));
+      return { at: first, notes: notes.filter((hap) => startOf(hap) < first + SMALL) };
+    }
+  }
+
+  // src/patterns/lengths.ts
+  var SHORTEST2 = 1 / 64;
+  var KEEPS = 64;
+  function nextIn(pattern, last, time, controls) {
+    const now = pattern.queryArc(time, time, controls);
+    return now.some((hap) => !hap.whole) ? { at: last, notes: now } : stepAfter(pattern, last, controls);
+  }
+  function installLengths(rt) {
+    Pattern.prototype.lengths = function(cycles) {
+      const lengths = reify(cycles);
+      const start = () => ({ steps: [], since: 0, note: -Infinity, length: -Infinity });
+      let played = start();
+      return new Pattern(({ span, controls }) => {
+        const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+        const line = from < played.since ? start() : { ...played, steps: [...played.steps] };
+        const { steps } = line;
+        const zero = span.begin.sub(span.begin);
+        let begin = steps.at(-1)?.end ?? zero;
+        while (begin.valueOf() <= to) {
+          const step = nextIn(this, line.note, begin, controls);
+          const length = nextIn(lengths, line.length, begin, controls);
+          if (!step || !length) break;
+          const end = zero.add(begin.valueOf() + Math.max(SHORTEST2, Number(length.notes[0].value) || 0));
+          steps.push({ begin, end, notes: step.notes });
+          Object.assign(line, { note: step.at, length: length.at });
+          begin = end;
+        }
+        if (controls?.cyclist) {
+          const first = steps.findIndex(({ end }) => end.valueOf() > to - KEEPS);
+          if (first > 0) line.since = steps.splice(0, first).at(-1).end.valueOf();
+          played = line;
+        }
+        return steps.filter(({ begin: begin2, end }) => end.valueOf() > from && (begin2.valueOf() < to || begin2.valueOf() === from)).flatMap(({ begin: begin2, end, notes }) => {
+          const between = (first, last) => {
+            const times = [first, last];
+            return span.withTime(() => times.shift());
+          };
+          const whole = between(begin2, end);
+          const part = between(begin2.valueOf() > from ? begin2 : span.begin, end.valueOf() < to ? end : span.end);
+          return notes.map(
+            (hap) => Object.assign(
+              hap.withValue((value) => value),
+              { whole, part }
+            )
+          );
+        });
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "lengths"));
+  }
+
+  // src/shared/follow.ts
+  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
+  var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
+
+  // src/shared/range.ts
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/patterns/level-of.ts
+  function installLevelOf(rt, ears) {
+    const other = (name) => extensions().find((x) => x.level)?.level(name);
     globalThis.levelOf = (track, min = 0, max = 1, shape = "lin") => {
       const name = wordOf(track);
-      named.add(name);
-      if (other(name) === void 0 && !followed.has(name))
-        followed.set(name, { since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      if (other(name) === void 0) ears.follow(name, "levelOf");
       let curve = wordOf(shape) === "log" ? "log" : "lin";
       if (curve === "log" && (min <= 0 || max <= 0)) {
         console.warn("levelOf: log curve needs min > 0 and max > 0, using linear");
         curve = "lin";
       }
-      const read = () => valIn({ min, max, curve }, levelOf(name));
+      const read = () => valIn({ min, max, curve }, other(name) ?? ears.level(name));
       return following(signal(read), ["level", name, min, max, curve].join(":"), read);
     };
     rt.onCleanup(() => {
-      clearInterval(timer);
-      if (rt.reinstalling) return;
-      [...followed.keys()].forEach(forget);
-      Reflect.deleteProperty(globalThis, "__levels");
-      Reflect.deleteProperty(globalThis, "levelOf");
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "levelOf");
     });
   }
 
@@ -360,7 +711,7 @@ try {
     }
     return best.name;
   }
-  var MOST = 24;
+  var MOST2 = 24;
   var nameOf = (value) => value?.note ?? value;
   function installOpen(rt) {
     const scales = /* @__PURE__ */ new Map();
@@ -369,7 +720,7 @@ try {
         const step = (i) => reify(i).scale(scale.replaceAll(" ", ":")).queryArc(0, 1)[0]?.value;
         const names = [step(0)];
         const isInOctave = (name) => noteToMidi(name) < noteToMidi(names[0]) + 12;
-        for (let i = 1; i < MOST && isInOctave(step(i)); i++) names.push(step(i));
+        for (let i = 1; i < MOST2 && isInOctave(step(i)); i++) names.push(step(i));
         scales.set(scale, byImportance(names));
       }
       return scales.get(scale);
@@ -416,7 +767,7 @@ try {
   var SHAPES = ["steps", "drift"];
   var CONTROLS = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
   function createRandomLfo(rate, shape) {
-    const SOON = 5e-3;
+    const SOON2 = 5e-3;
     const SMOOTH = 1 - Math.exp(-1 / (1e-3 * rate));
     let phase;
     let value;
@@ -436,7 +787,7 @@ try {
       const now = frame / rate;
       if (now >= p.end) return false;
       if (now <= p.begin) return;
-      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
+      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON2;
       for (let i = 0; i < output[0].length; i++) {
         if (shape === "drift") value = glide(phase);
         else {
@@ -564,15 +915,15 @@ try {
 
   // src/patterns/tie.ts
   var PHRASE = 4;
-  var SMALL = 1e-6;
+  var SMALL2 = 1e-6;
   var keyOf = (value) => {
     if (typeof value !== "object" || value === null) return String(value);
     const { s, n, note, freq } = value;
     return JSON.stringify([s, n, note, freq]);
   };
-  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL;
-  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL;
-  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL;
+  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL2;
+  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL2;
+  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL2;
   var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
   var pick = ({ begin, end }) => ({ begin, end });
   function partOf({ hap, begin, end }, span) {
@@ -599,7 +950,7 @@ try {
       return new Pattern((state) => {
         const { span, controls } = state;
         const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
-        if (from > since - SMALL && to < until + SMALL) return partsIn(planned, span);
+        if (from > since - SMALL2 && to < until + SMALL2) return partsIn(planned, span);
         const haps = this.query(state);
         if (haps.some((hap) => !hap.whole)) return haps;
         const cycles = /* @__PURE__ */ new Map();
@@ -607,10 +958,10 @@ try {
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf2 = (note) => {
+        const startOf3 = (note) => {
           let first = note;
           while (!startsPhrase(first.begin)) {
-            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL)).find(
+            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL2)).find(
               ({ key, end }) => key === note.key && isSame(end, first.begin)
             );
             if (!before) break;
@@ -621,7 +972,7 @@ try {
         const tied = (first) => {
           let { end } = first;
           while (!startsPhrase(end)) {
-            const after = notesIn(Math.floor(end.valueOf() + SMALL)).find(
+            const after = notesIn(Math.floor(end.valueOf() + SMALL2)).find(
               ({ key, begin }) => key === first.key && isSame(begin, end)
             );
             if (!after) break;
@@ -630,11 +981,11 @@ try {
           return { ...first, end };
         };
         const steps = haps.map(toNote);
-        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL;
+        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL2;
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first = goesOn ? step : startOf2(step);
+          const first = goesOn ? step : startOf3(step);
           const isThere = notes.some(
             ({ key, begin, end }) => key === first.key && !isBefore(first.begin, begin) && isBefore(first.begin, end)
           );
@@ -652,10 +1003,10 @@ try {
   }
 
   // src/patterns/trail.ts
-  var MOST2 = 8;
+  var MOST3 = 8;
   var LOOK_BACK = 32;
-  var SMALL2 = 1e-6;
-  var startOf = (hap) => hap.whole.begin.valueOf();
+  var SMALL3 = 1e-6;
+  var startOf2 = (hap) => hap.whole.begin.valueOf();
   var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
   function installTrail(rt) {
     Pattern.prototype.trail = function(count, change = (pattern) => pattern) {
@@ -666,9 +1017,9 @@ try {
         if (!known.has(cycle)) {
           const steps = [];
           const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
-          for (const note of notes.sort((a, b) => startOf(b) - startOf(a))) {
+          for (const note of notes.sort((a, b) => startOf2(b) - startOf2(a))) {
             const step = steps.at(-1);
-            if (step && startOf(step[0]) - startOf(note) < SMALL2) step.push(note);
+            if (step && startOf2(step[0]) - startOf2(note) < SMALL3) step.push(note);
             else steps.push([note]);
           }
           known.set(cycle, steps);
@@ -676,10 +1027,10 @@ try {
         return known.get(cycle);
       };
       const notesBefore = (time, steps, controls) => {
-        const last = Math.ceil(time - SMALL2) - 1;
+        const last = Math.ceil(time - SMALL3) - 1;
         const first = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
         for (let cycle = last; cycle >= first; cycle--) {
-          const before = stepsIn(cycle, controls).filter(([note]) => startOf(note) < time - SMALL2);
+          const before = stepsIn(cycle, controls).filter(([note]) => startOf2(note) < time - SMALL3);
           if (before.length >= steps) return before[steps - 1];
           steps -= before.length;
         }
@@ -693,8 +1044,8 @@ try {
         const steps = /* @__PURE__ */ new Map();
         for (const hap of haps) {
           if (!hap.whole) continue;
-          const longest = steps.get(startOf(hap));
-          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf(hap), hap);
+          const longest = steps.get(startOf2(hap));
+          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf2(hap), hap);
         }
         return [...steps].flatMap(
           ([start, { whole, part }]) => notesBefore(start, index, state.controls).map(
@@ -705,7 +1056,7 @@ try {
           )
         );
       });
-      const length = typeof count === "number" ? Math.round(count) : MOST2;
+      const length = typeof count === "number" ? Math.round(count) : MOST3;
       const voices = Array.from({ length: Math.max(0, length) }, (_, index) => change(delayed(index), index));
       return new Pattern((state) => {
         known = /* @__PURE__ */ new Map();
@@ -715,17 +1066,89 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "trail"));
   }
 
+  // src/patterns/trig-by.ts
+  var SOON = 0.012;
+  var REMEMBERS = 32;
+  var SMALL4 = 1e-6;
+  function installTrigBy(rt, ears) {
+    const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [], count: 0 };
+    const settle = () => {
+      const playing2 = playing();
+      if (playing2 === trigs.playing) return;
+      Object.assign(trigs, { playing: playing2, active: trigs.coming, coming: [] });
+    };
+    Pattern.prototype.trigBy = function(track, grid = 0, threshold = THRESHOLD) {
+      settle();
+      const [grids, thresholds] = [reify(grid), reify(threshold)];
+      const thresholdNow = () => {
+        const s = scheduler();
+        const now = s ? heardNow(s) : 0;
+        const value = Number(thresholds.queryArc(now, now)[0]?.value ?? THRESHOLD);
+        return Number.isFinite(value) ? value : THRESHOLD;
+      };
+      let played = [];
+      let last = -Infinity;
+      const next = () => stepAfter(this, last);
+      const key = `trig ${trigs.count++}`;
+      ears.follow(wordOf(track), "trigBy", key, thresholdNow);
+      trigs.coming.push({
+        key,
+        hit(cycle) {
+          if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
+          const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
+          const at = size > 0 ? Math.ceil(cycle / size - SMALL4) * size : Math.ceil(cycle / SMALL4) * SMALL4;
+          if (played.some((other) => Math.abs(other.at - at) < SMALL4)) return;
+          const step = next();
+          if (!step) return;
+          last = step.at;
+          const trig = {};
+          const marked = step.notes.map((hap) => {
+            const { begin } = hap.whole;
+            const moved = hap.withSpan((span) => span.withTime((time) => time.sub(begin).add(at)));
+            return Object.assign(moved, { part: moved.whole, context: { ...hap.context, trig } });
+          });
+          played = [...played.filter((other) => other.at > at - REMEMBERS), { at, step: marked }];
+          return trig;
+        }
+      });
+      return new Pattern(
+        ({ span: { begin, end } }) => played.flatMap(
+          ({ step }) => step.filter((hap) => startOf(hap) >= begin.valueOf() && startOf(hap) < end.valueOf())
+        )
+      );
+    };
+    ears.onHit((key, time) => {
+      settle();
+      const s = scheduler();
+      if (!s || !trigs.playing || s.lastEnd === void 0) return;
+      const cycle = cycleAt(s, Math.max(time, s.getTime() + SOON));
+      const marks = trigs.active.filter((trig) => trig.key === key).flatMap((trig) => trig.hit(cycle) ?? []);
+      if (!marks.length || cycle >= s.lastEnd) return;
+      for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }))
+        if (hap.hasOnset() && marks.includes(hap.context?.trig)) play(s, hap);
+    });
+    rt.onCleanup(() => {
+      Reflect.deleteProperty(Pattern.prototype, "trigBy");
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "__trigs");
+    });
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
     installMutate(rt);
+    installBranch(rt);
+    installLengths(rt);
     installOpen(rt);
     installTie(rt);
     installTrail(rt);
     installChaos(rt);
     installRandomLfo(rt);
-    installLevelOf(rt);
+    const ears = createEars(rt);
+    installLevelOf(rt, ears);
+    installTrigBy(rt, ears);
     installPitchOf(rt);
+    addToReference(rt, PATTERN_DOCS);
   }
 
   // src/entries/patterns.ts

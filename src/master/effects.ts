@@ -1,7 +1,16 @@
 import type { Controls } from '../shared/controls'
 import { createBypass, createEntry, type Bypass } from '../effects/bypass'
+import { createModulators, takeModulations, type Modulators } from '../effects/modulate'
 import { orderOf, rearrange, USUAL, type Order } from '../effects/order'
-import { RUNNING, RUNNING_CONTROLS, STEREO, type Control, type RunningEffect } from '../effects/running'
+import {
+  canModulate,
+  curved,
+  RUNNING,
+  RUNNING_CONTROLS,
+  STEREO,
+  type Control,
+  type RunningEffect,
+} from '../effects/running'
 import { prepareWire } from '../effects/wire'
 import { limiter } from './limiter'
 
@@ -26,7 +35,7 @@ const filter = (type: BiquadFilterType, on: string, q: string): Effect => ({
 })
 const gain = (on: string): Effect => ({
   on,
-  controls: { [on]: { param: 'gain', def: 1, curved: true } },
+  controls: { [on]: { param: 'gain', def: 1, to: curved } },
   make: (context) => new GainNode(context),
 })
 const worklet = (on: string, name: string, param: string, def: number): Effect => ({
@@ -45,7 +54,7 @@ const EFFECTS: Effect[] = [
   {
     on: 'distort',
     is: 'distorttype',
-    controls: { distort: { param: 'distort', def: 0 }, distortvol: { param: 'postgain', def: 1, curved: true } },
+    controls: { distort: { param: 'distort', def: 0 }, distortvol: { param: 'postgain', def: 1, to: curved } },
     make: (context, { distorttype: algorithm = 0 }) =>
       new AudioWorkletNode(context, 'distort-processor', { processorOptions: { algorithm } }),
   },
@@ -84,7 +93,13 @@ const KNOWN = new Set([
 ])
 
 const isOn = (v: Controls) => (effect: Effect) => [effect.on].flat().some((control) => v[control] !== undefined)
-export const unknownIn = (v: Controls) => Object.keys(v).filter((control) => !KNOWN.has(control))
+// what moves them. There are no notes here, so no envelopes.
+const MODULATIONS = ['lfo', 'bmod'] as const
+const modulationsIn = (v: Controls) => takeModulations(v, canModulate(EFFECTS, v), MODULATIONS)
+export const unknownIn = (v: Controls) => {
+  const left: Controls = { ...v, ...modulationsIn(v).rest }
+  return Object.keys(v).filter((control) => !KNOWN.has(control) && left[control] !== undefined)
+}
 
 const SMOOTH = 0.01 // seconds, time constant for a value that changes
 
@@ -103,6 +118,7 @@ interface Link {
   node: AudioNode
   bypass: Bypass
   last: Map<AudioParam, number> // the values it was given
+  modulators: Modulators
   leaving?: ReturnType<typeof setTimeout>
 }
 
@@ -139,7 +155,10 @@ export function createChain(context: BaseAudioContext): Chain {
     link.bypass.output.connect(to)
     from.disconnect(to)
   }
-  const end = ({ effect, node }: Link) => node instanceof AudioWorkletNode && effect.end?.(node)
+  const end = ({ effect, node, modulators }: Link) => {
+    modulators.remove()
+    if (node instanceof AudioWorkletNode) effect.end?.(node)
+  }
   const drop = (link: Link) => {
     clearTimeout(link.leaving)
     while (finish) finish()
@@ -168,14 +187,16 @@ export function createChain(context: BaseAudioContext): Chain {
     })
   }
 
-  const setLink = ({ effect: { controls, also, follow }, node, last }: Link, v: Controls, at: number) => {
+  type On = ReturnType<typeof modulationsIn>['on']
+  const setLink = ({ effect, node, last, modulators }: Link, v: Controls, on: On, at: number) => {
+    const { controls, also, follow } = effect
     const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : (node as object as Params)
-    for (const [control, { param: name, def, curved, to = (x: number) => x, jumps }] of Object.entries(controls)) {
+    for (const [control, { param: name, def, to = (x: number) => x, jumps, by = name }] of Object.entries(controls)) {
       const param = params[name]
       const given = Number(v[control] ?? def)
       if (!param || !Number.isFinite(given)) continue
-      const curve = curved ? (globalThis.applyGainCurve ?? ((x) => x)) : (x: number) => x
-      const value = Math.min(param.maxValue, Math.max(param.minValue, curve(to(given))))
+      const value = Math.min(param.maxValue, Math.max(param.minValue, to(given)))
+      if (params[by]) modulators.set(params[by], value, on.get(control) ?? [], at)
       if (value === last.get(param)) continue
       if (last.has(param) && jumps) param.setValueAtTime(value, at)
       else if (last.has(param)) param.setTargetAtTime(value, at, SMOOTH)
@@ -206,7 +227,15 @@ export function createChain(context: BaseAudioContext): Chain {
         const link = links.find((x) => !x.leaving && x.place === place && x.is === is)
         if (link) return stays.add(link)
         const node = effect.make(context, v, start)
-        added.push({ place, is, effect, node, bypass: createBypass(context, node), last: new Map() })
+        added.push({
+          place,
+          is,
+          effect,
+          node,
+          bypass: createBypass(context, node),
+          last: new Map(),
+          modulators: createModulators(context),
+        })
       })
       const gone = links.filter((link) => !link.leaving && !stays.has(link))
       added.forEach(add)
@@ -217,7 +246,9 @@ export function createChain(context: BaseAudioContext): Chain {
         const end = link.bypass.turn(false, turn)
         link.leaving = setTimeout(() => drop(link), (end - context.currentTime + 0.1) * 1000)
       })
-      links.forEach((link) => link.leaving || setLink(link, v, at))
+      const { on } = modulationsIn(v)
+      links.forEach((link) => link.leaving || setLink(link, v, on, at))
+      links.forEach(({ modulators }) => modulators.tidy())
     },
     nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
     dispose() {

@@ -117,6 +117,14 @@ export const cps = () => repl()?.scheduler?.cps ?? 0.5
 export const heardAt = (s: Strudel.Scheduler, cycle: number) =>
   s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0)
 
+// and the other way around
+export const cycleAt = (s: Strudel.Scheduler, time: number) =>
+  s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps
+
+// plays a note at its time, as the scheduler does
+export const play = (s: Strudel.Scheduler, hap: Strudel.Hap) =>
+  globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole!.begin.valueOf()), s.cps)
+
 // and the cycle that is heard now
 export const heardNow = (s: Strudel.Scheduler) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps
 

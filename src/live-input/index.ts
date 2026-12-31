@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { LIVE_INPUT_DOCS } from './reference'
 import { isControls } from '../shared/controls'
 import { extend } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
@@ -223,7 +225,7 @@ export function installLiveInput(rt: FeatureContext) {
   const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0)
   const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) })
 
-  installFollow({ rt, tuner })
+  installFollow({ rt, L, tuner })
   installVocoder({ rt, L, tuner })
 
   if (running()) addTuner() // it was running before this version of the prebake
@@ -251,6 +253,7 @@ export function installLiveInput(rt: FeatureContext) {
   }
 
   globalThis.liveInput = api
+  addToReference(rt, LIVE_INPUT_DOCS)
   rt.onCleanup(
     extend('live input', {
       status(isSilent) {

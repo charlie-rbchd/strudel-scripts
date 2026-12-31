@@ -17,6 +17,16 @@ export interface Param {
   each?: boolean // the effect gets a list with its value for each sample, or a single one while it stays the same
 }
 
+// What a modulator adds to another parameter, up to the speed of a sound. That one is smooth, and this isn't.
+export type Mod = ArrayLike<number>
+export const byMod = (name: string): Param => ({
+  name,
+  defaultValue: 0,
+  minValue: -1e9,
+  maxValue: 1e9,
+  each: true,
+})
+
 const TAIL = 0.03 // seconds that an effect goes on after its input ended, for what it still has to play
 
 export function defineWorklet(

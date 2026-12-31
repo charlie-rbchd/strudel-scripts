@@ -98,7 +98,7 @@ const examplesIn = (text: string) => [...text.matchAll(/```js\n([^]*?)```/g)].ma
 
 test('the examples of the manual play', async ({ strudel }) => {
   const examples = examplesIn(/\n## Patterns\n([^]*?)\n## /.exec(read('MANUAL.md'))![1])
-  expect(examples).toHaveLength(8)
+  expect(examples).toHaveLength(13)
   await strudel.evaluate(examples.join('\n'))
   for (const track of [
     'guitar',
@@ -106,6 +106,11 @@ test('the examples of the manual play', async ({ strudel }) => {
     'drift',
     'hold',
     'back',
+    'tree',
+    'paths',
+    'wood',
+    'uneven',
+    'free',
     'bloom',
     'tide',
     'steps',
@@ -117,6 +122,11 @@ test('the examples of the manual play', async ({ strudel }) => {
     'swarm',
     'opens',
     'hides',
+    'beat',
+    'melody',
+    'answers',
+    'ping',
+    'pong',
     'accents',
     'burble',
     'robot',
@@ -126,8 +136,22 @@ test('the examples of the manual play', async ({ strudel }) => {
 })
 
 test('the recipes play, each by itself', async ({ strudel }) => {
+  test.slow()
   const recipes = examplesIn(read('RECIPES.md'))
-  const tracks = [['walk', 'cross'], ['hats'], ['dfam']]
+  const tracks = [
+    ['walk', 'cross'],
+    ['ctrl'],
+    ['kick', 'snare', 'hats'],
+    ['kick', 'snare', 'high', 'low'],
+    ['maze', 'folds'],
+    ['krell'],
+    ['gemini'],
+    ['bruxa'],
+    ['strega'],
+    ['kick', 'snare', 'hats', 'bass', 'chords'], // the echo waits for a send
+    ['kick', 'hats', 'bass'], // the pad comes with the fader
+    ['tape'],
+  ]
   expect(recipes).toHaveLength(tracks.length)
   for (const [i, recipe] of recipes.entries()) {
     await strudel.evaluate(recipe)
@@ -150,9 +174,78 @@ test('levelOf moves a control by how loud another track is, also while a note ri
 })
 
 test('levelOf lets go of a track that nothing follows anymore', async ({ strudel }) => {
-  const ears = () => strudel.page.evaluate(() => [...globalThis.__levels!.values()].map(({ ears }) => ears.size))
+  const ears = () => strudel.page.evaluate(() => [...globalThis.__ears!.values()].map(({ ears }) => ears.size))
   await strudel.evaluate('drums: s("square*8").note("c3")\na: s("sine*8").note("c3").gain(levelOf("drums"))')
   await expect.poll(ears).toEqual([1])
   await strudel.evaluate('drums: s("square*8").note("c3")')
   await expect.poll(ears, { timeout: 15_000 }).toEqual([])
+})
+
+test('trigBy plays the next note with each hit of another track, at once or on the grid', async ({ strudel }) => {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.notes = []
+    g.registerSound('spy', (time: number, { note, pan }: any) => void g.notes.push([time, note, pan]))
+    // when the noise of the beat starts
+    const { start } = AudioBufferSourceNode.prototype
+    g.beats = []
+    AudioBufferSourceNode.prototype.start = function (time = 0, ...rest) {
+      if (time > 0) g.beats.push(time)
+      return start.call(this, time, ...rest)
+    }
+  })
+  await strudel.evaluate(`beat: s("white ~ ~ white ~ white ~ ~").decay(.05).sustain(0)
+now: note("c [e ~] g").trigBy('beat').s("spy").pan(0)
+later: note("c [e ~] g").trigBy('beat', 1/8).s("spy").pan(1)`)
+  type Note = [time: number, note: string, pan: number]
+  const read = () =>
+    strudel.page.evaluate(() => {
+      const { notes, beats } = globalThis as any
+      return { notes: notes as Note[], beats: beats as number[] }
+    })
+  const row = async (pan: number) => (await read()).notes.filter((note) => note[2] === pan)
+  await expect.poll(async () => (await row(1)).length, { timeout: 15_000 }).toBeGreaterThanOrEqual(6)
+  const { beats } = await read()
+  const after = (time: number) => time - Math.max(...beats.filter((beat) => beat < time - 0.001))
+  const [now, later] = [await row(0), await row(1)]
+  for (const notes of [now, later])
+    expect(
+      notes
+        .slice(0, 6)
+        .map(([, note]) => note)
+        .join(' '),
+    ).toBe('c e g c e g')
+  for (const [time] of now) expect(after(time)).toBeLessThan(0.08) // a busy computer takes longer
+  for (const [time] of later) expect(after(time)).toBeCloseTo(0.25, 2)
+
+  await strudel.mixer((m) => m.mute('beat'))
+  await strudel.page.waitForTimeout(500)
+  const { length } = (await read()).notes
+  await strudel.page.waitForTimeout(1500)
+  expect((await read()).notes).toHaveLength(length)
+  expect(strudel.problems).toEqual([])
+})
+
+test('trigBy only hears hits above its threshold, which a knob moves', async ({ strudel }) => {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.notes = []
+    g.registerSound('spy', (_: number, { note }: any) => void g.notes.push(note))
+  })
+  await strudel.evaluate(`setcps(1)
+beat: s("white*4").decay(.05).sustain(0).gain("1 .4")
+all: note("c").trigBy('beat').s("spy")
+loud: note("e").trigBy('beat', 0, knob('loud.level', -20, -40, 0)).s("spy")`)
+  // how many of each in 3 cycles
+  const counts = async () => {
+    await strudel.page.waitForTimeout(500)
+    await strudel.page.evaluate(() => ((globalThis as any).notes.length = 0))
+    await strudel.page.waitForTimeout(3000)
+    const notes: string[] = await strudel.page.evaluate(() => (globalThis as any).notes)
+    return ['c', 'e'].map((name) => Math.round(notes.filter((note) => note === name).length / 2))
+  }
+  expect(await counts()).toEqual([6, 3])
+  await strudel.mixer((m) => m.set('loud.level', -40))
+  expect(await counts()).toEqual([6, 6])
+  expect(strudel.problems).toEqual([])
 })

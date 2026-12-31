@@ -323,7 +323,9 @@ const startOf = (v: Controls, { control = '', subControl }: Lfo) => {
   if (subControl) return
   if (['s', 'note', 'freq'].includes(control)) return hasFm(v) ? startHz(v) : undefined
   const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready }) => ready?.(v) ?? true)
-  if (!target || target.as || target.parts || typeof v[control] !== 'number') return
+  if (typeof v[control] !== 'number') return
+  if (!target) return orbitTargets()[control] && (orbitTargets()[control].scale(v[control]) || 1)
+  if (target.as || target.parts) return
   return target.scale(v[control]) * (target.times?.(v) ?? 1) || 1
 }
 export interface LfoTarget {

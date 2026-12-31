@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { SYNTH_DOCS } from './reference'
 import { preload } from '../shared/worklet'
 import { complex } from './complex'
 import { dco } from './dco'
@@ -14,6 +16,7 @@ export function installSynths(rt: FeatureContext) {
   globalThis.registerControl('glide')
   installOscillators(rt, glide)
   installResonators(rt, glide)
+  addToReference(rt, SYNTH_DOCS)
   preload(rt, 'synths', [dco, complex, resonator])
   rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, 'glide'))
 }

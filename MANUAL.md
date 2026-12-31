@@ -14,6 +14,8 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | [Theme](#theme) | `theme.js` | A red cursor, and a clearer active line |
 | [Strudel fixes](#strudel-fixes) | `strudel-fixes.js` | Fixes for bugs in Strudel itself |
 
+**In Strudel:** all functions here are also in its reference panel, each with its range and an example. Search for one, or choose `strudel-scripts` above the list. If the panel is open while the page loads, they show up as soon as you search.
+
 ## Performance mixer
 
 Mutes, solos, scenes, fills and knobs in the style of Elektron's grooveboxes, played from the keyboard and shown on screen.
@@ -304,7 +306,7 @@ Other controls do nothing, and the browser's console tells which ones.
 
 ## Effects
 
-More effects for any track. All but `lpg` also work on the whole mix in [`master`](#master-effects):
+More effects for any track. All but `lpg` and `fxbus` also work on the whole mix in [`master`](#master-effects):
 
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.2)
@@ -329,8 +331,10 @@ master(x => x.wow(.3).hiss(.3))
 | | `hiss` | Adds the noise of a tape, from 0 to 1 |
 | **Echoes and reverb** | [`haze`](#haze) | Echoes that blur into a room and wear out |
 | | [`shimmer`](#shimmer) | A reverb that climbs |
-| **At the end** | [`level`](#level) | Turns all of it up or down, also what still rings |
+| **At the end** | [`fxbus`](#cables) | Sends the finished sound to another track |
+| | [`level`](#level) | Turns all of it up or down, also what still rings |
 
+- **Several settings fit in one string,** as with Strudel's own `lpf("800:5")`. First comes the effect, and then its settings in the order of their table: `haze(".5:.25:.7")` is `haze(.5).hazetime(.25).hazedecay(.7)`. You can stop after any of them. `wow` and `flutter` take their rate this way, and `tapespeed` its `tapelength`. A [knob](#live-knobs) needs the setting by its own name.
 - **They are on the whole track,** after everything else on it. Only `lpg` is on each note, as every hit opens it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
 - **Without the mixer,** tracks share an orbit unless they set `.orbit(n)`, and then they share these too.
@@ -342,7 +346,7 @@ master(x => x.wow(.3).hiss(.3))
 
 The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
 
-`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → `level`
+`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → [`fxbus`](#cables) → `level`
 
 `fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
 
@@ -354,7 +358,7 @@ loop: s("bd*2, hh*8").djf(.3).looper(.9).fxorder("djf:looper") // only filters w
 ```
 
 - **Those that share a place** above move together, whichever of them you name.
-- **It moves only these,** not `level`, which stays last, `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
+- **It moves only these,** not `fxbus` and `level`, which stay last, `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
 - **A track has one order,** from its latest note with one of these effects. Its layers share it.
 - **It can change while they play,** also in a fill: `x.fill(x => x.fxorder("haze:peaks"))` puts the filter over the echoes that ring for as long as you hold Alt+F.
 
@@ -368,6 +372,60 @@ master(x => x.shimmer(.2).level(knob('master.level', 1, 0, 1)).limit(-1))
 ```
 
 It is 1 unless you set it, and 0 is silent. As with the other effects, it goes by the latest note: `level("1 .5")` also turns down what still rings. For notes that are softer than others, use `gain`.
+
+### Cables
+
+`fxbus` sends the finished sound of a track, with all of its effects, to a bus. Any other track can play that bus, as if a cable went from one to the other:
+
+```js
+drums: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>").fxbus(1)
+dirt: s("bus:1").attack(.01).distort(2).lpf(800).haze(.5)
+```
+
+- **`fxbus` or `bus`?** Strudel's own `bus` takes each note before `glow`, `haze` and the other effects here. `fxbus` takes the track after all of them, but before [`level`](#level).
+- **To hear only the second track,** put `level(0)` on the first one. In between, it sets how much you hear of it directly.
+- **To several buses:** `fxbus("1:2")`. So one track can go through different effects side by side, or through the same one twice.
+- **`fxbusgain`,** or `fxbgain` for short, is how much goes to the bus, 1 unless you set it. So several tracks can share one, each with its own amount:
+  ```js
+  hats: s("hh*8").haze(.3).fxbus(1).fxbusgain(.3)
+  keys: note("c3 eb3 g3 bb3").s("triangle").fxbus(1).fxbusgain(knob('keys.room', .8, 0, 1))
+  room: s("bus:1").attack(.01).shimmer(1)
+  ```
+- **Any of Strudel's effects** can come after ours this way, such as `distort` on the echoes.
+- **Playing a bus:** `s("bus:1")` is a note that lasts a cycle, so effects such as `lpf` start again with each one. `attack(.01)` makes them follow each other smoothly. `gain(1)` plays the bus as loud as it is, as Strudel's default is a bit softer.
+- **Muting the first track** also silences what the others get from it.
+
+**Feedback:** a track can go back to where its sound came from, and then the two feed each other:
+
+```js
+seed: stack(note("c3 ~ ~ ~").s("triangle"), s("bus:2").attack(.01).gain(knob('seed.back', .8, 0, 1.5))).peaks(1).fxbus(1)
+answer: s("bus:1").attack(.01).haze(1).hazedensity(.2).fxbus(2)
+```
+
+The `gain` of the bus is how much comes back. Around 1, the sound no longer fades, and above it, it grows until it saturates. It stays within bounds, but can get loud, so put [`limit(-1)`](#master-effects) in `master`. Muting one of the tracks ends it.
+
+### Modulation
+
+Strudel's `lfo`, `env` and `bmod` also move the settings of these effects, with the same options as on its own controls. They move the control right before them, or the one that you name with `c`:
+
+```js
+pad: note("<[c3,eb3] [ab2,c3]>").s("sawtooth").peaks(1).peaksfreq(800).lfo({ s: .5, depth: 1.2 }).haze(.4).lfo({ r: .3 })
+keys: note("c3 ~ g3 eb3").s("triangle").haze(.6).level(0).env({ a: .1, d: .2, s: .4, r: .3, depthabs: 1 }) // cuts the echoes too
+```
+
+- **They belong to the track,** as these effects do, and not to each note. The latest note sets them, and a note without them ends them.
+- **`lfo`** goes on from note to note, and while echoes ring. With `retrig: 1`, it starts again with each note. Its settings can be [live knobs](#knobs-in-an-lfo), and it has the [random shapes](#random-lfos).
+- **`env`** starts with each note, and holds until the note ends.
+- **`bmod`** follows a bus, and so another track. A bus can carry a finished track too, by [`fxbus`](#cables).
+- **At the speed of a sound:** `peaksfreq`, `peaksspread`, `level` and `fxbusgain` follow one exactly, so a `bmod` or a fast `lfo` on them makes new tones. The others take a new value every 3 milliseconds, and most of them glide.
+- **In [`master`](#master-effects),** `lfo` and `bmod` work on all of its effects, also on `lpf` and the others of Strudel. There are no notes there, so `env` and `retrig` do nothing.
+- **Not on** `stutter` and `tapestop`, nor on settings that aren't numbers.
+
+```js
+growl: note("c2 ~ eb2 c2").s("sawtooth").peaks(1).peaksfreq(700).bmod({ b: 1, depthabs: 500 })
+shake: note("g2").s("sine").gain(1).attack(.01).bus(1).dry(0) // only heard in the filter of the other
+bell: note("c4 g4").s("sine").level(0).bmod({ b: 1, depthabs: 1 }) // ring modulation
+```
 
 ### Glow
 
@@ -492,10 +550,10 @@ drone: note("<c2 g2>").s("sawtooth").clip(.2).haze(.8).hazedensity(.8).hazedecay
 | Control | Default | What it does |
 | --- | --- | --- |
 | `haze` | | How much of it you hear, from 0 (only the sound) to 1 (only the echoes) |
-| `hazedensity` | 0.3 | How many echoes there are: one on each side at 0, then more in rhythm. From about 0.4 they blur, and at 1 they are a room. |
 | `hazetime` | 3/16 | The time between the echoes, or the size of the room, in cycles. Up to about 5 seconds. |
-| `hazewidth` | 0 | Makes the echoes on the left faster than those on the right, twice as fast at 1 |
 | `hazedecay` | 0.5 | How much is left after each time around. From about 0.95, it goes on forever. |
+| `hazedensity` | 0.3 | How many echoes there are: one on each side at 0, then more in rhythm. From about 0.4 they blur, and at 1 they are a room. |
+| `hazewidth` | 0 | Makes the echoes on the left faster than those on the right, twice as fast at 1 |
 | `hazefilter` | 0.4 | The filter that the echoes go through each time around: it takes the highs below 0.5, and the lows above it |
 | `hazeq` | 0 | The resonance of that filter. It colors the echoes, then rings, and whistles from about 0.9. |
 | `hazedegrade` | 0.2 | How cheap the delay is: clean at 0, then warmer and duller. From about 0.4, you hear its clock, and it hisses. |
@@ -522,7 +580,7 @@ room: s("bd*2, hh*8").shimmer(.2).shimmerfeedback(0) // a plain reverb
 | --- | --- | --- |
 | `shimmer` | | How much of it you hear, from 0 (only the sound) to 1 (only the reverb) |
 | `shimmersize` | 0.7 | How large it is, and how long it lasts, from 0 to 1 |
-| `shimmerfeedback` | 0.5 | How much of the tail climbs again, from 0 to 1. At 0, it is a plain reverb. |
+| `shimmerfeedback` | 0.5 | How much of the tail climbs again, from 0 to 1. At 0, it is a plain reverb. `shimmerfb` is the same. |
 | `shimmerpitch` | 12 | How far it climbs each time, from -24 to 24 semitones: 7 for fifths, -12 to go down |
 
 As with `haze`, notes can send different amounts. It comes after `grains` and `haze`, so it puts them in a room. Unlike with `room`, all of its settings follow knobs.
@@ -542,12 +600,12 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `graindensity` | 16 | How many there are in a cycle, up to 256 |
 | `grainjitter` | 0 | From on the beat, at 0, to random, at 1 |
 | `graindelay` | 0 | How long ago they play from, in cycles, up to 40 seconds |
-| `grainseek` | | Where they play from in a [loop](#looper), from 0 to 1, instead of `graindelay` |
 | `grainsize` | 0.25 | How long they are, in cycles, up to 4 seconds. Below 0, they play backwards. |
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
-| `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. |
+| `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. `grainfb` is the same. |
 | `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there. When that is silence, it waits for a sound and records it first. |
+| `grainseek` | | Where they play from in a [loop](#looper), from 0 to 1, instead of `graindelay` |
 | `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or the [looper](#looper) each time around. `grainwear` is the same. |
 
 Muting a track lets its grains ring out, but silences frozen ones. When you stop playing, freeze and feedback end.
@@ -601,10 +659,10 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).looper(.6)
 | Control | Default | What it does |
 | --- | --- | --- |
 | `looper` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
-| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
-| `looprounds` | 0 | How many times around it records before it [stops by itself](#recording-a-loop). At 0 it goes on until you turn it off. |
 | `looptime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `looplevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
+| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. `looprec` is the same. |
+| `looprounds` | 0 | How many times around it records before it [stops by itself](#recording-a-loop). At 0 it goes on until you turn it off. |
 | `loopclear` | 0 | Empties the loop at once, each time that it gets to 1. |
 | `loopreel` | | A name for the loop, such as `loopreel("pads")`. It is then kept for all patterns, see [below](#reels). |
 
@@ -651,7 +709,7 @@ keys: note("c3 eb3 g3 bb3").s("triangle").looper(.85).bus(1)
 cloud: s("bus:1").grains(1).grainfreeze(knob('cloud.hold', 0, 0, 1, 1))
 ```
 
-It only hears the notes, without the loop and the other effects of `keys`. To put grains in a loop just as you hear them, use the looper in [`master`](#master-effects), which records the whole mix, or a [take](#takes) of the track.
+It only hears the notes, without the loop and the other effects of `keys`. With [`fxbus(1)`](#cables) instead of `bus(1)`, it hears those too. To put grains in a loop of all tracks, use the looper in [`master`](#master-effects), which records the whole mix, or a [take](#takes) of the track.
 
 #### Looper or take?
 
@@ -875,6 +933,44 @@ back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s
 - **Signals** such as `irand(8)` need `segment` before it.
 - **Longer loops:** `.fast(4).mutate(...).slow(4)` loops 4 cycles.
 
+### Branch
+
+`branch` plays a melody that you wrote, and then variations of it, each made from the one before. So it wanders off and comes back, as with Bloom by Qu-Bit:
+
+```js
+// the melody, and three variations
+tree: n("0 2 4 1 5 3 2 7").branch(3).scale("C:minor").s("triangle")
+// by hand: each path is another set of variations
+paths: n("0 ~ 4 2 [5 4] 2 ~ 1").branch(3, knob('paths.path', 0, 0, 7, 1)).scale("D:dorian").s("sawtooth").lpf(900)
+// another path each time around, and a random melody that changes with it
+wood: n(irand(8).segment(8)).branch(3, irand(8)).scale("C:minor").s("triangle")
+```
+
+- **Each variation takes a cycle.** So with 3 of them, the melody is back every 4 cycles.
+- **The path is a number,** which chooses one of two changes for each variation. The same path always gives the same melody. With 2 variations there are 4 paths, with 3 there are 8, and with 4 there are 16, all counted from 0.
+- **The changes:** the first variation is two steps higher, or starts from the middle note. The second is backwards, or upside down. Then these two pairs take turns.
+- **It comes before `scale`,** as it moves the numbers of `n`. Without numbers, as in `s("bd ~ sd bd")`, only the rhythm changes.
+- **A melody of several cycles** goes on by one each time around. To play all of it first, use `.fast(2).branch(3).slow(2)` for one of 2 cycles.
+- **`branch` or [`mutate`](#mutate)?** `mutate` replaces single notes by those of later cycles, and `branch` changes the whole of a melody that stays the same.
+
+### Lengths
+
+`lengths` gives each note a length of its own, in cycles, and the next note starts when it ends. So the rhythm comes from the notes, and not from the cycle:
+
+```js
+// five notes against four lengths, so they meet again after 20 notes
+uneven: n("0 4 2 7 5").lengths("<.25 .5 .125 .75>").scale("C:minor").s("triangle")
+// no rhythm at all, and a knob for how slow it is
+free: n(irand(12).late(9)).lengths(rand.mul(knob('free.slow', 1, .1, 4)).add(.1)).scale("D:dorian").s("sine").release(.5)
+```
+
+- **It counts notes, not time.** The notes come in turn, and so do the lengths. Rests don't matter, and a chord counts as one. For silences, use `degradeBy` after it, or `clip(.5)`.
+- **Signals** such as `rand` give their value when a note starts, and don't need `segment`.
+- **Chance is the same everywhere at the same moment.** So with `irand` and `rand`, high notes would be long and low ones short. `late(9)` on one of them takes them apart. It can be useful too: `const long = rand.range(.2, 2)`, and then `.lengths(long).lpf(long.mul(1000))` makes long notes brighter.
+- **A knob** changes the next notes.
+- **The shortest length** is 1/64 of a cycle.
+- **`lengths` or [`trigBy`](#trigs-from-other-sounds)?** With `lengths`, the code decides when the next note comes, and with `trigBy`, another sound does.
+
 ### Open
 
 `open` sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third, the seventh, and then the second, the fourth and the sixth, which are the 9th, the 11th and the 13th of a chord. Each note goes to the nearest one that is there, so the melody keeps its shape while it opens from a drone, and closes again:
@@ -987,6 +1083,38 @@ sings: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 - **For a melody that you sing, use long notes or many short ones.** Strudel plans notes up to 0.3 seconds ahead, so a new one starts with your pitch from then. While you don't sing, `pitchOf` plays no new notes.
 - **`pitchOf` doesn't follow tracks,** as the code has their notes: give both tracks the same pattern, as in `const line = "c3 eb3 g3"`.
 - **Tracks that share an orbit,** because both set the same one, are heard together.
+
+### Trigs from other sounds
+
+`trigBy` plays the next note of a pattern each time that another track makes a hit. So its rhythm is what you hear of that track, and the notes keep going around by themselves:
+
+```js
+beat: s("white*8").decay(.05).sustain(0).gain("<[1 0 0 .8 0 0 1 0] [1 0 .7 0 0 .9 0 0]>")
+melody: n("0 2 4 7 5 4 3").scale("C:minor").trigBy('beat').s("triangle").decay(.3).sustain(0)
+// waits for the next 1/8, so it answers
+answers: n("7 9 11").scale("C:minor").trigBy('beat', 1/8).s("sine").decay(.2).sustain(0).haze(.4)
+```
+
+With `'liveinput'`, you play it by tapping on the microphone, or on the table next to it:
+
+```js
+taps: n("0 2 4 7 5 4 3").scale("C:minor").trigBy('liveinput').s("string")
+```
+
+And two tracks can keep each other going, once something starts them. `late` is how long each one waits:
+
+```js
+ping: stack(n("0 4 2 7 3").scale("C:minor").trigBy('pong').late(3/16), n("0 ~ ~ ~").scale("C:minor").slow(4)).s("triangle").decay(.2).sustain(0)
+pong: n("7 5 9 4").scale("C:minor").trigBy('ping').late(1/8).s("sine").decay(.2).sustain(0)
+```
+
+- **At once, or on a grid.** By itself, the note comes about 0.03 seconds after the hit. The second value is a grid in cycles, and then it waits for the next place on it, with one note for each place.
+- **Only the loud hits:** the third value is how loud one has to be, in dB, and -40 unless you set it. `trigBy('beat', 0, -20)` leaves out the soft ones. A knob finds the right level by ear, such as for your microphone: `trigBy('liveinput', 0, knob('taps.level', -30, -50, -5))`. Each `trigBy` has its own.
+- **A hit** is a sudden rise of the level, at most 20 times a second. So it suits drums, plucks and taps, and not notes that flow into each other or swell. It hears the track after its effects and its mute.
+- **It counts notes, not time.** Rests don't matter, a chord counts as one, and each note is as long as it is in the pattern. It starts over when you evaluate, and when playback stops.
+- **What comes after it** works as usual: `trigBy('beat').off(1/8, x => x.add(note(12)))` adds an echo to each note.
+- **When the hits are in the code already,** Strudel's `struct` is exactly on time: `const beat = "x ~ x x"`, and then `.struct(beat)` on both tracks. `trigBy` is for what only the sound knows, such as your voice, [grains](#grains), a [loop](#looper) or `degradeBy`.
+- **For a track, it needs the [mixer](#performance-mixer),** which knows the tracks by their name. For taps, it only needs the live input.
 
 ## Live input
 
@@ -1121,7 +1249,7 @@ robot: note("c2").s("sawtooth").vocoder(16).vocoderbus(1)
 | Control | What it does |
 | --- | --- |
 | `vocoder` | Turns it on, with this number of bands, from 4 to 40. More are clearer, fewer more robotic. |
-| `vocoderbus` | Takes the voice from this bus of Strudel, instead of the live input. Any track can play into it, with `.bus(1)`. |
+| `vocoderbus` | Takes the voice from this bus of Strudel, instead of the live input. Any track can play into it, with `.bus(1)`. `vocoder("16:1")` sets both. |
 
 - **Use sounds with many harmonics,** such as `sawtooth` and `supersaw`, and long, low notes. They are the easiest to understand.
 - **Too quiet?** Use `liveInput.setBoost(dB)`.

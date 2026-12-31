@@ -1,4 +1,6 @@
 import type { FeatureContext } from '../feature'
+import { addToReference } from '../shared/reference'
+import { MIXER_DOCS } from './reference'
 import type { Mixer } from './types'
 import { extend } from '../shared/extensions'
 import { createMixes } from './mixes'
@@ -87,4 +89,5 @@ export function installPerformanceMixer(rt: FeatureContext) {
   createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, fills, audio, recorder })
   const output = createOutputWatch({ rt })
   createDiagnostics({ rt, M, audio, output, mixer })
+  addToReference(rt, MIXER_DOCS)
 }

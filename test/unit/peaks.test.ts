@@ -1,9 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { createPeaks, PEAKS_CONTROLS, peaksDefault, type PeaksParams, TYPES, typeOf } from '../../src/effects/peaks'
+import {
+  createPeaks,
+  PEAKS_CONTROLS,
+  peaksDefault,
+  type PeaksControl,
+  type PeaksParams,
+  TYPES,
+  typeOf,
+} from '../../src/effects/peaks'
 import { RATE } from './voice'
 
 const BLOCK = 128
-const DEFAULTS = Object.fromEntries(PEAKS_CONTROLS.map((name) => [name, peaksDefault(name)])) as PeaksParams
+const DEFAULTS = Object.fromEntries(PEAKS_CONTROLS.map((name) => [name, peaksDefault(name)])) as Record<
+  PeaksControl,
+  number
+>
 type Settings = Partial<PeaksParams>
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
   const play = createPeaks(RATE)
@@ -44,6 +55,14 @@ describe('peaks', () => {
     expect(first / second).toBeLessThan(1.4)
     expect(low > middle / 2).toBe(lows)
     expect(high > middle / 2).toBe(highs)
+  })
+
+  it('moves by what a modulator adds, in Hz and in octaves', () => {
+    const settings = { peaksspread: 0, peaksq: 0.7 }
+    const moved = through(1600, { ...settings, peaksfreqby: new Float32Array(BLOCK).fill(800) })
+    expect(moved).toBeCloseTo(through(1600, { ...settings, peaksfreq: 1600 }), 5)
+    const apart = through(1600, { ...settings, peaksspreadby: [2] })
+    expect(apart).toBeCloseTo(through(1600, { ...settings, peaksspread: 2 }), 5)
   })
 
   it('makes a single peak without spread', () => {

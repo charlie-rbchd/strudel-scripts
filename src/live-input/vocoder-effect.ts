@@ -19,7 +19,8 @@ export function installVocoder({
 }) {
   const register = globalThis.registerChainEffect
   if (!register || !globalThis.registerControl) return
-  CONTROLS.forEach((name) => globalThis.registerControl!(name))
+  globalThis.registerControl(CONTROLS) // both in one string, as in vocoder("16:1")
+  globalThis.registerControl('vocoderbus')
 
   register('vocoder', ({ audioContext, fx }) => {
     const { vocoder, vocoderbus } = fx as Controls
