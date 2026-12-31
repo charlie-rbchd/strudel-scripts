@@ -1173,6 +1173,12 @@ try {
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
 
   // src/effects/haze.ts
   var SETTINGS2 = {
@@ -2369,6 +2375,7 @@ try {
         });
         links.forEach((link) => link.leaving || setLink(link, v, at));
       },
+      nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
       dispose() {
         awake.stop();
         links.forEach((link) => {
@@ -2414,6 +2421,7 @@ try {
     return {
       mix,
       set: chain.set,
+      nodeOn: chain.nodeOn,
       remove() {
         mix.connect(output);
         cut(from, chain.input);
@@ -2543,6 +2551,7 @@ try {
           set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
       }
     };
+    rt.onCleanup(extend("master", { mixLoop: () => M.route?.nodeOn("looper") }));
     const timer = setInterval(() => {
       try {
         follow();

@@ -518,15 +518,19 @@ try {
       keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
       toast: () => performance.now() < said.until ? said.text : null
     };
+    const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop();
+    const layerOf = (node, name) => {
+      if (!node?.isByHand || !node.layer) return [];
+      const { number: number2, start, seconds } = node.layer;
+      const left = Math.max(0, start + seconds - node.context.currentTime) * cps();
+      return [`layer ${number2} of ${name}: ${left.toFixed(1)} left`];
+    };
     const status = (isSilent) => {
       const now = Object.keys(audioController()?.nodes ?? {}).flatMap((orbit) => {
-        const { isByHand, layer, context } = nodeOn(+orbit) ?? {};
-        if (!isByHand || !layer || isSilent(+orbit)) return [];
         const names2 = extensions().find((x) => x.tracksOn)?.tracksOn(+orbit) ?? [];
-        const left = Math.max(0, layer.start + layer.seconds - context.currentTime) * cps();
-        return [`layer ${layer.number} of ${names2.join(" + ")}: ${left.toFixed(1)} left`];
+        return isSilent(+orbit) ? [] : layerOf(nodeOn(+orbit), names2.join(" + "));
       });
-      return [...new Set(now)];
+      return [.../* @__PURE__ */ new Set([...now, ...layerOf(mixLoop(), "master")])];
     };
     const markers = async (name) => (await reels.load(name))?.markers ?? [];
     globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, markers, setMarkers, exportReels, importReels };

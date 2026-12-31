@@ -3,7 +3,7 @@ import { installPerGrain } from '../effects/per-grain'
 import { createLookAhead } from '../effects/look-ahead'
 import { ALIASES, ENDLESS, NEUTRAL } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
-import { extensions } from '../shared/extensions'
+import { extend, extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
 import { OWN_CONTROLS, OWN_NAMES, prepareOwn, unknownIn } from './effects'
 import { createRoute, type Route } from './route'
@@ -156,6 +156,7 @@ export function installMaster(rt: FeatureContext) {
         set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
+  rt.onCleanup(extend('master', { mixLoop: () => M.route?.nodeOn('looper') as AudioWorkletNode | undefined }))
   const timer = setInterval(() => {
     try {
       follow()

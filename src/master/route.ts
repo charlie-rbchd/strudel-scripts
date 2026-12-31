@@ -1,5 +1,4 @@
-import type { Controls } from '../shared/controls'
-import { createChain } from './effects'
+import { createChain, type Chain } from './effects'
 
 // Strudel may have let go of its end already, and then this throws
 const cut = (from: AudioNode, to: AudioNode) => {
@@ -10,7 +9,8 @@ const cut = (from: AudioNode, to: AudioNode) => {
 
 export interface Route {
   mix: AudioNode
-  set(v: Controls, at: number): void
+  set: Chain['set']
+  nodeOn: Chain['nodeOn']
   remove(): void
 }
 
@@ -43,6 +43,7 @@ export function createRoute(mix: AudioNode, output: AudioNode, channels: number)
   return {
     mix,
     set: chain.set,
+    nodeOn: chain.nodeOn,
     remove() {
       mix.connect(output)
       cut(from, chain.input)

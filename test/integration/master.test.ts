@@ -47,11 +47,14 @@ test('sends the buttons of a loop on the whole mix back by themselves', async ({
       `.looprecord(knob('rec', 0, 0, 1, 1)).loopclear(knob('clear', 0, 0, 1, 1)))`,
   )
   await strudel.expectAudible('a')
+  const mode = strudel.dock().locator('> div').last()
   const [rec, clear] = [0, 1]
+  let layer = 0
   for (const i of [rec, rec, clear]) {
     const value = strudel.dock().locator('[data-r=val]').nth(i)
     await strudel.dock().locator('[data-r=button]').nth(i).click()
     await expect(value).toHaveText('on')
+    if (i === rec) await expect(mode).toContainText(`layer ${++layer} of master`)
     await expect(value).toHaveText('off')
   }
 })

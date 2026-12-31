@@ -23,6 +23,7 @@ export interface Extension {
   tracksOn?(orbit: number): string[] // from the mixer as well: the names of the tracks that play on an orbit
   sendBack?(v: Controls, control: string): void // from the mixer: turns off the button that a control got its value from
   soloed?(): string[] // also from the mixer: the names of the tracks that are soloed now
+  mixLoop?(): AudioWorkletNode | undefined // from master(): the looper on the whole mix
   reelChanged?(name: string): void // from the loops: the loop with that name was saved or cleared
   // The mixer calls this all the time, with what it does to an orbit: for sounds that would go on while it is muted.
   // `at` is the audio time of a change that is still to come.

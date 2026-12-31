@@ -91,6 +91,7 @@ export interface Chain {
   input: AudioNode
   output: AudioNode
   set(v: Controls, at: number): void
+  nodeOn(control: string): AudioNode | undefined // of the effect that it turns on
   dispose(): void
 }
 // an effect in the chain
@@ -187,6 +188,7 @@ export function createChain(context: BaseAudioContext): Chain {
       })
       links.forEach((link) => link.leaving || setLink(link, v, at))
     },
+    nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
     dispose() {
       awake.stop()
       links.forEach((link) => {

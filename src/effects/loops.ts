@@ -130,16 +130,20 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
     toast: () => (performance.now() < said.until ? said.text : null),
   }
+  const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop!()
+  const layerOf = (node: LoopNode | undefined, name: string) => {
+    if (!node?.isByHand || !node.layer) return []
+    const { number, start, seconds } = node.layer
+    const left = Math.max(0, start + seconds - node.context.currentTime) * strudel.cps()
+    return [`layer ${number} of ${name}: ${left.toFixed(1)} left`]
+  }
   // What is recorded, as for the takes. A loop that always records has nothing to tell.
   const status = (isSilent: (orbit: number) => boolean) => {
     const now = Object.keys(strudel.audioController()?.nodes ?? {}).flatMap((orbit) => {
-      const { isByHand, layer, context }: Partial<LoopNode> = nodeOn(+orbit) ?? {}
-      if (!isByHand || !layer || isSilent(+orbit)) return []
       const names = extensions().find((x) => x.tracksOn)?.tracksOn!(+orbit) ?? []
-      const left = Math.max(0, layer.start + layer.seconds - context!.currentTime) * strudel.cps()
-      return [`layer ${layer.number} of ${names.join(' + ')}: ${left.toFixed(1)} left`]
+      return isSilent(+orbit) ? [] : layerOf(nodeOn(+orbit), names.join(' + '))
     })
-    return [...new Set(now)]
+    return [...new Set([...now, ...layerOf(mixLoop(), 'master')])]
   }
   const markers = async (name: string) => (await reels.load(name))?.markers ?? []
   globalThis.loops = { undo, reels: reels.names, clearReel: reels.clear, markers, setMarkers, exportReels, importReels }
