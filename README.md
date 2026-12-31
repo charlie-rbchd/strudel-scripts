@@ -9,7 +9,7 @@
 
 - 🎛️ **[Mixer](#performance-mixer):** every track gets mutes, solos, fills and knobs. Changes can wait for the next bar.
 - 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, bells, and a low-pass gate.
-- 🌫️ **[Effects](#effects):** worn tape, grains, echoes that turn into drones, and a reverb that climbs.
+- 🌫️ **[Effects](#effects):** worn tape, layered loops, grains, echoes that turn into drones, and a reverb that climbs.
 - 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, and movement that never repeats.
 - 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
 
@@ -111,6 +111,7 @@ For a track or the whole mix:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
 - **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
+- **`looper`** builds a track up in layers, inspired by the Morphagene by Make Noise. Loops with a name are kept, as sounds that you can chop, and go to and from a real Morphagene as files.
 - **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 
@@ -118,6 +119,7 @@ For a track or the whole mix:
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(1).shimmer(.4)
+layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 ```
 
