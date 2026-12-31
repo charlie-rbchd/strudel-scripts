@@ -1,17 +1,18 @@
 import type { Controls } from '../shared/controls'
-import { createBypass, type Bypass } from '../effects/bypass'
-import { RUNNING, STEREO, type Control, type RunningEffect } from '../effects/running'
+import { createBypass, createEntry, type Bypass } from '../effects/bypass'
+import { orderOf, rearrange, USUAL, type Order } from '../effects/order'
+import { RUNNING, RUNNING_CONTROLS, STEREO, type Control, type RunningEffect } from '../effects/running'
+import { prepareWire } from '../effects/wire'
 import { limiter } from './limiter'
 
 // The effects of master(), one node for each. Strudel makes its own for every note, so these are made here, with the
-// same nodes, defaults and order. Those of our own come after them, and the limiter last.
+// same nodes, defaults and order. Those of our own come after them, then the djf, and the limiter last.
 
 type Params = Record<string, AudioParam | undefined>
 interface Effect {
   on: string | string[] // the controls that turn it on
   is?: string // a control that is fixed once it is made
   controls: Record<string, Control>
-  names?: string[]
   also?(v: Controls): Record<string, number> // parameters that aren't controls
   make(context: BaseAudioContext, v: Controls, start: number): AudioNode // `start` is when it is first heard
   follow?: RunningEffect['follow']
@@ -60,27 +61,27 @@ const EFFECTS: Effect[] = [
     make: (context) => new DynamicsCompressorNode(context),
   },
   gain('postgain'),
-  worklet('djf', 'djf-processor', 'value', 0.5),
 ]
 
-const OWN: (Effect & { prepare(context: BaseAudioContext): Promise<void> })[] = [
-  ...RUNNING,
-  {
-    on: 'limit',
-    controls: { limit: { param: 'ceiling', def: 0 } },
-    make: (context) => limiter.create(context, STEREO),
-    prepare: limiter.prepare,
-  },
-]
-EFFECTS.push(...OWN)
+const LIMIT = {
+  on: 'limit',
+  controls: { limit: { param: 'ceiling', def: 0 } },
+  make: (context: BaseAudioContext) => limiter.create(context, STEREO),
+  prepare: limiter.prepare,
+}
+const OWN = [...RUNNING, LIMIT]
+const FIRST_MOVABLE = EFFECTS.length
+EFFECTS.push(...RUNNING, worklet('djf', 'djf-processor', 'value', 0.5), LIMIT) // see order.ts
 export const OWN_NAMES = OWN.flatMap(({ on }) => on)
 export const OWN_CONTROLS = [
-  ...new Set(OWN.flatMap(({ on, controls, names = [] }) => [on, Object.keys(controls), names].flat())),
+  ...new Set([...RUNNING_CONTROLS, ...OWN.flatMap(({ on, controls }) => [on, Object.keys(controls)].flat())]),
 ]
-export const prepareOwn = (context: BaseAudioContext) => Promise.all(OWN.map(({ prepare }) => prepare(context)))
-const KNOWN = new Set(
-  EFFECTS.flatMap(({ is, controls, names = [] }) => [...Object.keys(controls), ...names, ...(is ? [is] : [])]),
-)
+export const prepareOwn = (context: BaseAudioContext) =>
+  Promise.all([prepareWire, ...OWN.map(({ prepare }) => prepare)].map((prepare) => prepare(context)))
+const KNOWN = new Set([
+  ...OWN_CONTROLS,
+  ...EFFECTS.flatMap(({ is, controls }) => [...Object.keys(controls), ...(is ? [is] : [])]),
+])
 
 const isOn = (v: Controls) => (effect: Effect) => [effect.on].flat().some((control) => v[control] !== undefined)
 export const unknownIn = (v: Controls) => Object.keys(v).filter((control) => !KNOWN.has(control))
@@ -109,19 +110,30 @@ interface Link {
 export function createChain(context: BaseAudioContext): Chain {
   const stereo = { channelCount: 2, channelCountMode: 'explicit' } as const
   const [input, output] = [0, 1].map(() => new GainNode(context, stereo))
-  input.connect(output)
+  const last = createEntry(context, output)
+  input.connect(last.input)
   // the distortion stops for good when nothing comes in, such as between two notes
   const awake = new ConstantSourceNode(context, { offset: 0 })
   awake.connect(input)
   awake.start()
   let links: Link[] = [] // in order
+  let [order, wanted] = [USUAL, USUAL]
+  let finish: (() => void) | undefined // of the change to another order, right away
+  const sorted = (all: Link[], order: Order) => {
+    const at = ({ place }: Link) => {
+      const i = order.indexOf(place - FIRST_MOVABLE)
+      return i < 0 ? place : FIRST_MOVABLE + i // the others stay where they are
+    }
+    return [...all].sort((a, b) => at(a) - at(b))
+  }
 
   const around = (link: Link) => {
     const i = links.indexOf(link)
-    return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? output]
+    return [links[i - 1]?.bypass.output ?? input, links[i + 1]?.bypass.input ?? last.input]
   }
   const add = (link: Link) => {
-    links = [...links, link].sort((a, b) => a.place - b.place)
+    while (finish) finish()
+    links = sorted([...links, link], order)
     const [from, to] = around(link)
     from.connect(link.bypass.input)
     link.bypass.output.connect(to)
@@ -130,12 +142,30 @@ export function createChain(context: BaseAudioContext): Chain {
   const end = ({ effect, node }: Link) => node instanceof AudioWorkletNode && effect.end?.(node)
   const drop = (link: Link) => {
     clearTimeout(link.leaving)
+    while (finish) finish()
     const [from, to] = around(link)
     links = links.filter((x) => x !== link)
     from.connect(to)
     from.disconnect(link.bypass.input)
     end(link)
     link.bypass.remove()
+  }
+
+  const arrange = (next: Order) => {
+    wanted = next
+    if (finish) return // it goes on to this one
+    const then = sorted(links, next)
+    if (then.every((link, i) => link === links[i])) {
+      order = next
+      return
+    }
+    const row = (all: Link[]) => all.map(({ bypass }) => bypass)
+    finish = rearrange(context, [input, row(links), row(then), last], () => {
+      order = next
+      links = then
+      finish = undefined
+      arrange(wanted)
+    })
   }
 
   const setLink = ({ effect: { controls, also, follow }, node, last }: Link, v: Controls, at: number) => {
@@ -180,6 +210,7 @@ export function createChain(context: BaseAudioContext): Chain {
       })
       const gone = links.filter((link) => !link.leaving && !stays.has(link))
       added.forEach(add)
+      arrange(orderOf(v.fxorder))
       const turn = soon() // from when all are there, so that none fades by itself
       added.forEach(({ bypass }) => bypass.turn(true, turn))
       gone.forEach((link) => {
@@ -191,12 +222,13 @@ export function createChain(context: BaseAudioContext): Chain {
     nodeOn: (control) => links.find(({ effect, leaving }) => !leaving && [effect.on].flat().includes(control))?.node,
     dispose() {
       awake.stop()
+      while (finish) finish()
       links.forEach((link) => {
         clearTimeout(link.leaving)
         end(link)
         link.bypass.remove()
       })
-      ;[awake, input, output].forEach((node) => node.disconnect())
+      ;[awake, input, last.input, last.second, output].forEach((node) => node.disconnect())
     },
   }
 }

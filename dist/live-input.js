@@ -56,43 +56,29 @@
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
-  // src/shared/range.ts
-  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+  // src/shared/follow.ts
+  var following = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read2) ?? pat;
 
   // src/live-input/follow.ts
   function installFollow({ rt, tuner }) {
     const { heard, notesOf } = tuner;
-    const live = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "input:" + key, read2) ?? pat;
-    globalThis.inputLevel = (min = 0, max = 1, curve = "lin") => {
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("inputLevel: log curve needs min > 0 and max > 0, using linear");
-        curve = "lin";
-      }
-      const range = { min, max, curve };
-      const read2 = () => valIn(range, heard.level);
-      return live(signal(read2), ["level", min, max, curve].join(":"), read2);
-    };
-    globalThis.inputPitch = (scale) => {
+    const pitch = (scale) => {
       const scales = scale === void 0 ? void 0 : reify(scale);
       const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
       let notes = scales && notesOf(scaleAt(0));
       let last = 0;
       const read2 = () => {
-        const { pitch } = heard;
-        if (pitch) last = notes === void 0 ? pitch : closest(pitch, notes, last);
+        const sung = heard.pitch;
+        if (sung) last = notes === void 0 ? sung : closest(sung, notes, last);
         return last;
       };
       const pat = signal((time) => {
         notes = scales && notesOf(scaleAt(time));
         return heard.pitch ? read2() : void 0;
       }).filterValues((v) => v !== void 0);
-      return live(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
+      return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
-    rt.onCleanup(() => {
-      if (rt.reinstalling) return;
-      Reflect.deleteProperty(globalThis, "inputLevel");
-      Reflect.deleteProperty(globalThis, "inputPitch");
-    });
+    rt.onCleanup(extend("heard", { level: (name) => name === "liveinput" ? heard.level : void 0, pitch }));
   }
   function closest(pitch, notes, last) {
     const distance = (note) => Math.abs(note - pitch) - (note === last ? 0.15 : 0);
@@ -523,10 +509,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       let previous = alike(recent, time, guess - step - 1, length);
       let current = alike(recent, time, guess - step, length);
       for (let l = guess - step; l <= guess + step; l++) {
-        const following = alike(recent, time, l + 1, length);
-        if (current > at) [closest2, before, at, after] = [l, previous, current, following];
+        const following2 = alike(recent, time, l + 1, length);
+        if (current > at) [closest2, before, at, after] = [l, previous, current, following2];
         previous = current;
-        current = following;
+        current = following2;
       }
       return closest2 + top(before, at, after);
     }
@@ -763,8 +749,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/live-input/meter.ts
-  function createMeter(rate) {
-    const [rising, falling] = [5e-3, 0.1].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+  function createMeter(rate, fall = 0.1) {
+    const [rising, falling] = [5e-3, fall].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     let energy = 0;
     return function hear(input) {
       for (const x of input) energy += (x * x - energy) * (x * x > energy ? rising : falling);

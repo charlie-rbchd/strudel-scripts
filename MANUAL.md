@@ -6,9 +6,9 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mutes, solos, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
-| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, echoes that wear out and a reverb that climbs |
-| [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, notes that slide, and a low-pass gate |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, and movement that never repeats |
+| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, filters, echoes that wear out and a reverb that climbs |
+| [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, and notes that slide |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, movement that never repeats, and tracks that move each other |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | The system clipboard in Strudel's Vim mode |
 | [Theme](#theme) | `theme.js` | A red cursor, and a clearer active line |
@@ -204,7 +204,7 @@ Notes that ring follow their knobs, wherever Strudel allows it. What counts is t
 | Envelopes | `attack`, `decay`, `sustain`, `release`, and those of the pitch, wavetables, `warp` and FM | not on `sbd` and `zzfx`, and the one of the pitch not with FM |
 | Pitch | `note`, `freq`, `octave`, `vib`, `vibmod` | on synths and wavetables. All but `octave` also on samples and soundfonts. |
 | Samples | `speed` | the direction stays the same |
-| Synths | `detune`, `spread`, `pw`, `wt`, `warp`, `fm` to `fm8`, `fmh`, with their LFOs, and all controls of [these synths](#synths) but `glide` and `lpg` | the sound has them |
+| Synths | `detune`, `spread`, `pw`, `wt`, `warp`, `fm` to `fm8`, `fmh`, with their LFOs, and all controls of [these synths](#synths) but `glide` | the sound has them |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `compressor`, `tremolo` and `phaser`, with most of their settings | the effect is set |
 | Whole track | `djf`, `delaytime`, `delayfeedback`, and all [effects](#effects) | |
 | Live input | all but `tunescale` and `note` | |
@@ -276,7 +276,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log')).limit(-1))
 ```
 
-It goes on a line of its own, anywhere in the code. They always go in this order, whatever the order in the code:
+It goes on a line of its own, anywhere in the code. They go in this order, whatever the order in the code:
 
 | Effect | Controls |
 | --- | --- |
@@ -285,10 +285,13 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Lo-fi | `coarse`, `crush` |
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
-| Level at the end | `postgain` |
+| Level after the compressor | `postgain` |
+| [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | DJ filter | `djf` |
-| [Effects](#effects) | `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| Level at the end | [`level`](#level) |
 | Limiter | `limit`, only here |
+
+[`fxorder`](#order) changes the order of the effects and the DJ filter.
 
 Other controls do nothing, and the browser's console tells which ones.
 
@@ -301,7 +304,7 @@ Other controls do nothing, and the browser's console tells which ones.
 
 ## Effects
 
-More effects for any track. They also work on the whole mix in [`master`](#master-effects):
+More effects for any track. All but `lpg` also work on the whole mix in [`master`](#master-effects):
 
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.2)
@@ -312,6 +315,10 @@ master(x => x.wow(.3).hiss(.3))
 | --- | --- | --- |
 | **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
 | | [`looper`](#looper) | A loop that everything new is added to |
+| **Another instrument** | [`glow`](#glow) | Bells, strings and chords that ring when the sound strikes them |
+| **Filters** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
+| | [`lpg`](#low-pass-gate) | A low-pass gate, which makes a woody pluck of each note |
+| **Movement** | [`sway`](#sway) | From a wide chorus to a vibrato |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
@@ -322,13 +329,135 @@ master(x => x.wow(.3).hiss(.3))
 | | `hiss` | Adds the noise of a tape, from 0 to 1 |
 | **Echoes and reverb** | [`haze`](#haze) | Echoes that blur into a room and wear out |
 | | [`shimmer`](#shimmer) | A reverb that climbs |
+| **At the end** | [`level`](#level) | Turns all of it up or down, also what still rings |
 
-- **They are on the whole track,** after everything else on it. They change when a note starts, and go on until a note without them. Knobs move them at once.
+- **They are on the whole track,** after everything else on it. Only `lpg` is on each note, as every hit opens it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
 - **Without the mixer,** tracks share an orbit unless they set `.orbit(n)`, and then they share these too.
 - **What came before is there to play,** so `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, also the first time.
 - **`wow` delays the sound** by a few milliseconds, up to 30 with a slow `wowrate`.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#recording) does.
+
+### Order
+
+The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
+
+`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → `level`
+
+`fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
+
+```js
+pad: note("c3 eb3 g3 bb3").s("sawtooth").haze(.5).peaks(1).peaksfreq(sine.range(300, 2000).slow(8)).fxorder("haze:peaks") // filters the echoes too
+stop: s("bd*2, hh*8").haze(.4).fill(x => x.tapestop(1)).fxorder("tapestop:haze") // the echoes go on when the tape stops
+master(x => x.shimmer(.2).glow(.3).fxorder("shimmer:glow"))
+loop: s("bd*2, hh*8").djf(.3).looper(.9).fxorder("djf:looper") // only filters what goes into the loop, not the loop
+```
+
+- **Those that share a place** above move together, whichever of them you name.
+- **It moves only these,** not `level`, which stays last, `lpg` or Strudel's other effects. The browser's console tells which names it doesn't know.
+- **A track has one order,** from its latest note with one of these effects. Its layers share it.
+- **It can change while they play,** also in a fill: `x.fill(x => x.fxorder("haze:peaks"))` puts the filter over the echoes that ring for as long as you hold Alt+F.
+
+### Level
+
+`level` turns the whole track up or down, after all of its effects. So it also fades out echoes and loops, which go on ringing with `gain(0)` or `postgain(0)`:
+
+```js
+drone: note("c2 ~ eb2 ~").s("sawtooth").haze(.7).hazedecay(.97).level(knob('drone.level', 1, 0, 1))
+master(x => x.shimmer(.2).level(knob('master.level', 1, 0, 1)).limit(-1))
+```
+
+It is 1 unless you set it, and 0 is silent. As with the other effects, it goes by the latest note: `level("1 .5")` also turns down what still rings. For notes that are softer than others, use `gain`.
+
+### Glow
+
+`glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):
+
+```js
+bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>").glowdamping(.6)
+rubber: s("bd*2, ~ sd").glow(.7).glowmodel("string").glowstructure(.1).glownote("<c2 c2 eb2 g1>")
+chords: s("hh*8").glow(.9).glowmodel("sympathetic").glownote("<c3:eb3:g3 ab2:c3:eb3>")
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `glow` | | How much of it you hear, from 0 (only the sound) to 1 (only what rings) |
+| `glownote` | `c3` | The note that it rings at, or up to four of them, as in `"c3:eb3:g3"` |
+| `glowmodel` | `"modal"` | What is struck: `"modal"` for bars, plates and bells, `"string"`, or `"sympathetic"` for a string with seven others that ring along |
+| `glowstructure` | | What it is made of, as [`structure`](#strings-and-bells) for the synth of that name |
+| `glowbrightness` | 0.5 | From wood and nylon to glass and steel |
+| `glowdamping` | 0.5 | How long it rings, and higher is longer: from about 0.2 to 15 seconds |
+| `glowposition` | | Where it is struck: hollow in the middle, at `.5`, and thin near the ends |
+
+- **`note` is still for the sound,** as it can choose a drum or pitch it. `glownote` changes with the next hit, and the note before rings out. Less than a semitone away, it bends instead.
+- **For a scale,** put it on the numbers: `glownote("<0 2 4 6>".scale("C:minor"))`.
+- **Notes can send different amounts:** `glow("0 .8")` only lets every other hit strike it. The other settings are for the whole track.
+- **Hits add up** in what still rings, so many of them with a high `glowdamping` become a drone.
+- **Loud hits bend a slack string,** which is `"string"` with a `glowstructure` below .5. It starts higher, and sags to its note.
+- **It comes before the other effects** here. So a [`looper`](#looper) records the notes that ring, and `shimmer` puts them in a room.
+- **What rings is in mono,** in the middle.
+
+### Peaks
+
+`peaks` is a stereo filter with two peaks on each side, after the QPAS by Make Noise. The distance between them is a control of its own, so the filter can do more than open and close:
+
+```js
+acid: note("c2 c2 eb2 c3 c2 g2 bb1 c2").s("sawtooth").peaks(1).peakstype("lp")
+  .peaksfreq(knob('acid.freq', 400, 50, 8000, 'log')).peaksspread(knob('acid.spread', 2, 0, 6)).peaksq(knob('acid.q', .6, 0, 1))
+wide: s("white*8").decay(.15).sustain(0).peaks(1).peaksq(.8).peakswidth(.6).peaksfreq("<600 900 1400 2100>")
+// a vowel is mostly two peaks. These are a, e, i, o and u.
+vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `peaks` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
+| `peaksfreq` | 800 | The frequency halfway between the two peaks, in Hz |
+| `peaksspread` | 1 | How far they are from each other, in octaves. At 0 they are one. |
+| `peakswidth` | 0 | How different left and right are. The peaks get closer on the left and move further apart on the right, up to 1. |
+| `peaksq` | .5 | From a soft color to peaks that ring, from 0 to 1 |
+| `peakstype` | `"bp"` | What else gets through: `"bp"` for what is between the peaks, `"lp"` for all that is below too, `"hp"` for all that is above, or `"smile"` for what is below and above, but not between |
+
+- **It needs a sound with many partials,** such as a sawtooth, `complex`, noise or drums. A sine only gets louder and softer.
+- **For vowels,** use `"bp"` and low notes, and keep it moving. `peaksfreq` alone makes the voice bigger or smaller, from a giant to a child.
+- **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
+- **It comes after [`glow`](#glow) and before the others,** so a loop records what it does.
+
+### Sway
+
+`sway` goes from a chorus to a vibrato. It makes a copy of the sound whose pitch goes up and down, and mixes the two:
+
+```js
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).sway(.5)
+lead: note("c4 eb4 g4 bb4").s("triangle").sway(1).swayrate(6).swaydepth(30).swaywidth(0) // a vibrato
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `sway` | | How much of the copy you hear: 0 is only the sound, 0.5 is the fullest chorus, and 1 is only the copy, which is a vibrato |
+| `swayrate` | 0.5 | How many times a second it goes up and down, from 0.05 to 10 |
+| `swaydepth` | 8 | How far the pitch bends each way, in cents, up to 100. A slow one can't go as far: at the default rate, up to about 28. |
+| `swaywidth` | 1 | How different left and right are. At 1 they move in opposite directions, and at 0 together. |
+
+- **The Juno-106:** its button I is what you get with `.sway(.5)`, and II is close to `.sway(.5).swayrate(.84).swaydepth(10)`. Unlike there, the copy stays in stereo, and there is no noise.
+- **`sway` or `wow`?** `sway` is even, and can be mixed with the sound. `wow` is as uneven as a tape, and bends all of the sound.
+- **It delays the copy** by a few milliseconds, up to 17 when it is slow and deep.
+
+### Low-pass gate
+
+`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
+
+```js
+pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
+drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
+drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
+```
+
+- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1.
+- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
+- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer.
+- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner.
+- **It is for notes,** so not for `master`. A knob on it changes the next note.
 
 ### Tape speed
 
@@ -502,7 +631,7 @@ voice: s("liveinput").looper(1)
 
 #### What is recorded
 
-- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`. When you turn one of these, only what is new changes.
+- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room` and `delay`, and with [`glow`](#glow). When you turn one of these, only what is new changes.
 - **Not in the loop:** the other [effects](#effects), such as `haze`, `wow`, `tapespeed` and `wear`. They come after it, whatever the order in the code, so they work on all of the loop.
 - **To filter what is in the loop already,** use `master`, which filters the whole mix, or record a [take](#takes) of it.
 - **In `master`,** the loop has the whole mix, after the filters, the compressor and all else that is above the looper in [its table](#master-effects).
@@ -576,6 +705,20 @@ s("pads").n("1 3 2 <4 5>").clip(1)
 - **To set them exactly,** use the console: `loops.setMarkers('pads', [.25, .5, .75])`, from 0 to 1. This replaces the ones that are there, so `[]` takes all of them away. `loops.markers('pads')` tells where they are.
 - **They only change the sound,** not how the loop plays. To play the parts of a loop while it records, use [`grainseek`](#with-grains).
 - **They stay where they are** when you record more. With another `looptime`, they move along with the sound.
+
+##### As an oscillator
+
+With `wt_` before its name, a reel is an oscillator. Each moment of it becomes a wave with the partials that it has there, and `wt` goes through them, from the start at 0 to the end at 1:
+
+```js
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("wt_pads").wt(knob('pad.place', .3, 0, 1)).attack(.2).release(.5)
+bass: note("c2*4").s("wt_pads:2").wt(sine.slow(8)).lpf(1200) // only from the second splice
+```
+
+- **It plays in tune, whatever the reel.** It looks for the note in each moment, and what lies between the partials of that note goes to the nearest one. So a melody keeps its color and loses its notes, and a chord, a bell or noise turns into something like an organ.
+- **It is always as loud,** also where the reel is soft. In a silence, it stays on the last loud moment.
+- **It is one of Strudel's wavetables,** so it takes all of their controls: `wtenv` and `wtrate` to move `wt`, `warp` and `warpmode` to bend the wave, and `unison` and `detune`.
+- **The first note may be missing,** while it is made. After that, it changes when the reel is saved.
 
 ##### With a Morphagene
 
@@ -691,22 +834,6 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **It never takes longer than the note.** After a rest, it still slides from the last one that played.
 - **Chords** slide note by note, in the order in which they are written.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`.
-
-### Low-pass gate
-
-`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
-
-```js
-pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
-drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
-drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
-```
-
-- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1.
-- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
-- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer.
-- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner.
-- **It is for notes,** so not for `master`.
 
 ## Patterns
 
@@ -834,6 +961,33 @@ drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', ra
 - **Other LFOs have them too:** `lpshape`, `hpshape`, `bpshape`, `tremoloshape`, `warpshape` and `wtshape`, as in `.lpf(900).lpsync(8).lpshape("steps")`. Those of `warpshape` and `wtshape` differ each time you play.
 - **For a value for each note,** you don't need them: `lpf(rand.range(200, 3000).segment(4))` takes 4 in a cycle, and holds them.
 
+### Following other sounds
+
+`levelOf` follows how loud another track is, as an envelope follower does. So one track moves any control of another. With the [live input](#live-input), your voice does, and `pitchOf` follows its notes:
+
+```js
+drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3 1 .3 .8 .5")
+// the drums open the filter of the pad
+opens: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))
+// the other way around: this one makes place for them
+hides: note("<g4 c5>").s("triangle").gain(levelOf('drums', .8, .1))
+// a synth that sings your melody, in the scale
+sings: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
+```
+
+| Function | What it gives |
+| --- | --- |
+| `levelOf(track, min, max, curve)` | How loud the track is, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. With `'liveinput'`, it is how loud you sing. |
+| `pitchOf('liveinput', scale)` | The note that you sing, or without a scale the exact pitch |
+
+- **For a track, it needs the [mixer](#performance-mixer),** which knows the tracks by their name. Notes that ring follow it too, on the same controls as [live knobs](#live-knobs), when it is right on the control: `lpf(levelOf('drums', 1, 2).mul(400))` waits for the next note.
+- **It hears what you hear** of the track, after its effects and its mute. So a muted track doesn't move anything.
+- **It is a little late,** by a few hundredths of a second, as it has to hear the sound first. To make place for a kick, Strudel's `duck` is quicker.
+- **For your voice,** the live input has to be on, but you don't have to hear it. It works without the mixer, but then notes that ring don't follow it.
+- **For a melody that you sing, use long notes or many short ones.** Strudel plans notes up to 0.3 seconds ahead, so a new one starts with your pitch from then. While you don't sing, `pitchOf` plays no new notes.
+- **`pitchOf` doesn't follow tracks,** as the code has their notes: give both tracks the same pattern, as in `const line = "c3 eb3 g3"`.
+- **Tracks that share an orbit,** because both set the same one, are heard together.
+
 ## Live input
 
 `s('liveinput')` plays your microphone or line input, as a sound like any other:
@@ -941,23 +1095,14 @@ pieces: s("take2").slice(8, "0 3 5 2 <6 1> 3 7 4").clip(1)
 
 ### Input as a control
 
-Your voice can move other sounds. The live input has to be on, but you don't have to hear it.
+Your voice can move other sounds, also when you don't hear it. [`levelOf` and `pitchOf`](#following-other-sounds) in `patterns.js` follow it:
 
 ```js
 // how loud you sing opens the filter
-pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(inputLevel(200, 4000, 'log'))
+pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(levelOf('liveinput', 200, 4000, 'log'))
 // a synth that sings your melody, in the scale
-lead: s("supersaw*8").note(inputPitch("C:minor"))
+lead: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 ```
-
-| Function | What it gives |
-| --- | --- |
-| `inputLevel(min, max, curve)` | How loud you sing, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. |
-| `inputPitch(scale)` | The note that you sing, or without a scale the exact pitch |
-
-- **Notes that ring follow your voice** with the mixer, on the same controls as [live knobs](#live-knobs), when the function is right on the control: `lpf(inputLevel(1, 2).mul(400))` waits for the next note.
-- **For a melody, use long notes or many short ones.** Strudel plans notes up to 0.3 seconds ahead, so a new one starts with your pitch from then.
-- **While you don't sing,** `inputPitch` plays no new notes.
 
 ### Vocoder
 

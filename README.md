@@ -8,9 +8,9 @@
 </picture>
 
 - 🎛️ **[Mixer](#performance-mixer):** every track gets mutes, solos, fills and knobs. Changes can wait for the next bar.
-- 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, bells, and a low-pass gate.
-- 🌫️ **[Effects](#effects):** worn tape, layered loops, grains, echoes that turn into drones, and a reverb that climbs.
-- 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, and movement that never repeats.
+- 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, and bells.
+- 🌫️ **[Effects](#effects):** worn tape, layered loops, grains, drums that ring in tune, a filter that makes vowels, echoes that turn into drones, and a reverb that climbs.
+- 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, movement that never repeats, and tracks that move each other.
 - 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
 
 Take all of it, or only the parts that you like. The [manual](MANUAL.md) has the details, and there are [recipes](RECIPES.md) to start from.
@@ -65,9 +65,9 @@ keys: n(irand(12).segment(8)).mutate(time.slow(8)).scale(chords)
   .open(knob('keys.open', 4, 1, 7)).s("string").damping(knob('keys.ring', .4, 0, 1))
   .haze(knob('keys.haze', .4, 0, 1)).hazedecay(knob('keys.echoes', .6, 0, 1))
 
-glow: n(irand(9).segment(2)).scale(chords).open(5).trail(4).tie()
+pad: n(irand(9).segment(2)).scale(chords).open(5).trail(4).tie()
   .s("dco").attack(.3).release(.8).gain(.4)
-  .lpf(knob('glow.lpf', 900, 200, 5000, 'log')).shimmer(knob('glow.shimmer', .4, 0, 1))
+  .lpf(knob('pad.lpf', 900, 200, 5000, 'log')).shimmer(knob('pad.shimmer', .4, 0, 1))
 ```
 
 Press play, and hold Alt for all of these:
@@ -107,19 +107,28 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 
 ### Effects
 
-For a track or the whole mix:
+For a track or the whole mix, but for `lpg`, which is for tracks:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
 - **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
-- **`looper`** builds a track up in layers, inspired by the Morphagene by Make Noise. Loops with a name are kept, as sounds that you can chop, and go to and from a real Morphagene as files.
+- **`looper`** builds a track up in layers, inspired by the Morphagene by Make Noise. Loops with a name are kept, as sounds that you can chop or play as an oscillator, and go to and from a real Morphagene as files.
 - **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
+- **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
+- **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
+- **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
+- **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
+- **`level`** fades a track with all that rings in it, and **`fxorder`** changes the order of the effects: `fxorder("haze:peaks")` filters the echoes too.
 
 <!-- prettier-ignore -->
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3)
 lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(1).shimmer(.4)
 layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)
+bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>")
+vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(1200).sway(.5)
+pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 ```
 
@@ -130,11 +139,11 @@ dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 - **`complex`** starts as a sine and gets brighter as you fold it, inspired by Buchla and Make Noise.
 - **`dco`** has a ramp, a pulse and a sub from one oscillator, with hard sync.
 - **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings, inspired by Rings by Mutable Instruments.
-- **`glide`** slides from note to note, and **`lpg`** makes a woody pluck of any sound.
+- **`glide`** slides from note to note.
 
 <!-- prettier-ignore -->
 ```js
-pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
+pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).decay(.4).sustain(0)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 ```
@@ -143,17 +152,20 @@ bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 
 ### Patterns
 
-Ideas from modular synths for making notes, with any sound:
+Ideas from modular synths for making notes and movement, with any sound:
 
 - **`mutate`** lets a loop change a note at a time, as on a Turing Machine.
 - **`open`** opens a scale from its root to all of its notes.
 - **`trail`** makes chords of the last notes of a melody, **`tie`** joins equal notes, and **`strum`** plays a chord as a hand does on a guitar.
 - **`lorenz` and `rossler`** are LFOs that never go around the same way twice. `lfo` gets two random shapes, `steps` and `drift`.
+- **`levelOf`** lets a track move another one, as an envelope follower does. It needs the mixer.
 
 <!-- prettier-ignore -->
 ```js
 melody: n(irand(8).segment(8)).mutate(time.slow(8)).scale("C:minor").open(knob('melody.open', 5, 1, 7)).s("triangle")
 choir: n(irand(10).segment(4)).scale("D:dorian").trail(3).tie().s("sawtooth").lpf(700).attack(.2).release(.5)
+drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3 1 .3 .8 .5")
+pad: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))
 swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(lorenz.y.slow(2))
 ```
 
@@ -161,7 +173,7 @@ swarm: note("c2*16").s("sawtooth").lpf(lorenz.x.slow(2).rangex(200, 4000)).pan(l
 
 ### Live input
 
-`s('liveinput')` is your microphone or line input as a sound. Correct its pitch, from subtle to robotic, sing chords, or make a synth say what you say. Record a take in time with the pattern, and chop it like any sample. Your voice can also move other sounds.
+`s('liveinput')` is your microphone or line input as a sound. Correct its pitch, from subtle to robotic, sing chords, or make a synth say what you say. Record a take in time with the pattern, and chop it like any sample. With `levelOf` and `pitchOf` of the patterns, your voice moves other sounds.
 
 <!-- prettier-ignore -->
 ```js

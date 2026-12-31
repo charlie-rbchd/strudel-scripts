@@ -6,15 +6,19 @@ import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
 import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
+import { glow, GLOW_CONTROLS, glowDefault, resonatorOf } from './glow'
+import { level } from './level'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
+import { sway, SWAY_CONTROLS, swayDefault } from './sway'
+import { peaks, PEAKS_CONTROLS, peaksDefault, typeOf } from './peaks'
 import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
 import { tapeSpeed } from './tape-speed'
 import { tapeStop } from './tape-stop'
 import { wear, WEAR_CONTROLS } from './wear'
 
 // The effects that need to run all the time, as they play what was heard before. So they can't be made for each note, as
-// Strudel does: they go on a track as a whole (see track.ts) and on the whole mix (see master()), in this order.
+// Strudel does: they go on a track as a whole (see track.ts) and on the whole mix (see master()), in this order unless fxorder() changes it.
 
 export interface Control {
   param: string
@@ -26,6 +30,7 @@ export interface Control {
 }
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
+  isLast?: boolean // after the others and the djf, whatever the order
   controls: Record<string, Control>
   names?: string[] // the controls whose values aren't numbers, which `follow` gets
   also?(v: Controls): Record<string, number> // parameters that aren't controls
@@ -51,6 +56,34 @@ export const STEREO: AudioWorkletNodeOptions = {
 }
 const latencyOf = (v: Controls) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0))
 export const RUNNING: RunningEffect[] = [
+  {
+    on: 'glow',
+    controls: Object.fromEntries(
+      GLOW_CONTROLS.map((name) => [name, { param: name, def: glowDefault(name), jumps: true }]),
+    ),
+    names: ['glownote', 'glowmodel'],
+    also: resonatorOf,
+    make: (context) => glow.create(context, STEREO),
+    prepare: glow.prepare,
+  },
+  {
+    on: 'peaks',
+    controls: Object.fromEntries(
+      PEAKS_CONTROLS.map((name) => [name, { param: name, def: peaksDefault(name), jumps: true }]),
+    ),
+    names: ['peakstype'],
+    also: typeOf,
+    make: (context) => peaks.create(context, STEREO),
+    prepare: peaks.prepare,
+  },
+  {
+    on: 'sway',
+    controls: Object.fromEntries(
+      SWAY_CONTROLS.map((name) => [name, { param: name, def: swayDefault(name), jumps: true }]),
+    ),
+    make: (context) => sway.create(context, STEREO),
+    prepare: sway.prepare,
+  },
   {
     on: ['looper', 'grains'],
     controls: Object.fromEntries(
@@ -132,6 +165,16 @@ export const RUNNING: RunningEffect[] = [
     make: (context, _, start) => tapeStop.create(context, { ...STEREO, processorOptions: { start } }),
     prepare: tapeStop.prepare,
   },
+  {
+    on: 'level',
+    isLast: true,
+    controls: {
+      // goes by setGainCurve, as gain does
+      level: { param: 'level', def: 1, to: (x) => (globalThis.applyGainCurve ?? ((x) => x))(x), jumps: true },
+    },
+    make: (context) => level.create(context, STEREO),
+    prepare: level.prepare,
+  },
 ]
 // and the values that end them
 export const ENDLESS = Object.fromEntries(
@@ -147,4 +190,7 @@ export const NEUTRAL = Object.fromEntries(
 export const ALIASES: Record<string, string[] | undefined> = {
   loopwear: ['grainwear'],
 }
-export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names])
+export const RUNNING_CONTROLS = [
+  ...RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names]),
+  'fxorder', // see order.ts
+]

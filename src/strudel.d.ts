@@ -175,6 +175,16 @@ declare var noteToMidi: ((note: string) => number) | undefined
 declare var onTriggerSample:
   | ((time: number, value: unknown, onended: () => void, files: string[]) => Promise<Strudel.SoundHandle | undefined>)
   | undefined
+declare var onTriggerSynth:
+  | ((
+      time: number,
+      value: unknown,
+      onended: () => void,
+      files: string[],
+      cps: number | undefined,
+      length: number,
+    ) => Promise<Strudel.SoundHandle | undefined>)
+  | undefined
 declare var getSampleBufferSource: ((value: unknown, files: string[]) => Promise<unknown>) | undefined
 declare var getLoadedBuffer: ((url: string) => AudioBuffer | undefined) | undefined
 declare var applyGainCurve: ((gain: number) => number) | undefined
@@ -182,7 +192,7 @@ declare var registerChainEffect:
   ((name: string, effect: (note: Strudel.ChainNote) => AudioNode | undefined) => void) | undefined
 declare var soundMap:
   | {
-      get(): Record<string, { data?: { type?: string } } | undefined>
+      get(): Record<string, { data?: { type?: string; isReel?: boolean } } | undefined>
       setKey(name: string, sound: undefined): void
     }
   | undefined

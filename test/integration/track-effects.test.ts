@@ -399,6 +399,48 @@ test('plays what is imported over a reel, and nothing once it is deleted', async
   expect(await page.evaluate(() => (globalThis as any).loops.reels())).toEqual([])
 })
 
+test('plays the partials of a reel as a note, from the place that a knob sets', async ({ strudel }) => {
+  const { page } = strudel
+  // a dark half and a bright one
+  await strudel.evaluate(
+    'setcps(1)\na: note("a3 a3").s("sine sawtooth").looper(1).looptime(1).loopreel("pads").looprecord("<1 0!63>")',
+  )
+  await strudel.waitForCycle(1.5, 2.5, 64)
+  await listen(() => page.evaluate(() => (globalThis as any).loops.reels()), TIME).toEqual(['pads'])
+  await page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await page.waitForTimeout(500)
+  await strudel.evaluate(`setcps(1)\na: note("e4").s("wt_pads").slow(2).clip(1).wt(knob('a.place', .2, 0, 1))`)
+  await strudel.expectAudible('a')
+  const levels = async () => {
+    const orbit = await strudel.orbitOf('a')
+    return page.evaluate(async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 16384, smoothingTimeConstant: 0 })
+      nodes[orbit].output.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 600))
+      const bins = new Float32Array(analyser.frequencyBinCount)
+      analyser.getFloatFrequencyData(bins)
+      nodes[orbit].output.disconnect(analyser)
+      return [220, 329.63, 659.26].map((hz) => {
+        const at = Math.round((hz / audioContext.sampleRate) * analyser.fftSize)
+        return Math.max(...bins.subarray(at - 1, at + 2))
+      })
+    }, orbit)
+  }
+  const [before, note, second] = await levels()
+  expect(note).toBeGreaterThan(before + 30)
+  expect(note).toBeGreaterThan(second + 25)
+  await strudel.mixer((m) => m.set('a.place', 0.8)) // while it rings
+  await expect
+    .poll(async () => {
+      const [, note, second] = await levels()
+      return note - second
+    }, TIME)
+    .toBeLessThan(12)
+  await page.evaluate(() => (globalThis as any).loops.clearReel('pads'))
+  await expect.poll(() => page.evaluate(() => (globalThis as any).soundMap.get().wt_pads)).toBeUndefined()
+})
+
 test('cuts a reel into splices with a key, and takes them to a file and back', async ({ strudel }) => {
   const { page } = strudel
   const markers = () => page.evaluate(() => (globalThis as any).loops.markers('pads') as Promise<number[]>)
@@ -455,6 +497,43 @@ test('shimmers on one track, rings out after a fill, and leaves the other tracks
   await strudel.page.waitForTimeout(600)
   expect(await everything(strudel)).toBeGreaterThan(0.001)
   await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
+})
+
+test('rings at the notes of the code when a drum strikes it, for one track or the whole mix', async ({ strudel }) => {
+  const { page } = strudel
+  // how loud a note is in the output of a track, or of the whole mix, while it rings
+  const levels = (track: string | null) =>
+    page.evaluate(async (track) => {
+      const { nodes, output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const from = track ? nodes[(globalThis as any).mixer.diag().orbitOf[track]].output : output.destinationGain
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 16384, smoothingTimeConstant: 0 })
+      from.connect(analyser)
+      const most = [440, 523.25, 659.26, 554.37].map(() => -Infinity)
+      const bins = new Float32Array(analyser.frequencyBinCount)
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        analyser.getFloatFrequencyData(bins)
+        ;[440, 523.25, 659.26, 554.37].forEach((hz, n) => {
+          const at = Math.round((hz / audioContext.sampleRate) * analyser.fftSize)
+          most[n] = Math.max(most[n], ...bins.subarray(at - 1, at + 2))
+        })
+      }
+      from.disconnect(analyser)
+      return most
+    }, track)
+  const hit = 's("white").decay(.02).sustain(0)'
+  const settings = '.glow(1).glowstructure(.27).glowdamping(.8)'
+  await strudel.evaluate(`setcps(1)\na: ${hit}${settings}.glownote("a4:c5:e5")`)
+  await strudel.expectAudible('a')
+  const [a, c, e, other] = await levels('a')
+  for (const level of [a, c, e]) expect(level).toBeGreaterThan(other + 15)
+  await strudel.evaluate(`setcps(1)\na: ${hit}\nmaster(x => x${settings}.glownote("a4").glowmodel("string"))`)
+  await expect
+    .poll(async () => {
+      const [a, , , other] = await levels(null)
+      return a - other
+    }, TIME)
+    .toBeGreaterThan(15)
 })
 
 test('echoes one track in rhythm, and a knob makes it a drone', async ({ strudel }) => {
@@ -517,4 +596,145 @@ test('a knob brings in the shimmer while a note rings', async ({ strudel }) => {
   const before = await octave()
   await strudel.mixer((m) => m.set('a.shimmer', 1))
   await listen(octave, TIME).toBeGreaterThan(Math.max(-60, before + 20))
+})
+
+test('peaks filters a track and the mix, and a knob moves its peaks at once', async ({ strudel }) => {
+  const loud = async () => strudel.peak(await strudel.orbitOf('a'), 200)
+  await strudel.hold(
+    `a: s("sine").note("a4").gain(.5).slow(64).peaks(1).peaksfreq(440).peaksq(.7).peaksspread(knob('a.spread', 0, 0, 4))`,
+  )
+  const peak = await loud()
+  await strudel.mixer((m) => m.set('a.spread', 4))
+  await listen(async () => (await loud()) / peak).toBeLessThan(0.3)
+  await strudel.mixer((m) => m.set('a.spread', 0))
+  await listen(async () => (await loud()) / peak).toBeGreaterThan(0.8)
+  await strudel.evaluate(
+    `a: s("sawtooth*4").note("c2")\nmaster(x => x.peaks(1).peakstype("lp").peaksfreq(sine.slow(4).range(200, 2000)))`,
+  )
+  await strudel.expectAudible('a')
+})
+
+test('sway pulls the sides of a track and the mix apart, and a knob brings it in at once', async ({ strudel }) => {
+  const apart = async () => {
+    const orbit = await strudel.orbitOf('a')
+    return strudel.page.evaluate(async (orbit) => {
+      const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const { output } = nodes[orbit]
+      const splitter: ChannelSplitterNode = new ChannelSplitterNode(audioContext, { numberOfOutputs: 2 })
+      const sides = [0, 1].map((side) => {
+        const analyser = new AnalyserNode(audioContext, { fftSize: 8192 })
+        splitter.connect(analyser, side)
+        return { analyser, data: new Float32Array(analyser.fftSize) }
+      })
+      output.connect(splitter)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      sides.forEach(({ analyser, data }) => analyser.getFloatTimeDomainData(data))
+      output.disconnect(splitter)
+      const [left, right] = sides.map(({ data }) => data)
+      const peak = (x: Float32Array) => x.reduce((max, v) => Math.max(max, Math.abs(v)), 0)
+      return peak(left.map((v, i) => v - right[i])) / peak(left)
+    }, orbit)
+  }
+  await strudel.hold(`a: s("sawtooth").note("a4").gain(.5).slow(64).sway(knob('a.sway', 0, 0, 1))`)
+  expect(await apart()).toBeLessThan(0.001)
+  await strudel.mixer((m) => m.set('a.sway', 0.5))
+  await listen(apart).toBeGreaterThan(0.2)
+  await strudel.mixer((m) => m.set('a.sway', 0))
+  await listen(apart).toBeLessThan(0.001)
+  await strudel.evaluate(`a: s("sawtooth*4").note("c2")\nmaster(x => x.sway(1).swayrate("<4 6>"))`)
+  await strudel.expectAudible('a')
+})
+
+test('fxorder changes the order of the effects of a track and the mix while they play', async ({ strudel }) => {
+  // once the tape stands still, you only hear echoes if they come after it
+  const code = (order: string, on = 'a') => {
+    const effects = `.haze(.7).hazedecay(.97).tapestop("<0 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1 .1>")${order}`
+    const note = 'a: note("a4").s("sawtooth")'
+    return `setcps(1)\n${on === 'a' ? note + effects : `${note}\nmaster(x => x${effects})`}`
+  }
+  const level = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await strudel.evaluate(code(''))
+  await listen(level, TIME).toBeGreaterThan(0.02)
+  await listen(level, TIME).toBeLessThan(0.0001)
+  await strudel.evaluate(code('.fxorder("tapestop:haze")'))
+  await listen(level, TIME).toBeGreaterThan(0.02) // what is left in the echoes, which the tape no longer holds
+  await strudel.page.waitForTimeout(1500)
+  expect(await level()).toBeGreaterThan(0.005)
+  await strudel.evaluate(code(''))
+  await listen(level, TIME).toBeLessThan(0.0001)
+  await strudel.evaluate(code('.fxorder("tapestop:haze")', 'master'))
+  await strudel.expectAudible('a')
+})
+
+test('fxorder changes the order without a gap or a click', async ({ strudel }) => {
+  // the same sound in both orders, as the effects are at 0
+  const effects = 'haze(0).peaks(0).shimmer(0).sway(0).fxorder("<sway shimmer:haze:sway:peaks>")'
+  await strudel.hold(`setcps(2)\na: note("a3").s("sine").slow(64)\nmaster(x => x.${effects})`)
+  await strudel.alt('KeyC')
+  await strudel.page.waitForTimeout(3000)
+  const downloading = strudel.page.waitForEvent('download')
+  await strudel.alt('KeyC')
+  const { samples, rate } = await readWav(await downloading)
+  const left = samples.filter((_, i) => i % 2 === 0).subarray(0.2 * rate, -0.1 * rate) // without the ends of the recording
+  const period = Math.round(rate / 220)
+  const levels = Array.from({ length: Math.floor(left.length / period) }, (_, i) =>
+    left.subarray(i * period, (i + 1) * period).reduce((max, x) => Math.max(max, Math.abs(x)), 0),
+  )
+  const usual = [...levels].sort((a, b) => a - b)[levels.length >> 1]
+  expect(Math.min(...levels) / usual).toBeGreaterThan(0.1)
+  // a click is a step that a tone doesn't have
+  const steepest = left.reduce((max, x, i) => (i ? Math.max(max, Math.abs(x - left[i - 1])) : 0), 0)
+  expect(steepest).toBeLessThan((2 * usual * 2 * Math.PI * 220) / rate)
+})
+
+test('the djf filters what rings in the other effects, unless fxorder puts it before them', async ({ strudel }) => {
+  const code = (order: string) =>
+    `a: note("a5*4").s("sine").haze(.7).hazedecay(.97).djf(knob('a.djf', .5, 0, 1))${order}`
+  const level = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await strudel.hold(code(''))
+  await strudel.page.waitForTimeout(1000)
+  const before = await level()
+  await strudel.mixer((m) => m.set('a.djf', 0.1))
+  await listen(level).toBeLessThan(0.05 * before)
+  await strudel.mixer((m) => m.set('a.djf', 0.5))
+  await listen(level).toBeGreaterThan(0.5 * before)
+  await strudel.evaluate(code('.fxorder("djf:haze")'))
+  await strudel.page.waitForTimeout(1500)
+  await strudel.mixer((m) => m.set('a.djf', 0.1))
+  await strudel.page.waitForTimeout(500)
+  expect(await level()).toBeGreaterThan(0.1 * before) // the echoes go on
+  await strudel.evaluate(`a: note("a5*4").s("sine").djf(.5)`)
+  await strudel.expectAudible('a')
+})
+
+test('level fades what rings in a track and in the mix, and stays last', async ({ strudel }) => {
+  const code = (track: string, master: string) =>
+    `a: note("a5*4").s("sine").haze(.7).hazedecay(.97)${track}\nmaster(x => x.shimmer(.3)${master})`
+  const level = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await strudel.hold(
+    code(`.level(knob('a.level', 1, 0, 1)).fxorder("djf:haze")`, `.level(knob('master.level', 1, 0, 1))`),
+  )
+  await strudel.page.waitForTimeout(1000)
+  const before = await level()
+  await strudel.mixer((m) => m.set('a.level', 0.5)) // a quarter, by the gain curve of the prebake
+  await listen(async () => (await level()) / before).toBeLessThan(0.5)
+  expect(await level()).toBeGreaterThan(0.05 * before)
+  await strudel.mixer((m) => m.set('a.level', 0))
+  await listen(level).toBe(0)
+  await strudel.mixer((m) => m.set('a.level', 1))
+  await listen(level).toBeGreaterThan(0.5 * before)
+  const mix = () =>
+    strudel.page.evaluate(async () => {
+      const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 8192 })
+      output.destinationGain.connect(analyser)
+      await new Promise((resolve) => setTimeout(resolve, 300))
+      const samples = new Float32Array(8192)
+      analyser.getFloatTimeDomainData(samples)
+      output.destinationGain.disconnect(analyser)
+      return samples.reduce((max, x) => Math.max(max, Math.abs(x)), 0)
+    })
+  expect(await mix()).toBeGreaterThan(0.001)
+  await strudel.mixer((m) => m.set('master.level', 0))
+  await listen(mix).toBe(0)
 })

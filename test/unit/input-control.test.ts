@@ -1,8 +1,6 @@
-import * as core from '@strudel/core'
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { closest } from '../../src/live-input/follow'
 import { createMeter, createSteady } from '../../src/live-input/meter'
-import { useMixer } from './helpers'
 import { RATE } from './voice'
 
 const metered = (level: number, seconds: number) => {
@@ -59,21 +57,5 @@ describe('the closest note', () => {
   it('stays where it was while the pitch is about halfway to another', () => {
     expect(closest(61.55, C_MINOR_PENTATONIC, 60)).toBe(60)
     expect(closest(61.7, C_MINOR_PENTATONIC, 60)).toBe(63)
-  })
-})
-
-describe('the signals', () => {
-  useMixer()
-  const events = (pat: any) => pat.queryArc(0, 1).map((h: any) => h.value)
-
-  it('has the lowest level, and no notes, while nothing is sung', () => {
-    expect(events((core.s('sine*2') as any).lpf(inputLevel(200, 4000)))[0].cutoff).toBe(200)
-    expect(events((core.s('sine') as any).note(inputPitch()))).toEqual([])
-    expect(events((core.s('sine') as any).note(inputPitch('C:minor')))).toEqual([])
-  })
-  it('warns about a range that a log curve can not have', () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    expect(events((core.s('sine') as any).lpf(inputLevel(0, 4000, 'log')))[0].cutoff).toBe(0)
-    expect(warn).toHaveBeenCalledOnce()
   })
 })

@@ -82,19 +82,19 @@ The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` a
 
 ## Master effects
 
-Adds the global `master` and the controls `looper`, `looprecord`, `looprounds`, `looptime`, `looplevel`, `loopclear`, `loopreel`, `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
+Adds the global `master` and the controls `glow`, `peaks` and `sway` and their settings, `fxorder`, `level`, `looper`, `looprecord`, `looprounds`, `looptime`, `looplevel`, `loopclear`, `loopreel`, `grains`, `haze`, `shimmer` and their settings, `wow`, `wowrate`, `flutter`, `flutterrate`, `tapespeed`, `tapelength`, `wear`, `dropout`, `hiss`, `stutter`, `tapestop` and `limit`, and nothing else until you use it. Then its nodes go between `channelMerger` and `destinationGain` of Strudel's output, and the original connection is put back on teardown. It lives in `src/master/`: `index.ts` follows the code, `route.ts` connects the effects, `effects.ts` has the list of them, and `limiter.ts` is the limiter. The others that aren't Strudel's are in `src/effects/`. The effects stay in `__master` when the prebake is evaluated again.
 
 ## Effects
 
-Adds its controls, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, and `track.ts` puts them on a track. `per-grain.ts` sends the grains the values that are only theirs. `loop.ts` makes the tape of the grains a loop, for `looper`, so the two are one effect. `loops.ts` has its keys and the global `loops`. A loop with a name is saved and loaded by `reel.ts`, in the audio worklet, and `reels.ts`, which keeps it in IndexedDB, in `looper`. `reel-sounds.ts` registers each of them as a sound, and each of its splices as another one with a number, unless there is a sound with that name.
+Adds its controls, through `registerControl`, and `Pattern.prototype.perGrain`, and nothing else until you use it. Then its nodes go between the `summingNode` and the `output` of an orbit, and the original connection is put back when the track no longer uses them. It lives in `src/effects/`: `running.ts` has the list of the effects that are on a whole track or mix, `order.ts` changes their order, with `wire.ts` for what goes back up the row meanwhile, and `track.ts` puts them on a track. `glow.ts` strikes the resonators of the synths, which are in `src/synths/resonator.ts`. `peaks.ts` is the filter with two peaks on each side, and `sway.ts` the chorus. `low-pass-gate.ts` is the only one that is on each note: it goes through `registerChainEffect`, before Strudel's own effects. `per-grain.ts` sends the grains the values that are only theirs. `loop.ts` makes the tape of the grains a loop, for `looper`, so the two are one effect. `loops.ts` has its keys and the global `loops`. A loop with a name is saved and loaded by `reel.ts`, in the audio worklet, and `reels.ts`, which keeps it in IndexedDB, in `looper`. `reel-sounds.ts` registers each of them as a sound, and each of its splices as another one with a number, unless there is a sound with that name. `reel-waves.ts` makes a wavetable of each, for Strudel's own synth.
 
 ## Synths
 
-Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, `structure`, `brightness`, `damping`, `position`, `glide` and `lpg`. `lpg` goes through `registerChainEffect`, before Strudel's own effects. They live in `src/synths/`.
+Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.
 
 ## Patterns
 
-Adds the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the globals `lorenz` and `rossler`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`.
+Adds the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the globals `lorenz`, `rossler`, `levelOf` and `pitchOf`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`. `level-of.ts` connects an audio worklet to the `output` of each orbit of a track that the code follows, and disconnects it once the code no longer does.
 
 ## Live input
 
@@ -103,10 +103,10 @@ Adds the functions `strum`, `mutate`, `open`, `tie` and `trail` of patterns, the
 | `registerSound('liveinput')`, `take1` to `take9` | Registers the sounds, and a take only once there is one |
 | `Pattern.prototype.tuneamount`, `tunescale`, `tunespeed`, `tunehumanize`, `tuneflex`, `tunevibrato`, `tunebreath`, `tuneharmony`, `tunetranspose`, `tunedrift`, `formant`, `vocoder`, `vocoderbus` | Added, and removed on teardown |
 | `registerChainEffect('vocoder')` | Registers the vocoder. It does nothing after teardown. |
-| Globals | `liveInput`, `inputLevel`, `inputPitch` |
+| Globals | `liveInput` |
 | Writes | `localStorage['live-input']`: whether it is on, its boost, its gate, the device you chose and the length of takes. The takes are in IndexedDB, in `live-input`. |
 
-It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has the input as a control. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, of the live input or of Strudel's `channelMerger`, which it only listens to, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
+It lives in `src/live-input/`. `index.ts` has the microphone and the sound, `tuner.ts` the controls, and `corrector.ts`, `gate.ts` and `meter.ts` the processing, which runs in an audio worklet. `follow.ts` has what `levelOf` and `pitchOf` follow. `vocoder-effect.ts` adds the vocoder to notes, and `vocoder.ts` has its processing. `takes.ts` records and plays takes, of the live input or of Strudel's `channelMerger`, which it only listens to, and `take-store.ts` keeps them. The microphone stays open in `__liveInput` when the prebake is evaluated again.
 
 ## Vim clipboard
 

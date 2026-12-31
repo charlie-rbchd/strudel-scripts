@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs'
-import { expect, test } from './strudel'
+import { expect, listen, test } from './strudel'
 
 test('strum starts the notes of a chord one after the other, in seconds', async ({ strudel }) => {
   await strudel.page.evaluate(() => {
@@ -93,12 +93,11 @@ test('trail plays the notes before each one, as many as a knob says', async ({ s
   expect(strudel.problems).toEqual([])
 })
 
-test('the examples of the manual and the recipes play', async ({ strudel }) => {
-  const [manual, recipes] = ['MANUAL.md', 'RECIPES.md'].map((name) =>
-    readFileSync(new URL('../../' + name, import.meta.url), 'utf8'),
-  )
-  const part = /\n## Patterns\n([^]*?)\n## /.exec(manual)![1] + recipes
-  const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
+const read = (name: string) => readFileSync(new URL('../../' + name, import.meta.url), 'utf8')
+const examplesIn = (text: string) => [...text.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
+
+test('the examples of the manual play', async ({ strudel }) => {
+  const examples = examplesIn(/\n## Patterns\n([^]*?)\n## /.exec(read('MANUAL.md'))![1])
   expect(examples).toHaveLength(8)
   await strudel.evaluate(examples.join('\n'))
   for (const track of [
@@ -115,13 +114,45 @@ test('the examples of the manual and the recipes play', async ({ strudel }) => {
     'choir',
     'canon',
     'thick',
-    'walk',
-    'cross',
     'swarm',
+    'opens',
+    'hides',
     'accents',
     'burble',
     'robot',
     'drone',
   ])
     await strudel.expectAudible(track)
+})
+
+test('the recipes play, each by itself', async ({ strudel }) => {
+  const recipes = examplesIn(read('RECIPES.md'))
+  const tracks = [['walk', 'cross'], ['hats'], ['dfam']]
+  expect(recipes).toHaveLength(tracks.length)
+  for (const [i, recipe] of recipes.entries()) {
+    await strudel.evaluate(recipe)
+    for (const track of tracks[i]) await strudel.expectAudible(track)
+  }
+  expect(strudel.problems).toEqual([])
+})
+
+test('levelOf moves a control by how loud another track is, also while a note rings', async ({ strudel }) => {
+  await strudel.hold(
+    'drums: s("square*8").note("c3").gain(.8)\na: s("sawtooth").slow(64).note("c3").gain(levelOf("drums", .02, 1))',
+    { tracks: ['a', 'drums'] },
+  )
+  const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  await listen(loud).toBeGreaterThan(0.1)
+  await strudel.mixer((m) => m.mute('drums'))
+  await listen(loud).toBeLessThan(0.05)
+  await strudel.mixer((m) => m.unmute('drums'))
+  await listen(loud).toBeGreaterThan(0.1)
+})
+
+test('levelOf lets go of a track that nothing follows anymore', async ({ strudel }) => {
+  const ears = () => strudel.page.evaluate(() => [...globalThis.__levels!.values()].map(({ ears }) => ears.size))
+  await strudel.evaluate('drums: s("square*8").note("c3")\na: s("sine*8").note("c3").gain(levelOf("drums"))')
+  await expect.poll(ears).toEqual([1])
+  await strudel.evaluate('drums: s("square*8").note("c3")')
+  await expect.poll(ears, { timeout: 15_000 }).toEqual([])
 })

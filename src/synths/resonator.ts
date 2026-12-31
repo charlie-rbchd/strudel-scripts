@@ -38,7 +38,7 @@ export interface ResonatorParams {
   level: number
 }
 
-// From stmlib: resonates at `f`, a fraction of the sample rate
+// From stmlib: glows at `f`, a fraction of the sample rate
 export function createFilter() {
   let [g, r, h] = [0, 1, 1]
   let [a, b] = [0, 0]
@@ -291,33 +291,109 @@ export function tuneStrings(structure: number) {
   return [...strings, strings[0] + 0.013, strings[1] + 0.011, strings[2] + 0.007]
 }
 
-export function createResonator(
-  rate: number,
-  start: number,
-  model: Model,
-  parts: {
-    createFilter: typeof createFilter
-    createModes: typeof createModes
-    createString: typeof createString
-    tuneStrings: typeof tuneStrings
-    tightenString: typeof tightenString
-  },
-) {
-  const BLOCK = 32
-  const LOUDNESS = 0.6 // about that of the synths of Strudel
-  const PICK = 0.8 // of the burst of a string is a clean pluck, and the rest noise
+// What suits each model, unless the code sets it
+export const STRUCTURE: Record<Model, number> = { modal: 0.78, string: 0.5, sympathetic: 0.4 } // a bar, a plain string, and fifths
+export const POSITION: Record<Model, number> = { modal: 0.3, string: 0.2, sympathetic: 0.3 }
+
+export interface BodyParts {
+  createFilter: typeof createFilter
+  createModes: typeof createModes
+  createString: typeof createString
+  tuneStrings: typeof tuneStrings
+  tightenString: typeof tightenString
+}
+export interface BodySettings {
+  structure: number // these go from 0 to 1
+  brightness: number
+  damping: number
+  position: number
+}
+// What rings, once something strikes it: a note of the synths, or a track with `glow`
+export function createBody(rate: number, model: Model, parts: BodyParts) {
   const isModal = model === 'modal'
   const modes = parts.createModes(isModal ? rate : 1)
   const strings = Array.from({ length: isModal ? 0 : model === 'string' ? 1 : 8 }, () =>
     parts.createString(rate, parts.createFilter()),
   )
   const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171] // Hz, at which the strings that ring along move
-  const SAG = 0.09 * rate // samples, for a slack string to get to its pitch
   const DRIFT = 0.3 // the same for a string on its own
   const burst = parts.createFilter()
-  const [input, along, output] = Array.from({ length: 3 }, () => new Float64Array(BLOCK))
+  let along = new Float64Array(0)
+  let time = 0 // samples
+  return {
+    // Makes what strikes it softer or harder. `force` makes up for that, or dark notes are hard to hear.
+    soften(f: number, brightness: number) {
+      const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)))
+      burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1)
+      return { cutoff, force: 1 + 7 * (1 - brightness) ** 3 }
+    },
+    burst: burst.lowpass,
+    // Adds to the output. `pull` is how far a slack string is pulled from its pitch, from 0 to 1. With `isStruck`, all of its
+    // partials stay, as it can be struck again.
+    ring(
+      input: Float64Array,
+      output: Float64Array,
+      length: number,
+      f: number,
+      { structure, brightness, damping, position }: BodySettings,
+      pull: number,
+      isStruck: boolean,
+    ) {
+      if (isModal) {
+        modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
+        modes.add(input, output, length, isStruck)
+      } else if (model === 'string') {
+        const { sag, buzz, clang } = parts.tightenString(structure)
+        const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate))) // or high notes are much louder
+        const own = Math.min(0.45, f * 2 ** ((sag * pull) / 12))
+        const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
+        // where it is heard moves slowly, so that a long note doesn't stand still
+        const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos((2 * Math.PI * DRIFT * time) / rate))
+        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang])
+      } else {
+        if (along.length < length) along = new Float64Array(length)
+        const light = 1 - (1 - brightness) ** 4
+        const long = 0.4 + 0.55 * damping
+        parts.tuneStrings(structure).forEach((note, n) => {
+          const own = f * 2 ** (note / 12)
+          if (!n) return void strings[0](input, output, length, [own, 0, brightness, 0.95 * damping, position], along)
+          if (n === 1) for (let j = 0; j < length; j++) along[j] *= 0.2 / 8
+          const moved = 0.5 + 0.5 * Math.cos((2 * Math.PI * SPEEDS[n] * time) / rate)
+          const plucked = position + moved * (0.5 - Math.abs(0.5 - position)) * 0.9
+          strings[n](along, output, length, [own, 0, light, long + (n / 8) * damping * (0.95 - long), plucked])
+        })
+      }
+      time += length
+    },
+  }
+}
+
+// The limiter of Rings: some settings are 20 dB louder than others
+export function createLeveler() {
+  const LOUDNESS = 0.6 // about that of the synths of Strudel
+  let loudest = 0.5 // lately
+  return (sample: number) => {
+    const now = Math.abs(sample)
+    loudest += (now > loudest ? 0.05 : 0.00002) * (now - loudest)
+    const x = (0.8 * sample) / Math.max(1, loudest)
+    return (LOUDNESS * x * (27 + x * x)) / (27 + 9 * x * x)
+  }
+}
+
+export function createResonator(
+  rate: number,
+  start: number,
+  model: Model,
+  parts: BodyParts & { createBody: typeof createBody; createLeveler: typeof createLeveler },
+) {
+  const BLOCK = 32
+  const PICK = 0.8 // of the burst of a string is a clean pluck, and the rest noise
+  const isModal = model === 'modal'
+  const body = parts.createBody(rate, model, parts)
+  const limit = parts.createLeveler()
+  const SAG = 0.09 * rate // samples, for a slack string to get to its pitch
+  const [input, output] = Array.from({ length: 2 }, () => new Float64Array(BLOCK))
   let level = 1
-  let loudest = 0.5 // lately, for the limiter
   let time = -1 // samples since it was struck, or -1
   let quiet = 0 // samples
   let isOver = false
@@ -329,12 +405,10 @@ export function createResonator(
   let [dcIn, dcOut] = [0, 0]
   const echo = new Float64Array(256)
   let wait = 1
-  const strike = (f: number, structure: number, brightness: number, position: number) => {
-    const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)))
-    burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1)
-    const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3) // or dark notes are hard to hear
+  const strike = (f: number, brightness: number, position: number) => {
+    const { cutoff, force } = body.soften(f, brightness)
     if (isModal) {
-      click = (force * 2 ** (2 * cutoff * cutoff)) / cutoff
+      click = (0.175 * force * 2 ** (2 * cutoff * cutoff)) / cutoff
       return
     }
     wait = (position * 0.9 + 0.05) / f
@@ -360,7 +434,7 @@ export function createResonator(
         x += repeat * (p + (q - p) * (wait - whole))
         echo[(time + i) & 255] = x
       }
-      x = burst.lowpass(x) * Math.sqrt(1 - pick)
+      x = body.burst(x) * Math.sqrt(1 - pick)
       // the string slips off a pick at once, which has all of its partials, each softer than the one below
       if (pick) x += pick * Math.exp(-(time + i) / release)
       if (!isModal) {
@@ -397,41 +471,16 @@ export function createResonator(
       const hz = at(params.frequency) * 2 ** ((at(params.detune) + at(params.glide)) / 1200)
       const f = Math.min(0.45, Math.max(8 / rate, hz / rate || 0))
       if (time < 0) {
-        strike(f, structure, brightness, position)
+        strike(f, brightness, position)
         time = 0
       }
       excite(length)
       output.fill(0)
-      if (isModal) {
-        modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position)
-        modes.add(input, output, length, time < rate / 10)
-      } else if (model === 'string') {
-        const { sag, buzz, clang } = parts.tightenString(structure)
-        const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate))) // or high notes are much louder
-        const own = Math.min(0.45, f * 2 ** ((sag * Math.exp(-time / SAG)) / 12))
-        const light = 1 - (1 - brightness) ** 2.5 // that of a single string in Rings is dull for most of the way
-        // where it is heard moves slowly, so that a long note doesn't stand still
-        const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos((2 * Math.PI * DRIFT * time) / rate))
-        strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang])
-      } else {
-        const light = 1 - (1 - brightness) ** 4
-        const long = 0.4 + 0.55 * damping
-        parts.tuneStrings(structure).forEach((note, n) => {
-          const own = f * 2 ** (note / 12)
-          if (!n) return void strings[0](input, output, length, [own, 0, brightness, 0.95 * damping, position], along)
-          if (n === 1) for (let j = 0; j < length; j++) along[j] *= 0.2 / 8
-          const moved = 0.5 + 0.5 * Math.cos((2 * Math.PI * SPEEDS[n] * time) / rate)
-          const plucked = position + moved * (0.5 - Math.abs(0.5 - position)) * 0.9
-          strings[n](along, output, length, [own, 0, light, long + (n / 8) * damping * (0.95 - long), plucked])
-        })
-      }
+      const settings = { structure, brightness, damping, position }
+      body.ring(input, output, length, f, settings, Math.exp(-time / SAG), time < rate / 10)
       for (let j = 0; j < length; j++) {
         level += step
-        // the limiter of Rings: some settings are 20 dB louder than others
-        const now = Math.abs(output[j])
-        loudest += (now > loudest ? 0.05 : 0.00002) * (now - loudest)
-        const x = (0.8 * output[j]) / Math.max(1, loudest)
-        const y = (LOUDNESS * level * x * (27 + x * x)) / (27 + 9 * x * x)
+        const y = level * limit(output[j])
         peak = Math.max(peak, Math.abs(y))
         out[i + j] = y
       }
@@ -465,6 +514,6 @@ export const resonator = defineWorklet(
     param('position', 0.3),
     param('level', 1),
   ],
-  { createFilter, createModes, createString, tuneStrings, tightenString, createResonator },
-  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString })`,
+  { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler, createResonator },
+  `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`,
 )
