@@ -1,9 +1,9 @@
 import type { FeatureContext } from '../feature'
 import { type Word, wordOf } from '../shared/follow'
 import * as strudel from '../shared/strudel'
-import type { Ears } from './ears'
+import { type Ears, THRESHOLD } from './ears'
 
-// trigBy('drums', grid): each hit of a track plays the next step of a pattern.
+// trigBy('drums', grid, threshold): each hit of a track plays the next step of a pattern.
 //
 // Strudel plans its notes ahead, and a hit is only known once it is heard. So the pattern remembers when its steps were
 // played. What Strudel already asked for since then is asked again, and its notes are played at once. The rest, such as
@@ -17,28 +17,38 @@ const SMALL = 1e-6 // cycles
 const startOf = (hap: Strudel.Hap) => hap.whole!.begin.valueOf()
 
 interface Trig {
-  name: string // of the track that is heard
+  key: string // of the ear that hears its track
   hit(cycle: number): object | undefined // returns what marks its notes
 }
 interface Trigs {
   playing?: Pattern
   active: Trig[] // in the code that plays
   coming: Trig[] // in the code since then
+  count: number // of all there were
 }
 
 export function installTrigBy(rt: FeatureContext, ears: Ears) {
   // survives evaluating the prebake again, since what plays goes on
-  const trigs = (globalThis.__trigs ??= { playing: strudel.playing(), active: [], coming: [] })
+  const trigs = (globalThis.__trigs ??= { playing: strudel.playing(), active: [], coming: [], count: 0 })
   const settle = () => {
     const playing = strudel.playing()
     if (playing === trigs.playing) return
     Object.assign(trigs, { playing, active: trigs.coming, coming: [] })
   }
 
-  Pattern.prototype.trigBy = function (track: Word, grid: number | Pattern = 0) {
+  Pattern.prototype.trigBy = function (
+    track: Word,
+    grid: number | Pattern = 0,
+    threshold: number | Pattern = THRESHOLD,
+  ) {
     settle()
-    const name = wordOf(track)
-    const grids = reify(grid)
+    const [grids, thresholds] = [reify(grid), reify(threshold)]
+    const thresholdNow = () => {
+      const s = strudel.scheduler()
+      const now = s ? strudel.heardNow(s) : 0
+      const value = Number(thresholds.queryArc(now, now)[0]?.value ?? THRESHOLD)
+      return Number.isFinite(value) ? value : THRESHOLD
+    }
     let played: { at: number; step: Strudel.Hap[] }[] = []
     let last = -Infinity // where the pattern is, in cycles of its own
     const next = () => {
@@ -54,9 +64,10 @@ export function installTrigBy(rt: FeatureContext, ears: Ears) {
       }
     }
 
-    ears.follow(name, 'trigBy')
+    const key = `trig ${trigs.count++}`
+    ears.follow(wordOf(track), 'trigBy', key, thresholdNow)
     trigs.coming.push({
-      name,
+      key,
       hit(cycle) {
         if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity] // it started over
         const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0
@@ -81,12 +92,12 @@ export function installTrigBy(rt: FeatureContext, ears: Ears) {
     )
   }
 
-  ears.onHit((name, time) => {
+  ears.onHit((key, time) => {
     settle()
     const s = strudel.scheduler()
     if (!s || !trigs.playing || s.lastEnd === undefined) return
     const cycle = strudel.cycleAt(s, Math.max(time, s.getTime() + SOON))
-    const marks = trigs.active.filter((trig) => trig.name === name).flatMap((trig) => trig.hit(cycle) ?? [])
+    const marks = trigs.active.filter((trig) => trig.key === key).flatMap((trig) => trig.hit(cycle) ?? [])
     if (!marks.length || cycle >= s.lastEnd) return
     // as Strudel asks for them
     for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: 'cyclist' }))

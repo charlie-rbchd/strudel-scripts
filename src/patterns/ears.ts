@@ -7,6 +7,7 @@ import { defineWorklet, preload } from '../shared/worklet'
 // Listens to tracks, for levelOf() and trigBy(): to what comes out of their orbits, after their effects and their mute.
 // The mixer knows which orbits those are.
 
+export const THRESHOLD = -40 // dB
 const FALL = 0.04 // seconds: drums stop sooner than a voice
 const PATIENCE = 2000 // milliseconds for a track to be there, before it warns
 
@@ -16,7 +17,9 @@ interface Ear {
   level: number
 }
 interface Followed {
+  name: string // of the track
   by: string // the function that wants to know
+  threshold?: () => number // dB, for its hits
   since: number
   warned?: boolean
   ears: Map<AudioNode, Ear> // by the output of the orbit
@@ -26,22 +29,22 @@ interface Followed {
 
 // Whether a hit starts in a block: a sudden rise of the level
 export function createHits(rate: number) {
-  const LEAST = 1e-4 // -40 dB
   const RISE = 3 // times the energy of just before
   const APART = 0.05 * rate // samples between two hits
-  const [up, down, along] = [0.001, 0.02, 0.06].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
+  const [up, down, along, back] = [0.001, 0.02, 0.06, 0.015].map((seconds) => 1 - Math.exp(-1 / rate / seconds))
   let [now, before, since] = [-1, 0, Infinity]
   let isOver = true // the last one, so that a long rise is a single hit
-  return function hear(input: Float32Array) {
+  return function hear(input: Float32Array, threshold: number) {
+    const least = 10 ** (threshold / 10)
     let isHit = false
     // what sounds already when it starts to listen isn't a hit
     if (now < 0) now = before = input.reduce((sum, x) => sum + x * x, 0) / input.length
     for (const x of input) {
       const energy = x * x
       now += (energy - now) * (energy > now ? up : down)
-      before += (now - before) * along
+      before += (now - before) * (now > before ? along : back) // soon back down, for a soft hit after a loud one
       since++
-      const isRise = now > LEAST && now > RISE * before
+      const isRise = now > least && now > RISE * before
       if (isRise && isOver && since > APART) {
         isHit = true
         since = 0
@@ -60,27 +63,28 @@ export function createEar(meter: typeof createMeter, hits: typeof createHits, ra
     this: { port: Pick<MessagePort, 'postMessage'> },
     [input]: Float32Array[],
     _output: Float32Array[],
-    _params: object,
+    { threshold }: { threshold: number },
     frame: number,
   ) {
     const level = input ? hear(input) : 0
-    if (input && isHit(input)) this.port.postMessage({ hit: frame / rate })
+    if (input && isHit(input, threshold)) this.port.postMessage({ hit: frame / rate })
     if (blocks++ % 4 || level === last) return // each 10 ms
     this.port.postMessage((last = level))
   }
 }
 const ear = defineWorklet(
   'ear',
-  [],
+  [{ name: 'threshold', defaultValue: THRESHOLD, minValue: -100, maxValue: 0 }],
   { createMeter, createHits, createEar },
   `createEar(createMeter, createHits, sampleRate, ${FALL})`,
 )
 
 export function createEars(rt: FeatureContext) {
   // survives evaluating the prebake again, since what plays goes on reading it
+  // by a key: levelOf() has one for each track, and each trigBy() its own, as that has its own threshold
   const followed = (globalThis.__ears ??= new Map<string, Followed>())
   const isReady = preload(rt, 'patterns', [ear])
-  const hitFns: ((name: string, time: number) => void)[] = []
+  const hitFns: ((key: string, time: number) => void)[] = []
 
   const add = (output: AudioNode): Ear => {
     const { context } = output
@@ -91,10 +95,10 @@ export function createEars(rt: FeatureContext) {
     output.connect(node)
     return { node, awake, level: 0 }
   }
-  const hear = (name: string, one: Ear) => {
+  const hear = (key: string, one: Ear) => {
     one.node.port.onmessage = ({ data }: MessageEvent<number | { hit: number }>) => {
       if (typeof data === 'number') one.level = data
-      else hitFns.forEach((fn) => fn(name, data.hit))
+      else hitFns.forEach((fn) => fn(key, data.hit))
     }
   }
   const remove = (output: AudioNode, { node, awake }: Ear) => {
@@ -105,15 +109,16 @@ export function createEars(rt: FeatureContext) {
       output.disconnect(node)
     } catch (_) {} // Strudel let go of the orbit already
   }
-  const forget = (name: string) => {
-    followed.get(name)?.ears.forEach((one, output) => remove(output, one))
-    followed.delete(name)
+  const forget = (key: string) => {
+    followed.get(key)?.ears.forEach((one, output) => remove(output, one))
+    followed.delete(key)
   }
-  followed.forEach(({ ears }, name) => ears.forEach((one) => hear(name, one)))
+  followed.forEach(({ ears }, key) => ears.forEach((one) => hear(key, one)))
 
   // something that isn't a track, such as the live input
   const other = (name: string) => extensions().find((x) => x.source?.(name) !== undefined)?.source!(name)
-  const warn = (name: string, one: Followed) => {
+  const warn = (one: Followed) => {
+    const { name } = one
     if (one.warned || performance.now() < one.since + PATIENCE) return
     const { mixer } = globalThis
     if (mixer?.tracks.includes(name) || other(name) !== undefined) return
@@ -122,16 +127,17 @@ export function createEars(rt: FeatureContext) {
       mixer ? `${one.by}: there is no track called ${name}` : `${one.by}: tracks have no names without the mixer`,
     )
   }
-  // the names in the code since the last one that worked, and what plays
-  let named = new Set<string>()
+  // the keys in the code since the last one that worked, and what plays
+  let wanted = new Set<string>()
   let playing = strudel.playing()
   const timer = setInterval(() => {
     if (playing !== (playing = strudel.playing())) {
-      ;[...followed.keys()].filter((name) => !named.has(name)).forEach(forget)
-      named = new Set()
+      ;[...followed.keys()].filter((key) => !wanted.has(key)).forEach(forget)
+      wanted = new Set()
     }
-    followed.forEach((one, name) => {
-      warn(name, one)
+    followed.forEach((one, key) => {
+      const { name } = one
+      warn(one)
       const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf!(name).orbits ?? []
       const nodes = strudel.audioController()?.nodes ?? {}
       const outputs = new Set([other(name) ?? [], orbits.flatMap((orbit) => nodes[orbit]?.output ?? [])].flat())
@@ -143,9 +149,11 @@ export function createEars(rt: FeatureContext) {
       outputs.forEach((output) => {
         if (one.ears.has(output) || !isReady(output.context)) return
         const made = add(output)
-        hear(name, made)
+        hear(key, made)
         one.ears.set(output, made)
       })
+      const threshold = one.threshold?.()
+      if (threshold !== undefined) one.ears.forEach(({ node }) => (node.parameters.get('threshold')!.value = threshold))
     })
   }, 50)
 
@@ -156,12 +164,12 @@ export function createEars(rt: FeatureContext) {
     Reflect.deleteProperty(globalThis, '__ears')
   })
   return {
-    follow(name: string, by: string) {
-      named.add(name)
-      if (!followed.has(name)) followed.set(name, { by, since: performance.now(), ears: new Map() })
+    follow(name: string, by: string, key = name, threshold?: () => number) {
+      wanted.add(key)
+      if (!followed.has(key)) followed.set(key, { name, by, threshold, since: performance.now(), ears: new Map() })
     },
     level: (name: string) => Math.max(0, ...[...(followed.get(name)?.ears.values() ?? [])].map(({ level }) => level)),
-    onHit: (fn: (name: string, time: number) => void) => void hitFns.push(fn), // `time` is that of the audio
+    onHit: (fn: (key: string, time: number) => void) => void hitFns.push(fn), // `time` is that of the audio
   }
 }
 export type Ears = ReturnType<typeof createEars>

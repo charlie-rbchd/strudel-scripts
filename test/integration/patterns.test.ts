@@ -209,3 +209,27 @@ later: note("c [e ~] g").trigBy('beat', 1/8).s("spy").pan(1)`)
   expect((await read()).notes).toHaveLength(length)
   expect(strudel.problems).toEqual([])
 })
+
+test('trigBy only hears hits above its threshold, which a knob moves', async ({ strudel }) => {
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    g.notes = []
+    g.registerSound('spy', (_: number, { note }: any) => void g.notes.push(note))
+  })
+  await strudel.evaluate(`setcps(1)
+beat: s("white*4").decay(.05).sustain(0).gain("1 .4")
+all: note("c").trigBy('beat').s("spy")
+loud: note("e").trigBy('beat', 0, knob('loud.level', -20, -40, 0)).s("spy")`)
+  // how many of each in 3 cycles
+  const counts = async () => {
+    await strudel.page.waitForTimeout(500)
+    await strudel.page.evaluate(() => ((globalThis as any).notes.length = 0))
+    await strudel.page.waitForTimeout(3000)
+    const notes: string[] = await strudel.page.evaluate(() => (globalThis as any).notes)
+    return ['c', 'e'].map((name) => Math.round(notes.filter((note) => note === name).length / 2))
+  }
+  expect(await counts()).toEqual([6, 3])
+  await strudel.mixer((m) => m.set('loud.level', -40))
+  expect(await counts()).toEqual([6, 6])
+  expect(strudel.problems).toEqual([])
+})

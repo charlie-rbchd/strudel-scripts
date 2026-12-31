@@ -72,7 +72,8 @@ describe('the ear', () => {
     const port = { postMessage: vi.fn() }
     const listen = createEar(createMeter, () => () => false, RATE, 0.04)
     const hear = (level: number, blocks: number) => {
-      for (let i = 0; i < blocks; i++) listen.call({ port }, [new Float32Array(128).fill(level)], [], {}, 0)
+      for (let i = 0; i < blocks; i++)
+        listen.call({ port }, [new Float32Array(128).fill(level)], [], { threshold: -40 }, 0)
     }
     hear(0, 40)
     expect(port.postMessage).not.toHaveBeenCalled()

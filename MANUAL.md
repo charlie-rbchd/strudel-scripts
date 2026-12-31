@@ -1091,6 +1091,7 @@ pong: n("7 5 9 4").scale("C:minor").trigBy('ping').late(1/8).s("sine").decay(.2)
 ```
 
 - **At once, or on a grid.** By itself, the note comes about 0.03 seconds after the hit. The second value is a grid in cycles, and then it waits for the next place on it, with one note for each place.
+- **Only the loud hits:** the third value is how loud one has to be, in dB, and -40 unless you set it. `trigBy('beat', 0, -20)` leaves out the soft ones. A knob finds the right level by ear, such as for your microphone: `trigBy('liveinput', 0, knob('taps.level', -30, -50, -5))`. Each `trigBy` has its own.
 - **A hit** is a sudden rise of the level, at most 20 times a second. So it suits drums, plucks and taps, and not notes that flow into each other or swell. It hears the track after its effects and its mute.
 - **It counts notes, not time.** Rests don't matter, a chord counts as one, and each note is as long as it is in the pattern. It starts over when you evaluate, and when playback stops.
 - **What comes after it** works as usual: `trigBy('beat').off(1/8, x => x.add(note(12)))` adds an echo to each note.

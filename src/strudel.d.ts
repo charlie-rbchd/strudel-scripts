@@ -160,7 +160,7 @@ declare class Pattern {
   mutate(amount: unknown): Pattern
   branch(count: unknown, path?: unknown): Pattern
   open(count: unknown): Pattern
-  trigBy(track: string | Pattern, grid?: number | Pattern): Pattern
+  trigBy(track: string | Pattern, grid?: number | Pattern, threshold?: number | Pattern): Pattern
   tie(): Pattern
   trail(count: unknown, change?: (pattern: Pattern, index: number) => Pattern): Pattern
 }

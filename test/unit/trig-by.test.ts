@@ -11,13 +11,14 @@ const g = globalThis as any
 // A scheduler at one cycle per second that asked for all until 0.3 cycles from now, and a note is heard 0.1 s later
 let time = 0
 let played: [note: string, time: number][]
-let hear: (name: string, time: number) => void
+const keys = new Map<string, string>() // of the tracks
+let hear: (key: string, time: number) => void
 const scheduler: any = { started: true, cps: 1, latency: 0.1, now: () => time + 0.1, getTime: () => time }
 const evaluate = (pat: any) => (scheduler.pattern = pat)
 const hit = (at: number, name = 'drums') => {
   time = at
   scheduler.lastEnd = at + 0.3
-  hear(name, at)
+  keys.forEach((track, key) => track === name && hear(key, at))
 }
 // what the scheduler asks for next
 const planned = (from: number, to: number) =>
@@ -28,7 +29,11 @@ describe('trigBy', () => {
     Object.assign(g, { Pattern: core.Pattern, reify: core.reify })
     g.strudelMirror = { repl: { state: {}, scheduler } }
     g.getScheduleFunc = () => (hap: any, at: number) => played.push([hap.value.note, +at.toFixed(3)])
-    const ears: Ears = { follow: () => {}, level: () => 0, onHit: (fn) => void (hear = fn) }
+    const ears: Ears = {
+      follow: (name, _by, key) => void keys.set(key!, name),
+      level: () => 0,
+      onHit: (fn) => void (hear = fn),
+    }
     installFeature('trigBy', (rt) => installTrigBy(rt, ears))
   })
   afterAll(() => {
@@ -96,12 +101,18 @@ describe('trigBy', () => {
 
 describe('a hit', () => {
   // the times at which it hears one, in seconds
-  const hits = (seconds: number, sound: (time: number) => number) => {
+  const hits = (seconds: number, sound: (time: number) => number, threshold = -40) => {
     const isHit = createHits(RATE)
-    isHit(new Float32Array(128))
+    isHit(new Float32Array(128), threshold)
     const times: number[] = []
     for (let i = 0; i < seconds * RATE; i += 128)
-      if (isHit(Float32Array.from({ length: 128 }, (_, j) => sound((i + j) / RATE)))) times.push(i / RATE)
+      if (
+        isHit(
+          Float32Array.from({ length: 128 }, (_, j) => sound((i + j) / RATE)),
+          threshold,
+        )
+      )
+        times.push(i / RATE)
     return times
   }
   const sine = (hz: number, time: number) => Math.sin(2 * Math.PI * hz * time)
@@ -120,10 +131,17 @@ describe('a hit', () => {
     const both = hits(2, (t) => 0.1 * sine(110, t) + 0.6 * sine(200, t) * every(t, 0.5, 0.05))
     expect(both).toHaveLength(4)
   })
+  it('has to be as loud as the threshold', () => {
+    // loud and soft in turn, 20 dB apart
+    const accents = (t: number) => (t % 0.5 < 0.25 ? 0.6 : 0.06) * sine(200, t) * every(t, 0.25, 0.05)
+    expect(hits(2, accents)).toHaveLength(8)
+    expect(hits(2, accents, -20)).toHaveLength(4)
+    expect(hits(2, accents, 0)).toEqual([])
+  })
   it('is not what sounds already when it starts to listen', () => {
     const isHit = createHits(RATE)
     const drone = (i: number) => Float32Array.from({ length: 128 }, (_, j) => 0.3 * sine(220, (i * 128 + j) / RATE))
-    expect(Array.from({ length: 300 }, (_, i) => isHit(drone(i))).some((hit) => hit)).toBe(false)
+    expect(Array.from({ length: 300 }, (_, i) => isHit(drone(i), -40)).some((hit) => hit)).toBe(false)
   })
   it('is not a swell, a note that goes on, or noise that is too soft', () => {
     expect(hits(3, (t) => 0.4 * sine(220, t) * Math.min(1, t / 2)).length).toBeLessThanOrEqual(1)

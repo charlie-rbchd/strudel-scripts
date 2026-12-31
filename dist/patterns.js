@@ -158,7 +158,8 @@
       text: "Plays the next note of a pattern each time that another track makes a hit, or that you do on the microphone with `'liveinput'`. For a track, it needs the mixer.",
       args: {
         track: ["the name of the track", void 0, "string"],
-        grid: ["in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.", 0]
+        grid: ["in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.", 0],
+        threshold: ["how loud a hit has to be, in dB", -40]
       },
       example: `drums: s("white*8").decay(.05).sustain(0).gain("1 0 0 .8 0 0 1 0")
 keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).sustain(0)`
@@ -329,6 +330,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
   var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
   // src/shared/worklet.ts
   var TAIL = 0.03;
@@ -403,24 +405,25 @@ try {
   }
 
   // src/patterns/ears.ts
+  var THRESHOLD = -40;
   var FALL = 0.04;
   var PATIENCE = 2e3;
   function createHits(rate) {
-    const LEAST = 1e-4;
     const RISE = 3;
     const APART = 0.05 * rate;
-    const [up, down, along] = [1e-3, 0.02, 0.06].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    const [up, down, along, back] = [1e-3, 0.02, 0.06, 0.015].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
     let [now, before, since] = [-1, 0, Infinity];
     let isOver = true;
-    return function hear(input) {
+    return function hear(input, threshold) {
+      const least = 10 ** (threshold / 10);
       let isHit = false;
       if (now < 0) now = before = input.reduce((sum, x) => sum + x * x, 0) / input.length;
       for (const x of input) {
         const energy = x * x;
         now += (energy - now) * (energy > now ? up : down);
-        before += (now - before) * along;
+        before += (now - before) * (now > before ? along : back);
         since++;
-        const isRise = now > LEAST && now > RISE * before;
+        const isRise = now > least && now > RISE * before;
         if (isRise && isOver && since > APART) {
           isHit = true;
           since = 0;
@@ -435,16 +438,16 @@ try {
     const isHit = hits(rate);
     let blocks = 0;
     let last = 0;
-    return function listen([input], _output, _params, frame) {
+    return function listen([input], _output, { threshold }, frame) {
       const level = input ? hear(input) : 0;
-      if (input && isHit(input)) this.port.postMessage({ hit: frame / rate });
+      if (input && isHit(input, threshold)) this.port.postMessage({ hit: frame / rate });
       if (blocks++ % 4 || level === last) return;
       this.port.postMessage(last = level);
     };
   }
   var ear = defineWorklet(
     "ear",
-    [],
+    [{ name: "threshold", defaultValue: THRESHOLD, minValue: -100, maxValue: 0 }],
     { createMeter, createHits, createEar },
     `createEar(createMeter, createHits, sampleRate, ${FALL})`
   );
@@ -461,10 +464,10 @@ try {
       output.connect(node);
       return { node, awake, level: 0 };
     };
-    const hear = (name, one) => {
+    const hear = (key, one) => {
       one.node.port.onmessage = ({ data }) => {
         if (typeof data === "number") one.level = data;
-        else hitFns.forEach((fn) => fn(name, data.hit));
+        else hitFns.forEach((fn) => fn(key, data.hit));
       };
     };
     const remove = (output, { node, awake }) => {
@@ -476,13 +479,14 @@ try {
       } catch (_) {
       }
     };
-    const forget = (name) => {
-      followed.get(name)?.ears.forEach((one, output) => remove(output, one));
-      followed.delete(name);
+    const forget = (key) => {
+      followed.get(key)?.ears.forEach((one, output) => remove(output, one));
+      followed.delete(key);
     };
-    followed.forEach(({ ears }, name) => ears.forEach((one) => hear(name, one)));
+    followed.forEach(({ ears }, key) => ears.forEach((one) => hear(key, one)));
     const other = (name) => extensions().find((x) => x.source?.(name) !== void 0)?.source(name);
-    const warn = (name, one) => {
+    const warn = (one) => {
+      const { name } = one;
       if (one.warned || performance.now() < one.since + PATIENCE) return;
       const { mixer } = globalThis;
       if (mixer?.tracks.includes(name) || other(name) !== void 0) return;
@@ -491,16 +495,17 @@ try {
         mixer ? `${one.by}: there is no track called ${name}` : `${one.by}: tracks have no names without the mixer`
       );
     };
-    let named = /* @__PURE__ */ new Set();
+    let wanted = /* @__PURE__ */ new Set();
     let playing2 = playing();
     const timer = setInterval(() => {
       if (playing2 !== (playing2 = playing())) {
         ;
-        [...followed.keys()].filter((name) => !named.has(name)).forEach(forget);
-        named = /* @__PURE__ */ new Set();
+        [...followed.keys()].filter((key) => !wanted.has(key)).forEach(forget);
+        wanted = /* @__PURE__ */ new Set();
       }
-      followed.forEach((one, name) => {
-        warn(name, one);
+      followed.forEach((one, key) => {
+        const { name } = one;
+        warn(one);
         const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf(name).orbits ?? [];
         const nodes = audioController()?.nodes ?? {};
         const outputs = new Set([other(name) ?? [], orbits.flatMap((orbit) => nodes[orbit]?.output ?? [])].flat());
@@ -512,9 +517,11 @@ try {
         outputs.forEach((output) => {
           if (one.ears.has(output) || !isReady(output.context)) return;
           const made = add(output);
-          hear(name, made);
+          hear(key, made);
           one.ears.set(output, made);
         });
+        const threshold = one.threshold?.();
+        if (threshold !== void 0) one.ears.forEach(({ node }) => node.parameters.get("threshold").value = threshold);
       });
     }, 50);
     rt.onCleanup(() => {
@@ -524,9 +531,9 @@ try {
       Reflect.deleteProperty(globalThis, "__ears");
     });
     return {
-      follow(name, by) {
-        named.add(name);
-        if (!followed.has(name)) followed.set(name, { by, since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      follow(name, by, key = name, threshold) {
+        wanted.add(key);
+        if (!followed.has(key)) followed.set(key, { name, by, threshold, since: performance.now(), ears: /* @__PURE__ */ new Map() });
       },
       level: (name) => Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level }) => level)),
       onHit: (fn) => void hitFns.push(fn)
@@ -996,16 +1003,21 @@ try {
   var SMALL3 = 1e-6;
   var startOf2 = (hap) => hap.whole.begin.valueOf();
   function installTrigBy(rt, ears) {
-    const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [] };
+    const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [], count: 0 };
     const settle = () => {
       const playing2 = playing();
       if (playing2 === trigs.playing) return;
       Object.assign(trigs, { playing: playing2, active: trigs.coming, coming: [] });
     };
-    Pattern.prototype.trigBy = function(track, grid = 0) {
+    Pattern.prototype.trigBy = function(track, grid = 0, threshold = THRESHOLD) {
       settle();
-      const name = wordOf(track);
-      const grids = reify(grid);
+      const [grids, thresholds] = [reify(grid), reify(threshold)];
+      const thresholdNow = () => {
+        const s = scheduler();
+        const now = s ? heardNow(s) : 0;
+        const value = Number(thresholds.queryArc(now, now)[0]?.value ?? THRESHOLD);
+        return Number.isFinite(value) ? value : THRESHOLD;
+      };
       let played = [];
       let last = -Infinity;
       const next = () => {
@@ -1020,9 +1032,10 @@ try {
           return notes.filter((hap) => startOf2(hap) < first + SMALL3);
         }
       };
-      ears.follow(name, "trigBy");
+      const key = `trig ${trigs.count++}`;
+      ears.follow(wordOf(track), "trigBy", key, thresholdNow);
       trigs.coming.push({
-        name,
+        key,
         hit(cycle) {
           if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
           const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
@@ -1046,12 +1059,12 @@ try {
         )
       );
     };
-    ears.onHit((name, time) => {
+    ears.onHit((key, time) => {
       settle();
       const s = scheduler();
       if (!s || !trigs.playing || s.lastEnd === void 0) return;
       const cycle = cycleAt(s, Math.max(time, s.getTime() + SOON));
-      const marks = trigs.active.filter((trig) => trig.name === name).flatMap((trig) => trig.hit(cycle) ?? []);
+      const marks = trigs.active.filter((trig) => trig.key === key).flatMap((trig) => trig.hit(cycle) ?? []);
       if (!marks.length || cycle >= s.lastEnd) return;
       for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }))
         if (hap.hasOnset() && marks.includes(hap.context?.trig)) play(s, hap);

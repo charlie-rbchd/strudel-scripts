@@ -52,6 +52,7 @@ export const PATTERN_DOCS: Docs = {
     args: {
       track: ['the name of the track', undefined, 'string'],
       grid: ['in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.', 0],
+      threshold: ['how loud a hit has to be, in dB', -40],
     },
     example:
       'drums: s("white*8").decay(.05).sustain(0).gain("1 0 0 .8 0 0 1 0")\nkeys: n("0 2 4 7 5 4").scale("C:minor").trigBy(\'drums\').s("triangle").decay(.3).sustain(0)',
