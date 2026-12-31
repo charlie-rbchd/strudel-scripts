@@ -31,6 +31,7 @@ declare namespace Strudel {
     context?: {
       processParts?: boolean // set for outputs that play every part of a note
       scale?: unknown // the name of the last one that was applied
+      trig?: unknown // what trigBy() plays it for
     }
     withValue(fn: (value: unknown) => unknown): Hap
     withSpan(fn: (span: TimeSpan) => TimeSpan): Hap
@@ -159,6 +160,7 @@ declare class Pattern {
   mutate(amount: unknown): Pattern
   branch(count: unknown, path?: unknown): Pattern
   open(count: unknown): Pattern
+  trigBy(track: string | Pattern, grid?: number | Pattern): Pattern
   tie(): Pattern
   trail(count: unknown, change?: (pattern: Pattern, index: number) => Pattern): Pattern
 }
@@ -174,6 +176,7 @@ declare var strudelMirror: Strudel.Editor | undefined
 declare var getSound:
   | ((name: string) => { data?: { type?: string; fonts?: unknown }; onTrigger?: Strudel.SoundTrigger } | undefined)
   | undefined
+declare var getScheduleFunc: (() => ((hap: Strudel.Hap, time: number, cps: number) => void) | undefined) | undefined
 declare var noteToMidi: ((note: string) => number) | undefined
 declare var onTriggerSample:
   | ((time: number, value: unknown, onended: () => void, files: string[]) => Promise<Strudel.SoundHandle | undefined>)

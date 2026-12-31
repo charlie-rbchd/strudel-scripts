@@ -47,6 +47,15 @@ export const PATTERN_DOCS: Docs = {
     syntax: 'rossler.x\nrossler.y\nrossler.z',
     example: 'note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1))',
   },
+  trigBy: {
+    text: "Plays the next note of a pattern each time that another track makes a hit, or that you do on the microphone with `'liveinput'`. For a track, it needs the mixer.",
+    args: {
+      track: ['the name of the track', undefined, 'string'],
+      grid: ['in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.', 0],
+    },
+    example:
+      'drums: s("white*8").decay(.05).sustain(0).gain("1 0 0 .8 0 0 1 0")\nkeys: n("0 2 4 7 5 4").scale("C:minor").trigBy(\'drums\').s("triangle").decay(.3).sustain(0)',
+  },
   levelOf: {
     text: "Follows how loud another track is, or your voice with `'liveinput'`, to move any control. For a track, it needs the mixer.",
     args: {

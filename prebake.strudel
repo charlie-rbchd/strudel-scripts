@@ -343,6 +343,7 @@
     audioController: () => audioController,
     codePane: () => codePane,
     cps: () => cps,
+    cycleAt: () => cycleAt,
     dependencies: () => dependencies,
     evaluationState: () => evaluationState,
     freeLfo: () => freeLfo,
@@ -357,6 +358,7 @@
     partName: () => partName,
     partOf: () => partOf,
     pitchPartName: () => pitchPartName,
+    play: () => play,
     playing: () => playing,
     registerSound: () => registerSound,
     scheduler: () => scheduler,
@@ -440,6 +442,8 @@
   var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
@@ -532,7 +536,11 @@
   var following = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read2) ?? pat;
 
   // src/live-input/follow.ts
-  function installFollow({ rt, tuner }) {
+  function installFollow({
+    rt,
+    L,
+    tuner
+  }) {
     const { heard, notesOf } = tuner;
     const pitch = (scale) => {
       const scales = scale === void 0 ? void 0 : reify(scale);
@@ -550,7 +558,13 @@
       }).filterValues((v) => v !== void 0);
       return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
-    rt.onCleanup(extend("heard", { level: (name) => name === "liveinput" ? heard.level : void 0, pitch }));
+    rt.onCleanup(
+      extend("heard", {
+        level: (name) => name === "liveinput" ? heard.level : void 0,
+        source: (name) => name === "liveinput" ? L.gain : void 0,
+        pitch
+      })
+    );
   }
   function closest(pitch, notes, last) {
     const distance = (note) => Math.abs(note - pitch) - (note === last ? 0.15 : 0);
@@ -862,7 +876,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const band = new Float32Array(128);
     let loud = 0;
     let seed = 1;
-    return function play(input, output) {
+    return function play2(input, output) {
       for (let i = 0; i < input.length; i++) {
         loud += (Math.abs(input[i]) - loud) * smooth;
         seed = seed * 16807 % 2147483647;
@@ -1112,7 +1126,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const speed = wanted > level2 ? opening : closing;
       for (let i = 0; i < output.length; i++) {
         level2 += (wanted - level2) * speed;
-        output[i] = play(start + i) * level2;
+        output[i] = play2(start + i) * level2;
       }
     }
     function setWait(looks) {
@@ -1174,7 +1188,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const speed = settings.speed + 0.3 * settings.humanize * Math.min(1, Math.max(0, (held - 0.1) / 0.3));
       shift += (wanted - shift) * (speed > 0 ? 1 - Math.exp(-3 * HOP / rate / speed) : 1);
     }
-    function play(now) {
+    function play2(now) {
       const { period, pulse } = voice;
       while (next - period / ratio2 <= now) {
         const half = period / ratio2;
@@ -1668,14 +1682,14 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const triggerFor = (url) => async (time, value, onended = () => {
     }) => {
       const v = isControls(value) ? value : {};
-      const play = globalThis.onTriggerSample;
+      const play2 = globalThis.onTriggerSample;
       const context = audioController()?.audioContext;
-      if (!play || !context) return;
-      if (!tuner.isTuned(v)) return play(time, v, onended, [url]);
+      if (!play2 || !context) return;
+      if (!tuner.isTuned(v)) return play2(time, v, onended, [url]);
       const { note, freq, ...rest } = v;
       await tuner.prepare(context);
       const lead = time - LEAD > context.currentTime + 5e-3 ? LEAD : 0;
-      const handle = await play(time - lead, rest, () => setTimeout(done, (lead + 0.1) * 1e3), [url]);
+      const handle = await play2(time - lead, rest, () => setTimeout(done, (lead + 0.1) * 1e3), [url]);
       if (!handle) return;
       const before = chords.get(v.orbit);
       const notes = before && Math.abs(before.time - time) < 1e-3 ? before.notes : 0;
@@ -2051,7 +2065,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const inputLatency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
     const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0);
     const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
-    installFollow({ rt, tuner });
+    installFollow({ rt, L, tuner });
     installVocoder({ rt, L, tuner });
     if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });
@@ -6477,7 +6491,7 @@ try {
       level2 = LEVEL2 / Math.sqrt(0.5 + FOLDS * FOLDS * power);
     };
     const FOLDS = 1.4;
-    return function play(_, output, params, frame) {
+    return function play2(_, output, params, frame) {
       const { frequency, detune, glide, warp, bias, width, cross, ratio: ratio2, back, self, across, sub } = params;
       const each = (values) => values.length > 1 ? 1 : 0;
       const [f, d, g, w, b, s] = [frequency, detune, glide, warp, bias, width].map(each);
@@ -6625,7 +6639,7 @@ try {
         }
       }
     };
-    return function play(_, [output], params, frame) {
+    return function play2(_, [output], params, frame) {
       const { frequency, detune, glide, pulsewidth, warp } = params;
       const each = (values) => values.length > 1 ? 1 : 0;
       const [f, d, g, w, s] = [frequency, detune, glide, pulsewidth, warp].map(each);
@@ -7202,7 +7216,7 @@ try {
         input[i] = x;
       }
     };
-    return function play(_, [out], params, frame) {
+    return function play2(_, [out], params, frame) {
       const between3 = (x) => Math.min(1, Math.max(0, x || 0));
       const [structure, brightness, damping, position] = [
         params.structure,
@@ -7411,6 +7425,15 @@ try {
       syntax: "rossler.x\nrossler.y\nrossler.z",
       example: 'note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1))'
     },
+    trigBy: {
+      text: "Plays the next note of a pattern each time that another track makes a hit, or that you do on the microphone with `'liveinput'`. For a track, it needs the mixer.",
+      args: {
+        track: ["the name of the track", void 0, "string"],
+        grid: ["in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.", 0]
+      },
+      example: `drums: s("white*8").decay(.05).sustain(0).gain("1 0 0 .8 0 0 1 0")
+keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).sustain(0)`
+    },
     levelOf: {
       text: "Follows how loud another track is, or your voice with `'liveinput'`, to move any control. For a track, it needs the mixer.",
       args: {
@@ -7552,23 +7575,56 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     rt.onCleanup(() => ["lorenz", "rossler"].forEach((name) => Reflect.deleteProperty(globalThis, name)));
   }
 
-  // src/patterns/level-of.ts
+  // src/patterns/ears.ts
   var FALL = 0.04;
   var PATIENCE = 2e3;
-  function createEarOf(meter, rate, fall) {
+  function createHits(rate) {
+    const LEAST = 1e-4;
+    const RISE = 3;
+    const APART = 0.05 * rate;
+    const [up, down, along] = [1e-3, 0.02, 0.06].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let [now, before, since] = [-1, 0, Infinity];
+    let isOver = true;
+    return function hear(input) {
+      let isHit = false;
+      if (now < 0) now = before = input.reduce((sum, x) => sum + x * x, 0) / input.length;
+      for (const x of input) {
+        const energy = x * x;
+        now += (energy - now) * (energy > now ? up : down);
+        before += (now - before) * along;
+        since++;
+        const isRise = now > LEAST && now > RISE * before;
+        if (isRise && isOver && since > APART) {
+          isHit = true;
+          since = 0;
+        }
+        isOver = !isRise && (isOver || now < 1.5 * before);
+      }
+      return isHit;
+    };
+  }
+  function createEar2(meter, hits, rate, fall) {
     const hear = meter(rate, fall);
+    const isHit = hits(rate);
     let blocks = 0;
     let last = 0;
-    return function listen([input]) {
+    return function listen([input], _output, _params, frame) {
       const level2 = input ? hear(input) : 0;
+      if (input && isHit(input)) this.port.postMessage({ hit: frame / rate });
       if (blocks++ % 4 || level2 === last) return;
       this.port.postMessage(last = level2);
     };
   }
-  var ear = defineWorklet("level", [], { createMeter, createEarOf }, `createEarOf(createMeter, sampleRate, ${FALL})`);
-  function installLevelOf(rt) {
-    const followed = globalThis.__levels ??= /* @__PURE__ */ new Map();
+  var ear = defineWorklet(
+    "ear",
+    [],
+    { createMeter, createHits, createEar: createEar2 },
+    `createEar(createMeter, createHits, sampleRate, ${FALL})`
+  );
+  function createEars(rt) {
+    const followed = globalThis.__ears ??= /* @__PURE__ */ new Map();
     const isReady = preload(rt, "patterns", [ear]);
+    const hitFns = [];
     const add = (output) => {
       const { context } = output;
       const node = ear.create(context, { channelCount: 1, channelCountMode: "explicit" });
@@ -7576,9 +7632,13 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       awake.connect(node);
       awake.start();
       output.connect(node);
-      const one = { node, awake, level: 0 };
-      node.port.onmessage = ({ data }) => one.level = data;
-      return one;
+      return { node, awake, level: 0 };
+    };
+    const hear = (name, one) => {
+      one.node.port.onmessage = ({ data }) => {
+        if (typeof data === "number") one.level = data;
+        else hitFns.forEach((fn) => fn(name, data.hit));
+      };
     };
     const remove = (output, { node, awake }) => {
       node.port.onmessage = null;
@@ -7593,19 +7653,15 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       followed.get(name)?.ears.forEach((one, output) => remove(output, one));
       followed.delete(name);
     };
-    const other = (name) => extensions().find((x) => x.level)?.level(name);
-    const levelOf2 = (name) => {
-      const level2 = other(name);
-      if (level2 !== void 0) return level2;
-      return Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level: level3 }) => level3));
-    };
+    followed.forEach(({ ears }, name) => ears.forEach((one) => hear(name, one)));
+    const other = (name) => extensions().find((x) => x.source?.(name) !== void 0)?.source(name);
     const warn = (name, one) => {
       if (one.warned || performance.now() < one.since + PATIENCE) return;
       const { mixer } = globalThis;
-      if (mixer?.tracks.includes(name)) return;
+      if (mixer?.tracks.includes(name) || other(name) !== void 0) return;
       one.warned = true;
       console.warn(
-        mixer ? `levelOf: there is no track called ${name}` : `levelOf: tracks have no names without the mixer`
+        mixer ? `${one.by}: there is no track called ${name}` : `${one.by}: tracks have no names without the mixer`
       );
     };
     let named = /* @__PURE__ */ new Set();
@@ -7620,36 +7676,53 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         warn(name, one);
         const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf(name).orbits ?? [];
         const nodes = audioController()?.nodes ?? {};
-        const outputs = new Set(orbits.flatMap((orbit) => nodes[orbit]?.output ?? []));
+        const outputs = new Set([other(name) ?? [], orbits.flatMap((orbit) => nodes[orbit]?.output ?? [])].flat());
         one.ears.forEach((ear2, output) => {
           if (outputs.has(output)) return;
           remove(output, ear2);
           one.ears.delete(output);
         });
         outputs.forEach((output) => {
-          if (!one.ears.has(output) && isReady(output.context)) one.ears.set(output, add(output));
+          if (one.ears.has(output) || !isReady(output.context)) return;
+          const made = add(output);
+          hear(name, made);
+          one.ears.set(output, made);
         });
       });
     }, 50);
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      [...followed.keys()].forEach(forget);
+      Reflect.deleteProperty(globalThis, "__ears");
+    });
+    return {
+      follow(name, by) {
+        named.add(name);
+        if (!followed.has(name)) followed.set(name, { by, since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      },
+      level: (name) => Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level: level2 }) => level2)),
+      onHit: (fn) => void hitFns.push(fn)
+      // `time` is that of the audio
+    };
+  }
+
+  // src/patterns/level-of.ts
+  function installLevelOf(rt, ears) {
+    const other = (name) => extensions().find((x) => x.level)?.level(name);
     globalThis.levelOf = (track, min = 0, max = 1, shape = "lin") => {
       const name = wordOf(track);
-      named.add(name);
-      if (other(name) === void 0 && !followed.has(name))
-        followed.set(name, { since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      if (other(name) === void 0) ears.follow(name, "levelOf");
       let curve = wordOf(shape) === "log" ? "log" : "lin";
       if (curve === "log" && (min <= 0 || max <= 0)) {
         console.warn("levelOf: log curve needs min > 0 and max > 0, using linear");
         curve = "lin";
       }
-      const read2 = () => valIn({ min, max, curve }, levelOf2(name));
+      const read2 = () => valIn({ min, max, curve }, other(name) ?? ears.level(name));
       return following(signal(read2), ["level", name, min, max, curve].join(":"), read2);
     };
     rt.onCleanup(() => {
-      clearInterval(timer);
-      if (rt.reinstalling) return;
-      [...followed.keys()].forEach(forget);
-      Reflect.deleteProperty(globalThis, "__levels");
-      Reflect.deleteProperty(globalThis, "levelOf");
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "levelOf");
     });
   }
 
@@ -7783,7 +7856,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var SHAPES = ["steps", "drift"];
   var CONTROLS4 = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
   function createRandomLfo(rate, shape) {
-    const SOON = 5e-3;
+    const SOON2 = 5e-3;
     const SMOOTH3 = 1 - Math.exp(-1 / (1e-3 * rate));
     let phase;
     let value;
@@ -7803,7 +7876,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const now = frame / rate;
       if (now >= p.end) return false;
       if (now <= p.begin) return;
-      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
+      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON2;
       for (let i = 0; i < output[0].length; i++) {
         if (shape === "drift") value = glide(phase);
         else {
@@ -7974,7 +8047,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf4 = (note) => {
+        const startOf5 = (note) => {
           let first2 = note;
           while (!startsPhrase(first2.begin)) {
             const before = notesIn(Math.floor(first2.begin.valueOf() - SMALL)).find(
@@ -8001,7 +8074,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         const notes = goesOn ? planned.filter(({ end: end2 }) => end2.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first2 = goesOn ? step : startOf4(step);
+          const first2 = goesOn ? step : startOf5(step);
           const isThere = notes.some(
             ({ key, begin, end: end2 }) => key === first2.key && !isBefore(first2.begin, begin) && isBefore(first2.begin, end2)
           );
@@ -8082,6 +8155,79 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "trail"));
   }
 
+  // src/patterns/trig-by.ts
+  var SOON = 0.012;
+  var LOOK_AHEAD = 32;
+  var REMEMBERS = 32;
+  var SMALL3 = 1e-6;
+  var startOf4 = (hap) => hap.whole.begin.valueOf();
+  function installTrigBy(rt, ears) {
+    const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [] };
+    const settle = () => {
+      const playing3 = playing();
+      if (playing3 === trigs.playing) return;
+      Object.assign(trigs, { playing: playing3, active: trigs.coming, coming: [] });
+    };
+    Pattern.prototype.trigBy = function(track, grid = 0) {
+      settle();
+      const name = wordOf(track);
+      const grids = reify(grid);
+      let played = [];
+      let last = -Infinity;
+      const next = () => {
+        const from = Math.max(0, Math.floor(last));
+        for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
+          const notes = this.queryArc(cycle, cycle + 1).filter(
+            (hap) => hap.whole && hap.hasOnset() && startOf4(hap) > last + SMALL3
+          );
+          if (!notes.length) continue;
+          const first2 = Math.min(...notes.map(startOf4));
+          last = first2;
+          return notes.filter((hap) => startOf4(hap) < first2 + SMALL3);
+        }
+      };
+      ears.follow(name, "trigBy");
+      trigs.coming.push({
+        name,
+        hit(cycle) {
+          if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
+          const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
+          const at = size > 0 ? Math.ceil(cycle / size - SMALL3) * size : Math.ceil(cycle / SMALL3) * SMALL3;
+          if (played.some((other) => Math.abs(other.at - at) < SMALL3)) return;
+          const step = next();
+          if (!step) return;
+          const trig = {};
+          const marked = step.map((hap) => {
+            const { begin } = hap.whole;
+            const moved = hap.withSpan((span) => span.withTime((time) => time.sub(begin).add(at)));
+            return Object.assign(moved, { part: moved.whole, context: { ...hap.context, trig } });
+          });
+          played = [...played.filter((other) => other.at > at - REMEMBERS), { at, step: marked }];
+          return trig;
+        }
+      });
+      return new Pattern(
+        ({ span: { begin, end: end2 } }) => played.flatMap(
+          ({ step }) => step.filter((hap) => startOf4(hap) >= begin.valueOf() && startOf4(hap) < end2.valueOf())
+        )
+      );
+    };
+    ears.onHit((name, time) => {
+      settle();
+      const s = scheduler();
+      if (!s || !trigs.playing || s.lastEnd === void 0) return;
+      const cycle = cycleAt(s, Math.max(time, s.getTime() + SOON));
+      const marks2 = trigs.active.filter((trig) => trig.name === name).flatMap((trig) => trig.hit(cycle) ?? []);
+      if (!marks2.length || cycle >= s.lastEnd) return;
+      for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }))
+        if (hap.hasOnset() && marks2.includes(hap.context?.trig)) play(s, hap);
+    });
+    rt.onCleanup(() => {
+      Reflect.deleteProperty(Pattern.prototype, "trigBy");
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "__trigs");
+    });
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
@@ -8092,7 +8238,9 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     installTrail(rt);
     installChaos(rt);
     installRandomLfo(rt);
-    installLevelOf(rt);
+    const ears = createEars(rt);
+    installLevelOf(rt, ears);
+    installTrigBy(rt, ears);
     installPitchOf(rt);
     addToReference(rt, PATTERN_DOCS);
   }
@@ -8340,7 +8488,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let last;
     let saving;
     let loading;
-    const startOf4 = ({ until, origin, length }) => (Math.round(until - origin) % length + length) % length;
+    const startOf5 = ({ until, origin, length }) => (Math.round(until - origin) % length + length) % length;
     const save = (place) => {
       saveMore(Infinity);
       isChanged = isDone = false;
@@ -8351,7 +8499,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     const saveMore = (most) => {
       if (!saving) return;
       const { head, there, length, samples, done, name: name2 } = saving;
-      const start = startOf4(saving);
+      const start = startOf5(saving);
       const end2 = Math.min(length, done + most);
       for (let i = Math.max(done, length - there); i < end2; i++) {
         const at = head - length + i;
@@ -8370,7 +8518,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     const loadMore = () => {
       if (!loading) return;
       const { head, length, samples, done, fresh } = loading;
-      const start = startOf4(loading);
+      const start = startOf5(loading);
       const size = samples[0].length;
       const speed = Math.abs(size - length) <= 2 ? 1 : size / length;
       const end2 = Math.min(length, done + PART);
@@ -8832,7 +8980,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       tape2[0][at] = left * level2;
       tape2[1][at] = right * level2;
     };
-    const play = (input, output, p, frame) => {
+    const play2 = (input, output, p, frame) => {
       const cycle = p.cycle * rate;
       const interval = cycle / p.graindensity;
       const numberAt = (sample) => Math.floor((sample - p.origin * rate) / interval + 1e-6);
@@ -9005,7 +9153,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         if (output[1]) output[1][i] = (right + loopRight * open2) * dry + both[1] * wet;
       }
     };
-    return Object.assign(play, { receive });
+    return Object.assign(play2, { receive });
   }
   var param5 = (name, [defaultValue, minValue, maxValue]) => ({
     name,
@@ -9111,7 +9259,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       now[a] = cos * x - sin * now[b];
       now[b] = sin * x + cos * now[b];
     };
-    return function play(input, output, p) {
+    return function play2(input, output, p) {
       const isNew = !last;
       if (!last || p.haze > 0) last = { ...p };
       const { hazedensity, hazetime, hazedegrade, hazeself } = last;
@@ -9987,7 +10135,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       }
       voice.quiet = peak > QUIET ? 0 : voice.quiet + length;
     };
-    return function play(from, to, p) {
+    return function play2(from, to, p) {
       if (p.glow > 0) {
         if (!last) amount = p.glow;
         last = { ...p };
@@ -10059,7 +10207,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   function createLevel(rate) {
     const SMOOTH3 = 1 - Math.exp(-1 / (5e-3 * rate));
     let now = -1;
-    return function play(input, output, { level: level2, levelby: by = [0] }) {
+    return function play2(input, output, { level: level2, levelby: by = [0] }) {
       if (now < 0 || input.every((side) => side.every((x) => x === 0))) now = level2;
       const from = now;
       output.forEach((side, c) => {
@@ -10110,7 +10258,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let [low, dull, duller] = [0, 0, 0];
     let quiet = REST;
     const wet = [0, 0];
-    return function play(input, output, p) {
+    return function play2(input, output, p) {
       if (!last) [amount, size, feedback] = [p.shimmer, p.shimmersize, p.shimmerfeedback];
       if (!last || p.shimmer > 0) last = { ...p };
       const { shimmersize, shimmerfeedback, shimmerpitch } = last;
@@ -10186,7 +10334,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let at = -1;
     let before = 0;
     let fading = 0;
-    return function play(input, output, seconds, frame) {
+    return function play2(input, output, seconds, frame) {
       const length = Math.min(LONGEST3, Math.max(FADE7, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
@@ -10299,7 +10447,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const reach = Math.min(LONGEST3, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
       return SHORTEST2 + reach * (1 + shape(turns + side * swaywidth / 2, swayrate));
     };
-    return function play(input, output, wanted, frame) {
+    return function play2(input, output, wanted, frame) {
       if (!now && wanted.sway > 0) {
         now = { ...wanted };
         turns = frame / rate * now.swayrate;
@@ -10437,7 +10585,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       return types[0] * band * last2.low + types[1] * level2 * (upper.core.low + boost * lower.core.band) + types[2] * level2 * (lower.core.high + boost * upper.core.band) + types[3] * level2 * (lower.core.low + upper.core.high);
     };
     const NONE = [0];
-    return function play(input, output, p) {
+    return function play2(input, output, p) {
       const { peaksfreqby: freqBy = NONE, peaksspreadby: spreadBy = NONE } = p;
       const isFast = freqBy.length > 1 || spreadBy.length > 1;
       const at = (by, i) => by[by.length > 1 ? i : 0];
@@ -10542,7 +10690,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     const turns = { wow: 0, flutter: 0 };
     const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
     let [delay, slope] = [0, 0];
-    return function play(input, output, wanted, frame) {
+    return function play2(input, output, wanted, frame) {
       const to = { ...wanted, wow: curve(wanted.wow), flutter: curve(wanted.flutter) };
       if (!now) {
         now = { ...to };
@@ -10621,7 +10769,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       for (let i = 0; i < steps; i++) sum += at(data, delay2 + i * speed2 / steps);
       return sum / steps * Math.min(1, Math.abs(speed2) * 5);
     };
-    return function play(input, output, p, frame) {
+    return function play2(input, output, p, frame) {
       const target = p.open > 0.5 ? p.tapespeed : 1;
       let length = Math.max(SHORTEST2, p.tapelength * p.cycle * rate);
       while (length * Math.abs(1 - target) > FARTHEST - SLIDE) length /= 2;
@@ -10689,7 +10837,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let since = -1;
     let at = 0;
     let mix = 0;
-    return function play(input, output, seconds, frame) {
+    return function play2(input, output, seconds, frame) {
       const length = Math.min(LONGEST3, seconds * rate);
       for (let i = 0; i < output[0].length; i++) {
         const on = seconds > 0 && frame + i >= start;
@@ -10748,7 +10896,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let silent = Infinity;
     let gate2 = 0;
     const channels = [0, 1].map(() => ({ low: 0, dull: 0, duller: 0, gone: 0, noise: 0 }));
-    return function play(input, output, wanted) {
+    return function play2(input, output, wanted) {
       const size = output[0].length;
       if (isNew) Object.assign(amounts, { wear: wanted.wear, hiss: wanted.hiss });
       isNew = false;
@@ -11475,7 +11623,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     if (wires.has(id)) wires.delete(id);
     else wires.set(id, blocks);
     let isRunning = false;
-    return function play(input, output, _, frame) {
+    return function play2(input, output, _, frame) {
       if (isStart) {
         blocks.push({ frame, sides: output.map((silence2, c) => (input[c] ?? input[0] ?? silence2).slice()) });
         if (blocks.length > 3) blocks.shift();
@@ -11903,7 +12051,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     return order;
   }
   function rearrange(context, [from, now, then, to], done) {
-    const SOON = 0.01;
+    const SOON2 = 0.01;
     const FADE7 = 8e-3;
     const SHORT = 3e-3;
     const pairs = (row) => [from, ...row.map(({ output }) => output)].map((node, i) => [node, row[i] ?? to]);
@@ -11925,7 +12073,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     let timer;
     let end2 = 0;
     const fade = (toSecond, isAtOnce) => {
-      const at = context.currentTime + SOON;
+      const at = context.currentTime + SOON2;
       end2 = at + (toSecond ? FADE7 : SHORT);
       for (const [, { input, second }] of fresh)
         for (const [{ gain: gain2 }, value] of [[input, toSecond ? 0 : 1], [second, toSecond ? 1 : 0]]) {

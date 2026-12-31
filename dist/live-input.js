@@ -205,7 +205,11 @@
   var following = (pat, key, read2) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read2) ?? pat;
 
   // src/live-input/follow.ts
-  function installFollow({ rt, tuner }) {
+  function installFollow({
+    rt,
+    L,
+    tuner
+  }) {
     const { heard, notesOf } = tuner;
     const pitch = (scale) => {
       const scales = scale === void 0 ? void 0 : reify(scale);
@@ -223,7 +227,13 @@
       }).filterValues((v) => v !== void 0);
       return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
-    rt.onCleanup(extend("heard", { level: (name) => name === "liveinput" ? heard.level : void 0, pitch }));
+    rt.onCleanup(
+      extend("heard", {
+        level: (name) => name === "liveinput" ? heard.level : void 0,
+        source: (name) => name === "liveinput" ? L.gain : void 0,
+        pitch
+      })
+    );
   }
   function closest(pitch, notes, last) {
     const distance = (note) => Math.abs(note - pitch) - (note === last ? 0.15 : 0);
@@ -1707,7 +1717,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const inputLatency = () => L.stream?.getAudioTracks?.()[0]?.getSettings().latency;
     const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0);
     const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) });
-    installFollow({ rt, tuner });
+    installFollow({ rt, L, tuner });
     installVocoder({ rt, L, tuner });
     if (running()) addTuner();
     registerSound("liveinput", trigger, { type: "synth", prebake: true });

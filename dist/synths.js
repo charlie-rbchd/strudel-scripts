@@ -204,6 +204,7 @@
     audioController: () => audioController,
     codePane: () => codePane,
     cps: () => cps,
+    cycleAt: () => cycleAt,
     dependencies: () => dependencies,
     evaluationState: () => evaluationState,
     freeLfo: () => freeLfo,
@@ -218,6 +219,7 @@
     partName: () => partName,
     partOf: () => partOf,
     pitchPartName: () => pitchPartName,
+    play: () => play,
     playing: () => playing,
     registerSound: () => registerSound,
     scheduler: () => scheduler,
@@ -301,6 +303,8 @@
   var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
@@ -554,7 +558,7 @@ try {
       level = LEVEL / Math.sqrt(0.5 + FOLDS * FOLDS * power);
     };
     const FOLDS = 1.4;
-    return function play(_, output, params, frame) {
+    return function play2(_, output, params, frame) {
       const { frequency, detune, glide, warp, bias, width, cross, ratio, back, self, across, sub } = params;
       const each = (values) => values.length > 1 ? 1 : 0;
       const [f, d, g, w, b, s] = [frequency, detune, glide, warp, bias, width].map(each);
@@ -702,7 +706,7 @@ try {
         }
       }
     };
-    return function play(_, [output], params, frame) {
+    return function play2(_, [output], params, frame) {
       const { frequency, detune, glide, pulsewidth, warp } = params;
       const each = (values) => values.length > 1 ? 1 : 0;
       const [f, d, g, w, s] = [frequency, detune, glide, pulsewidth, warp].map(each);
@@ -1279,7 +1283,7 @@ try {
         input[i] = x;
       }
     };
-    return function play(_, [out], params, frame) {
+    return function play2(_, [out], params, frame) {
       const between = (x) => Math.min(1, Math.max(0, x || 0));
       const [structure, brightness, damping, position] = [
         params.structure,

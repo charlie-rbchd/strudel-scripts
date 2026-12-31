@@ -1066,6 +1066,37 @@ sings: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 - **`pitchOf` doesn't follow tracks,** as the code has their notes: give both tracks the same pattern, as in `const line = "c3 eb3 g3"`.
 - **Tracks that share an orbit,** because both set the same one, are heard together.
 
+### Trigs from other sounds
+
+`trigBy` plays the next note of a pattern each time that another track makes a hit. So its rhythm is what you hear of that track, and the notes keep going around by themselves:
+
+```js
+beat: s("white*8").decay(.05).sustain(0).gain("<[1 0 0 .8 0 0 1 0] [1 0 .7 0 0 .9 0 0]>")
+melody: n("0 2 4 7 5 4 3").scale("C:minor").trigBy('beat').s("triangle").decay(.3).sustain(0)
+// waits for the next 1/8, so it answers
+answers: n("7 9 11").scale("C:minor").trigBy('beat', 1/8).s("sine").decay(.2).sustain(0).haze(.4)
+```
+
+With `'liveinput'`, you play it by tapping on the microphone, or on the table next to it:
+
+```js
+taps: n("0 2 4 7 5 4 3").scale("C:minor").trigBy('liveinput').s("string")
+```
+
+And two tracks can keep each other going, once something starts them. `late` is how long each one waits:
+
+```js
+ping: stack(n("0 4 2 7 3").scale("C:minor").trigBy('pong').late(3/16), n("0 ~ ~ ~").scale("C:minor").slow(4)).s("triangle").decay(.2).sustain(0)
+pong: n("7 5 9 4").scale("C:minor").trigBy('ping').late(1/8).s("sine").decay(.2).sustain(0)
+```
+
+- **At once, or on a grid.** By itself, the note comes about 0.03 seconds after the hit. The second value is a grid in cycles, and then it waits for the next place on it, with one note for each place.
+- **A hit** is a sudden rise of the level, at most 20 times a second. So it suits drums, plucks and taps, and not notes that flow into each other or swell. It hears the track after its effects and its mute.
+- **It counts notes, not time.** Rests don't matter, a chord counts as one, and each note is as long as it is in the pattern. It starts over when you evaluate, and when playback stops.
+- **What comes after it** works as usual: `trigBy('beat').off(1/8, x => x.add(note(12)))` adds an echo to each note.
+- **When the hits are in the code already,** Strudel's `struct` is exactly on time: `const beat = "x ~ x x"`, and then `.struct(beat)` on both tracks. `trigBy` is for what only the sound knows, such as your voice, [grains](#grains), a [loop](#looper) or `degradeBy`.
+- **For a track, it needs the [mixer](#performance-mixer),** which knows the tracks by their name. For taps, it only needs the live input.
+
 ## Live input
 
 `s('liveinput')` plays your microphone or line input, as a sound like any other:

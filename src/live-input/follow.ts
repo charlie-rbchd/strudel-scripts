@@ -1,10 +1,19 @@
 import type { FeatureContext } from '../feature'
 import { extend } from '../shared/extensions'
 import { following } from '../shared/follow'
+import type { Input } from './index'
 import type { createTuner } from './tuner'
 
-// What levelOf() and pitchOf() of the patterns follow: how loud and how high you sing
-export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: ReturnType<typeof createTuner> }) {
+// What levelOf(), trigBy() and pitchOf() of the patterns follow: how loud and how high you sing
+export function installFollow({
+  rt,
+  L,
+  tuner,
+}: {
+  rt: FeatureContext
+  L: Input
+  tuner: ReturnType<typeof createTuner>
+}) {
   const { heard, notesOf } = tuner
   const pitch = (scale?: string | Pattern) => {
     // mini notation can be in the scale, so it is a pattern too
@@ -24,7 +33,13 @@ export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: Return
     return following(pat, 'pitch:' + [scaleAt(0)].flat(9).join(':'), read)
   }
 
-  rt.onCleanup(extend('heard', { level: (name) => (name === 'liveinput' ? heard.level : undefined), pitch }))
+  rt.onCleanup(
+    extend('heard', {
+      level: (name) => (name === 'liveinput' ? heard.level : undefined),
+      source: (name) => (name === 'liveinput' ? L.gain : undefined),
+      pitch,
+    }),
+  )
 }
 
 // The closest note of a scale, given as a bit for each of the twelve. The one it was on has a little advantage, or it

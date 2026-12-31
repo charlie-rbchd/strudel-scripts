@@ -154,6 +154,15 @@
       syntax: "rossler.x\nrossler.y\nrossler.z",
       example: 'note("c3 eb3 g3 bb3").fast(4).s("triangle").gain(rossler.z.slow(2).range(.4, 1))'
     },
+    trigBy: {
+      text: "Plays the next note of a pattern each time that another track makes a hit, or that you do on the microphone with `'liveinput'`. For a track, it needs the mixer.",
+      args: {
+        track: ["the name of the track", void 0, "string"],
+        grid: ["in cycles, for the note to wait for the next place on it, such as 1/8. At 0, it plays at once.", 0]
+      },
+      example: `drums: s("white*8").decay(.05).sustain(0).gain("1 0 0 .8 0 0 1 0")
+keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).sustain(0)`
+    },
     levelOf: {
       text: "Follows how loud another track is, or your voice with `'liveinput'`, to move any control. For a track, it needs the mixer.",
       args: {
@@ -309,17 +318,17 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
 
-  // src/shared/follow.ts
-  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
-  var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
-
-  // src/shared/range.ts
-  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
-
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
   var repl = () => globalThis.strudelMirror?.repl;
+  var scheduler = () => {
+    const s = repl()?.scheduler;
+    return s?.started ? s : void 0;
+  };
   var playing = () => repl()?.scheduler?.pattern;
+  var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
 
   // src/shared/worklet.ts
   var TAIL = 0.03;
@@ -393,23 +402,56 @@ try {
     return isReady;
   }
 
-  // src/patterns/level-of.ts
+  // src/patterns/ears.ts
   var FALL = 0.04;
   var PATIENCE = 2e3;
-  function createEarOf(meter, rate, fall) {
+  function createHits(rate) {
+    const LEAST = 1e-4;
+    const RISE = 3;
+    const APART = 0.05 * rate;
+    const [up, down, along] = [1e-3, 0.02, 0.06].map((seconds) => 1 - Math.exp(-1 / rate / seconds));
+    let [now, before, since] = [-1, 0, Infinity];
+    let isOver = true;
+    return function hear(input) {
+      let isHit = false;
+      if (now < 0) now = before = input.reduce((sum, x) => sum + x * x, 0) / input.length;
+      for (const x of input) {
+        const energy = x * x;
+        now += (energy - now) * (energy > now ? up : down);
+        before += (now - before) * along;
+        since++;
+        const isRise = now > LEAST && now > RISE * before;
+        if (isRise && isOver && since > APART) {
+          isHit = true;
+          since = 0;
+        }
+        isOver = !isRise && (isOver || now < 1.5 * before);
+      }
+      return isHit;
+    };
+  }
+  function createEar(meter, hits, rate, fall) {
     const hear = meter(rate, fall);
+    const isHit = hits(rate);
     let blocks = 0;
     let last = 0;
-    return function listen([input]) {
+    return function listen([input], _output, _params, frame) {
       const level = input ? hear(input) : 0;
+      if (input && isHit(input)) this.port.postMessage({ hit: frame / rate });
       if (blocks++ % 4 || level === last) return;
       this.port.postMessage(last = level);
     };
   }
-  var ear = defineWorklet("level", [], { createMeter, createEarOf }, `createEarOf(createMeter, sampleRate, ${FALL})`);
-  function installLevelOf(rt) {
-    const followed = globalThis.__levels ??= /* @__PURE__ */ new Map();
+  var ear = defineWorklet(
+    "ear",
+    [],
+    { createMeter, createHits, createEar },
+    `createEar(createMeter, createHits, sampleRate, ${FALL})`
+  );
+  function createEars(rt) {
+    const followed = globalThis.__ears ??= /* @__PURE__ */ new Map();
     const isReady = preload(rt, "patterns", [ear]);
+    const hitFns = [];
     const add = (output) => {
       const { context } = output;
       const node = ear.create(context, { channelCount: 1, channelCountMode: "explicit" });
@@ -417,9 +459,13 @@ try {
       awake.connect(node);
       awake.start();
       output.connect(node);
-      const one = { node, awake, level: 0 };
-      node.port.onmessage = ({ data }) => one.level = data;
-      return one;
+      return { node, awake, level: 0 };
+    };
+    const hear = (name, one) => {
+      one.node.port.onmessage = ({ data }) => {
+        if (typeof data === "number") one.level = data;
+        else hitFns.forEach((fn) => fn(name, data.hit));
+      };
     };
     const remove = (output, { node, awake }) => {
       node.port.onmessage = null;
@@ -434,19 +480,15 @@ try {
       followed.get(name)?.ears.forEach((one, output) => remove(output, one));
       followed.delete(name);
     };
-    const other = (name) => extensions().find((x) => x.level)?.level(name);
-    const levelOf = (name) => {
-      const level = other(name);
-      if (level !== void 0) return level;
-      return Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level: level2 }) => level2));
-    };
+    followed.forEach(({ ears }, name) => ears.forEach((one) => hear(name, one)));
+    const other = (name) => extensions().find((x) => x.source?.(name) !== void 0)?.source(name);
     const warn = (name, one) => {
       if (one.warned || performance.now() < one.since + PATIENCE) return;
       const { mixer } = globalThis;
-      if (mixer?.tracks.includes(name)) return;
+      if (mixer?.tracks.includes(name) || other(name) !== void 0) return;
       one.warned = true;
       console.warn(
-        mixer ? `levelOf: there is no track called ${name}` : `levelOf: tracks have no names without the mixer`
+        mixer ? `${one.by}: there is no track called ${name}` : `${one.by}: tracks have no names without the mixer`
       );
     };
     let named = /* @__PURE__ */ new Set();
@@ -461,36 +503,60 @@ try {
         warn(name, one);
         const orbits = extensions().find((x) => x.orbitsOf)?.orbitsOf(name).orbits ?? [];
         const nodes = audioController()?.nodes ?? {};
-        const outputs = new Set(orbits.flatMap((orbit) => nodes[orbit]?.output ?? []));
+        const outputs = new Set([other(name) ?? [], orbits.flatMap((orbit) => nodes[orbit]?.output ?? [])].flat());
         one.ears.forEach((ear2, output) => {
           if (outputs.has(output)) return;
           remove(output, ear2);
           one.ears.delete(output);
         });
         outputs.forEach((output) => {
-          if (!one.ears.has(output) && isReady(output.context)) one.ears.set(output, add(output));
+          if (one.ears.has(output) || !isReady(output.context)) return;
+          const made = add(output);
+          hear(name, made);
+          one.ears.set(output, made);
         });
       });
     }, 50);
+    rt.onCleanup(() => {
+      clearInterval(timer);
+      if (rt.reinstalling) return;
+      [...followed.keys()].forEach(forget);
+      Reflect.deleteProperty(globalThis, "__ears");
+    });
+    return {
+      follow(name, by) {
+        named.add(name);
+        if (!followed.has(name)) followed.set(name, { by, since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      },
+      level: (name) => Math.max(0, ...[...followed.get(name)?.ears.values() ?? []].map(({ level }) => level)),
+      onHit: (fn) => void hitFns.push(fn)
+      // `time` is that of the audio
+    };
+  }
+
+  // src/shared/follow.ts
+  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
+  var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
+
+  // src/shared/range.ts
+  var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+
+  // src/patterns/level-of.ts
+  function installLevelOf(rt, ears) {
+    const other = (name) => extensions().find((x) => x.level)?.level(name);
     globalThis.levelOf = (track, min = 0, max = 1, shape = "lin") => {
       const name = wordOf(track);
-      named.add(name);
-      if (other(name) === void 0 && !followed.has(name))
-        followed.set(name, { since: performance.now(), ears: /* @__PURE__ */ new Map() });
+      if (other(name) === void 0) ears.follow(name, "levelOf");
       let curve = wordOf(shape) === "log" ? "log" : "lin";
       if (curve === "log" && (min <= 0 || max <= 0)) {
         console.warn("levelOf: log curve needs min > 0 and max > 0, using linear");
         curve = "lin";
       }
-      const read = () => valIn({ min, max, curve }, levelOf(name));
+      const read = () => valIn({ min, max, curve }, other(name) ?? ears.level(name));
       return following(signal(read), ["level", name, min, max, curve].join(":"), read);
     };
     rt.onCleanup(() => {
-      clearInterval(timer);
-      if (rt.reinstalling) return;
-      [...followed.keys()].forEach(forget);
-      Reflect.deleteProperty(globalThis, "__levels");
-      Reflect.deleteProperty(globalThis, "levelOf");
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "levelOf");
     });
   }
 
@@ -624,7 +690,7 @@ try {
   var SHAPES = ["steps", "drift"];
   var CONTROLS = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
   function createRandomLfo(rate, shape) {
-    const SOON = 5e-3;
+    const SOON2 = 5e-3;
     const SMOOTH = 1 - Math.exp(-1 / (1e-3 * rate));
     let phase;
     let value;
@@ -644,7 +710,7 @@ try {
       const now = frame / rate;
       if (now >= p.end) return false;
       if (now <= p.begin) return;
-      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON;
+      phase ??= p.time * at(p.frequency, 0) + p.phaseoffset + SOON2;
       for (let i = 0; i < output[0].length; i++) {
         if (shape === "drift") value = glide(phase);
         else {
@@ -815,7 +881,7 @@ try {
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf2 = (note) => {
+        const startOf3 = (note) => {
           let first = note;
           while (!startsPhrase(first.begin)) {
             const before = notesIn(Math.floor(first.begin.valueOf() - SMALL)).find(
@@ -842,7 +908,7 @@ try {
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first = goesOn ? step : startOf2(step);
+          const first = goesOn ? step : startOf3(step);
           const isThere = notes.some(
             ({ key, begin, end }) => key === first.key && !isBefore(first.begin, begin) && isBefore(first.begin, end)
           );
@@ -923,6 +989,79 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "trail"));
   }
 
+  // src/patterns/trig-by.ts
+  var SOON = 0.012;
+  var LOOK_AHEAD = 32;
+  var REMEMBERS = 32;
+  var SMALL3 = 1e-6;
+  var startOf2 = (hap) => hap.whole.begin.valueOf();
+  function installTrigBy(rt, ears) {
+    const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [] };
+    const settle = () => {
+      const playing2 = playing();
+      if (playing2 === trigs.playing) return;
+      Object.assign(trigs, { playing: playing2, active: trigs.coming, coming: [] });
+    };
+    Pattern.prototype.trigBy = function(track, grid = 0) {
+      settle();
+      const name = wordOf(track);
+      const grids = reify(grid);
+      let played = [];
+      let last = -Infinity;
+      const next = () => {
+        const from = Math.max(0, Math.floor(last));
+        for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
+          const notes = this.queryArc(cycle, cycle + 1).filter(
+            (hap) => hap.whole && hap.hasOnset() && startOf2(hap) > last + SMALL3
+          );
+          if (!notes.length) continue;
+          const first = Math.min(...notes.map(startOf2));
+          last = first;
+          return notes.filter((hap) => startOf2(hap) < first + SMALL3);
+        }
+      };
+      ears.follow(name, "trigBy");
+      trigs.coming.push({
+        name,
+        hit(cycle) {
+          if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
+          const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
+          const at = size > 0 ? Math.ceil(cycle / size - SMALL3) * size : Math.ceil(cycle / SMALL3) * SMALL3;
+          if (played.some((other) => Math.abs(other.at - at) < SMALL3)) return;
+          const step = next();
+          if (!step) return;
+          const trig = {};
+          const marked = step.map((hap) => {
+            const { begin } = hap.whole;
+            const moved = hap.withSpan((span) => span.withTime((time) => time.sub(begin).add(at)));
+            return Object.assign(moved, { part: moved.whole, context: { ...hap.context, trig } });
+          });
+          played = [...played.filter((other) => other.at > at - REMEMBERS), { at, step: marked }];
+          return trig;
+        }
+      });
+      return new Pattern(
+        ({ span: { begin, end } }) => played.flatMap(
+          ({ step }) => step.filter((hap) => startOf2(hap) >= begin.valueOf() && startOf2(hap) < end.valueOf())
+        )
+      );
+    };
+    ears.onHit((name, time) => {
+      settle();
+      const s = scheduler();
+      if (!s || !trigs.playing || s.lastEnd === void 0) return;
+      const cycle = cycleAt(s, Math.max(time, s.getTime() + SOON));
+      const marks = trigs.active.filter((trig) => trig.name === name).flatMap((trig) => trig.hit(cycle) ?? []);
+      if (!marks.length || cycle >= s.lastEnd) return;
+      for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }))
+        if (hap.hasOnset() && marks.includes(hap.context?.trig)) play(s, hap);
+    });
+    rt.onCleanup(() => {
+      Reflect.deleteProperty(Pattern.prototype, "trigBy");
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "__trigs");
+    });
+  }
+
   // src/patterns/index.ts
   function installPatterns(rt) {
     installStrum(rt);
@@ -933,7 +1072,9 @@ try {
     installTrail(rt);
     installChaos(rt);
     installRandomLfo(rt);
-    installLevelOf(rt);
+    const ears = createEars(rt);
+    installLevelOf(rt, ears);
+    installTrigBy(rt, ears);
     installPitchOf(rt);
     addToReference(rt, PATTERN_DOCS);
   }

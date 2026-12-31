@@ -225,7 +225,7 @@ export function installLiveInput(rt: FeatureContext) {
   const latency = () => (ctxOf()?.outputLatency || 0) + (inputLatency() ?? 0)
   const takes = createTakes({ rt, L, tuner, turnOn, latency, save: () => savePrefs(L) })
 
-  installFollow({ rt, tuner })
+  installFollow({ rt, L, tuner })
   installVocoder({ rt, L, tuner })
 
   if (running()) addTuner() // it was running before this version of the prebake

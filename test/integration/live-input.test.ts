@@ -213,6 +213,24 @@ test.describe('with permission for the microphone', () => {
     await listen(async () => Math.abs((await pitch(strudel)) - 330)).toBeLessThan(2) // stays there
   })
 
+  test('plays a note with each tap, by trigBy', async ({ strudel }) => {
+    await strudel.mixer(() => liveInput.setBoost(-40))
+    await strudel.evaluate(`a: note("c3 e3").trigBy('liveinput').s("spy")`)
+    await strudel.page.evaluate(() => {
+      const g = globalThis as any
+      g.notes = []
+      g.registerSound('spy', (_: number, { note }: any) => void g.notes.push(note))
+    })
+    await strudel.page.waitForTimeout(500)
+    for (let tap = 0; tap < 3; tap++) {
+      await strudel.mixer(() => liveInput.setBoost(0))
+      await strudel.page.waitForTimeout(200)
+      await strudel.mixer(() => liveInput.setBoost(-40))
+      await strudel.page.waitForTimeout(400)
+    }
+    expect(await strudel.page.evaluate(() => (globalThis as any).notes)).toEqual(['c3', 'e3', 'c3'])
+  })
+
   test('moves a control by how loud you sing, also while a note rings', async ({ strudel }) => {
     await strudel.hold(`a: s("sawtooth").slow(64).note("c3").gain(levelOf('liveinput', 0.05, 1))`)
     const loud = async () => strudel.peak(await strudel.orbitOf('a'), 300)
