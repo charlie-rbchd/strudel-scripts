@@ -127,6 +127,11 @@
       },
       example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")'
     },
+    lengths: {
+      text: "Gives each note a length of its own, and the next one starts when it ends.",
+      args: { cycles: ["how long the notes are, in cycles, one after the other"] },
+      example: 'n("0 4 2 7 5").lengths("<.25 .5 .125 .75>").scale("C:minor").s("triangle")'
+    },
     open: {
       text: "Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.",
       args: { count: ["from 1, only the root, to 7, the whole scale"] },
@@ -541,6 +546,73 @@ try {
     };
   }
 
+  // src/patterns/steps.ts
+  var LOOK_AHEAD = 32;
+  var SMALL = 1e-6;
+  var startOf = (hap) => hap.whole.begin.valueOf();
+  function stepAfter(pattern, last, controls) {
+    const from = Math.max(0, Math.floor(last));
+    for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
+      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf(hap) > last + SMALL);
+      if (!notes.length) continue;
+      const first = Math.min(...notes.map(startOf));
+      return { at: first, notes: notes.filter((hap) => startOf(hap) < first + SMALL) };
+    }
+  }
+
+  // src/patterns/lengths.ts
+  var SHORTEST2 = 1 / 64;
+  var KEEPS = 64;
+  function inTurn(pattern) {
+    let last = -Infinity;
+    return (time, controls) => {
+      const now = pattern.queryArc(time, time, controls);
+      if (now.some((hap) => !hap.whole)) return now;
+      const step = stepAfter(pattern, last, controls);
+      if (step) last = step.at;
+      return step?.notes;
+    };
+  }
+  function installLengths(rt) {
+    Pattern.prototype.lengths = function(cycles) {
+      const lengths = reify(cycles);
+      const start = () => ({ steps: [], since: 0, nextNotes: inTurn(this), nextLength: inTurn(lengths) });
+      let line = start();
+      return new Pattern(({ span, controls }) => {
+        const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+        if (from < line.since) line = start();
+        const { steps, nextNotes, nextLength } = line;
+        const zero = span.begin.sub(span.begin);
+        let begin = steps.at(-1)?.end ?? zero;
+        while (begin.valueOf() <= to) {
+          const notes = nextNotes(begin, controls);
+          const length = nextLength(begin, controls);
+          if (!notes || !length) break;
+          const end = zero.add(begin.valueOf() + Math.max(SHORTEST2, Number(length[0].value) || 0));
+          steps.push({ begin, end, notes });
+          begin = end;
+        }
+        const first = steps.findIndex(({ end }) => end.valueOf() > to - KEEPS);
+        if (first > 0) line.since = steps.splice(0, first).at(-1).end.valueOf();
+        return steps.filter(({ begin: begin2, end }) => end.valueOf() > from && (begin2.valueOf() < to || begin2.valueOf() === from)).flatMap(({ begin: begin2, end, notes }) => {
+          const between = (first2, last) => {
+            const times = [first2, last];
+            return span.withTime(() => times.shift());
+          };
+          const whole = between(begin2, end);
+          const part = between(begin2.valueOf() > from ? begin2 : span.begin, end.valueOf() < to ? end : span.end);
+          return notes.map(
+            (hap) => Object.assign(
+              hap.withValue((value) => value),
+              { whole, part }
+            )
+          );
+        });
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "lengths"));
+  }
+
   // src/shared/follow.ts
   var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
   var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
@@ -845,15 +917,15 @@ try {
 
   // src/patterns/tie.ts
   var PHRASE = 4;
-  var SMALL = 1e-6;
+  var SMALL2 = 1e-6;
   var keyOf = (value) => {
     if (typeof value !== "object" || value === null) return String(value);
     const { s, n, note, freq } = value;
     return JSON.stringify([s, n, note, freq]);
   };
-  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL;
-  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL;
-  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL;
+  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL2;
+  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL2;
+  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL2;
   var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
   var pick = ({ begin, end }) => ({ begin, end });
   function partOf({ hap, begin, end }, span) {
@@ -880,7 +952,7 @@ try {
       return new Pattern((state) => {
         const { span, controls } = state;
         const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
-        if (from > since - SMALL && to < until + SMALL) return partsIn(planned, span);
+        if (from > since - SMALL2 && to < until + SMALL2) return partsIn(planned, span);
         const haps = this.query(state);
         if (haps.some((hap) => !hap.whole)) return haps;
         const cycles = /* @__PURE__ */ new Map();
@@ -891,7 +963,7 @@ try {
         const startOf3 = (note) => {
           let first = note;
           while (!startsPhrase(first.begin)) {
-            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL)).find(
+            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL2)).find(
               ({ key, end }) => key === note.key && isSame(end, first.begin)
             );
             if (!before) break;
@@ -902,7 +974,7 @@ try {
         const tied = (first) => {
           let { end } = first;
           while (!startsPhrase(end)) {
-            const after = notesIn(Math.floor(end.valueOf() + SMALL)).find(
+            const after = notesIn(Math.floor(end.valueOf() + SMALL2)).find(
               ({ key, begin }) => key === first.key && isSame(begin, end)
             );
             if (!after) break;
@@ -911,7 +983,7 @@ try {
           return { ...first, end };
         };
         const steps = haps.map(toNote);
-        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL;
+        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL2;
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
@@ -935,8 +1007,8 @@ try {
   // src/patterns/trail.ts
   var MOST3 = 8;
   var LOOK_BACK = 32;
-  var SMALL2 = 1e-6;
-  var startOf = (hap) => hap.whole.begin.valueOf();
+  var SMALL3 = 1e-6;
+  var startOf2 = (hap) => hap.whole.begin.valueOf();
   var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
   function installTrail(rt) {
     Pattern.prototype.trail = function(count, change = (pattern) => pattern) {
@@ -947,9 +1019,9 @@ try {
         if (!known.has(cycle)) {
           const steps = [];
           const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
-          for (const note of notes.sort((a, b) => startOf(b) - startOf(a))) {
+          for (const note of notes.sort((a, b) => startOf2(b) - startOf2(a))) {
             const step = steps.at(-1);
-            if (step && startOf(step[0]) - startOf(note) < SMALL2) step.push(note);
+            if (step && startOf2(step[0]) - startOf2(note) < SMALL3) step.push(note);
             else steps.push([note]);
           }
           known.set(cycle, steps);
@@ -957,10 +1029,10 @@ try {
         return known.get(cycle);
       };
       const notesBefore = (time, steps, controls) => {
-        const last = Math.ceil(time - SMALL2) - 1;
+        const last = Math.ceil(time - SMALL3) - 1;
         const first = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
         for (let cycle = last; cycle >= first; cycle--) {
-          const before = stepsIn(cycle, controls).filter(([note]) => startOf(note) < time - SMALL2);
+          const before = stepsIn(cycle, controls).filter(([note]) => startOf2(note) < time - SMALL3);
           if (before.length >= steps) return before[steps - 1];
           steps -= before.length;
         }
@@ -974,8 +1046,8 @@ try {
         const steps = /* @__PURE__ */ new Map();
         for (const hap of haps) {
           if (!hap.whole) continue;
-          const longest = steps.get(startOf(hap));
-          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf(hap), hap);
+          const longest = steps.get(startOf2(hap));
+          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf2(hap), hap);
         }
         return [...steps].flatMap(
           ([start, { whole, part }]) => notesBefore(start, index, state.controls).map(
@@ -998,10 +1070,8 @@ try {
 
   // src/patterns/trig-by.ts
   var SOON = 0.012;
-  var LOOK_AHEAD = 32;
   var REMEMBERS = 32;
-  var SMALL3 = 1e-6;
-  var startOf2 = (hap) => hap.whole.begin.valueOf();
+  var SMALL4 = 1e-6;
   function installTrigBy(rt, ears) {
     const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [], count: 0 };
     const settle = () => {
@@ -1020,18 +1090,7 @@ try {
       };
       let played = [];
       let last = -Infinity;
-      const next = () => {
-        const from = Math.max(0, Math.floor(last));
-        for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
-          const notes = this.queryArc(cycle, cycle + 1).filter(
-            (hap) => hap.whole && hap.hasOnset() && startOf2(hap) > last + SMALL3
-          );
-          if (!notes.length) continue;
-          const first = Math.min(...notes.map(startOf2));
-          last = first;
-          return notes.filter((hap) => startOf2(hap) < first + SMALL3);
-        }
-      };
+      const next = () => stepAfter(this, last);
       const key = `trig ${trigs.count++}`;
       ears.follow(wordOf(track), "trigBy", key, thresholdNow);
       trigs.coming.push({
@@ -1039,12 +1098,13 @@ try {
         hit(cycle) {
           if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
           const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
-          const at = size > 0 ? Math.ceil(cycle / size - SMALL3) * size : Math.ceil(cycle / SMALL3) * SMALL3;
-          if (played.some((other) => Math.abs(other.at - at) < SMALL3)) return;
+          const at = size > 0 ? Math.ceil(cycle / size - SMALL4) * size : Math.ceil(cycle / SMALL4) * SMALL4;
+          if (played.some((other) => Math.abs(other.at - at) < SMALL4)) return;
           const step = next();
           if (!step) return;
+          last = step.at;
           const trig = {};
-          const marked = step.map((hap) => {
+          const marked = step.notes.map((hap) => {
             const { begin } = hap.whole;
             const moved = hap.withSpan((span) => span.withTime((time) => time.sub(begin).add(at)));
             return Object.assign(moved, { part: moved.whole, context: { ...hap.context, trig } });
@@ -1055,7 +1115,7 @@ try {
       });
       return new Pattern(
         ({ span: { begin, end } }) => played.flatMap(
-          ({ step }) => step.filter((hap) => startOf2(hap) >= begin.valueOf() && startOf2(hap) < end.valueOf())
+          ({ step }) => step.filter((hap) => startOf(hap) >= begin.valueOf() && startOf(hap) < end.valueOf())
         )
       );
     };
@@ -1080,6 +1140,7 @@ try {
     installStrum(rt);
     installMutate(rt);
     installBranch(rt);
+    installLengths(rt);
     installOpen(rt);
     installTie(rt);
     installTrail(rt);

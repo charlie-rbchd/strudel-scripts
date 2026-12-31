@@ -159,6 +159,7 @@ declare class Pattern {
   strum(seconds: unknown): Pattern
   mutate(amount: unknown): Pattern
   branch(count: unknown, path?: unknown): Pattern
+  lengths(cycles: unknown): Pattern
   open(count: unknown): Pattern
   trigBy(track: string | Pattern, grid?: number | Pattern, threshold?: number | Pattern): Pattern
   tie(): Pattern

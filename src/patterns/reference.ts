@@ -20,6 +20,11 @@ export const PATTERN_DOCS: Docs = {
     },
     example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")',
   },
+  lengths: {
+    text: 'Gives each note a length of its own, and the next one starts when it ends.',
+    args: { cycles: ['how long the notes are, in cycles, one after the other'] },
+    example: 'n("0 4 2 7 5").lengths("<.25 .5 .125 .75>").scale("C:minor").s("triangle")',
+  },
   open: {
     text: 'Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.',
     args: { count: ['from 1, only the root, to 7, the whole scale'] },

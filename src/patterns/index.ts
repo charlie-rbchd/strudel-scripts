@@ -4,6 +4,7 @@ import { PATTERN_DOCS } from './reference'
 import { installBranch } from './branch'
 import { installChaos } from './chaos'
 import { createEars } from './ears'
+import { installLengths } from './lengths'
 import { installLevelOf } from './level-of'
 import { installMutate } from './mutate'
 import { installOpen } from './open'
@@ -19,6 +20,7 @@ export function installPatterns(rt: FeatureContext) {
   installStrum(rt)
   installMutate(rt)
   installBranch(rt)
+  installLengths(rt)
   installOpen(rt)
   installTie(rt)
   installTrail(rt)

@@ -98,7 +98,7 @@ const examplesIn = (text: string) => [...text.matchAll(/```js\n([^]*?)```/g)].ma
 
 test('the examples of the manual play', async ({ strudel }) => {
   const examples = examplesIn(/\n## Patterns\n([^]*?)\n## /.exec(read('MANUAL.md'))![1])
-  expect(examples).toHaveLength(12)
+  expect(examples).toHaveLength(13)
   await strudel.evaluate(examples.join('\n'))
   for (const track of [
     'guitar',
@@ -109,6 +109,8 @@ test('the examples of the manual play', async ({ strudel }) => {
     'tree',
     'paths',
     'wood',
+    'uneven',
+    'free',
     'bloom',
     'tide',
     'steps',

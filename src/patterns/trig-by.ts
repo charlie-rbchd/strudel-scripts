@@ -2,6 +2,7 @@ import type { FeatureContext } from '../feature'
 import { type Word, wordOf } from '../shared/follow'
 import * as strudel from '../shared/strudel'
 import { type Ears, THRESHOLD } from './ears'
+import { startOf, stepAfter } from './steps'
 
 // trigBy('drums', grid, threshold): each hit of a track plays the next step of a pattern.
 //
@@ -10,11 +11,8 @@ import { type Ears, THRESHOLD } from './ears'
 // an echo by off(), or a step that waits for the grid, is planned as usual.
 
 const SOON = 0.012 // seconds that it takes to start a note
-const LOOK_AHEAD = 32 // cycles, at most, for the next step
 const REMEMBERS = 32 // cycles
 const SMALL = 1e-6 // cycles
-
-const startOf = (hap: Strudel.Hap) => hap.whole!.begin.valueOf()
 
 interface Trig {
   key: string // of the ear that hears its track
@@ -51,18 +49,7 @@ export function installTrigBy(rt: FeatureContext, ears: Ears) {
     }
     let played: { at: number; step: Strudel.Hap[] }[] = []
     let last = -Infinity // where the pattern is, in cycles of its own
-    const next = () => {
-      const from = Math.max(0, Math.floor(last))
-      for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
-        const notes = this.queryArc(cycle, cycle + 1).filter(
-          (hap) => hap.whole && hap.hasOnset() && startOf(hap) > last + SMALL,
-        )
-        if (!notes.length) continue
-        const first = Math.min(...notes.map(startOf))
-        last = first
-        return notes.filter((hap) => startOf(hap) < first + SMALL)
-      }
-    }
+    const next = () => stepAfter(this, last)
 
     const key = `trig ${trigs.count++}`
     ears.follow(wordOf(track), 'trigBy', key, thresholdNow)
@@ -75,8 +62,9 @@ export function installTrigBy(rt: FeatureContext, ears: Ears) {
         if (played.some((other) => Math.abs(other.at - at) < SMALL)) return // one step for each place on the grid
         const step = next()
         if (!step) return
+        last = step.at
         const trig = {}
-        const marked = step.map((hap) => {
+        const marked = step.notes.map((hap) => {
           const { begin } = hap.whole!
           const moved = hap.withSpan((span) => span.withTime((time) => time.sub(begin).add(at)))
           return Object.assign(moved, { part: moved.whole, context: { ...hap.context, trig } })

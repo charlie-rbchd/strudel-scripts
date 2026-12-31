@@ -132,28 +132,26 @@ folds: n(two.mul(knob('folds.range', 7, 0, 21))).mask(gates(5, 200, corrupt2, kn
 
 ## Krell patch
 
-After the patch by Todd Barton: a voice that plays itself. Each note sets off the next one, with another pitch, another color and another length, so it never settles into a rhythm. Here, the track listens to itself with [`trigBy`](MANUAL.md#trigs-from-other-sounds):
+After the patch by Todd Barton: a voice that plays itself. Each note rises and falls in its own time, and when it ends, it sets off the next one, with another pitch, another color and another length. So it never settles into a rhythm. That is what [`lengths`](MANUAL.md#lengths) does:
 
 ```js
-setcps(.5)
-krell: stack(
-  // each note that it hears starts another one, after a random wait
-  n(irand(15).segment(16)).trigBy('krell', rand.mul(knob('krell.wait', 1.5, .1, 4)).add(.05)),
-  // the first note, and a new start now and then
-  n(irand(15).segment(1)).slow(4),
-).scale("C2:whole:tone")
+setcps(1) // so that lengths are in seconds, as attack and decay are
+const long = rand.pow(2).mul(knob('krell.slow', 4, .3, 12)).add(.1)
+const rise = knob('krell.rise', .3, .01, .9)
+
+krell: n(irand(15).late(9)).lengths(long).scale("C2:whole:tone")
   .s("complex")
-  .warp(lorenz.x.slow(3).range(0, knob('krell.fold', .6, 0, 1)))
-  .cross(lorenz.y.slow(3).range(0, .5)).crossratio(1.41)
-  .lpg(rand.range(.2, knob('krell.ring', .8, .2, 1)))
-  .pan(lorenz.z.slow(3).range(.2, .8))
-  .haze(.35).hazedensity(.7).hazedecay(.7)
+  .attack(long.mul(rise)).decay(long.mul(rise.fmap(x => 1 - x))).sustain(0)
+  .warp(lorenz.x.slow(5).range(0, knob('krell.fold', .6, 0, 1)))
+  .cross(lorenz.y.slow(5).range(0, .5)).crossratio(1.41)
+  .pan(lorenz.z.slow(5).range(.2, .8))
+  .haze(.35).hazetime(.4).hazedensity(.7).hazedecay(.7)
 master(x => x.limit(-1))
 ```
 
-- **`krell.wait`** is the longest that a note waits for the next one, in cycles. Turned down, they tumble over each other, and now and then they trip and leave a silence.
-- **A note starts the next with its start,** and not with its end, as a hit is a sound that gets louder. So notes ring over each other, and they have no slow attack.
-- **It is really the sound that keeps it going.** A note that drowns in the ones before it doesn't start another, and neither does a muted one. So there is a new start every 4 cycles.
+- **`krell.slow`** is how long the longest notes are, in seconds. Most are much shorter.
+- **`krell.rise`** goes from plucks to notes that swell and stop.
+- **It isn't really chance.** The same cycle always plays the same, so it starts the same way each time. For another one, change the number in `late(9)`.
 
 ## Castor & Pollux
 

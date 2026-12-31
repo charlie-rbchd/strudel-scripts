@@ -157,6 +157,7 @@ bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 Ideas from modular synths for making notes and movement, with any sound:
 
 - **`mutate`** lets a loop change a note at a time, as on a Turing Machine, and **`branch`** grows variations out of one that you wrote.
+- **`lengths`** gives each note a length of its own, for rhythms without a grid.
 - **`open`** opens a scale from its root to all of its notes.
 - **`trail`** makes chords of the last notes of a melody, **`tie`** joins equal notes, and **`strum`** plays a chord as a hand does on a guitar.
 - **`lorenz` and `rossler`** are LFOs that never go around the same way twice. `lfo` gets two random shapes, `steps` and `drift`.

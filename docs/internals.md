@@ -94,7 +94,7 @@ Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the c
 
 ## Patterns
 
-Adds the functions `strum`, `mutate`, `branch`, `open`, `tie`, `trail` and `trigBy` of patterns, the globals `lorenz`, `rossler`, `levelOf` and `pitchOf`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`. `ears.ts` connects an audio worklet to the `output` of each orbit of a track that `levelOf` or `trigBy` follows, and disconnects it once the code no longer does. As Strudel plans its notes ahead, `trig-by.ts` keeps when its steps were played: what the scheduler already asked for since then is asked again, and those notes go to Strudel's `getScheduleFunc()` at once. The scheduler plays the rest.
+Adds the functions `strum`, `mutate`, `branch`, `lengths`, `open`, `tie`, `trail` and `trigBy` of patterns, the globals `lorenz`, `rossler`, `levelOf` and `pitchOf`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`. `ears.ts` connects an audio worklet to the `output` of each orbit of a track that `levelOf` or `trigBy` follows, and disconnects it once the code no longer does. As Strudel plans its notes ahead, `trig-by.ts` keeps when its steps were played: what the scheduler already asked for since then is asked again, and those notes go to Strudel's `getScheduleFunc()` at once. The scheduler plays the rest.
 
 ## Live input
 

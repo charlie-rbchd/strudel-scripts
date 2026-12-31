@@ -953,6 +953,24 @@ wood: n(irand(8).segment(8)).branch(3, irand(8)).scale("C:minor").s("triangle")
 - **A melody of several cycles** goes on by one each time around. To play all of it first, use `.fast(2).branch(3).slow(2)` for one of 2 cycles.
 - **`branch` or [`mutate`](#mutate)?** `mutate` replaces single notes by those of later cycles, and `branch` changes the whole of a melody that stays the same.
 
+### Lengths
+
+`lengths` gives each note a length of its own, in cycles, and the next note starts when it ends. So the rhythm comes from the notes, and not from the cycle:
+
+```js
+// five notes against four lengths, so they meet again after 20 notes
+uneven: n("0 4 2 7 5").lengths("<.25 .5 .125 .75>").scale("C:minor").s("triangle")
+// no rhythm at all, and a knob for how slow it is
+free: n(irand(12).late(9)).lengths(rand.mul(knob('free.slow', 1, .1, 4)).add(.1)).scale("D:dorian").s("sine").release(.5)
+```
+
+- **It counts notes, not time.** The notes come in turn, and so do the lengths. Rests don't matter, and a chord counts as one. For silences, use `degradeBy` after it, or `clip(.5)`.
+- **Signals** such as `rand` give their value when a note starts, and don't need `segment`.
+- **Chance is the same everywhere at the same moment.** So with `irand` and `rand`, high notes would be long and low ones short. `late(9)` on one of them takes them apart. It can be useful too: `const long = rand.range(.2, 2)`, and then `.lengths(long).lpf(long.mul(1000))` makes long notes brighter.
+- **A knob** changes the next notes.
+- **The shortest length** is 1/64 of a cycle.
+- **`lengths` or [`trigBy`](#trigs-from-other-sounds)?** With `lengths`, the code decides when the next note comes, and with `trigBy`, another sound does.
+
 ### Open
 
 `open` sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third, the seventh, and then the second, the fourth and the sixth, which are the 9th, the 11th and the 13th of a chord. Each note goes to the nearest one that is there, so the melody keeps its shape while it opens from a drone, and closes again:

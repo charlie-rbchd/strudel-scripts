@@ -7398,6 +7398,11 @@ try {
       },
       example: 'n("0 2 4 1 5 3 2 7").branch(3, "<0 5 6>/4").scale("C:minor").s("triangle")'
     },
+    lengths: {
+      text: "Gives each note a length of its own, and the next one starts when it ends.",
+      args: { cycles: ["how long the notes are, in cycles, one after the other"] },
+      example: 'n("0 4 2 7 5").lengths("<.25 .5 .125 .75>").scale("C:minor").s("triangle")'
+    },
     open: {
       text: "Sets how many notes of its scale a melody has. The most important ones come first: the root, the fifth, the third and the seventh. It comes right after `scale`.",
       args: { count: ["from 1, only the root, to 7, the whole scale"] },
@@ -7713,6 +7718,73 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     };
   }
 
+  // src/patterns/steps.ts
+  var LOOK_AHEAD = 32;
+  var SMALL = 1e-6;
+  var startOf3 = (hap) => hap.whole.begin.valueOf();
+  function stepAfter(pattern, last, controls) {
+    const from = Math.max(0, Math.floor(last));
+    for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
+      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf3(hap) > last + SMALL);
+      if (!notes.length) continue;
+      const first2 = Math.min(...notes.map(startOf3));
+      return { at: first2, notes: notes.filter((hap) => startOf3(hap) < first2 + SMALL) };
+    }
+  }
+
+  // src/patterns/lengths.ts
+  var SHORTEST2 = 1 / 64;
+  var KEEPS = 64;
+  function inTurn(pattern) {
+    let last = -Infinity;
+    return (time, controls) => {
+      const now = pattern.queryArc(time, time, controls);
+      if (now.some((hap) => !hap.whole)) return now;
+      const step = stepAfter(pattern, last, controls);
+      if (step) last = step.at;
+      return step?.notes;
+    };
+  }
+  function installLengths(rt) {
+    Pattern.prototype.lengths = function(cycles) {
+      const lengths = reify(cycles);
+      const start = () => ({ steps: [], since: 0, nextNotes: inTurn(this), nextLength: inTurn(lengths) });
+      let line = start();
+      return new Pattern(({ span, controls }) => {
+        const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
+        if (from < line.since) line = start();
+        const { steps, nextNotes, nextLength } = line;
+        const zero = span.begin.sub(span.begin);
+        let begin = steps.at(-1)?.end ?? zero;
+        while (begin.valueOf() <= to) {
+          const notes = nextNotes(begin, controls);
+          const length = nextLength(begin, controls);
+          if (!notes || !length) break;
+          const end2 = zero.add(begin.valueOf() + Math.max(SHORTEST2, Number(length[0].value) || 0));
+          steps.push({ begin, end: end2, notes });
+          begin = end2;
+        }
+        const first2 = steps.findIndex(({ end: end2 }) => end2.valueOf() > to - KEEPS);
+        if (first2 > 0) line.since = steps.splice(0, first2).at(-1).end.valueOf();
+        return steps.filter(({ begin: begin2, end: end2 }) => end2.valueOf() > from && (begin2.valueOf() < to || begin2.valueOf() === from)).flatMap(({ begin: begin2, end: end2, notes }) => {
+          const between3 = (first3, last) => {
+            const times = [first3, last];
+            return span.withTime(() => times.shift());
+          };
+          const whole = between3(begin2, end2);
+          const part = between3(begin2.valueOf() > from ? begin2 : span.begin, end2.valueOf() < to ? end2 : span.end);
+          return notes.map(
+            (hap) => Object.assign(
+              hap.withValue((value) => value),
+              { whole, part }
+            )
+          );
+        });
+      });
+    };
+    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "lengths"));
+  }
+
   // src/patterns/level-of.ts
   function installLevelOf(rt, ears) {
     const other = (name) => extensions().find((x) => x.level)?.level(name);
@@ -8010,15 +8082,15 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/patterns/tie.ts
   var PHRASE = 4;
-  var SMALL = 1e-6;
+  var SMALL2 = 1e-6;
   var keyOf = (value) => {
     if (typeof value !== "object" || value === null) return String(value);
     const { s, n, note, freq } = value;
     return JSON.stringify([s, n, note, freq]);
   };
-  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL;
-  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL;
-  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL;
+  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL2;
+  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL2;
+  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL2;
   var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
   var pick = ({ begin, end: end2 }) => ({ begin, end: end2 });
   function partOf2({ hap, begin, end: end2 }, span) {
@@ -8045,7 +8117,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       return new Pattern((state) => {
         const { span, controls } = state;
         const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
-        if (from > since - SMALL && to < until + SMALL) return partsIn(planned, span);
+        if (from > since - SMALL2 && to < until + SMALL2) return partsIn(planned, span);
         const haps = this.query(state);
         if (haps.some((hap) => !hap.whole)) return haps;
         const cycles = /* @__PURE__ */ new Map();
@@ -8056,7 +8128,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         const startOf5 = (note) => {
           let first2 = note;
           while (!startsPhrase(first2.begin)) {
-            const before = notesIn(Math.floor(first2.begin.valueOf() - SMALL)).find(
+            const before = notesIn(Math.floor(first2.begin.valueOf() - SMALL2)).find(
               ({ key, end: end2 }) => key === note.key && isSame(end2, first2.begin)
             );
             if (!before) break;
@@ -8067,7 +8139,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         const tied = (first2) => {
           let { end: end2 } = first2;
           while (!startsPhrase(end2)) {
-            const after = notesIn(Math.floor(end2.valueOf() + SMALL)).find(
+            const after = notesIn(Math.floor(end2.valueOf() + SMALL2)).find(
               ({ key, begin }) => key === first2.key && isSame(begin, end2)
             );
             if (!after) break;
@@ -8076,7 +8148,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
           return { ...first2, end: end2 };
         };
         const steps = haps.map(toNote);
-        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL;
+        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL2;
         const notes = goesOn ? planned.filter(({ end: end2 }) => end2.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
@@ -8100,8 +8172,8 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   // src/patterns/trail.ts
   var MOST3 = 8;
   var LOOK_BACK = 32;
-  var SMALL2 = 1e-6;
-  var startOf3 = (hap) => hap.whole.begin.valueOf();
+  var SMALL3 = 1e-6;
+  var startOf4 = (hap) => hap.whole.begin.valueOf();
   var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
   function installTrail(rt) {
     Pattern.prototype.trail = function(count2, change2 = (pattern) => pattern) {
@@ -8112,9 +8184,9 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         if (!known.has(cycle)) {
           const steps = [];
           const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
-          for (const note of notes.sort((a, b) => startOf3(b) - startOf3(a))) {
+          for (const note of notes.sort((a, b) => startOf4(b) - startOf4(a))) {
             const step = steps.at(-1);
-            if (step && startOf3(step[0]) - startOf3(note) < SMALL2) step.push(note);
+            if (step && startOf4(step[0]) - startOf4(note) < SMALL3) step.push(note);
             else steps.push([note]);
           }
           known.set(cycle, steps);
@@ -8122,10 +8194,10 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         return known.get(cycle);
       };
       const notesBefore = (time, steps, controls) => {
-        const last = Math.ceil(time - SMALL2) - 1;
+        const last = Math.ceil(time - SMALL3) - 1;
         const first2 = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
         for (let cycle = last; cycle >= first2; cycle--) {
-          const before = stepsIn2(cycle, controls).filter(([note]) => startOf3(note) < time - SMALL2);
+          const before = stepsIn2(cycle, controls).filter(([note]) => startOf4(note) < time - SMALL3);
           if (before.length >= steps) return before[steps - 1];
           steps -= before.length;
         }
@@ -8139,8 +8211,8 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         const steps = /* @__PURE__ */ new Map();
         for (const hap of haps) {
           if (!hap.whole) continue;
-          const longest = steps.get(startOf3(hap));
-          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf3(hap), hap);
+          const longest = steps.get(startOf4(hap));
+          if (!longest || lengthOf(hap) > lengthOf(longest)) steps.set(startOf4(hap), hap);
         }
         return [...steps].flatMap(
           ([start, { whole, part }]) => notesBefore(start, index, state.controls).map(
@@ -8163,10 +8235,8 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/patterns/trig-by.ts
   var SOON = 0.012;
-  var LOOK_AHEAD = 32;
   var REMEMBERS = 32;
-  var SMALL3 = 1e-6;
-  var startOf4 = (hap) => hap.whole.begin.valueOf();
+  var SMALL4 = 1e-6;
   function installTrigBy(rt, ears) {
     const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [], count: 0 };
     const settle = () => {
@@ -8185,18 +8255,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       };
       let played = [];
       let last = -Infinity;
-      const next = () => {
-        const from = Math.max(0, Math.floor(last));
-        for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
-          const notes = this.queryArc(cycle, cycle + 1).filter(
-            (hap) => hap.whole && hap.hasOnset() && startOf4(hap) > last + SMALL3
-          );
-          if (!notes.length) continue;
-          const first2 = Math.min(...notes.map(startOf4));
-          last = first2;
-          return notes.filter((hap) => startOf4(hap) < first2 + SMALL3);
-        }
-      };
+      const next = () => stepAfter(this, last);
       const key = `trig ${trigs.count++}`;
       ears.follow(wordOf(track), "trigBy", key, thresholdNow);
       trigs.coming.push({
@@ -8204,12 +8263,13 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         hit(cycle) {
           if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
           const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
-          const at = size > 0 ? Math.ceil(cycle / size - SMALL3) * size : Math.ceil(cycle / SMALL3) * SMALL3;
-          if (played.some((other) => Math.abs(other.at - at) < SMALL3)) return;
+          const at = size > 0 ? Math.ceil(cycle / size - SMALL4) * size : Math.ceil(cycle / SMALL4) * SMALL4;
+          if (played.some((other) => Math.abs(other.at - at) < SMALL4)) return;
           const step = next();
           if (!step) return;
+          last = step.at;
           const trig = {};
-          const marked = step.map((hap) => {
+          const marked = step.notes.map((hap) => {
             const { begin } = hap.whole;
             const moved = hap.withSpan((span) => span.withTime((time) => time.sub(begin).add(at)));
             return Object.assign(moved, { part: moved.whole, context: { ...hap.context, trig } });
@@ -8220,7 +8280,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       });
       return new Pattern(
         ({ span: { begin, end: end2 } }) => played.flatMap(
-          ({ step }) => step.filter((hap) => startOf4(hap) >= begin.valueOf() && startOf4(hap) < end2.valueOf())
+          ({ step }) => step.filter((hap) => startOf3(hap) >= begin.valueOf() && startOf3(hap) < end2.valueOf())
         )
       );
     };
@@ -8245,6 +8305,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     installStrum(rt);
     installMutate(rt);
     installBranch(rt);
+    installLengths(rt);
     installOpen(rt);
     installTie(rt);
     installTrail(rt);
@@ -10424,7 +10485,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var SWAY_CONTROLS = Object.keys(SETTINGS5);
   var swayDefault = (control) => SETTINGS5[control][0];
   function createSway(rate, line) {
-    const SHORTEST2 = 12e-4 * rate;
+    const SHORTEST3 = 12e-4 * rate;
     const LONGEST3 = 8e-3 * rate;
     const STEP3 = 8;
     const FADE7 = 1 - Math.exp(-1 / (0.01 * rate));
@@ -10442,7 +10503,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       };
     };
     const sides = [0, 1].map(() => ({
-      line: line(Math.ceil(SHORTEST2 + 2 * LONGEST3) + 4),
+      line: line(Math.ceil(SHORTEST3 + 2 * LONGEST3) + 4),
       filters: [createFilter2(), createFilter2()],
       delay: 0,
       slope: 0
@@ -10457,7 +10518,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     };
     const look = ({ swayrate, swaydepth, swaywidth }, side) => {
       const reach = Math.min(LONGEST3, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
-      return SHORTEST2 + reach * (1 + shape(turns + side * swaywidth / 2, swayrate));
+      return SHORTEST3 + reach * (1 + shape(turns + side * swaywidth / 2, swayrate));
     };
     return function play2(input, output, wanted, frame) {
       if (!now && wanted.sway > 0) {
@@ -10747,7 +10808,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     const FADE7 = Math.round(5e-3 * rate);
     const EDGE2 = 3;
     const FARTHEST = SIZE - 2 * FADE7 - 8;
-    const SHORTEST2 = 0.02 * rate;
+    const SHORTEST3 = 0.02 * rate;
     const ON_TIME = 0.01 * rate;
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let head = 0;
@@ -10783,7 +10844,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     };
     return function play2(input, output, p, frame) {
       const target = p.open > 0.5 ? p.tapespeed : 1;
-      let length = Math.max(SHORTEST2, p.tapelength * p.cycle * rate);
+      let length = Math.max(SHORTEST3, p.tapelength * p.cycle * rate);
       while (length * Math.abs(1 - target) > FARTHEST - SLIDE) length /= 2;
       for (let i = 0; i < output[0].length; i++) {
         head = head + 1 & SIZE - 1;
