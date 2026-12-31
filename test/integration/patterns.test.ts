@@ -134,8 +134,21 @@ test('the examples of the manual play', async ({ strudel }) => {
 })
 
 test('the recipes play, each by itself', async ({ strudel }) => {
+  test.slow()
   const recipes = examplesIn(read('RECIPES.md'))
-  const tracks = [['walk', 'cross'], ['hats'], ['dfam']]
+  const tracks = [
+    ['walk', 'cross'],
+    ['kick', 'snare', 'hats'],
+    ['kick', 'snare', 'high', 'low'],
+    ['maze', 'folds'],
+    ['krell'],
+    ['gemini'],
+    ['bruxa'],
+    ['strega'],
+    ['kick', 'snare', 'hats', 'bass', 'chords'], // the echo waits for a send
+    ['kick', 'hats', 'bass'], // the pad comes with the fader
+    ['tape'],
+  ]
   expect(recipes).toHaveLength(tracks.length)
   for (const [i, recipe] of recipes.entries()) {
     await strudel.evaluate(recipe)
