@@ -112,12 +112,16 @@ setcps(.5)
 const values = (steps, seed, corrupt) => rand.late(seed).segment(steps).mutate(corrupt).fast(8 / steps)
 const gates = (steps, seed, corrupt, density) => values(steps, seed + 50, corrupt.sub(2)).lt(density)
 
+// a button for each step of the first loop, which turns a hit into a rest, and a rest into a hit
+const flips = fastcat(...Array.from({ length: 8 }, (_, i) => knob('flip.' + (i + 1), 0, 0, 1, 1)))
+const flip = gates => gates.fmap(on => f => on !== f > .5).appLeft(flips)
+
 const corrupt1 = knob('maze.corrupt', 0, 0, 8)
 const corrupt2 = knob('folds.corrupt', 0, 0, 8)
 const one = values(8, 0, corrupt1)
 const two = values(5, 200, corrupt2)
 
-maze: n(one.mul(knob('maze.range', 9, 0, 21))).mask(gates(8, 0, corrupt1, knob('maze.density', .7, 0, 1)))
+maze: n(one.mul(knob('maze.range', 9, 0, 21))).mask(flip(gates(8, 0, corrupt1, knob('maze.density', .7, 0, 1))))
   .scale("C2:minor:pentatonic")
   .s("complex").cross(.2).crossratio(1.5).lpg(.35)
   .warp(two.mul(knob('maze.fold', .6, 0, 1)))
@@ -128,7 +132,7 @@ folds: n(two.mul(knob('folds.range', 7, 0, 21))).mask(gates(5, 200, corrupt2, kn
 
 - **Another loop** is another seed, the second number of `values` and `gates`. The first one is its length.
 - **Corrupt is how far a loop has changed,** and not how likely it is to change. So it stands still when you leave the knob alone, and turning it back brings the first loop back. To let it wander, use `const corrupt1 = time.slow(4)`.
-- **There is no Bit Flip.** To choose the steps by hand, write them: `.mask("1 0 1 1 0 1 0 1")`.
+- **Bit Flip** is a [button](MANUAL.md#buttons) for each step here, so you choose which one. On Labyrinth, it is the one that plays.
 
 ## Krell patch
 
