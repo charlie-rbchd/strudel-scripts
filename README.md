@@ -8,7 +8,7 @@
 </picture>
 
 - 🎛️ **[Mixer](#performance-mixer):** every track gets mutes, solos, fills and knobs. Changes can wait for the next bar.
-- 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, bells, and a low-pass gate.
+- 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, and bells.
 - 🌫️ **[Effects](#effects):** worn tape, layered loops, grains, drums that ring in tune, a filter that makes vowels, echoes that turn into drones, and a reverb that climbs.
 - 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, movement that never repeats, and tracks that move each other.
 - 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
@@ -107,7 +107,7 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 
 ### Effects
 
-For a track or the whole mix:
+For a track or the whole mix, but for `lpg`, which is for tracks:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
 - **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
@@ -115,6 +115,7 @@ For a track or the whole mix:
 - **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
 - **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
 - **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
+- **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 
 <!-- prettier-ignore -->
@@ -124,6 +125,7 @@ lead: note("c3 eb3 g3 bb3").s("sawtooth").grains(.5).grainpitch(12).grainjitter(
 layers: n(irand(12).segment(4)).scale("C:minor").degradeBy(.6).s("triangle").gain(.5).looper(.85)
 bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>")
 vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 590 480").peaksspread(".8 2 2.8 .9 .8")
+pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 ```
 
@@ -134,11 +136,11 @@ dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 - **`complex`** starts as a sine and gets brighter as you fold it, inspired by Buchla and Make Noise.
 - **`dco`** has a ramp, a pulse and a sub from one oscillator, with hard sync.
 - **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings, inspired by Rings by Mutable Instruments.
-- **`glide`** slides from note to note, and **`lpg`** makes a woody pluck of any sound.
+- **`glide`** slides from note to note.
 
 <!-- prettier-ignore -->
 ```js
-pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
+pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).decay(.4).sustain(0)
 acid: note("c2 eb2 c3 g2").s("dco").glide("<0 .1>*4").lpf(400).lpq(12).lpenv(4)
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
 ```

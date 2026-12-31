@@ -641,95 +641,6 @@ try {
     };
   }
 
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
-
-  // src/synths/low-pass-gate.ts
-  var FAST = 0.5;
-  var FILLED = 0.35;
-  var SPEED = 4;
-  var ringOf = (lpg) => 0.1 * 2 ** (5.5 * Math.min(1, Math.max(0, lpg || 0)));
-  var openOf = ({ fast, slow }) => FAST * fast + (1 - FAST) * slow;
-  function createMemory() {
-    const REMEMBERED = 8;
-    const orbits = /* @__PURE__ */ new Map();
-    return (orbit, start, lpg, velocity) => {
-      let hits = orbits.get(orbit) ?? [];
-      if ((hits.at(-1)?.start ?? 0) > start + 10) hits = [];
-      orbits.set(orbit, hits);
-      const last = hits.filter((hit2) => hit2.start < start - 1e-3).at(-1);
-      const fade = (speed) => last ? Math.exp(-(start - last.start) * speed / last.seconds) : 0;
-      const left = { fast: (last?.fast ?? 0) * fade(SPEED), slow: (last?.slow ?? 0) * fade(1) };
-      const hit = Math.min(1, Math.max(0, velocity));
-      const opening = {
-        start,
-        rest: openOf(left),
-        fast: Math.max(left.fast, hit),
-        slow: left.slow + Math.max(0, hit - left.slow) * FILLED,
-        seconds: ringOf(lpg) / 3.8 * (0.5 + 0.5 * hit)
-        // soft ones are shorter
-      };
-      hits.push(opening);
-      hits.sort((a, b) => a.start - b.start);
-      if (hits.length > REMEMBERED) hits.shift();
-      return opening;
-    };
-  }
-  function createGate(rate, { start, rest, fast, slow, seconds, share, speed }) {
-    const RISE = 15e-4;
-    const STEP = 16;
-    const peak = share * fast + (1 - share) * slow || 1;
-    const [fade, fadeFast] = [Math.exp(-1 / (seconds * rate)), Math.exp(-speed / (seconds * rate))];
-    const rise = 1 - Math.exp(-1 / (RISE * rate));
-    const first = Math.round(start * rate);
-    let open = rest;
-    let smooth = 0;
-    const a = [0, 0];
-    const b = [0, 0];
-    return (input, output, _, frame) => {
-      for (let i = 0; i < output[0].length; i++) {
-        if (frame + i >= first) {
-          const target = share * fast + (1 - share) * slow;
-          fast *= fadeFast;
-          slow *= fade;
-          open = target > open ? open + (target - open) * rise : target;
-        }
-        if (i % STEP === 0) {
-          smooth = 1 - Math.exp(-2 * Math.PI * Math.min(0.45 * rate, 80 * 2 ** (8 * open ** 0.5)) / rate);
-        }
-        const level = Math.min(1, open / peak) ** 1.2;
-        for (let c = 0; c < output.length; c++) {
-          const x = input[c]?.[i] ?? input[0]?.[i] ?? 0;
-          a[c] += (x - a[c]) * smooth;
-          b[c] += (a[c] - b[c]) * smooth;
-          output[c][i] = b[c] * level;
-        }
-      }
-    };
-  }
-  var gate = defineWorklet("low-pass-gate", [], { createGate }, "createGate(sampleRate, options)");
-  function installLowPassGate(rt) {
-    const isReady = preload(rt, "synths", [gate]);
-    globalThis.registerControl("lpg");
-    const { lpg: control } = Pattern.prototype;
-    Pattern.prototype.lpg = function(ring) {
-      return control.call(this, ring).withValue(
-        (v) => isControls(v) && v.lpg !== void 0 ? { ...v, sustain: v.sustain ?? 1, release: v.release ?? ringOf(Number(v.lpg)) } : v
-      );
-    };
-    const open = createMemory();
-    globalThis.registerChainEffect("lpg", ({ value, audioContext, start }) => {
-      if (!isReady(audioContext)) return new GainNode(audioContext, { gain: 0 });
-      const v = value;
-      const opening = open(v.orbit, start, Number(v.lpg), Number(v.velocity ?? 1));
-      return gate.create(audioContext, { processorOptions: { ...opening, share: FAST, speed: SPEED } });
-    });
-    rt.onCleanup(() => {
-      globalThis.registerChainEffect("lpg", () => void 0);
-      Reflect.deleteProperty(Pattern.prototype, "lpg");
-    });
-  }
-
   // src/synths/oscillators.ts
   var OSCILLATORS = {
     dco: {
@@ -1362,7 +1273,6 @@ try {
     globalThis.registerControl("glide");
     installOscillators(rt, glide);
     installResonators(rt, glide);
-    if (globalThis.registerChainEffect) installLowPassGate(rt);
     preload(rt, "synths", [dco, complex, resonator]);
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "glide"));
   }

@@ -91,7 +91,7 @@ export function createGate(
 export const gate = defineWorklet('low-pass-gate', [], { createGate }, 'createGate(sampleRate, options)')
 
 export function installLowPassGate(rt: FeatureContext) {
-  const isReady = preload(rt, 'synths', [gate])
+  const isReady = preload(rt, 'effects', [gate])
   globalThis.registerControl!('lpg')
   const { lpg: control } = Pattern.prototype
   // The gate can only close on a sound that is still there. So the note itself stays as it is until it is closed, unless

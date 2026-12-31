@@ -6,8 +6,8 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mutes, solos, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
-| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, a filter with two peaks on each side, echoes that wear out and a reverb that climbs |
-| [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, notes that slide, and a low-pass gate |
+| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, filters, echoes that wear out and a reverb that climbs |
+| [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, and notes that slide |
 | [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, movement that never repeats, and tracks that move each other |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | The system clipboard in Strudel's Vim mode |
@@ -204,7 +204,7 @@ Notes that ring follow their knobs, wherever Strudel allows it. What counts is t
 | Envelopes | `attack`, `decay`, `sustain`, `release`, and those of the pitch, wavetables, `warp` and FM | not on `sbd` and `zzfx`, and the one of the pitch not with FM |
 | Pitch | `note`, `freq`, `octave`, `vib`, `vibmod` | on synths and wavetables. All but `octave` also on samples and soundfonts. |
 | Samples | `speed` | the direction stays the same |
-| Synths | `detune`, `spread`, `pw`, `wt`, `warp`, `fm` to `fm8`, `fmh`, with their LFOs, and all controls of [these synths](#synths) but `glide` and `lpg` | the sound has them |
+| Synths | `detune`, `spread`, `pw`, `wt`, `warp`, `fm` to `fm8`, `fmh`, with their LFOs, and all controls of [these synths](#synths) but `glide` | the sound has them |
 | Effects | `stretch`, `coarse`, `crush`, `shape`, `distort`, `compressor`, `tremolo` and `phaser`, with most of their settings | the effect is set |
 | Whole track | `djf`, `delaytime`, `delayfeedback`, and all [effects](#effects) | |
 | Live input | all but `tunescale` and `note` | |
@@ -301,7 +301,7 @@ Other controls do nothing, and the browser's console tells which ones.
 
 ## Effects
 
-More effects for any track. They also work on the whole mix in [`master`](#master-effects):
+More effects for any track. All but `lpg` also work on the whole mix in [`master`](#master-effects):
 
 ```js
 keys: note("c4 eb4 g4 bb4").s("triangle").wow(.6).flutter(.3).wear(.5).dropout(.2)
@@ -313,7 +313,8 @@ master(x => x.wow(.3).hiss(.3))
 | **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
 | | [`looper`](#looper) | A loop that everything new is added to |
 | **Another instrument** | [`glow`](#glow) | Bells, strings and chords that ring when the sound strikes them |
-| **A filter** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
+| **Filters** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
+| | [`lpg`](#low-pass-gate) | A low-pass gate, which makes a woody pluck of each note |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
@@ -325,7 +326,7 @@ master(x => x.wow(.3).hiss(.3))
 | **Echoes and reverb** | [`haze`](#haze) | Echoes that blur into a room and wear out |
 | | [`shimmer`](#shimmer) | A reverb that climbs |
 
-- **They are on the whole track,** after everything else on it. They change when a note starts, and go on until a note without them. Knobs move them at once.
+- **They are on the whole track,** after everything else on it. Only `lpg` is on each note, as every hit opens it. They change when a note starts, and go on until a note without them. Knobs move them at once.
 - **Layers share them.** In `x.off(1/8, x => x.wear(1))`, the notes with and without `wear` keep turning it on and off. Put the effect after the `off` or `stack` instead, or make the layer a track of its own.
 - **Without the mixer,** tracks share an orbit unless they set `.orbit(n)`, and then they share these too.
 - **What came before is there to play,** so `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, also the first time.
@@ -385,6 +386,22 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 - **For vowels,** use `"bp"` and low notes, and keep it moving. `peaksfreq` alone makes the voice bigger or smaller, from a giant to a child.
 - **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
 - **It comes after [`glow`](#glow) and before the others,** so a loop records what it does.
+
+### Low-pass gate
+
+`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
+
+```js
+pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
+drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
+drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
+```
+
+- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1.
+- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
+- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer.
+- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner.
+- **It is for notes,** so not for `master`. A knob on it changes the next note.
 
 ### Tape speed
 
@@ -761,22 +778,6 @@ acid: note("c2 c2 c3 g2").s("dco").glide("0 0 0 .1").lpf(400).lpq(12).lpenv(4)
 - **It never takes longer than the note.** After a rest, it still slides from the last one that played.
 - **Chords** slide note by note, in the order in which they are written.
 - **Without the mixer,** give each track that uses it an orbit of its own, as in `.orbit(2)`.
-
-### Low-pass gate
-
-`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
-
-```js
-pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
-drops: note("c5 g4 eb5 bb4").s("sine").fm(3).lpg("<.3 .6 .9>")
-drums: s("hh*8").lpg(.1).velocity("[1 .5]*4")
-```
-
-- **The number is how long it rings,** from 0 to 1: about 0.1 seconds at 0, 0.7 at `.5` and 4.5 at 1.
-- **Loud notes are brighter and ring longer.** That goes by `velocity`, so `gain` is only for the level.
-- **It remembers.** When notes come fast, it has no time to close, so they get brighter and ring longer.
-- **Notes ring past their end,** and over each other. A `release` of your own ends them sooner.
-- **It is for notes,** so not for `master`.
 
 ## Patterns
 
