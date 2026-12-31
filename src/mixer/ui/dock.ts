@@ -120,8 +120,9 @@ export function createDock({
     dock.style.display = isHidden && !M.picked.view ? 'none' : 'flex'
     if (dock.style.display === 'none') return makeRoom(0)
     if (frame++ % 30 === 0) attempt('theme', syncTheme) // about twice a second
-    for (const name in components) attempt(name, components[name].render)
-    components.knobs.el.style.visibility = keyboard.helpShown() ? 'hidden' : '' // keeps its room, so the code stays put
+    const isHelp = keyboard.helpShown() // in place of the knobs, which leaves more room for the code
+    components.knobs.el.style.display = isHelp ? 'none' : 'flex'
+    for (const name in components) if (name !== 'knobs' || !isHelp) attempt(name, components[name].render) // they can't be measured while hidden
     makeRoom(dock.offsetHeight)
   }
   rt.onCleanup(() => cancelAnimationFrame(raf))

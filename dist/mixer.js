@@ -3954,7 +3954,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const show = (isNeeded, hidden) => {
         const isChanged = hidden.some(dials.isChanged);
         edge.style.display = isNeeded ? "flex" : "none";
-        edge.style.visibility = hidden.length ? "" : "hidden";
+        edge.style.visibility = hidden.length ? "visible" : "hidden";
         edge.style.color = isChanged ? ui.CHANGED : "var(--mx-fg)";
         edge.style.fontWeight = isChanged ? "bold" : "";
       };
@@ -4187,8 +4187,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       dock.style.display = isHidden && !M.picked.view ? "none" : "flex";
       if (dock.style.display === "none") return makeRoom(0);
       if (frame++ % 30 === 0) attempt("theme", syncTheme);
-      for (const name in components) attempt(name, components[name].render);
-      components.knobs.el.style.visibility = keyboard.helpShown() ? "hidden" : "";
+      const isHelp = keyboard.helpShown();
+      components.knobs.el.style.display = isHelp ? "none" : "flex";
+      for (const name in components) if (name !== "knobs" || !isHelp) attempt(name, components[name].render);
       makeRoom(dock.offsetHeight);
     };
     rt.onCleanup(() => cancelAnimationFrame(raf));

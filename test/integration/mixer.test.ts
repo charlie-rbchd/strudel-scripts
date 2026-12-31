@@ -480,4 +480,16 @@ test('knobs are in two rows, and scroll sideways to the one you select', async (
   }).toPass()
   await page.waitForTimeout(200)
   expect(await isInside(15)).toBe(true) // it stays there, away from the selected knob
+
+  // the help takes their place, with more room for the code, and they come back as they were
+  const code = async () => (await boxOf(page.locator('.cm-scroller'))).height
+  const room = await code()
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('Slash')
+  await expect(strip).toBeHidden()
+  await expect.poll(code).toBeGreaterThan(room + height - 2)
+  await page.keyboard.up('Slash')
+  await page.keyboard.up('Alt')
+  await expect.poll(code).toBe(room)
+  expect(await isInside(15)).toBe(true)
 })
