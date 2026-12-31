@@ -24,12 +24,13 @@ export function createLoop(rate: number, tape: Float32Array[]) {
   }
   // While nothing is recorded, the newest sound is followed by that of one time around before. So it ends as what came
   // before that.
-  const join = (head: number) => {
+  const join = (head: number, there: number) => {
     joined = length
     for (const data of tape)
       for (let i = 1; i < FADE; i++) {
         const at = (head - i) & (SIZE - 1)
-        data[at] += (data[(at - length) & (SIZE - 1)] - data[at]) * (1 - i / FADE)
+        const before = i + length > there ? 0 : data[(at - length) & (SIZE - 1)]
+        data[at] += (before - data[at]) * (1 - i / FADE)
       }
   }
   const soon = (data: Float32Array, i: number, head: number, there: number) => {
@@ -100,12 +101,14 @@ export function createLoop(rate: number, tape: Float32Array[]) {
       return true
     },
     // goes on while nothing is recorded
-    hold(head: number) {
-      if (joined !== length) join(head)
+    hold(head: number, there: number) {
+      if (joined !== length) join(head, there)
       ran++
     },
+    // the same while it can't be heard, so that it is in time when it can
+    pass: () => void ran++,
     // Puts what it played since then on the tape, so that recording goes on in time. Returns how far that is.
-    resume(head: number, isOn: boolean) {
+    resume(head: number, there: number, isOn: boolean) {
       const count = isOn ? ran % length : 0
       ran = joined = 0
       for (let done = 0; done < count;) {
@@ -115,6 +118,10 @@ export function createLoop(rate: number, tape: Float32Array[]) {
         for (const data of tape) data.copyWithin(to, from, from + size)
         done += size
       }
+      // the tape has something else from before the loop began
+      const empty = length - there
+      for (let i = 0; i < Math.min(count, empty + EDGE); i++)
+        for (const data of tape) data[(head + i) & (SIZE - 1)] *= Math.max(0, i - empty) / EDGE
       return count
     },
   }

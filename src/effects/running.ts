@@ -56,7 +56,7 @@ export const RUNNING: RunningEffect[] = [
     ),
     // only for the loop: grains on their own play what you sing as soon as it is there
     also: (v) => ({ ...grainClock(), latency: v.looper === undefined ? 0 : latencyOf(v) }),
-    endless: ['loopfreeze', 'grainfeedback', 'looper'],
+    endless: ['grainfreeze', 'grainfeedback', 'looper', 'looprecord'],
     make: (context) => grains.create(context, STEREO),
     prepare: grains.prepare,
     names: ['loopreel'],
@@ -139,7 +139,6 @@ export const NEUTRAL = Object.fromEntries(
 )
 // the names that some had before
 export const ALIASES: Record<string, string[] | undefined> = {
-  loopfreeze: ['grainfreeze'],
   loopwear: ['grainwear'],
 }
 export const RUNNING_CONTROLS = RUNNING.flatMap(({ controls, names = [] }) => [...Object.keys(controls), ...names])

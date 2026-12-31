@@ -129,7 +129,7 @@ describe('the grains', () => {
 
   it('keep playing what they have when frozen, until the track is muted', () => {
     const input = [sine(8, 440, 2)]
-    const frozen = (time: number) => ({ ...WET, graindelay: 0.25, loopfreeze: time > 1.5 ? 1 : 0 })
+    const frozen = (time: number) => ({ ...WET, graindelay: 0.25, grainfreeze: time > 1.5 ? 1 : 0 })
     const [left] = run(input, frozen)
     expect(level(between(left, 6, 8), 440)).toBeGreaterThan(0.05)
     expect(steepest(between(left, 2, 8))).toBeLessThan(0.1)
@@ -138,12 +138,12 @@ describe('the grains', () => {
   })
 
   it('freeze once there is something, when it begins just before', () => {
-    const [left] = run([sine(4, 440)], (t) => ({ ...WET, graindelay: 0.5, loopfreeze: t > 0.01 ? 1 : 0 }))
+    const [left] = run([sine(4, 440)], (t) => ({ ...WET, graindelay: 0.5, grainfreeze: t > 0.01 ? 1 : 0 }))
     expect(level(between(left, 2, 4), 440)).toBeGreaterThan(0.05)
   })
 
   it('freeze once there is something, when that is on from the start or after a stop', () => {
-    const settings = { ...WET, graindelay: 0.5, loopfreeze: 1 }
+    const settings = { ...WET, graindelay: 0.5, grainfreeze: 1 }
     const [first] = run([sound(6, (t) => (t > 1 && t < 2 ? 0.3 * Math.sin(2 * Math.PI * 440 * t) : 0))], settings)
     expect(level(between(first, 4, 6), 440)).toBeGreaterThan(0.05)
     // stopped between 1 and 1.2 s, too short for the recording to run out
@@ -155,7 +155,7 @@ describe('the grains', () => {
     const [again] = run(input, (t) => ({
       ...settings,
       playing: t > 1 && t < 1.2 ? 0 : 1,
-      loopfreeze: t > 1 && t < 1.2 ? 0 : 1,
+      grainfreeze: t > 1 && t < 1.2 ? 0 : 1,
     }))
     expect(level(between(again, 4, 6), 1000)).toBeGreaterThan(0.05)
     expect(level(between(again, 4, 6), 440)).toBeLessThan(0.005)
@@ -183,7 +183,7 @@ describe('the grains', () => {
       const heard = (loopwear: number) => {
         const [left] = run(input, (time) => ({
           ...{ ...WET, graindelay: 0.5, grainpitch, loopwear },
-          loopfreeze: time > 1.5 ? 1 : 0,
+          grainfreeze: time > 1.5 ? 1 : 0,
         }))
         expect(steepest(between(left, 2, 24))).toBeLessThan(0.6)
         const [start, end] = [between(left, 1.6, 2.6), between(left, 23, 24)]
@@ -327,7 +327,7 @@ describe('the grains', () => {
       for (let i = 0; i + BLOCK <= input.length; i += BLOCK) {
         const block = input.subarray(i, i + BLOCK)
         const settings = { ...DEFAULTS, grains: 1, graindensity: 4, grainsize: 0.25, grainshape: 0 }
-        const now = { ...settings, loopfreeze: i / RATE >= 2 ? 1 : 0 }
+        const now = { ...settings, grainfreeze: i / RATE >= 2 ? 1 : 0 }
         grains([block, block], [output.subarray(i, i + BLOCK), new Float32Array(BLOCK)], now, i)
       }
       const heard = [12, 13, 14, 15].map((beat) => {

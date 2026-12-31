@@ -183,7 +183,7 @@ It only covers the pattern that it is on, and starts over when playback stops.
 
 #### Buttons
 
-A knob with only two values is a button, such as `knob('layers.hold', 0, 0, 1, 1)`: from 0 to 1, in steps of 1. It suits what is on or off, such as `loopfreeze`.
+A knob with only two values is a button, such as `knob('voice.rec', 0, 0, 1, 1)`: from 0 to 1, in steps of 1. It suits what is on or off, such as [`looprecord`](#recording-a-loop).
 
 - **To press it,** click it, or press Alt+K and its number.
 - **It lands on the beat** with [launch quantization](#launch-quantization), and until then its outline is dashed. Pressing it again takes that back.
@@ -415,15 +415,8 @@ rhythm: s("bd*2, hh*8").grains(.6).graindensity(16).grainsize(1/32).grainshape(0
 | `grainpitch` | 0 | How much higher they play, from -48 to 48 semitones |
 | `grainshape` | 0.5 | From even, through a sharp attack that decays and a bell, at 0.5 and up, to a slow attack that ends at once |
 | `grainfeedback` | 0 | How much of them is recorded again. With `grainpitch`, they climb each time around. |
-
-These two also work on the [looper](#looper), as both use the same tape:
-
-| Control | Default | What it does |
-| --- | --- | --- |
-| `loopfreeze` | 0 | At 1, it stops recording. The grains go on with what is there, and a loop plays on as it is, without fading |
-| `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or `looper` each time around |
-
-Their old names, `grainfreeze` and `grainwear`, still work.
+| `grainfreeze` | 0 | At 1, it stops recording, and the grains go on with what is there. When that is silence, it waits for a sound and records it first. |
+| `loopwear` | 0 | How fast the sound wears out, from 0 to 1: frozen grains each time they play, and with `grainfeedback` or the [looper](#looper) each time around. `grainwear` is the same. |
 
 Muting a track lets its grains ring out, but silences frozen ones. When you stop playing, freeze and feedback end.
 
@@ -453,7 +446,7 @@ Frozen, they loop a piece of the sound, or play its parts in any order:
 
 ```js
 loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
-  .graindelay(".125 .5 .25 .875".perGrain()).loopfreeze(knob('freeze', 0, 0, 1, 1))
+  .graindelay(".125 .5 .25 .875".perGrain()).grainfreeze(knob('freeze', 0, 0, 1, 1))
 ```
 
 ### Looper
@@ -474,14 +467,33 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).looper(.6)
 | Control | Default | What it does |
 | --- | --- | --- |
 | `looper` | | How much of the old sound stays each time around, from 0 to 1. At 1 everything piles up, and below that the oldest layers fade. |
+| `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
 | `looptime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `looplevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
 | `loopclear` | 0 | At 1, it empties the loop at once and keeps it empty. Back at 0, the loop builds up again. |
 | `loopreel` | | A name for the loop, such as `loopreel("pads")`. It is then kept for all patterns, see [below](#reels). |
 
-`loop`, `loopAt`, `loopBegin` and `loopEnd` have nothing to do with it: those are Strudel's, for samples.
+[`loopwear`](#grains) makes the loop duller each time around. `loop`, `loopAt`, `loopBegin` and `loopEnd` have nothing to do with it: those are Strudel's, for samples.
 
-[`loopfreeze` and `loopwear`](#grains) work on it too. When you turn `loopfreeze` off, the loop goes on in time.
+#### Recording a loop
+
+Without `looprecord`, it always records, which suits patterns that keep changing. To play it like a looper pedal, give it a [button](#buttons):
+
+```js
+voice: s("liveinput").looper(1)
+  .looprecord(knob('voice.rec', 0, 0, 1, 1))
+  .loopclear(knob('voice.clear', 0, 0, 1, 1))
+```
+
+- **It lights up while it records.** While it is off, the loop plays on without fading, and you hear what you play over it. Give the button a number to press it with Alt+K, and use [launch quantization](#launch-quantization) to start and stop on the beat.
+- **To record for as long as you hold it,** use momentary [mode](#modes).
+- **In the code,** `looprecord("<1 0!3>")` records one cycle out of four, and `loopclear("<1 0!7>")` starts over every 8 cycles.
+- **Alt+O and the number of the track undo** all that was added since you last turned recording on, also `loops.undo('voice')` in the console. If it was always on, or that is too long ago, it is what was added the last time around. It works once, until you add something new, and it brings back a loop that you just cleared.
+- **How far back undo goes.** The tape holds about 40 seconds, of the loop and what was there before. That time stands still while it doesn't record.
+- **Your voice loops in time.** The delay of the microphone is corrected, so that what you sing comes back on the beat. For that, it has to be a track of its own.
+- **`grainfreeze` stops recording too,** but if there is nothing in the loop yet, it records the first time around. So it suits grains, and `looprecord` a looper.
+
+#### With grains
 
 With `grains`, these play from the loop:
 
@@ -489,12 +501,9 @@ With `grains`, these play from the loop:
 - **`graindelay`** counts back from now instead, so it moves along with the loop.
 - **`grainfeedback`** records the grains into it.
 
-To play it:
+#### More about it
 
-- **Put a knob on it:** `looper(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around. Turn it back up halfway, and only that part is gone.
-- **Empty it at once** with a [button](#buttons), `loopclear(knob('layers.clear', 0, 0, 1, 1))`, or start over every 8 cycles with `loopclear("<1 0!7>")`. A frozen loop then records something new. Undo brings back what was there.
-- **Alt+O and the number of a track undo its last layer,** also `loops.undo('layers')` in the console: all that was added since you last turned `loopfreeze` off. If it wasn't on, or what you recorded is too long, it is what was added the last time around. It works once, until you add something new. The tape goes back about 40 seconds, which has to hold the loop and what was there before, so a long loop can only do it for a while. While it is frozen, that time stands still.
-- **Your voice loops in time.** `s("liveinput").looper(1)` corrects the delay of the microphone, so that what you sing comes back on the beat. For that, it has to be a track of its own.
+- **Put a knob on how much stays:** `looper(knob('layers.keep', .85, 0, 1))`. At 1 the loop stays, and at 0 it is erased, bit by bit, as it goes around and records. Turn it back up halfway, and only that part is gone.
 - **To turn it around or slow it down,** use `tapespeed`, with pieces as long as the loop: `tapespeed(-1).tapelength(4)`. That goes for the new sound too, and isn't recorded in the loop.
 - **It needs something that changes,** such as random notes, a fill or your voice. A pattern that is the same each time only gets louder, until the loop holds it back.
 - **Muting** silences the loop, which goes on, and is there again when you unmute. Stopping erases it, and so does a note without `looper`, as 0 does. Give it [a name](#reels) to keep it.
@@ -513,7 +522,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 ```
 
 - **It saves itself:** when it stops, and about every 30 seconds while something changes. There is no undo for what is saved, so give it another name to keep both.
-- **Below 1, `looper` fades what is saved too.** Use `looper(1)` to only add to it, or `loopfreeze(1)` to play it as it is.
+- **Below 1, `looper` fades what is saved too.** Use `looper(1)` to only add to it, or `looprecord(0)` to play it as it is.
 - **It fills the loop,** whatever its length and the tempo. So at another tempo, or with another `looptime`, it changes in pitch, as tape does.
 - **A name for a loop that plays already** keeps what is in it, unless there is a reel with that name, which replaces it. Changing the name goes to another reel, and taking it away leaves the reel as it was.
 - **Use each name once at a time.** Two tracks with the same one overwrite each other.

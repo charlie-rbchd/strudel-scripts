@@ -138,7 +138,7 @@ export function createReel(rate: number, tape: Float32Array[], send: (answer: Lo
             loading = { ...place, name, done: 0, samples, fresh }
             there = (2 * place.length + FADE < SIZE ? 2 * place.length : place.length) + FADE
             isLoaded = true
-            isOnTime = fresh < 0.02 * rate
+            isOnTime = start - message.at * rate < 0.02 * rate
             isChanged = false
           }
         }

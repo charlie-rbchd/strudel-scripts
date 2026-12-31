@@ -145,7 +145,7 @@ describe('looper', () => {
   })
 
   describe('while frozen', () => {
-    const frozen = (t: number): Settings => ({ looper: 0.8, loopfreeze: t > 1.3 && t < 4.6 ? 1 : 0 })
+    const frozen = (t: number): Settings => ({ looper: 0.8, grainfreeze: t > 1.3 && t < 4.6 ? 1 : 0 })
     it('plays on without fading, takes nothing new, and stays on the beat after it', () => {
       const output = run(notes(7, [0.5, 1.05, 2.25]), frozen)
       const [first, second] = [at(output, 1.5), at(output, 2.05)]
@@ -185,6 +185,94 @@ describe('looper', () => {
     const grains = run(input, { ...GRAINS, latency: 0.06 })
     expect(start(grains, 0.3)).toBeCloseTo(0.57, 1)
     expect(peak(grains.subarray(0.55 * RATE, 0.7 * RATE))).toBeGreaterThan(0.1)
+  })
+
+  describe('record', () => {
+    // records from each time to the next one
+    const from =
+      (...times: number[]) =>
+      (t: number): Settings => ({ looper: 1, looprecord: times.filter((time) => t >= time).length % 2 })
+
+    it('only adds what is played while it is on, and leaves the rest as it is', () => {
+      const output = run(notes(12, [0.2, 2.25, 3.5, 6.75, 8.4]), from(2.2, 3.1, 6.7, 6.9))
+      for (const time of [1.2, 2.2 - 0.95]) expect(at(output, time)).toBe(0)
+      expect(at(output, 3.5)).toBeCloseTo(1, 1) // heard, but not recorded
+      for (const n of [3, 5, 9, 11]) expect(at(output, n + 0.25)).toBeCloseTo(1, 1)
+      for (const n of [7, 9, 11]) expect(at(output, n + 0.75)).toBeCloseTo(1, 1)
+      for (const time of [4.5, 5.75, 9.4, 11.5]) expect(at(output, time)).toBeLessThan(0.01)
+    })
+
+    it('does not fade what is there while it is off', () => {
+      const output = run(notes(9, [0.25]), (t) => ({ looper: 0.5, looprecord: t < 0.9 ? 1 : 0 }))
+      for (const time of [1.25, 5.25, 8.25]) expect(at(output, time)).toBeCloseTo(0.5, 1)
+    })
+
+    it('stays empty, also for frozen grains, until it is on', () => {
+      const input = notes(4, [0.25, 1.25])
+      expect(run(input, { looper: 1, looprecord: 0, grainfreeze: 1 })).toEqual(input)
+      const grains = run(input, { grains: 1, graindensity: 8, graindelay: 0.25, looprecord: 0, grainfreeze: 1 })
+      expect(peak(grains)).toBe(0)
+    })
+
+    it('starts empty when it comes in while it is off, but keeps the loop when a knob brings it back', () => {
+      const input = notes(4, [0.25, 1.25, 2, 2.6])
+      expect(run(input, (t) => ({ looper: t < 2 ? 0 : 1, looprecord: t < 2 ? 1 : 0 }))).toEqual(input)
+      const back = run(notes(6, [0.25]), (t) => ({ looper: t > 2.5 && t < 4.1 ? 0 : 1, looprecord: t < 0.9 ? 1 : 0 }))
+      expect(at(back, 3.25)).toBeLessThan(0.001)
+      for (const time of [2.25, 4.25, 5.25]) expect(at(back, time)).toBeCloseTo(1, 1)
+    })
+
+    it('stays empty after it was cleared, without what was there before', () => {
+      const clear = (t: number) => ({ ...from(0, 1.1, 5.2, 5.8)(t), loopclear: t > 2.5 && t < 2.6 ? 1 : 0 })
+      const output = run(notes(9, [0.25, 0.6, 5.3]), clear)
+      expect(at(output, 2.25)).toBeCloseTo(1, 1)
+      expect(peak(output.subarray(2.8 * RATE, 5.2 * RATE))).toBeLessThan(0.001)
+      for (const n of [6, 8]) expect(at(output, n + 0.3)).toBeCloseTo(1, 1)
+      for (const n of [6, 7]) for (const time of [0.6, 0.85]) expect(at(output, n + time)).toBeLessThan(0.01)
+      expect(at(output, 7.25 - 0.1)).toBeLessThan(0.01)
+      const undone = run(notes(9, [0.25, 0.6]), (t) => ({ ...clear(t), looprecord: t < 1.1 ? 1 : 0 }), [4.4])
+      for (const time of [5.25, 5.6, 8.25]) expect(at(undone, time)).toBeCloseTo(1, 1)
+    })
+
+    it('can be undone from when it was turned on', () => {
+      const output = run(notes(12, [2.25, 5.5, 6.7]), from(2.2, 3.1, 5.4, 7.2), [7.6])
+      for (const time of [8.25, 11.25]) expect(at(output, time)).toBeCloseTo(1, 1)
+      for (const time of [8.5, 8.7, 11.5]) expect(at(output, time)).toBeLessThan(0.01)
+      const first = run(notes(6, [2.25]), from(2.2, 3.1), [4])
+      expect(peak(first.subarray(4.1 * RATE))).toBeLessThan(0.001)
+    })
+
+    it('goes by when it was sung', () => {
+      // comes in 0.08 later: one before it was on, one at the start, one at the end, and one after that
+      const heard = [2.1, 2.25, 2.85, 3.05].map((time) => time + 0.08)
+      const output = run(notes(8, heard), (t) => ({ ...from(2.24, 2.96)(t), latency: 0.08 }))
+      for (const n of [4, 6]) {
+        for (const time of [0.25, 0.85]) expect(at(output, n + time)).toBeCloseTo(1, 1)
+        for (const time of [0.1, 0.05]) expect(at(output, n + time)).toBeLessThan(0.01)
+      }
+    })
+
+    it('plays a reel without recording, where it belongs', () => {
+      const samples = [0, 1].map(() => notes(1, [0.25]).slice(0, RATE))
+      const messages: Message[] = [
+        [0.4, { reel: 'a', at: 0.63 }],
+        [0.5, { load: 'a', at: 0.63, samples }],
+      ]
+      for (const looper of [(t: number) => (t < 0.63 ? 0 : 1), () => 1]) {
+        const output = run(notes(6, [2.6]), (t) => ({ looper: looper(t), looprecord: 0 }), messages)
+        for (const time of [1.25, 3.25, 5.25]) expect(at(output, time)).toBeCloseTo(1, 1)
+        for (const time of [1.6, 3.6, 5.4]) expect(at(output, time)).toBeLessThan(0.01)
+      }
+      const tone = [0, 1].map(() => sound(1, (t) => 0.2 * Math.cos(2 * Math.PI * 100 * t)).slice(0, RATE))
+      const late: Message[] = [
+        [0, { reel: 'a', at: 0 }],
+        [0.32, { load: 'a', at: 0, samples: tone }],
+      ]
+      const smooth = run(notes(3, []), { looper: 1, looprecord: 0 }, late)
+      expect(peak(smooth.map((x, i) => (i ? x - smooth[i - 1] : 0)))).toBeLessThan(0.01)
+      const added = run(notes(7, [2.6]), from(2.5, 2.9), messages)
+      for (const time of [3.25, 3.6, 6.25, 6.6]) expect(at(added, time)).toBeCloseTo(1, 1)
+    })
   })
 
   describe('clear', () => {
@@ -229,12 +317,12 @@ describe('looper', () => {
     })
 
     it('records something new when it is frozen', () => {
-      const output = run(notes(8, [0.25, 3.6, 6.1]), (t) => ({ ...between(3.3, 3.4)(t), loopfreeze: t > 1.5 ? 1 : 0 }))
+      const output = run(notes(8, [0.25, 3.6, 6.1]), (t) => ({ ...between(3.3, 3.4)(t), grainfreeze: t > 1.5 ? 1 : 0 }))
       expect(at(output, 2.25)).toBeCloseTo(1, 1)
       for (const time of [5.6, 6.6, 7.6]) expect(at(output, time)).toBeCloseTo(1, 1)
       for (const time of [4.25, 7.1, 7.25]) expect(at(output, time)).toBeLessThan(0.01)
       // undone, it is what it was
-      const undone = run(notes(8, [0.25]), (t) => ({ ...between(3.3, 3.4)(t), loopfreeze: t > 1.5 ? 1 : 0 }), [3.7])
+      const undone = run(notes(8, [0.25]), (t) => ({ ...between(3.3, 3.4)(t), grainfreeze: t > 1.5 ? 1 : 0 }), [3.7])
       for (const time of [4.25, 5.25, 7.25]) expect(at(undone, time)).toBeCloseTo(1, 1)
     })
   })
@@ -277,7 +365,7 @@ describe('looper', () => {
     it('takes out all that was added since it was frozen', () => {
       const frozenUntil = (from: number, to: number) => (t: number) => ({
         looper: 1,
-        loopfreeze: t > 1.5 && (t < from || t > to) ? 1 : 0,
+        grainfreeze: t > 1.5 && (t < from || t > to) ? 1 : 0,
       })
       // for less than the loop, and for almost three times around
       for (const [to, more] of [
@@ -301,7 +389,7 @@ describe('looper', () => {
     })
 
     it('works on a frozen loop, and with an older layer that fades', () => {
-      const frozen = run(notes(9, [0, 1.3]), (t) => ({ looper: 1, loopfreeze: t > 2.6 && t < 6.7 ? 1 : 0 }), [4.4])
+      const frozen = run(notes(9, [0, 1.3]), (t) => ({ looper: 1, grainfreeze: t > 2.6 && t < 6.7 ? 1 : 0 }), [4.4])
       for (const n of [5, 6, 7, 8]) {
         expect(at(frozen, n)).toBeCloseTo(1, 1)
         expect(at(frozen, n - 0.7 + 1)).toBeLessThan(0.001)
@@ -315,7 +403,7 @@ describe('looper', () => {
       const tone = (from: number, to: number, hz: number) => (t: number) =>
         t > from && t < to ? 0.2 * Math.sin(2 * Math.PI * hz * t) * Math.min(1, (t - from) * 50, (to - t) * 50) : 0
       const [first, layer] = [tone(0.1, 0.9, 200), tone(1.7, 2.4, 330)]
-      const frozen = (t: number): Settings => ({ looper: 1, loopfreeze: t > 2.65 && t < 5.2 ? 1 : 0 })
+      const frozen = (t: number): Settings => ({ looper: 1, grainfreeze: t > 2.65 && t < 5.2 ? 1 : 0 })
       for (const settings of [{ looper: 1 }, frozen]) {
         const without = run(sound(8, first), settings)
         for (const time of [2.41, 2.7, 2.99, 3, 3.41, 3.695, 4.1, 4.38, 4.65, 5.7]) {
@@ -413,7 +501,7 @@ describe('looper', () => {
       expect(answers).toContainEqual({ undone: true })
       expect(at(output, 2.25)).toBeCloseTo(1, 1)
       expect(at(output, 2.6)).toBeLessThan(0.001)
-      const frozen = run(notes(4, [0.6]), { looper: 1, loopfreeze: 1 }, [named('a', 0), loaded('a', 0, stored)])
+      const frozen = run(notes(4, [0.6]), { looper: 1, grainfreeze: 1 }, [named('a', 0), loaded('a', 0, stored)])
       expect(at(frozen, 2.25)).toBeCloseTo(1, 1)
       expect(at(frozen, 2.6)).toBeLessThan(0.01)
     })
@@ -493,7 +581,7 @@ describe('looper', () => {
     })
 
     it('stays there while it is frozen, after that, and backwards', () => {
-      const frozen = run(input, (t) => ({ ...loop, grainseek: 0.5, loopfreeze: t > 4.3 && t < 7.1 ? 1 : 0 }))
+      const frozen = run(input, (t) => ({ ...loop, grainseek: 0.5, grainfreeze: t > 4.3 && t < 7.1 ? 1 : 0 }))
       expect(everywhere.map((time) => heard(frozen, time))).toEqual(everywhere.map(() => 700))
       const backwards = run(input, { ...loop, grainseek: 0.5, grainsize: -1 / 4 })
       expect(everywhere.map((time) => heard(backwards, time))).toEqual(everywhere.map(() => 500))

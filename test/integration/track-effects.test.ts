@@ -200,6 +200,33 @@ test('takes the last layer out of a loop with a key', async ({ strudel }) => {
   await expect(mode).toContainText('a: no layer to undo')
 })
 
+test('records a loop with a button, on the beat', async ({ strudel }) => {
+  // a note in the middle of each cycle, which is as long as the loop, until a knob turns it down
+  const code = `setcps(1)\na: note("[~ a4]").s("sine").clip(.2).gain(knob('a.gain', 1, 0, 1))`
+  await strudel.evaluate(code)
+  await strudel.expectAudible('a')
+  await strudel.evaluate(code + `.looper(1).looptime(1).looprecord(knob('a.rec', 0, 0, 1, 1))`)
+  const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
+  const button = strudel.dock().locator('[data-r=button]')
+  await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.set('a.gain', 0))
+  await listen(loudest, TIME).toBeLessThan(0.001) // nothing was recorded
+  await strudel.mixer((m) => {
+    m.setLaunchQuant(1)
+    m.set('a.gain', 1)
+  })
+  await button.click()
+  await expect(strudel.dock().locator('[data-r=val]').last()).toHaveText('on')
+  await strudel.page.waitForTimeout(1500)
+  await button.click()
+  await expect(strudel.dock().locator('[data-r=val]').last()).toHaveText('off')
+  await strudel.mixer((m) => m.set('a.gain', 0))
+  await strudel.page.waitForTimeout(1500)
+  expect(await loudest()).toBeGreaterThan(0.05)
+  await strudel.alt('KeyO', 'Digit1')
+  await listen(loudest, TIME).toBeLessThan(0.001)
+})
+
 test('empties a loop with a knob, and brings it back', async ({ strudel }) => {
   await strudel.evaluate(
     `setcps(1)\na: note("<a4 ~!63>").s("sine").clip(.2).looper(1).looptime(1).loopclear(knob('a.clear', 0, 0, 1, 1))`,

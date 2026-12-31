@@ -20,9 +20,10 @@ const SETTINGS = {
   grainpitch: [0, -48, 48], // semitones
   grainshape: [0.5, 0, 1],
   grainfeedback: [0, 0, 1],
-  loopfreeze: [0, 0, 1],
+  grainfreeze: [0, 0, 1],
   loopwear: [0, 0, 1],
   looper: [0, 0, 1],
+  looprecord: [1, 0, 1], // below 0.5, nothing is recorded
   looptime: [4, 0, 1000], // cycles
   looplevel: [1, 0, 2],
   loopclear: [0, 0, 1], // from 0.5, the loop stays empty
@@ -97,10 +98,14 @@ export function createGrains(
 
   const tape = [new Float32Array(SIZE), new Float32Array(SIZE)]
   let head = 0 // where it records next
-  let until = 0 // the audio time of that, in samples
+  let until = NaN // the audio time of that, in samples
   let there = SIZE // samples behind it that can be played
   let stopped = 0 // samples since Strudel was
   let isFrozen = false
+  let wasUsed = false
+  let isHeld = false // nothing is recorded, as it is frozen or by looprecord
+  let late = Infinity // samples since it should be held. What was played until then still has to come in.
+  let early = 0 // samples that were played before it went on
   let silent = Infinity // samples since there was something to record
   let age = 0 // samples since that began, after a silence
   let wait = 0 // samples to record before it freezes, when there was nothing
@@ -317,10 +322,10 @@ export function createGrains(
   // It doesn't freeze silence, such as when it is on from the start. Then it waits for a sound, and records it first.
   const freeze = (p: GrainSettings, samples: number) => {
     if (p.playing < 0.5) silent = Infinity // so that it doesn't freeze the end of what played before
-    if (p.loopfreeze <= 0.5) {
+    if (p.grainfreeze <= 0.5) {
       isFrozen = false
       wait = 0
-    } else if (!isFrozen) {
+    } else if (!isFrozen && p.looprecord > 0.5) {
       if (silent >= reach(p) || (age < JUST && !wait)) wait = reach(p)
       else if (wait > 0) wait -= samples
       else isFrozen = true
@@ -329,7 +334,7 @@ export function createGrains(
 
   // goes on in time with recording
   const thaw = () => {
-    const moved = loop.resume(head, keep > 0)
+    const moved = loop.resume(head, there, keep > 0)
     if (moved) whole = 1 - keep
     head = (head + moved) & (SIZE - 1)
     there = Math.min(SIZE, there + moved)
@@ -337,6 +342,7 @@ export function createGrains(
     if (cleared) cleared.since += moved
     if (begun !== null) begun += moved
     resumed = 0
+    early = latency
     for (const grain of grains) grain.delay += moved
   }
   // It is empty at once, and again when it goes on, without what came in until then
@@ -374,7 +380,23 @@ export function createGrains(
     spread = p.grainjitter + varies(p, 'graindelay') + varies(p, 'grainseek') + varies(p, 'grainsize')
     spread += varies(p, 'grainpitch') / 24 + varies(p, 'grainshape')
     loop.set(p.looptime * cycle)
-    const place = { head, until: until || frame, origin: p.origin * rate, there, length: loop.length() }
+    // It records before it is heard. When it then comes in without recording, that doesn't count.
+    const isUsed = p.looper > 0 || p.grains > 0
+    if ((isNew || (isUsed && !wasUsed)) && recording > 0 && p.looprecord <= 0.5) {
+      recording = there = 0
+      until = frame
+      late = Infinity
+      isAdded = false
+      cleared = resumed = begun = null
+    }
+    wasUsed = isUsed
+    const place = {
+      head,
+      until: Number.isNaN(until) ? frame : until,
+      origin: p.origin * rate,
+      there,
+      length: loop.length(),
+    }
     if (reel.isBusy()) loop.leave(head, there)
     const change = reel.step(place, frame, output[0].length, p.looper > 0, p.playing > 0.5)
     if (change.there !== undefined) {
@@ -387,6 +409,8 @@ export function createGrains(
     }
     clear(p)
     freeze(p, output[0].length)
+    const isRecording = p.looprecord > 0.5 && !isFrozen
+    late = isRecording ? 0 : late + output[0].length
     // The loop starts over after a stop, without what rings then. What comes later counts, as a fill may be the first
     // to need it.
     stopped = p.playing > 0.5 ? 0 : stopped + output[0].length
@@ -394,15 +418,16 @@ export function createGrains(
     if (stopped > 0) cleared = resumed = begun = null
     const kept = isClear ? 0 : p.looper
     const empty = reach(p)
-    const isOpen = p.open > 0.5 || !(isFrozen || p.looper > 0) ? 1 : 0
+    const isOpen = p.open > 0.5 || !(isFrozen || !isRecording || p.looper > 0) ? 1 : 0
     if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.looplevel]
     const wantedLatency = Math.round(p.latency * rate)
     if (isNew) latency = wantedLatency
+    isHeld = late > latency
     // it isn't measured the same each time
     const isMoving = Math.abs(wantedLatency - latency) > (wantedLatency > 0 ? 0.003 * rate : 0)
     isNew = false
     const isOn = p.grains > 0 && p.graindensity > 0
-    const isWearing = isFrozen && recording === 0 && p.loopwear > 0 && p.graindensity > 0
+    const isWearing = isHeld && recording === 0 && p.loopwear > 0 && p.graindensity > 0
     wearing = isWearing ? Math.min(0.5, (3 * p.loopwear ** 2 * p.cycle) / p.graindensity) : 0
     if (!isWearing) flake = null
     else if (Math.floor(frame / rate / 0.02) !== Math.floor((frame + output[0].length) / rate / 0.02)) flakeOff()
@@ -422,8 +447,8 @@ export function createGrains(
       keep += (kept - keep) * SMOOTH
       if (Math.abs(kept - keep) < 1e-5) keep = kept // so that nothing fades at 1
       volume += (p.looplevel - volume) * SMOOTH
-      if (recording === 0 && !isFrozen) thaw()
-      recording = Math.min(1, Math.max(0, recording + (isFrozen ? -FADE : FADE)))
+      if (recording === 0 && !isHeld) thaw()
+      recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE : FADE)))
       if (keep > 0) {
         const next = loop.next(head, there)
         for (let c = 0; c < 2; c++) {
@@ -431,14 +456,21 @@ export function createGrains(
           old[c] = next[c] + (oldDull[c] - next[c]) * worn
         }
         whole -= whole * SMOOTH
-        if (recording === 0) loop.hold(head)
-      } else old[0] = old[1] = 0
+        if (recording === 0) loop.hold(head, there)
+      } else {
+        old[0] = old[1] = 0
+        if (recording === 0) loop.pass()
+      }
       offset[0] += (left - offset[0]) * OFFSET
       offset[1] += (right - offset[1]) * OFFSET
       if (recording > 0) {
         const gain = feedback * feedback * 3
         if (isMoving && enter === 0) latency = wantedLatency
         enter = Math.min(1, Math.max(0, enter + (isMoving && latency !== wantedLatency ? -FADE : FADE)))
+        if (early > 0) {
+          early--
+          enter = 0
+        }
         const inLeft = (left - offset[0]) * recording * enter
         const inRight = (right - offset[1]) * recording * enter
         const l = back[0] * gain * recording + old[0] * (keep + whole)
