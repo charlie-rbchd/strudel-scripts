@@ -76,10 +76,8 @@
   function installFollow({ rt, tuner }) {
     const { heard, notesOf } = tuner;
     const NAME3 = "liveinput";
-    rt.onCleanup(extend("inputLevel", { level: (name) => name === NAME3 ? heard.level : void 0 }));
     globalThis.inputLevel = (min, max, curve) => levelSignal("inputLevel", "level:" + NAME3, () => heard.level, min, max, curve);
-    globalThis.pitchOf = (name, scale) => {
-      if (wordOf(name) !== NAME3) throw new Error(`pitchOf only follows '${NAME3}', as the code knows the notes of a track`);
+    globalThis.inputPitch = (scale) => {
       const scales = scale === void 0 ? void 0 : reify(scale);
       const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
       let notes = scales && notesOf(scaleAt(0));
@@ -95,10 +93,11 @@
       }).filterValues((v) => v !== void 0);
       return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
-    globalThis.inputPitch = (scale) => pitchOf(NAME3, scale);
+    rt.onCleanup(
+      extend("heard", { level: (name) => name === NAME3 ? heard.level : void 0, pitch: globalThis.inputPitch })
+    );
     rt.onCleanup(() => {
       if (rt.reinstalling) return;
-      Reflect.deleteProperty(globalThis, "pitchOf");
       Reflect.deleteProperty(globalThis, "inputLevel");
       Reflect.deleteProperty(globalThis, "inputPitch");
     });

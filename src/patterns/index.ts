@@ -3,6 +3,7 @@ import { installChaos } from './chaos'
 import { installLevelOf } from './level-of'
 import { installMutate } from './mutate'
 import { installOpen } from './open'
+import { installPitchOf } from './pitch-of'
 import { installRandomLfo } from './random-lfo'
 import { installStrum } from './strum'
 import { installTie } from './tie'
@@ -18,4 +19,5 @@ export function installPatterns(rt: FeatureContext) {
   installChaos(rt)
   installRandomLfo(rt)
   installLevelOf(rt)
+  installPitchOf(rt)
 }

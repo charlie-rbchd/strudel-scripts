@@ -408,10 +408,8 @@
   function installFollow({ rt, tuner }) {
     const { heard, notesOf } = tuner;
     const NAME3 = "liveinput";
-    rt.onCleanup(extend("inputLevel", { level: (name) => name === NAME3 ? heard.level : void 0 }));
     globalThis.inputLevel = (min, max, curve) => levelSignal("inputLevel", "level:" + NAME3, () => heard.level, min, max, curve);
-    globalThis.pitchOf = (name, scale) => {
-      if (wordOf(name) !== NAME3) throw new Error(`pitchOf only follows '${NAME3}', as the code knows the notes of a track`);
+    globalThis.inputPitch = (scale) => {
       const scales = scale === void 0 ? void 0 : reify(scale);
       const scaleAt = (time) => scales?.queryArc(time, time)[0]?.value;
       let notes = scales && notesOf(scaleAt(0));
@@ -427,10 +425,11 @@
       }).filterValues((v) => v !== void 0);
       return following(pat, "pitch:" + [scaleAt(0)].flat(9).join(":"), read2);
     };
-    globalThis.inputPitch = (scale) => pitchOf(NAME3, scale);
+    rt.onCleanup(
+      extend("heard", { level: (name) => name === NAME3 ? heard.level : void 0, pitch: globalThis.inputPitch })
+    );
     rt.onCleanup(() => {
       if (rt.reinstalling) return;
-      Reflect.deleteProperty(globalThis, "pitchOf");
       Reflect.deleteProperty(globalThis, "inputLevel");
       Reflect.deleteProperty(globalThis, "inputPitch");
     });
@@ -3265,14 +3264,14 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const node = first(nodes?.["fm_" + i]);
     return node instanceof OscillatorNode ? node : void 0;
   };
-  var pitchOf2 = (handle, i) => {
+  var pitchOf = (handle, i) => {
     if (i) return oscillator(handle, i)?.frequency;
     const source = first(handle.nodes?.source);
     if (source instanceof AudioWorkletNode) return source.parameters.get("frequency");
     return source instanceof OscillatorNode ? source.frequency : void 0;
   };
   var fmNodes = (handle, v, { from, to }, { inputOf, inputsOf }) => {
-    const param7 = pitchOf2(handle, to);
+    const param7 = pitchOf(handle, to);
     const others = fmEdges(v).filter((e) => e.to === to);
     const frequency = param7 && inputsOf(param7, others.length)[others.findIndex((e) => e.from === from)];
     return { frequency, amount: inputOf(frequency) };
@@ -7446,6 +7445,20 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "open"));
   }
 
+  // src/patterns/pitch-of.ts
+  function installPitchOf(rt) {
+    globalThis.pitchOf = (sound, scale) => {
+      if (wordOf(sound) !== "liveinput")
+        throw new Error(`pitchOf only follows 'liveinput', as the code knows the notes of a track`);
+      const pitch = extensions().find((x) => x.pitch)?.pitch;
+      if (!pitch) throw new Error("pitchOf needs live-input.js");
+      return pitch(scale);
+    };
+    rt.onCleanup(() => {
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "pitchOf");
+    });
+  }
+
   // src/patterns/random-lfo.ts
   var SHAPES = ["steps", "drift"];
   var CONTROLS4 = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
@@ -7759,6 +7772,7 @@ try {
     installChaos(rt);
     installRandomLfo(rt);
     installLevelOf(rt);
+    installPitchOf(rt);
   }
 
   // src/entries/patterns.ts

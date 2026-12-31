@@ -401,6 +401,20 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "open"));
   }
 
+  // src/patterns/pitch-of.ts
+  function installPitchOf(rt) {
+    globalThis.pitchOf = (sound, scale) => {
+      if (wordOf(sound) !== "liveinput")
+        throw new Error(`pitchOf only follows 'liveinput', as the code knows the notes of a track`);
+      const pitch = extensions().find((x) => x.pitch)?.pitch;
+      if (!pitch) throw new Error("pitchOf needs live-input.js");
+      return pitch(scale);
+    };
+    rt.onCleanup(() => {
+      if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "pitchOf");
+    });
+  }
+
   // src/patterns/random-lfo.ts
   var SHAPES = ["steps", "drift"];
   var CONTROLS = ["lpshape", "hpshape", "bpshape", "tremoloshape", "tremshape", "warpshape", "wtshape"];
@@ -714,6 +728,7 @@ try {
     installChaos(rt);
     installRandomLfo(rt);
     installLevelOf(rt);
+    installPitchOf(rt);
   }
 
   // src/entries/patterns.ts

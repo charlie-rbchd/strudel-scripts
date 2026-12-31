@@ -1,19 +1,17 @@
 import type { FeatureContext } from '../feature'
 import { extend } from '../shared/extensions'
-import { following, levelSignal, type Word, wordOf } from '../shared/follow'
+import { following, levelSignal, type Word } from '../shared/follow'
 import type { createTuner } from './tuner'
 
 // The input as a control: signals that follow how loud and how high you sing.
-// levelOf() of the patterns can follow it as well, and takes it from here.
+// levelOf() and pitchOf() of the patterns follow it as well, and take it from here.
 export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: ReturnType<typeof createTuner> }) {
   const { heard, notesOf } = tuner
   const NAME = 'liveinput'
-  rt.onCleanup(extend('inputLevel', { level: (name) => (name === NAME ? heard.level : undefined) }))
   globalThis.inputLevel = (min, max, curve) =>
     levelSignal('inputLevel', 'level:' + NAME, () => heard.level, min, max, curve)
 
-  globalThis.pitchOf = (name, scale) => {
-    if (wordOf(name) !== NAME) throw new Error(`pitchOf only follows '${NAME}', as the code knows the notes of a track`)
+  globalThis.inputPitch = (scale) => {
     // mini notation can be in the scale, so it is a pattern too
     const scales = scale === undefined ? undefined : reify(scale)
     const scaleAt = (time: Strudel.Time | number) => scales?.queryArc(time, time)[0]?.value
@@ -30,11 +28,12 @@ export function installFollow({ rt, tuner }: { rt: FeatureContext; tuner: Return
     }).filterValues((v) => v !== undefined)
     return following(pat, 'pitch:' + [scaleAt(0)].flat(9).join(':'), read)
   }
-  globalThis.inputPitch = (scale) => pitchOf(NAME, scale)
 
+  rt.onCleanup(
+    extend('heard', { level: (name) => (name === NAME ? heard.level : undefined), pitch: globalThis.inputPitch }),
+  )
   rt.onCleanup(() => {
     if (rt.reinstalling) return
-    Reflect.deleteProperty(globalThis, 'pitchOf')
     Reflect.deleteProperty(globalThis, 'inputLevel')
     Reflect.deleteProperty(globalThis, 'inputPitch')
   })
@@ -51,6 +50,5 @@ export function closest(pitch: number, notes: number, last: number) {
 
 declare global {
   var inputLevel: (min?: number, max?: number, curve?: Word) => Pattern
-  var pitchOf: (name: Word, scale?: string | Pattern) => Pattern
   var inputPitch: (scale?: string | Pattern) => Pattern
 }

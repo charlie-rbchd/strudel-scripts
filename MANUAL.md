@@ -381,7 +381,7 @@ sweep: s("white*8").decay(.1).sustain(0).talk(1).talkblend(0).talkfreq(knob('swe
 
 - **It needs a sound with many partials,** such as a sawtooth, `complex`, noise or drums. A sine only gets louder and softer.
 - **Low notes speak best.** From about `c4`, the partials are too far apart to tell the vowels from each other.
-- **Move `talkvowel`,** as a voice that stands still sounds like a filter. A knob or [`levelOf`](#level-of-a-track) moves it while a note rings, and a pattern when a note starts.
+- **Move `talkvowel`,** as a voice that stands still sounds like a filter. A knob or [`levelOf`](#following-other-sounds) moves it while a note rings, and a pattern when a note starts.
 - **It comes after [`resonate`](#resonate) and before the others,** so strings can speak, and a loop records what they say.
 
 ### Tape speed
@@ -902,9 +902,9 @@ drone: note("<c2 g1>").s("complex").warp(.3).lfo({ c: 'warp', shape: 'drift', ra
 - **Other LFOs have them too:** `lpshape`, `hpshape`, `bpshape`, `tremoloshape`, `warpshape` and `wtshape`, as in `.lpf(900).lpsync(8).lpshape("steps")`. Those of `warpshape` and `wtshape` differ each time you play.
 - **For a value for each note,** you don't need them: `lpf(rand.range(200, 3000).segment(4))` takes 4 in a cycle, and holds them.
 
-### Level of a track
+### Following other sounds
 
-`levelOf` follows how loud another track is, as an envelope follower does. So one track moves any control of another:
+`levelOf` follows how loud another track is, as an envelope follower does. So one track moves any control of another. With the [live input](#live-input), your voice does, and `pitchOf` follows its notes:
 
 ```js
 drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3 1 .3 .8 .5")
@@ -912,16 +912,21 @@ drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3 1 .3 .8 .5")
 opens: note("<[c3,eb3,g3] [ab2,c3,eb3]>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))
 // the other way around: this one makes place for them
 hides: note("<g4 c5>").s("triangle").gain(levelOf('drums', .8, .1))
+// a synth that sings your melody, in the scale
+sings: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 ```
 
 | Function | What it gives |
 | --- | --- |
-| `levelOf(track, min, max, curve)` | How loud the track is, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. |
+| `levelOf(track, min, max, curve)` | How loud the track is, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. With `'liveinput'`, it is how loud you sing. |
+| `pitchOf('liveinput', scale)` | The note that you sing, or without a scale the exact pitch |
 
-- **It needs the [mixer](#performance-mixer),** which knows the tracks by their name. Notes that ring follow it too, on the same controls as [live knobs](#live-knobs), when it is right on the control: `lpf(levelOf('drums', 1, 2).mul(400))` waits for the next note.
+- **For a track, it needs the [mixer](#performance-mixer),** which knows the tracks by their name. Notes that ring follow it too, on the same controls as [live knobs](#live-knobs), when it is right on the control: `lpf(levelOf('drums', 1, 2).mul(400))` waits for the next note.
 - **It hears what you hear** of the track, after its effects and its mute. So a muted track doesn't move anything.
 - **It is a little late,** by a few hundredths of a second, as it has to hear the sound first. To make place for a kick, Strudel's `duck` is quicker.
-- **`levelOf('liveinput')`** follows [your voice](#input-as-a-control), and works without the mixer.
+- **For your voice,** the live input has to be on, but you don't have to hear it. It works without the mixer, but then notes that ring don't follow it.
+- **For a melody that you sing, use long notes or many short ones.** Strudel plans notes up to 0.3 seconds ahead, so a new one starts with your pitch from then. While you don't sing, `pitchOf` plays no new notes.
+- **`pitchOf` doesn't follow tracks,** as the code has their notes: give both tracks the same pattern, as in `const line = "c3 eb3 g3"`.
 - **Tracks that share an orbit,** because both set the same one, are heard together.
 
 ## Live input
@@ -1031,7 +1036,7 @@ pieces: s("take2").slice(8, "0 3 5 2 <6 1> 3 7 4").clip(1)
 
 ### Input as a control
 
-Your voice can move other sounds. The live input has to be on, but you don't have to hear it.
+Your voice can move other sounds, also when you don't hear it. [`levelOf` and `pitchOf`](#following-other-sounds) in `patterns.js` follow it:
 
 ```js
 // how loud you sing opens the filter
@@ -1040,15 +1045,7 @@ pad: note("<[c3,eb3,g3] [c3,f3,ab3]>").s("sawtooth").lpf(levelOf('liveinput', 20
 lead: s("supersaw*8").note(pitchOf('liveinput', "C:minor"))
 ```
 
-| Function | What it gives |
-| --- | --- |
-| `levelOf('liveinput', min, max, curve)` | How loud you sing, from `min` at -50 dB to `max` at -10 dB. `curve` is `'lin'` or `'log'`. It is in `patterns.js`, and follows [tracks](#level-of-a-track) too. |
-| `pitchOf('liveinput', scale)` | The note that you sing, or without a scale the exact pitch |
-
-- **Notes that ring follow your voice** with the mixer, on the same controls as [live knobs](#live-knobs), when the function is right on the control: `lpf(levelOf('liveinput', 1, 2).mul(400))` waits for the next note.
-- **For a melody, use long notes or many short ones.** Strudel plans notes up to 0.3 seconds ahead, so a new one starts with your pitch from then.
-- **While you don't sing,** `pitchOf` plays no new notes.
-- **`inputLevel(min, max, curve)` and `inputPitch(scale)`** are the same two for the live input only, from before these.
+`inputLevel(min, max, curve)` and `inputPitch(scale)` do the same without `patterns.js`.
 
 ### Vocoder
 

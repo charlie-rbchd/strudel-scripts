@@ -3,6 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { installFeature } from '../../src/feature'
 import { createMeter } from '../../src/live-input/meter'
 import { createEarOf, installLevelOf } from '../../src/patterns/level-of'
+import { installPitchOf } from '../../src/patterns/pitch-of'
 import { evaluate, tracks, useMixer, wait } from './helpers'
 import { RATE } from './voice'
 
@@ -46,6 +47,22 @@ describe('levelOf', () => {
     wait(5000)
     const own = warn.mock.calls.flat().filter((text) => text.startsWith('levelOf'))
     expect(own).toEqual(['levelOf: there is no track called drum'])
+  })
+})
+
+describe('pitchOf', () => {
+  useMixer()
+  beforeEach(() => installFeature('pitchOf', installPitchOf))
+  afterEach(() => g.__pitchOfCleanup())
+
+  it('gives no notes while nothing is sung', () => {
+    expect((pitchOf(core.reify('liveinput')) as any).queryArc(0, 1)).toEqual([])
+    expect((pitchOf('liveinput', 'C:minor') as any).queryArc(0, 1)).toEqual([])
+  })
+  it('tells why it does not follow a track, and what it needs', () => {
+    expect(() => pitchOf('drums')).toThrow("pitchOf only follows 'liveinput'")
+    g.__liveInputCleanup()
+    expect(() => pitchOf('liveinput')).toThrow('pitchOf needs live-input.js')
   })
 })
 
