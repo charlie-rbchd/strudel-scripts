@@ -93,13 +93,12 @@ test('trail plays the notes before each one, as many as a knob says', async ({ s
   expect(strudel.problems).toEqual([])
 })
 
-test('the examples of the manual and the recipes play', async ({ strudel }) => {
-  const [manual, recipes] = ['MANUAL.md', 'RECIPES.md'].map((name) =>
-    readFileSync(new URL('../../' + name, import.meta.url), 'utf8'),
-  )
-  const part = /\n## Patterns\n([^]*?)\n## /.exec(manual)![1] + recipes
-  const examples = [...part.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
-  expect(examples).toHaveLength(8)
+const read = (name: string) => readFileSync(new URL('../../' + name, import.meta.url), 'utf8')
+const examplesIn = (text: string) => [...text.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
+
+test('the examples of the manual play', async ({ strudel }) => {
+  const examples = examplesIn(/\n## Patterns\n([^]*?)\n## /.exec(read('MANUAL.md'))![1])
+  expect(examples).toHaveLength(7)
   await strudel.evaluate(examples.join('\n'))
   for (const track of [
     'guitar',
@@ -115,8 +114,6 @@ test('the examples of the manual and the recipes play', async ({ strudel }) => {
     'choir',
     'canon',
     'thick',
-    'walk',
-    'cross',
     'swarm',
     'accents',
     'burble',
@@ -124,4 +121,15 @@ test('the examples of the manual and the recipes play', async ({ strudel }) => {
     'drone',
   ])
     await strudel.expectAudible(track)
+})
+
+test('the recipes play, each by itself', async ({ strudel }) => {
+  const recipes = examplesIn(read('RECIPES.md'))
+  const tracks = [['walk', 'cross'], ['hats'], ['dfam']]
+  expect(recipes).toHaveLength(tracks.length)
+  for (const [i, recipe] of recipes.entries()) {
+    await strudel.evaluate(recipe)
+    for (const track of tracks[i]) await strudel.expectAudible(track)
+  }
+  expect(strudel.problems).toEqual([])
 })
