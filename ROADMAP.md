@@ -8,13 +8,12 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                                         | For     | Size   | Builds on |
-| --- | --------------------------------------------------------------- | ------- | ------ | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer   | Large  |           |
-| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer   | Medium | Scenes    |
-| 3   | [A filter that speaks](#3-a-filter-that-speaks)                 | Effects | Medium |           |
-| 4   | [Turning a knob on all tracks](#4-turning-a-knob-on-all-tracks) | Mixer   | Medium | Knobs     |
-| 5   | [Recording every track](#5-recording-every-track)               | Mixer   | Medium | Recording |
+| #   | Feature                                                         | For   | Size   | Builds on |
+| --- | --------------------------------------------------------------- | ----- | ------ | --------- |
+| 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer | Large  |           |
+| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer | Medium | Scenes    |
+| 3   | [Turning a knob on all tracks](#3-turning-a-knob-on-all-tracks) | Mixer | Medium | Knobs     |
+| 4   | [Recording every track](#4-recording-every-track)               | Mixer | Medium | Recording |
 
 ## 1. MIDI controllers
 
@@ -41,22 +40,7 @@ Scenes that follow each other by themselves, so that both hands are free for the
 
 **To decide:** how the dock shows it, and whether a chain can also morph from scene to scene.
 
-## 3. A filter that speaks
-
-A filter with several peaks that turns into a voice, after Make Noise's QPAS. A vowel is such a filter too: what makes it an "a" or an "o" is where its peaks are, how loud each one is, and how narrow. So one setting slides them from evenly spaced to where a voice has them. Strudel's `vowel` only jumps between fixed letters.
-
-- **Blend:** from a filter to a voice.
-- **Vowel:** from "a" through "e", "i" and "o" to "u", without steps.
-- **Frequency:** from dark to bright. For a vowel, that is the size of the throat, from a giant to a child.
-- **Spread:** how far apart the peaks are, and how different on the left and right.
-- **Resonance:** from a soft color to peaks that ring.
-- It is on the whole track or mix, as the other [effects](MANUAL.md#effects), so knobs move it at once.
-
-**In the way:** it needs a sound with many partials, such as a sawtooth, `complex`, noise or drums.
-
-**To decide:** the names, and by ear, with a rough version first: whether the middle of the blend sounds like something, and whether the spread is of any use in a vowel.
-
-## 4. Turning a knob on all tracks
+## 3. Turning a knob on all tracks
 
 One turn moves the same knob of every track, as with Control All on Elektron's boxes: hold, sweep every filter shut, and let go on the drop.
 
@@ -69,7 +53,7 @@ One turn moves the same knob of every track, as with Control All on Elektron's b
 
 **To decide:** whether muted tracks turn too, and whether one that got to its end keeps its difference when you turn back.
 
-## 5. Recording every track
+## 4. Recording every track
 
 A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 

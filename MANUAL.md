@@ -287,7 +287,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `resonate`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `resonate`, `talk`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -313,6 +313,7 @@ master(x => x.wow(.3).hiss(.3))
 | **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
 | | [`looper`](#looper) | A loop that everything new is added to |
 | **Another instrument** | [`resonate`](#resonate) | Bells, strings and chords that ring when the sound strikes them |
+| **A filter** | [`talk`](#talk) | Four peaks that turn into a voice |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
@@ -358,6 +359,30 @@ chords: s("hh*8").resonate(.9).resonatemodel("sympathetic").resonatenote("<c3:eb
 - **Loud hits bend a slack string,** which is `"string"` with a `resonatestructure` below .5. It starts higher, and sags to its note.
 - **It comes before the other effects** here. So a [`looper`](#looper) records the notes that ring, and `shimmer` puts them in a room.
 - **What rings is in mono,** in the middle.
+
+### Talk
+
+`talk` is a filter with four peaks that turns into a voice, after the QPAS by Make Noise. A vowel is such a filter too: what makes it an "a" or an "o" is where its peaks are, and how loud each one is.
+
+```js
+robot: note("<c2 c2 eb2 f2>*2").s("sawtooth").talk(1).talkvowel(knob('robot.vowel', 0, 0, 1))
+wah: note("c2*8").s("sawtooth").lpf(3000).talk(.9).talkvowel("0 .25 .5 .75 1 .75 .5 .25")
+sweep: s("white*8").decay(.1).sustain(0).talk(1).talkblend(0).talkfreq(knob('sweep.freq', 400, 50, 5000, 'log')).talkq(.8)
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `talk` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
+| `talkblend` | 1 | From a filter (0), with its peaks evenly spaced and equally loud, to a voice (1) |
+| `talkvowel` | 0 | From "a" through "e" at .25, "i" at .5 and "o" at .75 to "u" at 1. It does nothing with a `talkblend` of 0. |
+| `talkfreq` | 500 | Where the lowest peak of the filter is, in Hz. For a voice, it is the size of the throat: 500 for a grown-up, higher for a child, and lower for a giant. |
+| `talkspread` | .5 | How far apart the peaks are. At 0 they are all in one place, at .5 a filter has them an octave apart, and at 1 two octaves. Above .5, those on the left and on the right differ as well. |
+| `talkq` | .5 | From a soft color to peaks that ring |
+
+- **It needs a sound with many partials,** such as a sawtooth, `complex`, noise or drums. A sine only gets louder and softer.
+- **Low notes speak best.** From about `c4`, the partials are too far apart to tell the vowels from each other.
+- **Move `talkvowel`,** as a voice that stands still sounds like a filter. A knob or [`levelOf`](#level-of-a-track) moves it while a note rings, and a pattern when a note starts.
+- **It comes after [`resonate`](#resonate) and before the others,** so strings can speak, and a loop records what they say.
 
 ### Tape speed
 

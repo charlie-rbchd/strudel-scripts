@@ -597,3 +597,17 @@ test('a knob brings in the shimmer while a note rings', async ({ strudel }) => {
   await strudel.mixer((m) => m.set('a.shimmer', 1))
   await listen(octave, TIME).toBeGreaterThan(Math.max(-60, before + 20))
 })
+
+test('talk speaks on a track and on the mix, and a knob moves its vowel at once', async ({ strudel }) => {
+  // at the first peak of an a, where an i has none
+  const code = (effects: string) => `a: s("sine").note("${69 + 12 * Math.log2(660 / 440)}").gain(.5).slow(64)${effects}`
+  const loud = async () => strudel.peak(await strudel.orbitOf('a'), 200)
+  await strudel.hold(code(`.talk(1).talkq(.7).talkvowel(knob('a.vowel', 0, 0, 1))`))
+  const a = await loud()
+  await strudel.mixer((m) => m.set('a.vowel', 0.5))
+  await listen(async () => (await loud()) / a).toBeLessThan(0.3)
+  await strudel.mixer((m) => m.set('a.vowel', 0))
+  await listen(async () => (await loud()) / a).toBeGreaterThan(0.8)
+  await strudel.evaluate(`a: s("sawtooth*4").note("c2")\nmaster(x => x.talk(1).talkvowel(sine.slow(4)))`)
+  await strudel.expectAudible('a')
+})
