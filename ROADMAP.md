@@ -8,9 +8,11 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                 | For   | Size  | Builds on |
-| --- | --------------------------------------- | ----- | ----- | --------- |
-| 1   | [MIDI controllers](#1-midi-controllers) | Mixer | Large |           |
+| #   | Feature                                                           | For      | Size   | Builds on          |
+| --- | ----------------------------------------------------------------- | -------- | ------ | ------------------ |
+| 1   | [MIDI controllers](#1-midi-controllers)                           | Mixer    | Large  |                    |
+| 2   | [Tracks that move other tracks](#2-tracks-that-move-other-tracks) | Patterns | Medium | Input as a control |
+| 3   | [Chains of scenes](#3-chains-of-scenes)                           | Mixer    | Medium | Scenes             |
 
 ## 1. MIDI controllers
 
@@ -25,6 +27,30 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the dock. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
+
+## 2. Tracks that move other tracks
+
+How loud one track is moves a control of another, as an envelope follower does: drums that open the filter of a pad, or fold it.
+
+- `levelOf('drums', min, max, curve)` follows a track by its name, and `levelOf('liveinput')` the microphone. It takes the place of [`inputLevel`](MANUAL.md#input-as-a-control), and has the same range and curve.
+- `pitchOf('liveinput', scale)` takes the place of `inputPitch`. It is only for the live input, as the code knows the notes of the tracks already.
+- `inputLevel` and `inputPitch` go on working, as other names for these.
+- With the mixer, notes that ring follow it, as they do with the live input.
+
+**In the way:** it is a little late, as it has to hear the sound first, so Strudel's `duck` stays better for ducking. Without the mixer, tracks share an orbit unless they set one, so they can't be told apart.
+
+**To decide:** whether it follows a track before or after its mute.
+
+## 3. Chains of scenes
+
+Scenes that follow each other by themselves, so that both hands are free for the knobs, as with the pattern chains of Elektron's boxes.
+
+- It is made and changed with the keys only, and nothing about it is in the code: hold Alt+N, for "next", and press the scenes in order, such as 1, 2, 2, 4. It starts when you let go, and goes around.
+- \- and = set how many cycles each scene lasts, as they do for morphs.
+- Going to a scene by hand, or Esc, ends it.
+- It is saved with the pattern, as the scenes are.
+
+**To decide:** how the dock shows it, and whether a chain can also morph from scene to scene.
 
 ## To propose to Strudel
 
