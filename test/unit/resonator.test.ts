@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
+  createBody,
   createFilter,
+  createLeveler,
   createModes,
   createResonator,
   createString,
@@ -10,7 +12,7 @@ import {
   tuneStrings,
 } from '../../src/synths/resonator'
 
-const PARTS = { createFilter, createModes, createString, tuneStrings, tightenString }
+const PARTS = { createBody, createLeveler, createFilter, createModes, createString, tuneStrings, tightenString }
 const BLOCK = 128
 const HZ = 220
 interface Settings {

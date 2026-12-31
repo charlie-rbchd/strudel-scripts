@@ -6,7 +6,7 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | --- | --- | --- |
 | [Performance mixer](#performance-mixer) | `mixer.js` | Mutes, solos, scenes, fills and knobs, from the keyboard and on screen |
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
-| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, echoes that wear out and a reverb that climbs |
+| [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, notes that slide, and a low-pass gate |
 | [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, and movement that never repeats |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
@@ -287,7 +287,7 @@ It goes on a line of its own, anywhere in the code. They always go in this order
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level at the end | `postgain` |
 | DJ filter | `djf` |
-| [Effects](#effects) | `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `resonate`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | Limiter | `limit`, only here |
 
 Other controls do nothing, and the browser's console tells which ones.
@@ -312,6 +312,7 @@ master(x => x.wow(.3).hiss(.3))
 | --- | --- | --- |
 | **A recording to play with** | [`grains`](#grains) | A cloud of small pieces of the sound |
 | | [`looper`](#looper) | A loop that everything new is added to |
+| **Another instrument** | [`resonate`](#resonate) | Bells, strings and chords that ring when the sound strikes them |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
 | | `stutter` | Repeats the first bit of sound it hears: `stutter(16)` repeats a 1/16. 0 brings the sound back. |
 | | `tapestop` | Slows down until it stands still, over a number of cycles. 0 brings the sound back. |
@@ -329,6 +330,34 @@ master(x => x.wow(.3).hiss(.3))
 - **What came before is there to play,** so `x.fill(x => x.tapespeed(-1))` plays the last cycle backwards, also the first time.
 - **`wow` delays the sound** by a few milliseconds, up to 30 with a slow `wowrate`.
 - **Strudel's own export** to a file doesn't have them. [Recording with the mixer](#recording) does.
+
+### Resonate
+
+`resonate` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):
+
+```js
+bells: s("bd*2, hh*8").resonate(.6).resonatenote("<c3 eb3 g2 bb2>").resonatedamping(.6)
+rubber: s("bd*2, ~ sd").resonate(.7).resonatemodel("string").resonatestructure(.1).resonatenote("<c2 c2 eb2 g1>")
+chords: s("hh*8").resonate(.9).resonatemodel("sympathetic").resonatenote("<c3:eb3:g3 ab2:c3:eb3>")
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `resonate` | | How much of it you hear, from 0 (only the sound) to 1 (only what rings) |
+| `resonatenote` | `c3` | The note that it rings at, or up to four of them, as in `"c3:eb3:g3"` |
+| `resonatemodel` | `"modal"` | What is struck: `"modal"` for bars, plates and bells, `"string"`, or `"sympathetic"` for a string with seven others that ring along |
+| `resonatestructure` | | What it is made of, as [`structure`](#strings-and-bells) for the synth of that name |
+| `resonatebrightness` | 0.5 | From wood and nylon to glass and steel |
+| `resonatedamping` | 0.5 | How long it rings, and higher is longer: from about 0.2 to 15 seconds |
+| `resonateposition` | | Where it is struck: hollow in the middle, at `.5`, and thin near the ends |
+
+- **`note` is still for the sound,** as it can choose a drum or pitch it. `resonatenote` changes with the next hit, and the note before rings out. Less than a semitone away, it bends instead.
+- **For a scale,** put it on the numbers: `resonatenote("<0 2 4 6>".scale("C:minor"))`.
+- **Notes can send different amounts:** `resonate("0 .8")` only lets every other hit strike it. The other settings are for the whole track.
+- **Hits add up** in what still rings, so many of them with a high `resonatedamping` become a drone.
+- **Loud hits bend a slack string,** which is `"string"` with a `resonatestructure` below .5. It starts higher, and sags to its note.
+- **It comes before the other effects** here. So a [`looper`](#looper) records the notes that ring, and `shimmer` puts them in a room.
+- **What rings is in mono,** in the middle.
 
 ### Tape speed
 
@@ -502,7 +531,7 @@ voice: s("liveinput").looper(1)
 
 #### What is recorded
 
-- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`. When you turn one of these, only what is new changes.
+- **In the loop:** the notes with all of Strudel's effects, such as `lpf`, `distort`, `room`, `delay` and `djf`, and with [`resonate`](#resonate). When you turn one of these, only what is new changes.
 - **Not in the loop:** the other [effects](#effects), such as `haze`, `wow`, `tapespeed` and `wear`. They come after it, whatever the order in the code, so they work on all of the loop.
 - **To filter what is in the loop already,** use `master`, which filters the whole mix, or record a [take](#takes) of it.
 - **In `master`,** the loop has the whole mix, after the filters, the compressor and all else that is above the looper in [its table](#master-effects).

@@ -1090,10 +1090,9 @@ try {
     }
     return [...strings, strings[0] + 0.013, strings[1] + 0.011, strings[2] + 7e-3];
   }
-  function createResonator(rate, start, model, parts) {
-    const BLOCK = 32;
-    const LOUDNESS = 0.6;
-    const PICK = 0.8;
+  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
+  var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
+  function createBody(rate, model, parts) {
     const isModal = model === "modal";
     const modes = parts.createModes(isModal ? rate : 1);
     const strings = Array.from(
@@ -1101,12 +1100,67 @@ try {
       () => parts.createString(rate, parts.createFilter())
     );
     const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171];
-    const SAG = 0.09 * rate;
     const DRIFT = 0.3;
     const burst = parts.createFilter();
-    const [input, along, output] = Array.from({ length: 3 }, () => new Float64Array(BLOCK));
-    let level = 1;
+    let along = new Float64Array(0);
+    let time = 0;
+    return {
+      // Makes what strikes it softer or harder. `force` makes up for that, or dark notes are hard to hear.
+      soften(f, brightness) {
+        const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)));
+        burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1);
+        return { cutoff, force: 1 + 7 * (1 - brightness) ** 3 };
+      },
+      burst: burst.lowpass,
+      // Adds to the output. `pull` is how far a slack string is pulled from its pitch, from 0 to 1. With `isStruck`, all of its
+      // partials stay, as it can be struck again.
+      ring(input, output, length, f, { structure, brightness, damping, position }, pull, isStruck) {
+        if (isModal) {
+          modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position);
+          modes.add(input, output, length, isStruck);
+        } else if (model === "string") {
+          const { sag, buzz, clang } = parts.tightenString(structure);
+          const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
+          const own = Math.min(0.45, f * 2 ** (sag * pull / 12));
+          const light = 1 - (1 - brightness) ** 2.5;
+          const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
+          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang]);
+        } else {
+          if (along.length < length) along = new Float64Array(length);
+          const light = 1 - (1 - brightness) ** 4;
+          const long = 0.4 + 0.55 * damping;
+          parts.tuneStrings(structure).forEach((note, n) => {
+            const own = f * 2 ** (note / 12);
+            if (!n) return void strings[0](input, output, length, [own, 0, brightness, 0.95 * damping, position], along);
+            if (n === 1) for (let j = 0; j < length; j++) along[j] *= 0.2 / 8;
+            const moved = 0.5 + 0.5 * Math.cos(2 * Math.PI * SPEEDS[n] * time / rate);
+            const plucked = position + moved * (0.5 - Math.abs(0.5 - position)) * 0.9;
+            strings[n](along, output, length, [own, 0, light, long + n / 8 * damping * (0.95 - long), plucked]);
+          });
+        }
+        time += length;
+      }
+    };
+  }
+  function createLeveler() {
+    const LOUDNESS = 0.6;
     let loudest = 0.5;
+    return (sample) => {
+      const now = Math.abs(sample);
+      loudest += (now > loudest ? 0.05 : 2e-5) * (now - loudest);
+      const x = 0.8 * sample / Math.max(1, loudest);
+      return LOUDNESS * x * (27 + x * x) / (27 + 9 * x * x);
+    };
+  }
+  function createResonator(rate, start, model, parts) {
+    const BLOCK = 32;
+    const PICK = 0.8;
+    const isModal = model === "modal";
+    const body = parts.createBody(rate, model, parts);
+    const limit = parts.createLeveler();
+    const SAG = 0.09 * rate;
+    const [input, output] = Array.from({ length: 2 }, () => new Float64Array(BLOCK));
+    let level = 1;
     let time = -1;
     let quiet = 0;
     let isOver = false;
@@ -1116,12 +1170,10 @@ try {
     let [dcIn, dcOut] = [0, 0];
     const echo = new Float64Array(256);
     let wait = 1;
-    const strike = (f, structure, brightness, position) => {
-      const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)));
-      burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1);
-      const force = (isModal ? 0.175 : 1) * (1 + 7 * (1 - brightness) ** 3);
+    const strike = (f, brightness, position) => {
+      const { cutoff, force } = body.soften(f, brightness);
       if (isModal) {
-        click = force * 2 ** (2 * cutoff * cutoff) / cutoff;
+        click = 0.175 * force * 2 ** (2 * cutoff * cutoff) / cutoff;
         return;
       }
       wait = (position * 0.9 + 0.05) / f;
@@ -1146,7 +1198,7 @@ try {
           x += repeat * (p + (q - p) * (wait - whole));
           echo[time + i & 255] = x;
         }
-        x = burst.lowpass(x) * Math.sqrt(1 - pick);
+        x = body.burst(x) * Math.sqrt(1 - pick);
         if (pick) x += pick * Math.exp(-(time + i) / release);
         if (!isModal) {
           dcOut = dcOut * (1 - 10 / rate) + x - dcIn;
@@ -1175,39 +1227,16 @@ try {
         const hz = at(params.frequency) * 2 ** ((at(params.detune) + at(params.glide)) / 1200);
         const f = Math.min(0.45, Math.max(8 / rate, hz / rate || 0));
         if (time < 0) {
-          strike(f, structure, brightness, position);
+          strike(f, brightness, position);
           time = 0;
         }
         excite(length);
         output.fill(0);
-        if (isModal) {
-          modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position);
-          modes.add(input, output, length, time < rate / 10);
-        } else if (model === "string") {
-          const { sag, buzz, clang } = parts.tightenString(structure);
-          const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
-          const own = Math.min(0.45, f * 2 ** (sag * Math.exp(-time / SAG) / 12));
-          const light = 1 - (1 - brightness) ** 2.5;
-          const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
-          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang]);
-        } else {
-          const light = 1 - (1 - brightness) ** 4;
-          const long = 0.4 + 0.55 * damping;
-          parts.tuneStrings(structure).forEach((note, n) => {
-            const own = f * 2 ** (note / 12);
-            if (!n) return void strings[0](input, output, length, [own, 0, brightness, 0.95 * damping, position], along);
-            if (n === 1) for (let j = 0; j < length; j++) along[j] *= 0.2 / 8;
-            const moved = 0.5 + 0.5 * Math.cos(2 * Math.PI * SPEEDS[n] * time / rate);
-            const plucked = position + moved * (0.5 - Math.abs(0.5 - position)) * 0.9;
-            strings[n](along, output, length, [own, 0, light, long + n / 8 * damping * (0.95 - long), plucked]);
-          });
-        }
+        const settings = { structure, brightness, damping, position };
+        body.ring(input, output, length, f, settings, Math.exp(-time / SAG), time < rate / 10);
         for (let j = 0; j < length; j++) {
           level += step;
-          const now = Math.abs(output[j]);
-          loudest += (now > loudest ? 0.05 : 2e-5) * (now - loudest);
-          const x = 0.8 * output[j] / Math.max(1, loudest);
-          const y = LOUDNESS * level * x * (27 + x * x) / (27 + 9 * x * x);
+          const y = level * limit(output[j]);
           peak = Math.max(peak, Math.abs(y));
           out[i + j] = y;
         }
@@ -1240,14 +1269,12 @@ try {
       param3("position", 0.3),
       param3("level", 1)
     ],
-    { createFilter, createModes, createString, tuneStrings, tightenString, createResonator },
-    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString })`
+    { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler, createResonator },
+    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`
   );
 
   // src/synths/resonators.ts
   var CONTROLS = ["structure", "brightness", "damping", "position"];
-  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
-  var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
   var RINGING = { modal: 16, string: 16, sympathetic: 4 };
   var LONGEST = 30;
   var FADE = 0.01;

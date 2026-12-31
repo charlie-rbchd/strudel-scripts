@@ -457,6 +457,43 @@ test('shimmers on one track, rings out after a fill, and leaves the other tracks
   await listen(() => everything(strudel), TIME).toBeLessThan(0.0001)
 })
 
+test('rings at the notes of the code when a drum strikes it, for one track or the whole mix', async ({ strudel }) => {
+  const { page } = strudel
+  // how loud a note is in the output of a track, or of the whole mix, while it rings
+  const levels = (track: string | null) =>
+    page.evaluate(async (track) => {
+      const { nodes, output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const from = track ? nodes[(globalThis as any).mixer.diag().orbitOf[track]].output : output.destinationGain
+      const analyser: AnalyserNode = new AnalyserNode(audioContext, { fftSize: 16384, smoothingTimeConstant: 0 })
+      from.connect(analyser)
+      const most = [440, 523.25, 659.26, 554.37].map(() => -Infinity)
+      const bins = new Float32Array(analyser.frequencyBinCount)
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        analyser.getFloatFrequencyData(bins)
+        ;[440, 523.25, 659.26, 554.37].forEach((hz, n) => {
+          const at = Math.round((hz / audioContext.sampleRate) * analyser.fftSize)
+          most[n] = Math.max(most[n], ...bins.subarray(at - 1, at + 2))
+        })
+      }
+      from.disconnect(analyser)
+      return most
+    }, track)
+  const hit = 's("white").decay(.02).sustain(0)'
+  const settings = '.resonate(1).resonatestructure(.27).resonatedamping(.8)'
+  await strudel.evaluate(`setcps(1)\na: ${hit}${settings}.resonatenote("a4:c5:e5")`)
+  await strudel.expectAudible('a')
+  const [a, c, e, other] = await levels('a')
+  for (const level of [a, c, e]) expect(level).toBeGreaterThan(other + 15)
+  await strudel.evaluate(`setcps(1)\na: ${hit}\nmaster(x => x${settings}.resonatenote("a4").resonatemodel("string"))`)
+  await expect
+    .poll(async () => {
+      const [a, , , other] = await levels(null)
+      return a - other
+    }, TIME)
+    .toBeGreaterThan(15)
+})
+
 test('echoes one track in rhythm, and a knob makes it a drone', async ({ strudel }) => {
   await strudel.evaluate(
     `setcps(1)\na: note("a5 ~!7").s("sine").clip(.4).haze(.8).hazetime(1/4).hazedensity(0)` +

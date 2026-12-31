@@ -6,6 +6,7 @@ import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
 import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
+import { resonate, RESONATE_CONTROLS, resonateDefault, resonatorOf } from './resonate'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
 import { stutter } from './stutter'
 import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
@@ -51,6 +52,16 @@ export const STEREO: AudioWorkletNodeOptions = {
 }
 const latencyOf = (v: Controls) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0))
 export const RUNNING: RunningEffect[] = [
+  {
+    on: 'resonate',
+    controls: Object.fromEntries(
+      RESONATE_CONTROLS.map((name) => [name, { param: name, def: resonateDefault(name), jumps: true }]),
+    ),
+    names: ['resonatenote', 'resonatemodel'],
+    also: resonatorOf,
+    make: (context) => resonate.create(context, STEREO),
+    prepare: resonate.prepare,
+  },
   {
     on: ['looper', 'grains'],
     controls: Object.fromEntries(

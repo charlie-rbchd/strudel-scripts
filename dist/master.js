@@ -59,7 +59,7 @@
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param4 }) => ({ ...param4, automationRate: each ? "a-rate" : "k-rate" })))}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -1563,8 +1563,556 @@ try {
     node.values = v;
   };
 
-  // src/effects/shimmer.ts
+  // src/synths/resonator.ts
+  function createFilter() {
+    let [g, r, h] = [0, 1, 1];
+    let [a, b] = [0, 0];
+    let low = 0;
+    return {
+      tune(f, q) {
+        g = Math.tan(Math.PI * Math.min(0.497, f));
+        r = 1 / q;
+        h = 1 / (1 + r * g + g * g);
+      },
+      lowpass(x) {
+        const high = (x - r * a - g * a - b) * h;
+        const band = g * high + a;
+        a = g * high + band;
+        low = g * band + b;
+        b = g * band + low;
+        return low;
+      }
+    };
+  }
+  function createModes(rate) {
+    const COUNT = 60;
+    const [g, r, h, a, b, gain2] = Array.from({ length: 6 }, () => new Float64Array(COUNT));
+    let count = COUNT;
+    let [was, at] = ["", NaN];
+    const stretch = (structure) => {
+      if (structure < 0.25) return (structure - 0.25) * 0.25;
+      if (structure < 0.3) return 0;
+      if (structure < 0.9) return 0.01 * 10 ** ((structure - 0.3) / 0.6 * 2.005) - 0.01;
+      return 1.5 - Math.cos(Math.min(1, (structure - 0.9) / 0.1) ** 2 * Math.PI) / 2;
+    };
+    const tune = (f, structure, light, seconds) => {
+      let stiffness = stretch(structure);
+      let factor = 1;
+      let q = seconds * rate / 2.2;
+      const brightness = light * light * (1 - 0.2 * (1 - structure) ** 8);
+      let loss = brightness * (2 - brightness) * 0.85 + 0.15;
+      const less = structure * (2 - structure) * 0.1;
+      for (let i = 0; i < count; i++) {
+        const partial = f * (i + 1) * factor;
+        if (partial >= 0.49) {
+          gain2[i] = a[i] = b[i] = 0;
+          g[i] = 0;
+        } else {
+          g[i] = Math.tan(Math.PI * partial);
+          r[i] = 1 / (1 + partial * q);
+          h[i] = 1 / (1 + r[i] * g[i] + g[i] * g[i]);
+        }
+        factor += stiffness;
+        stiffness *= stiffness < 0 ? 0.93 : 0.98;
+        loss += less * (1 - loss);
+        q *= loss;
+      }
+    };
+    return {
+      set(f, structure, brightness, seconds, position) {
+        const now = [f, structure, brightness, seconds].join();
+        if (now !== was || position !== at) {
+          for (let i = 0; i < count; i++) gain2[i] = (i % 2 ? -0.5 : 0.5) * (1 + Math.cos(2 * Math.PI * position * i));
+          at = position;
+        }
+        if (now !== was) tune(f, structure, brightness, seconds);
+        was = now;
+      },
+      add(input, output, length, isStruck) {
+        for (let i = 0; i < count; i++) {
+          if (!g[i]) continue;
+          const [gi, ri, hi, level] = [g[i], r[i], h[i], gain2[i]];
+          let [x, y] = [a[i], b[i]];
+          for (let j = 0; j < length; j++) {
+            const high = (0.125 * input[j] - ri * x - gi * x - y) * hi;
+            const band = gi * high + x;
+            x = gi * high + band;
+            y += 2 * gi * band;
+            output[j] += level * band;
+          }
+          a[i] = x;
+          b[i] = y;
+        }
+        if (!isStruck) while (count && Math.abs(a[count - 1]) + Math.abs(b[count - 1]) < 1e-7) count--;
+      }
+    };
+  }
+  function createString(rate, filter2) {
+    const size = 2 ** Math.ceil(Math.log2(rate / 11));
+    const line = new Float32Array(size);
+    const total = new Float64Array(size);
+    let added = 0;
+    const last = size - 1;
+    const KICK = 0.04;
+    let now = 0;
+    const from = [NaN, 0, 0, 0, 0, 0];
+    const by = [0, 0, 0, 0, 0, 0];
+    let [loud, most, touch] = [0, 0, 0];
+    let [level, limit] = [0, 0];
+    let [x1, x2] = [0, 0];
+    const PARTS = [0.17, 0.22];
+    const passes = PARTS.map(() => new Float32Array(0));
+    let lengths = [0, 0];
+    const read = (delay) => {
+      const whole = Math.floor(delay);
+      const f = delay - whole;
+      const at = now - whole;
+      const [y0, y1, y2, y3] = [line[at + 1 & last], line[at & last], line[at - 1 & last], line[at - 2 & last]];
+      const c = (y2 - y0) * 0.5;
+      const v = y1 - y2;
+      const w = c + v;
+      const d = w + v + (y3 - y1) * 0.5;
+      return ((d * f - w - d) * f + c) * f + y1;
+    };
+    const around = (delay, wide) => {
+      const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
+      return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
+    };
+    return function add(input, output, length, [f, buzz, brightness, damping, position, clang = 0], sum) {
+      const delay = Math.min(size - 4, Math.max(4, 1 / f));
+      const seconds = 0.07 * 2 ** (8 * damping * (2 - damping));
+      const cutoff = Math.min(24 + 48 * damping * damping + 24 * brightness * brightness, 96);
+      const edge = Math.min(0.497, f * 2 ** (cutoff / 12));
+      filter2.tune(edge, 0.5);
+      const late = f + Math.atan(Math.tan(Math.PI * f) / Math.tan(Math.PI * edge)) / Math.PI;
+      const amounts = [clang, -clang];
+      const wanted = PARTS.map((part) => clang ? Math.max(1, Math.round(part * delay)) : 0);
+      const isOther = wanted.some((length2, i) => Math.abs(length2 - lengths[i]) > 0.15 * length2 || !length2 !== !lengths[i]);
+      if (isOther) lengths = wanted;
+      const passed = lengths.reduce((sum2, length2, i) => {
+        const least = (1 + amounts[i]) / (1 - amounts[i]);
+        return sum2 + (length2 && Math.atan(least * Math.tan(Math.PI * f * length2)) / (Math.PI * f));
+      }, 0);
+      const to = [
+        Math.max(3, delay * (1 - late) - passed),
+        0.5 - 0.9 * Math.abs(position - 0.5),
+        // not all the way to the end, where it would hardly sound
+        buzz,
+        delay,
+        10 ** (-3 * delay / (seconds * rate)),
+        Math.min(1, brightness) ** 2
+      ];
+      const isNew = isNaN(from[0]);
+      if (isOther && !isNew) from[0] = to[0];
+      if (isOther && clang) {
+        passes.forEach((pass, n) => {
+          if (!pass.length) passes[n] = new Float32Array(size);
+          for (let i = 1; i <= lengths[n]; i++) passes[n][now - i & last] = read(to[0] + i + (n ? lengths[0] : 0));
+        });
+      }
+      for (let i = 0; i < to.length; i++) {
+        if (isNew) from[i] = to[i];
+        by[i] = (to[i] - from[i]) / length;
+      }
+      let [time, pluck, buzzing, cycle, loss, light] = from;
+      const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by;
+      for (let j = 0; j < length; j++) {
+        time += time1;
+        pluck += pluck1;
+        buzzing += buzzing1;
+        cycle += cycle1;
+        loss += loss1;
+        light += light1;
+        let s = read(time);
+        if (buzzing > 1e-3) {
+          const swing = around(time, cycle / 12) - around(time, cycle / 2);
+          loud = Math.max(Math.abs(swing), loud * (1 - 0.05 / cycle));
+          most = Math.max(loud, most);
+          const calm = loud / (most + 1e-9);
+          const edge2 = 0.8 + 0.15 * calm;
+          const now2 = Math.max(0, swing - edge2 * loud) / (1 - edge2);
+          level = Math.max(Math.abs(s), level * (1 - 0.3 / cycle));
+          if (Math.abs(input[j]) > 1e-4) limit = Math.max(limit, level);
+          limit *= loss ** (1 / cycle);
+          s += (now2 - touch) * cycle * KICK * buzzing * Math.sqrt(calm) * Math.max(0, 1 - level / (limit + 1e-9));
+          touch = now2;
+        }
+        if (lengths[0])
+          for (let i2 = 0; i2 < 2; i2++) {
+            const old = passes[i2][now - lengths[i2] & last];
+            const back2 = s + amounts[i2] * old;
+            passes[i2][now & last] = back2;
+            s = old - amounts[i2] * back2;
+          }
+        s += input[j];
+        const y = loss * ((1 + light) * 0.5 * x1 + (1 - light) * 0.25 * (s + x2));
+        x2 = x1;
+        x1 = s;
+        s = filter2.lowpass(y);
+        line[now & last] = s;
+        total[now & last] = added += s;
+        now++;
+        const back = cycle * pluck;
+        const i = Math.floor(back);
+        const [p, q] = [line[now - i & last], line[now - i - 1 & last]];
+        const heard = s - (p + (q - p) * (back - i));
+        output[j] += heard;
+        if (sum) sum[j] = heard;
+      }
+      for (let i = 0; i < to.length; i++) from[i] = to[i];
+    };
+  }
+  function tightenString(structure) {
+    const slack = Math.max(0, 1 - 2 * structure);
+    const tight = Math.max(0, 2 * structure - 1);
+    return { sag: 4 * slack ** 2, buzz: slack, clang: 0.5 * tight };
+  }
+  function tuneStrings(structure) {
+    const NOTES2 = [-24, -12, -7.01955, 0, 7.01955, 12, 19.01955, 24, 24];
+    const strings = [0];
+    for (let x = structure; strings.length < 5; x += (1 - x) * 0.2) {
+      const i = Math.min(7, Math.floor(x * 7));
+      const f = x * 7 - i;
+      const near = f < 0.5 ? 0.5 * (2 * f) ** 16 : 1 - 0.5 * (2 - 2 * f) ** 16;
+      strings.push(NOTES2[i] + (NOTES2[i + 1] - NOTES2[i]) * near);
+    }
+    return [...strings, strings[0] + 0.013, strings[1] + 0.011, strings[2] + 7e-3];
+  }
+  var STRUCTURE = { modal: 0.78, string: 0.5, sympathetic: 0.4 };
+  var POSITION = { modal: 0.3, string: 0.2, sympathetic: 0.3 };
+  function createBody(rate, model, parts) {
+    const isModal = model === "modal";
+    const modes = parts.createModes(isModal ? rate : 1);
+    const strings = Array.from(
+      { length: isModal ? 0 : model === "string" ? 1 : 8 },
+      () => parts.createString(rate, parts.createFilter())
+    );
+    const SPEEDS = [0.5, 0.4, 0.35, 0.23, 0.211, 0.2, 0.171, 0.171];
+    const DRIFT = 0.3;
+    const burst = parts.createFilter();
+    let along = new Float64Array(0);
+    let time = 0;
+    return {
+      // Makes what strikes it softer or harder. `force` makes up for that, or dark notes are hard to hear.
+      soften(f, brightness) {
+        const cutoff = Math.min(0.499, f * 2 ** (8 * (brightness * (2 - brightness) - 0.5)));
+        burst.tune(isModal ? cutoff : cutoff * 8, isModal ? 1.5 : 1);
+        return { cutoff, force: 1 + 7 * (1 - brightness) ** 3 };
+      },
+      burst: burst.lowpass,
+      // Adds to the output. `pull` is how far a slack string is pulled from its pitch, from 0 to 1. With `isStruck`, all of its
+      // partials stay, as it can be struck again.
+      ring(input, output, length, f, { structure, brightness, damping, position }, pull, isStruck) {
+        if (isModal) {
+          modes.set(f, structure, brightness, 0.07 * 2 ** (8 * damping * (2 - damping)), position);
+          modes.add(input, output, length, isStruck);
+        } else if (model === "string") {
+          const { sag, buzz, clang } = parts.tightenString(structure);
+          const rattle = buzz * Math.min(1, Math.sqrt(300 / (f * rate)));
+          const own = Math.min(0.45, f * 2 ** (sag * pull / 12));
+          const light = 1 - (1 - brightness) ** 2.5;
+          const moved = position + 0.3 * (0.5 - position) * (0.5 - 0.5 * Math.cos(2 * Math.PI * DRIFT * time / rate));
+          strings[0](input, output, length, [own, rattle, light, 0.95 * damping, moved, clang]);
+        } else {
+          if (along.length < length) along = new Float64Array(length);
+          const light = 1 - (1 - brightness) ** 4;
+          const long = 0.4 + 0.55 * damping;
+          parts.tuneStrings(structure).forEach((note, n) => {
+            const own = f * 2 ** (note / 12);
+            if (!n) return void strings[0](input, output, length, [own, 0, brightness, 0.95 * damping, position], along);
+            if (n === 1) for (let j = 0; j < length; j++) along[j] *= 0.2 / 8;
+            const moved = 0.5 + 0.5 * Math.cos(2 * Math.PI * SPEEDS[n] * time / rate);
+            const plucked = position + moved * (0.5 - Math.abs(0.5 - position)) * 0.9;
+            strings[n](along, output, length, [own, 0, light, long + n / 8 * damping * (0.95 - long), plucked]);
+          });
+        }
+        time += length;
+      }
+    };
+  }
+  function createLeveler() {
+    const LOUDNESS = 0.6;
+    let loudest = 0.5;
+    return (sample) => {
+      const now = Math.abs(sample);
+      loudest += (now > loudest ? 0.05 : 2e-5) * (now - loudest);
+      const x = 0.8 * sample / Math.max(1, loudest);
+      return LOUDNESS * x * (27 + x * x) / (27 + 9 * x * x);
+    };
+  }
+  function createResonator(rate, start, model, parts) {
+    const BLOCK = 32;
+    const PICK = 0.8;
+    const isModal = model === "modal";
+    const body = parts.createBody(rate, model, parts);
+    const limit = parts.createLeveler();
+    const SAG = 0.09 * rate;
+    const [input, output] = Array.from({ length: 2 }, () => new Float64Array(BLOCK));
+    let level = 1;
+    let time = -1;
+    let quiet = 0;
+    let isOver = false;
+    let [click, repeat] = [0, 0];
+    let noise = new Float64Array(0);
+    let [pick, release] = [0, 1];
+    let [dcIn, dcOut] = [0, 0];
+    const echo = new Float64Array(256);
+    let wait = 1;
+    const strike = (f, brightness, position) => {
+      const { cutoff, force } = body.soften(f, brightness);
+      if (isModal) {
+        click = 0.175 * force * 2 ** (2 * cutoff * cutoff) / cutoff;
+        return;
+      }
+      wait = (position * 0.9 + 0.05) / f;
+      noise = new Float64Array(Math.max(1, Math.floor(wait))).map(() => 2 * Math.random() - 1);
+      const strength = Math.sqrt(noise.reduce((sum, x) => sum + x * x, 0) / noise.length);
+      noise = noise.map((x) => 0.577 * force * x / (strength || 1));
+      while (wait >= 255) wait /= 2;
+      repeat = (1 - position) * 0.8;
+      if (model !== "string") return;
+      pick = PICK;
+      release = 0.08 / f * 2 ** (3 * (0.5 - brightness));
+      noise = noise.map((x) => x * (220 / (f * rate)) ** 0.25);
+    };
+    const excite = (length) => {
+      for (let i = 0; i < length; i++) {
+        let x = click;
+        click = 0;
+        if (!isModal) {
+          x = noise[time + i] ?? 0;
+          const whole = Math.floor(wait);
+          const [p, q] = [echo[time + i - whole & 255], echo[time + i - whole - 1 & 255]];
+          x += repeat * (p + (q - p) * (wait - whole));
+          echo[time + i & 255] = x;
+        }
+        x = body.burst(x) * Math.sqrt(1 - pick);
+        if (pick) x += pick * Math.exp(-(time + i) / release);
+        if (!isModal) {
+          dcOut = dcOut * (1 - 10 / rate) + x - dcIn;
+          dcIn = x;
+          x = dcOut;
+        }
+        input[i] = x;
+      }
+    };
+    return function play(_, [out], params, frame) {
+      const between = (x) => Math.min(1, Math.max(0, x || 0));
+      const [structure, brightness, damping, position] = [
+        params.structure,
+        params.brightness,
+        params.damping,
+        params.position
+      ].map((x) => 0.9995 * between(x));
+      const step = (between(params.level) - level) / out.length;
+      out.fill(0);
+      if (isOver) return;
+      let i = time < 0 ? Math.max(0, Math.ceil(start - frame)) : 0;
+      let peak = 0;
+      while (i < out.length) {
+        const length = Math.min(BLOCK, out.length - i);
+        const at = (values) => values[values.length > 1 ? i : 0];
+        const hz = at(params.frequency) * 2 ** ((at(params.detune) + at(params.glide)) / 1200);
+        const f = Math.min(0.45, Math.max(8 / rate, hz / rate || 0));
+        if (time < 0) {
+          strike(f, brightness, position);
+          time = 0;
+        }
+        excite(length);
+        output.fill(0);
+        const settings = { structure, brightness, damping, position };
+        body.ring(input, output, length, f, settings, Math.exp(-time / SAG), time < rate / 10);
+        for (let j = 0; j < length; j++) {
+          level += step;
+          const y = level * limit(output[j]);
+          peak = Math.max(peak, Math.abs(y));
+          out[i + j] = y;
+        }
+        time += length;
+        i += length;
+      }
+      quiet = time < 0 || peak > 4e-5 ? 0 : quiet + out.length;
+      if (quiet > 0.1 * rate) {
+        isOver = true;
+        this?.port?.postMessage("over");
+      }
+    };
+  }
+  var param2 = (name, defaultValue, minValue = 0, maxValue = 1, each = false) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue,
+    each
+  });
+  var resonator = defineWorklet(
+    "resonator",
+    [
+      param2("frequency", 440, -1e5, 1e5, true),
+      param2("detune", 0, -1e5, 1e5, true),
+      param2("glide", 0, -1e5, 1e5, true),
+      param2("structure", 0.5),
+      param2("brightness", 0.5),
+      param2("damping", 0.5),
+      param2("position", 0.3),
+      param2("level", 1)
+    ],
+    { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler, createResonator },
+    `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`
+  );
+
+  // src/effects/resonate.ts
+  var MODELS = ["modal", "string", "sympathetic"];
   var SETTINGS3 = {
+    resonate: [0, 0, 1],
+    // default, from, to
+    resonatestructure: [-1, -1, 1],
+    // below 0, it is what suits the model
+    resonatebrightness: [0.5, 0, 1],
+    resonatedamping: [0.5, 0, 1],
+    resonateposition: [-1, -1, 1]
+    // the same
+  };
+  var RESONATE_CONTROLS = Object.keys(SETTINGS3);
+  var resonateDefault = (control) => SETTINGS3[control][0];
+  var DEFAULT_NOTE = 48;
+  var NOTES = ["note0", "note1", "note2", "note3"];
+  var EACH2 = MODELS.map((model) => ({ model, structure: STRUCTURE[model], position: POSITION[model] }));
+  function createResonate(rate, parts, models) {
+    const BLOCK = 32;
+    const RINGING = [8, 8, 6];
+    const GAIN = [1.6, 1, 0.6];
+    const SMOOTH2 = 1 - Math.exp(-1 / (0.01 * rate));
+    const LOWS = 1 - Math.exp(-2 * Math.PI * 10 / rate);
+    const SAG = Math.exp(-1 / (0.09 * rate));
+    const FADE2 = BLOCK / (0.01 * rate);
+    const QUIET = 1e-5;
+    let voices = [];
+    let last;
+    let was = "";
+    let [amount, offset, pull] = [0, 0, 0];
+    const limit = parts.createLeveler();
+    const [struck, input, output, sum] = Array.from({ length: 4 }, () => new Float64Array(BLOCK));
+    const create = (model, note) => ({
+      model,
+      note,
+      isStruck: true,
+      level: 1,
+      quiet: 0,
+      body: parts.createBody(rate, models[model].model, parts)
+    });
+    const choose2 = (p) => {
+      const notes = [p.note0, p.note1, p.note2, p.note3].filter((note) => note >= 0);
+      if (was === (was = [p.model, ...notes].join())) return;
+      const before = voices.filter((voice) => voice.level === 1 && voice.model === p.model);
+      voices.forEach((voice) => voice.isStruck = false);
+      const isFree = (voice) => !voice.isStruck;
+      for (const note of notes) {
+        const same = before.filter(isFree).find((voice2) => voice2.note === note);
+        const near = same ?? before.filter(isFree).find((voice2) => Math.abs(voice2.note - note) < 1);
+        const voice = near ?? create(p.model, note);
+        if (!near) voices.push(voice);
+        voice.note = note;
+        voice.isStruck = true;
+      }
+      const others = voices.filter((voice) => !voice.isStruck && voice.level === 1);
+      const most = Math.max(0, RINGING[p.model] - notes.length);
+      others.slice(0, Math.max(0, others.length - most)).forEach((voice) => voice.level -= FADE2);
+    };
+    const ring = (voice, p, length) => {
+      const { model, note, body } = voice;
+      const between = (x) => 0.9995 * Math.min(1, Math.max(0, x));
+      const settings = {
+        structure: between(p.resonatestructure < 0 ? models[model].structure : p.resonatestructure),
+        brightness: between(p.resonatebrightness),
+        damping: between(p.resonatedamping),
+        position: between(p.resonateposition < 0 ? models[model].position : p.resonateposition)
+      };
+      const f = Math.min(0.45, Math.max(8 / rate, 440 * 2 ** ((note - 69) / 12) / rate));
+      const force = GAIN[model] * body.soften(f, settings.brightness).force;
+      for (let i = 0; i < length; i++) input[i] = body.burst(voice.isStruck ? struck[i] * force : 0);
+      output.fill(0);
+      body.ring(input, output, length, f, settings, Math.min(1, pull), true);
+      let peak = 0;
+      const step = voice.level < 1 ? -FADE2 / BLOCK : 0;
+      for (let j = 0; j < length; j++) {
+        const x = output[j] * Math.max(0, voice.level);
+        voice.level += step;
+        peak = Math.max(peak, Math.abs(x));
+        sum[j] += x;
+      }
+      voice.quiet = peak > QUIET ? 0 : voice.quiet + length;
+    };
+    return function play(from, to, p) {
+      if (p.resonate > 0) {
+        if (!last) amount = p.resonate;
+        last = { ...p };
+        choose2(last);
+      }
+      const size = to[0].length;
+      for (let i = 0; i < size; i += BLOCK) {
+        const length = Math.min(BLOCK, size - i);
+        let isHeard = false;
+        const before = amount;
+        for (let j = 0; j < length; j++) {
+          amount += (p.resonate - amount) * SMOOTH2;
+          if (p.resonate === 0 && amount < 1e-5) amount = 0;
+          const left = from[0]?.[i + j] ?? 0;
+          const x = (left + ((from[1] ?? from[0])?.[i + j] ?? 0)) / 2;
+          offset += (x - offset) * LOWS;
+          struck[j] = (x - offset) * amount * (2 - amount);
+          isHeard ||= Math.abs(struck[j]) > QUIET;
+          pull = Math.max(Math.abs(struck[j]), pull * SAG);
+        }
+        sum.fill(0);
+        if (last) {
+          for (const voice of voices)
+            if (isHeard && voice.isStruck || voice.quiet < 0.1 * rate) ring(voice, last, length);
+        }
+        voices = voices.filter((voice) => voice.level > 0 && (voice.isStruck || voice.quiet < 0.1 * rate));
+        let now = before;
+        for (let j = 0; j < length; j++) {
+          now += (p.resonate - now) * SMOOTH2;
+          if (p.resonate === 0 && now < 1e-5) now = 0;
+          const wet = limit(sum[j]);
+          const dry = (1 - now) * (1 + now);
+          const [left, right] = [from[0]?.[i + j] ?? 0, (from[1] ?? from[0])?.[i + j] ?? 0];
+          to[0][i + j] = left * dry + wet;
+          if (to[1]) to[1][i + j] = right * dry + wet;
+        }
+      }
+    };
+  }
+  var resonatorOf = ({ resonatenote = DEFAULT_NOTE, resonatemodel }) => {
+    const midi = [resonatenote].flat().map((note) => {
+      const name = isControls(note) ? note.note : note;
+      const number = typeof name === "string" && Number.isNaN(Number(name)) ? globalThis.noteToMidi?.(name) : Number(name);
+      return Number.isFinite(number) ? number : -1;
+    });
+    return {
+      model: Math.max(0, MODELS.indexOf(resonatemodel)),
+      ...Object.fromEntries(NOTES.map((name, i) => [name, midi[i] ?? -1]))
+    };
+  };
+  var param3 = (name, [defaultValue, minValue, maxValue]) => ({
+    name,
+    defaultValue,
+    minValue,
+    maxValue
+  });
+  var resonate = defineWorklet(
+    "resonate",
+    [
+      ...RESONATE_CONTROLS.map((name) => param3(name, SETTINGS3[name])),
+      ...NOTES.map((name) => param3(name, [-1, -1, 150])),
+      param3("model", [0, 0, MODELS.length - 1])
+    ],
+    { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler, createResonate },
+    `createResonate(sampleRate, { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler }, ${JSON.stringify(EACH2)})`
+  );
+
+  // src/effects/shimmer.ts
+  var SETTINGS4 = {
     shimmer: [0, 0, 1],
     // default, from, to
     shimmersize: [0.7, 0, 1],
@@ -1572,8 +2120,8 @@ try {
     shimmerpitch: [12, -24, 24]
     // semitones
   };
-  var SHIMMER_CONTROLS = Object.keys(SETTINGS3);
-  var shimmerDefault = (control) => SETTINGS3[control][0];
+  var SHIMMER_CONTROLS = Object.keys(SETTINGS4);
+  var shimmerDefault = (control) => SETTINGS4[control][0];
   function createShimmer(rate, parts) {
     const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
     const PIECE = Math.round(0.16 * rate);
@@ -1650,7 +2198,7 @@ try {
   var shimmer = defineWorklet(
     "shimmer",
     SHIMMER_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS3[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS4[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createReverb, createLimiter, createShimmer },
@@ -1735,7 +2283,7 @@ try {
   }
 
   // src/effects/tape.ts
-  var SETTINGS4 = {
+  var SETTINGS5 = {
     wow: [0, 0, 1],
     // default, from, to
     wowrate: [1, 0.1, 10],
@@ -1743,8 +2291,8 @@ try {
     flutter: [0, 0, 1],
     flutterrate: [12, 10, 100]
   };
-  var TAPE_CONTROLS = Object.keys(SETTINGS4);
-  var tapeDefault = (control) => SETTINGS4[control][0];
+  var TAPE_CONTROLS = Object.keys(SETTINGS5);
+  var tapeDefault = (control) => SETTINGS5[control][0];
   function createTape(rate, line) {
     const [WOW, FLUTTER] = [70, 35];
     const LONGEST = 0.015;
@@ -1820,7 +2368,7 @@ try {
   var tape = defineWorklet(
     "tape",
     TAPE_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS4[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createLine, createTape },
@@ -2070,6 +2618,16 @@ try {
   var latencyOf = (v) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0));
   var RUNNING = [
     {
+      on: "resonate",
+      controls: Object.fromEntries(
+        RESONATE_CONTROLS.map((name) => [name, { param: name, def: resonateDefault(name), jumps: true }])
+      ),
+      names: ["resonatenote", "resonatemodel"],
+      also: resonatorOf,
+      make: (context) => resonate.create(context, STEREO),
+      prepare: resonate.prepare
+    },
+    {
       on: ["looper", "grains"],
       controls: Object.fromEntries(
         GRAIN_CONTROLS.map((name) => [
@@ -2244,9 +2802,9 @@ try {
     controls: { [on]: { param: "gain", def: 1, curved: true } },
     make: (context) => new GainNode(context)
   });
-  var worklet = (on, name, param2, def) => ({
+  var worklet = (on, name, param4, def) => ({
     on,
-    controls: { [on]: { param: param2, def } },
+    controls: { [on]: { param: param4, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
   var EFFECTS = [
@@ -2329,23 +2887,23 @@ try {
     const setLink = ({ effect: { controls, also, follow }, node, last }, v, at) => {
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
       for (const [control, { param: name, def, curved, to = (x) => x, jumps }] of Object.entries(controls)) {
-        const param2 = params[name];
+        const param4 = params[name];
         const given = Number(v[control] ?? def);
-        if (!param2 || !Number.isFinite(given)) continue;
+        if (!param4 || !Number.isFinite(given)) continue;
         const curve = curved ? globalThis.applyGainCurve ?? ((x) => x) : (x) => x;
-        const value = Math.min(param2.maxValue, Math.max(param2.minValue, curve(to(given))));
-        if (value === last.get(param2)) continue;
-        if (last.has(param2) && jumps) param2.setValueAtTime(value, at);
-        else if (last.has(param2)) param2.setTargetAtTime(value, at, SMOOTH);
-        else param2.value = value;
-        last.set(param2, value);
+        const value = Math.min(param4.maxValue, Math.max(param4.minValue, curve(to(given))));
+        if (value === last.get(param4)) continue;
+        if (last.has(param4) && jumps) param4.setValueAtTime(value, at);
+        else if (last.has(param4)) param4.setTargetAtTime(value, at, SMOOTH);
+        else param4.value = value;
+        last.set(param4, value);
       }
       if (node instanceof AudioWorkletNode) follow?.(node, v, at);
       for (const [name, value] of Object.entries(also?.(v) ?? {})) {
-        const param2 = params[name];
-        if (!param2 || value === last.get(param2)) continue;
-        param2.setValueAtTime(value, at);
-        last.set(param2, value);
+        const param4 = params[name];
+        if (!param4 || value === last.get(param4)) continue;
+        param4.setValueAtTime(value, at);
+        last.set(param4, value);
       }
     };
     return {
@@ -2578,6 +3136,24 @@ try {
  * https://github.com/pichenettes/eurorack/tree/master/beads
  *
  * Copyright 2014, 2017 Emilie Gillet (emilie.o.gillet@gmail.com)
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
+ * documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
+ * rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit
+ * persons to whom the Software is furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all copies or substantial portions of the
+ * Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE
+ * WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
+ * COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
+ * OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+ */
+/*!
+ * The resonators are ported to TypeScript from Rings: https://github.com/pichenettes/eurorack/tree/master/rings
+ *
+ * Copyright 2015 Emilie Gillet (emilie.o.gillet@gmail.com)
  *
  * Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated
  * documentation files (the "Software"), to deal in the Software without restriction, including without limitation the
