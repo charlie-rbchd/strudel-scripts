@@ -190,6 +190,7 @@ test.describe('with permission for the microphone', () => {
       ["'liveinput', 'C:minor:pentatonic'", 466.16],
     ] as const) {
       await strudel.evaluate(`a: s("sawtooth*4").note(pitchOf(${scale}))`)
+      await strudel.expectAudible('a') // there is nothing to measure before the first note
       await listen(async () => Math.abs((await pitch(strudel)) - hz), { message: scale }).toBeLessThan(2)
     }
   })
