@@ -229,6 +229,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
           params: (orbit) => [param(inserts.get(orbit)?.slots[i], control.param)],
           resets: () => true,
           jumps: control.jumps,
+          springs: control.springs,
         },
       ]),
     ),

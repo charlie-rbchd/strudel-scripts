@@ -26,7 +26,7 @@ const SETTINGS = {
   looprecord: [1, 0, 1], // below 0.5, nothing is recorded
   looptime: [4, 0, 1000], // cycles
   looplevel: [1, 0, 2],
-  loopclear: [0, 0, 1], // from 0.5, the loop stays empty
+  loopclear: [0, 0, 1], // empties the loop each time it gets to 0.5
 } as const
 export type GrainControl = keyof typeof SETTINGS
 export type GrainSettings = Record<GrainControl, number> & {
@@ -135,8 +135,7 @@ export function createGrains(
   let from: number | null = null // the audio time at which that began, in samples
   let [first, last] = [0, 0] // how many there were when recording went on: now, and when something was last added
   let told = ''
-  let isClear = false
-  let wasClear = false // by its control
+  let wasClear = false
   let cleared: { there: number; since: number; layers: number } | null = null // what there was to play, and how long ago, for undo
   let volume = 1 // and how loud it is heard
   let whole = 0 // how much more of it is recorded, after a time in which nothing faded
@@ -178,7 +177,6 @@ export function createGrains(
         undone = loop.undo(head, before, cleared.since)
         if (undone) there = before
         if (undone) {
-          isClear = false // also while it is still at 1
           layers = cleared.layers
           isFilled = false
           cleared = null
@@ -384,15 +382,14 @@ export function createGrains(
     if (told === (told = JSON.stringify(layer))) return
     ask({ layer })
   }
-  // It is empty at once, and again when it goes on, without what came in until then
+  // It is empty at once, each time that this gets to 1
   const clear = (p: GrainSettings) => {
-    const wanted = p.loopclear > 0.5
-    if (wanted === wasClear) return
-    wasClear = wanted
-    if (wanted === isClear) return // it was undone
-    isClear = wanted
+    const isAsked = p.loopclear > 0.5
+    if (isAsked === wasClear) return
+    wasClear = isAsked
+    if (!isAsked) return
     if (recording === 0) thaw()
-    if (wanted && there > 0) cleared = { there, since: 0, layers: layers + (isFilled ? 1 : 0) }
+    if (there > 0) cleared = { there, since: 0, layers: layers + (isFilled ? 1 : 0) }
     loop.leave(head, there)
     there = 0
     loop.arrive(head, there)
@@ -462,10 +459,9 @@ export function createGrains(
       forgetLayers()
     }
     countLayers(isRecording && p.looper > 0 && !stopped, frame)
-    const kept = isClear ? 0 : p.looper
     const empty = reach(p)
     const isOpen = p.open > 0.5 || !(isFrozen || !isRecording || p.looper > 0) ? 1 : 0
-    if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.looplevel]
+    if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, p.looper, p.looplevel]
     const wantedLatency = Math.round(p.latency * rate)
     if (isNew) latency = wantedLatency
     isHeld = late > latency
@@ -490,8 +486,8 @@ export function createGrains(
 
       const left = input[0]?.[i] ?? 0
       const right = (input[1] ?? input[0])?.[i] ?? 0
-      keep += (kept - keep) * SMOOTH
-      if (Math.abs(kept - keep) < 1e-5) keep = kept // so that nothing fades at 1
+      keep += (p.looper - keep) * SMOOTH
+      if (Math.abs(p.looper - keep) < 1e-5) keep = p.looper // so that nothing fades at 1
       volume += (p.looplevel - volume) * SMOOTH
       if (recording === 0 && !isHeld) thaw()
       recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE : FADE)))

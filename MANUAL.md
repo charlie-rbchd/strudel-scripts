@@ -190,6 +190,7 @@ A knob with only two values is a button, such as `knob('voice.rec', 0, 0, 1, 1)`
 - **To press it,** click it, or press Alt+K and its number.
 - **It lands on the beat** with [launch quantization](#launch-quantization), and until then its outline is dashed. Pressing it again takes that back.
 - **In momentary mode,** it changes for as long as you hold it.
+- **On `loopclear`, it goes back by itself,** as that only empties the loop once. So each press clears it.
 - **In the code, it is a knob** like any other. Scenes keep it, and in a morph it changes halfway.
 
 #### Live knobs
@@ -474,7 +475,7 @@ climb: n(irand(8).segment(2)).scale("C:minor").s("triangle").gain(.5).looper(.6)
 | `looprecord` | 1 | At 1, what is new is added to the loop. At 0, nothing is recorded, and the loop plays on as it is. |
 | `looptime` | 4 | How long the loop is, in cycles, up to about 40 seconds. A longer one is halved until it fits. |
 | `looplevel` | 1 | How loud you hear the loop next to what is new, from 0 to 2. It doesn't change what stays in it, or how loud the grains are. |
-| `loopclear` | 0 | At 1, it empties the loop at once and keeps it empty. Back at 0, the loop builds up again. |
+| `loopclear` | 0 | Empties the loop at once, each time that it gets to 1. |
 | `loopreel` | | A name for the loop, such as `loopreel("pads")`. It is then kept for all patterns, see [below](#reels). |
 
 [`loopwear`](#grains) makes the loop duller each time around. `loop`, `loopAt`, `loopBegin` and `loopEnd` have nothing to do with it: those are Strudel's, for samples.

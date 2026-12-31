@@ -22,6 +22,7 @@ export interface Control {
   curved?: boolean // goes by setGainCurve
   to?: (value: number) => number // the value of the parameter, where that has another unit
   jumps?: boolean // changes at once, not smoothly
+  springs?: boolean // a button on it goes back by itself
 }
 export interface RunningEffect {
   on: string | string[] // the controls that turn it on
@@ -53,7 +54,10 @@ export const RUNNING: RunningEffect[] = [
   {
     on: ['looper', 'grains'],
     controls: Object.fromEntries(
-      GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }]),
+      GRAIN_CONTROLS.map((name) => [
+        name,
+        { param: name, def: grainDefault(name), jumps: true, springs: name === 'loopclear' },
+      ]),
     ),
     // only for the loop: grains on their own play what you sing as soon as it is there
     also: (v) => ({ ...grainClock(), latency: v.looper === undefined ? 0 : latencyOf(v) }),

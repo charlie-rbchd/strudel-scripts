@@ -1,3 +1,4 @@
+import { extend } from '../../src/shared/extensions'
 import { note } from '@strudel/core'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
@@ -209,6 +210,52 @@ describe('other ways to play', () => {
     mixer.set('x', 1) // the last change wins
     reach(8.1)
     expect(state().live.params.x).toBe(1)
+  })
+
+  it('sends a button back once it was heard, on a control for which that is all', () => {
+    const undo = extend('looper', {
+      live: { loopclear: { scale: (v) => v, params: () => [], springs: true } },
+    })
+    evaluate(() =>
+      note('c3')
+        .set(knob('x', 0, 0, 1, 1).withValue((loopclear) => ({ loopclear })))
+        .gain(knob('y', 0, 0, 1, 1))
+        .p('a'),
+    )
+    values('a', 0)
+    mixer.assignKnob(1)
+    const pressK = () => {
+      key('keydown', 'KeyK')
+      press('Digit1')
+      key('keyup', 'KeyK')
+    }
+    const x = () => state().live.params.x ?? 0
+    const goesBack = () => {
+      expect(x()).toBe(1)
+      wait(60)
+      expect(x()).toBe(1)
+      wait(100)
+      expect(x()).toBe(0)
+    }
+    pressK()
+    goesBack()
+    mixer.setMode('momentary') // not before that when the key is up
+    pressK()
+    goesBack()
+    mixer.setMode('immediate')
+    mixer.set('y', 1)
+    wait(500)
+    expect(state().live.params.y).toBe(1)
+    mixer.setLaunchQuant(4)
+    scheduler.lastEnd = 1.2
+    pressK()
+    wait(500)
+    expect(state().staged?.presses).toEqual({ x: 1 })
+    reach(4.1)
+    expect(x()).toBe(1)
+    wait(1000)
+    expect(x()).toBe(0)
+    undo()
   })
 
   it('lands a button during a morph, which leaves it alone from then on', () => {

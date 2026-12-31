@@ -483,7 +483,7 @@ try {
     // cycles
     looplevel: [1, 0, 2],
     loopclear: [0, 0, 1]
-    // from 0.5, the loop stays empty
+    // empties the loop each time it gets to 0.5
   };
   var GRAIN_CONTROLS = Object.keys(SETTINGS);
   var grainDefault = (control) => SETTINGS[control][0];
@@ -549,7 +549,6 @@ try {
     let from = null;
     let [first, last] = [0, 0];
     let told = "";
-    let isClear = false;
     let wasClear = false;
     let cleared = null;
     let volume = 1;
@@ -588,7 +587,6 @@ try {
           undone = loop.undo(head, before, cleared.since);
           if (undone) there = before;
           if (undone) {
-            isClear = false;
             layers = cleared.layers;
             isFilled = false;
             cleared = null;
@@ -780,13 +778,12 @@ try {
       ask2({ layer });
     };
     const clear = (p) => {
-      const wanted = p.loopclear > 0.5;
-      if (wanted === wasClear) return;
-      wasClear = wanted;
-      if (wanted === isClear) return;
-      isClear = wanted;
+      const isAsked2 = p.loopclear > 0.5;
+      if (isAsked2 === wasClear) return;
+      wasClear = isAsked2;
+      if (!isAsked2) return;
       if (recording === 0) thaw();
-      if (wanted && there > 0) cleared = { there, since: 0, layers: layers + (isFilled ? 1 : 0) };
+      if (there > 0) cleared = { there, since: 0, layers: layers + (isFilled ? 1 : 0) };
       loop.leave(head, there);
       there = 0;
       loop.arrive(head, there);
@@ -848,10 +845,9 @@ try {
         forgetLayers();
       }
       countLayers(isRecording && p.looper > 0 && !stopped, frame);
-      const kept = isClear ? 0 : p.looper;
       const empty = reach(p);
       const isOpen = p.open > 0.5 || !(isFrozen || !isRecording || p.looper > 0) ? 1 : 0;
-      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, kept, p.looplevel];
+      if (isNew) [amount, feedback, keep, volume] = [p.grains, p.grainfeedback, p.looper, p.looplevel];
       const wantedLatency = Math.round(p.latency * rate);
       if (isNew) latency = wantedLatency;
       isHeld = late > latency;
@@ -872,8 +868,8 @@ try {
         open2 += Math.min(FADE2, Math.max(-FADE2, isOpen - open2));
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
-        keep += (kept - keep) * SMOOTH2;
-        if (Math.abs(kept - keep) < 1e-5) keep = kept;
+        keep += (p.looper - keep) * SMOOTH2;
+        if (Math.abs(p.looper - keep) < 1e-5) keep = p.looper;
         volume += (p.looplevel - volume) * SMOOTH2;
         if (recording === 0 && !isHeld) thaw();
         recording = Math.min(1, Math.max(0, recording + (isHeld ? -FADE2 : FADE2)));
@@ -2003,7 +1999,10 @@ try {
     {
       on: ["looper", "grains"],
       controls: Object.fromEntries(
-        GRAIN_CONTROLS.map((name) => [name, { param: name, def: grainDefault(name), jumps: true }])
+        GRAIN_CONTROLS.map((name) => [
+          name,
+          { param: name, def: grainDefault(name), jumps: true, springs: name === "loopclear" }
+        ])
       ),
       // only for the loop: grains on their own play what you sing as soon as it is there
       also: (v) => ({ ...grainClock(), latency: v.looper === void 0 ? 0 : latencyOf(v) }),

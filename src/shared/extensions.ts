@@ -65,6 +65,7 @@ export interface LiveControl {
   ready?: (v: Controls) => boolean // whether the note has the parameter
   resets?: (v: Controls) => boolean // whether a note without the control sets it to its default
   jumps?: boolean // whether the value changes at once, not smoothly
+  springs?: boolean // whether a button on it goes back by itself, since only getting to 1 does something
 }
 
 const all = () => (globalThis.__extensions ??= new Map<string, Extension>())

@@ -58,16 +58,15 @@ export function createActions({
       () => store.queue(fn),
     )
   const switchTo = (name: string, value: number, source: string) => {
-    if (momentary()) return buttons.hold(source, name, value)
+    if (momentary()) return buttons.springs(name) ? mixer.set(name, value) : buttons.hold(source, name, value)
     change(
       () => mixer.set(name, value),
       () => store.queue((s) => (s.presses[name] = value)),
     )
   }
   const press = (name: string, source: string) => {
-    if (momentary()) return buttons.hold(source, name)
     quantize.land()
-    const { params, presses } = M.staged ?? { params: null, presses: {} }
+    const { params, presses } = (!momentary() && M.staged) || { params: null, presses: {} }
     switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }), source)
   }
   const goTo = (queue: () => void) => change(() => store.now(queue), queue)

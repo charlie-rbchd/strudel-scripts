@@ -233,17 +233,16 @@ test('records a loop with a button, on the beat', async ({ strudel }) => {
   await listen(loudest, TIME).toBeLessThan(0.001)
 })
 
-test('empties a loop with a knob, and brings it back', async ({ strudel }) => {
+test('empties a loop with a button, and brings it back', async ({ strudel }) => {
   await strudel.evaluate(
     `setcps(1)\na: note("<a4 ~!63>").s("sine").clip(.2).looper(1).looptime(1).loopclear(knob('a.clear', 0, 0, 1, 1))`,
   )
   const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
   await strudel.waitForCycle(2, 2.5, 64)
   expect(await loudest()).toBeGreaterThan(0.05)
-  await strudel.mixer((m) => m.set('a.clear', 1))
+  await strudel.dock().locator('[data-r=button]').click()
   await listen(loudest, TIME).toBeLessThan(0.001)
-  await strudel.mixer((m) => m.set('a.clear', 0))
-  expect(await loudest()).toBeLessThan(0.001)
+  await expect(strudel.dock().locator('[data-r=val]')).toHaveText('off') // by itself
   await strudel.alt('KeyL', 'Digit1')
   await listen(loudest, TIME).toBeGreaterThan(0.05)
 })

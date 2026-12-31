@@ -925,8 +925,15 @@
   }
 
   // src/mixer/buttons.ts
+  var SPRING = 100;
   var isButton = ({ min, max, step }) => !!step && Math.round((max - min) / step) <= 1;
-  function createButtons({ M }) {
+  function createButtons({
+    rt,
+    M,
+    mixer,
+    evaluation,
+    quantize
+  }) {
     const is = (name) => !!M.knobs[name] && isButton(M.knobs[name]);
     const isOn = (name, value) => snapTo(M.knobs[name], value) !== M.knobs[name].min;
     const other = (name, params) => {
@@ -945,7 +952,32 @@
       holds.delete(source);
     };
     const releaseAll = () => [...holds.keys()].forEach(release);
-    return { is, isOn, other, hold, release, releaseAll };
+    const springs = /* @__PURE__ */ new Set();
+    const since = /* @__PURE__ */ new Map();
+    let landed = 0;
+    evaluation.onStart(() => springs.clear());
+    quantize.onLand((time) => {
+      const now = audioController()?.audioContext.currentTime ?? 0;
+      landed = performance.now() + Math.max(0, time - now) * 1e3;
+    });
+    const timer = setInterval(() => {
+      for (const name of springs) {
+        if (!is(name) || !isOn(name, M.live.params[name] ?? M.knobs[name].def)) since.delete(name);
+        else if (!since.has(name)) since.set(name, Math.max(performance.now(), landed));
+        else if (performance.now() > since.get(name) + SPRING) mixer.set(name, M.knobs[name].min);
+      }
+    }, 15);
+    rt.onCleanup(() => clearInterval(timer));
+    return {
+      is,
+      isOn,
+      other,
+      hold,
+      release,
+      releaseAll,
+      spring: (name) => void springs.add(name),
+      springs: (name) => springs.has(name)
+    };
   }
 
   // src/mixer/session.ts
@@ -1848,8 +1880,13 @@
   var UNIT = 0.3;
   var OWN = /* @__PURE__ */ new Set([...Object.keys(NOTE_TARGETS), ...Object.values(ENVELOPE_TARGETS).flatMap((t) => t.controls)]);
   var marks = {};
+  var SPRINGS = /* @__PURE__ */ new Set();
   var markOf = (control) => {
-    if (!marks[control] && (OWN.has(control) || orbitTargets()[control])) marks[control] = Symbol(control);
+    if (!marks[control]) {
+      const target = orbitTargets()[control];
+      if (OWN.has(control) || target) marks[control] = Symbol(control);
+      if (target?.springs) SPRINGS.add(control);
+    }
     return marks[control];
   };
   var knobOf = (v, control, mix) => {
@@ -1862,7 +1899,8 @@
     rt,
     M,
     quantize,
-    audio
+    audio,
+    buttons
   }) {
     const sources = globalThis.__mixerKnobSources ??= /* @__PURE__ */ new Map();
     const mark = (pat, key, read) => {
@@ -1871,7 +1909,9 @@
         return withValue.call(this, (v) => {
           const result = fn(v);
           if (!isControls(result)) return result;
-          const symbols = Object.keys(result).flatMap((c) => result[c] === v && markOf(c) || []);
+          const controls = Object.keys(result).filter((c) => result[c] === v);
+          const symbols = controls.flatMap((c) => markOf(c) ?? []);
+          if (controls.some((c) => SPRINGS.has(c))) buttons.spring(key);
           return Object.assign(result, Object.fromEntries(symbols.map((mark2) => [mark2, { key, read }])));
         });
       };
@@ -2693,16 +2733,15 @@
       () => store.queue(fn)
     );
     const switchTo = (name, value, source) => {
-      if (momentary()) return buttons.hold(source, name, value);
+      if (momentary()) return buttons.springs(name) ? mixer.set(name, value) : buttons.hold(source, name, value);
       change(
         () => mixer.set(name, value),
         () => store.queue((s) => s.presses[name] = value)
       );
     };
     const press = (name, source) => {
-      if (momentary()) return buttons.hold(source, name);
       quantize.land();
-      const { params, presses } = M.staged ?? { params: null, presses: {} };
+      const { params, presses } = !momentary() && M.staged || { params: null, presses: {} };
       switchTo(name, buttons.other(name, { ...params ?? M.live.params, ...presses }), source);
     };
     const goTo = (queue) => change(() => store.now(queue), queue);
@@ -4324,13 +4363,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const evaluation = createEvaluation({ rt });
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
     const mutes = createMutes({ M, mixer, store, evaluation });
-    const buttons = createButtons({ M });
+    const buttons = createButtons({ rt, M, mixer, evaluation, quantize });
     const keep = createKeep({ rt, M, mixes, store });
     const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep });
     const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize });
     const session = createSession({ M, mixer, store, mutes, buttons, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
-    const liveKnobs = createLiveKnobs({ rt, M, quantize, audio });
+    const liveKnobs = createLiveKnobs({ rt, M, quantize, audio, buttons });
     const knobs = createKnobs({ M, mixer, store, evaluation, quantize, liveKnobs });
     const knobKeys = createKnobKeys({ M, mixer, knobs });
     const fills = createFills({ rt, M, mixer, prefs, evaluation });

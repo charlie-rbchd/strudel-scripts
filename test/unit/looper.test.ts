@@ -312,10 +312,10 @@ describe('looper', () => {
       for (const time of [3.75, 4.75]) expect(at(output, time)).toBeCloseTo(1, 1)
     })
 
-    it('stays empty at 1, also without what was added in the meantime', () => {
-      const output = run(notes(8, [0.25, 2.6, 5.4]), between(2, 5))
-      for (const time of [2.25, 3.6, 4.6, 5.6, 6.6]) expect(at(output, time)).toBeLessThan(0.001)
-      for (const time of [6.4, 7.4]) expect(at(output, time)).toBeCloseTo(1, 1)
+    it('does it once, however long it is at 1, and keeps what is played from then on', () => {
+      const output = run(notes(8, [0.25, 2.01, 5.4]), between(2, 5))
+      expect(at(output, 2.25)).toBeLessThan(0.001)
+      for (const time of [3.01, 4.01, 6.01, 6.4]) expect(at(output, time)).toBeCloseTo(1, 1)
     })
 
     it('does not click', () => {
@@ -335,7 +335,7 @@ describe('looper', () => {
       // later than that, only the new layer goes
       const output = run(notes(8, [0.25, 4.75]), between(2.4, 2.5), [4.95])
       expect(peak(output.subarray(5 * RATE))).toBeLessThan(0.001)
-      // and it goes on by itself, also when it is still at 1
+      // and it goes on, also when it is still at 1
       const held = run(notes(6, [0.25]), between(2.4, 5), [3])
       for (const time of [3.25, 4.25, 5.25]) expect(at(held, time)).toBeCloseTo(1, 1)
     })
