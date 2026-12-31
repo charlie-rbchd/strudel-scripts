@@ -245,7 +245,7 @@ export function createKeyboard({
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
-      run: actions.snapKnob,
+      run: (e) => actions.snapKnob(e.code),
     },
     Period: {
       label: '.',
@@ -281,7 +281,7 @@ export function createKeyboard({
       held = e.repeat ? held + 1 : 0
       const accel = 1 + Math.min(held / 8, 5)
       const step = (e.ctrlKey ? 0.002 : 0.02) * accel
-      actions.turnKnob(e.code === 'Equal' ? step : -step)
+      actions.turnKnob(e.code === 'Equal' ? step : -step, e.code)
     },
   }
   KEYS.Minus = KEYS.Equal = nudgeKey

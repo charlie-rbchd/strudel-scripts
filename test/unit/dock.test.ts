@@ -126,6 +126,18 @@ describe('knob panel', () => {
     mixer.setMode('momentary')
     expect(click(x)).toEqual(['off', '0'])
     expect(text()).toEqual(['on', '0'])
+    const holding = (code: string) => {
+      key('keydown', code)
+      key('keydown', code, { repeat: true })
+      const during = text()
+      key('keyup', code)
+      return during
+    }
+    expect(holding('Minus')).toEqual(['off', '0'])
+    expect(text()).toEqual(['on', '0'])
+    expect(holding('Equal')).toEqual(['on', '0'])
+    expect(holding('Backspace')).toEqual(['off', '0'])
+    expect(text()).toEqual(['on', '0'])
     expect(state().live.params.x).toBe(1)
     evaluate(code())
     expect(dials()).toHaveLength(1)

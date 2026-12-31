@@ -16,9 +16,9 @@ export function createButtons({ M }: { M: State }) {
 
   // for as long as a key is down
   const holds = new Map<string, string>() // key code -> the button it holds
-  const hold = (source: string, name: string) => {
-    if (name in M.pressed) return // already held by another key
-    M.pressed[name] = other(name, M.live.params)
+  const hold = (source: string, name: string, value = other(name, M.live.params)) => {
+    if (name in M.pressed) return // already held, by this key or another
+    M.pressed[name] = value
     holds.set(source, name)
   }
   const release = (source: string) => {

@@ -934,9 +934,9 @@
       return isOn(name, params[name] ?? spec.def) ? spec.min : snapTo(spec, spec.max);
     };
     const holds = /* @__PURE__ */ new Map();
-    const hold = (source, name) => {
+    const hold = (source, name, value = other(name, M.live.params)) => {
       if (name in M.pressed) return;
-      M.pressed[name] = other(name, M.live.params);
+      M.pressed[name] = value;
       holds.set(source, name);
     };
     const release = (source) => {
@@ -2692,15 +2692,18 @@
       () => store.edit(fn),
       () => store.queue(fn)
     );
-    const switchTo = (name, value) => change(
-      () => mixer.set(name, value),
-      () => store.queue((s) => s.presses[name] = value)
-    );
+    const switchTo = (name, value, source) => {
+      if (momentary()) return buttons.hold(source, name, value);
+      change(
+        () => mixer.set(name, value),
+        () => store.queue((s) => s.presses[name] = value)
+      );
+    };
     const press = (name, source) => {
       if (momentary()) return buttons.hold(source, name);
       quantize.land();
       const { params, presses } = M.staged ?? { params: null, presses: {} };
-      switchTo(name, buttons.other(name, { ...params ?? M.live.params, ...presses }));
+      switchTo(name, buttons.other(name, { ...params ?? M.live.params, ...presses }), source);
     };
     const goTo = (queue) => change(() => store.now(queue), queue);
     const settle = () => {
@@ -2777,16 +2780,16 @@
         if (buttons.is(name)) press(name, source);
         else M.selected = name;
       },
-      turnKnob(by) {
+      turnKnob(by, source) {
         const name = knobs.selected();
         if (!name) return;
-        if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0));
+        if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source);
         else mixer.nudgePos(name, by);
       },
-      snapKnob() {
+      snapKnob(source) {
         const name = knobs.selected();
         if (!name) return;
-        if (buttons.is(name)) switchTo(name, knobs.saved(name));
+        if (buttons.is(name)) switchTo(name, knobs.saved(name), source);
         else mixer.set(name, knobs.saved(name));
       },
       // a key or pad was let go
@@ -3022,7 +3025,7 @@
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
-        run: actions.snapKnob
+        run: (e) => actions.snapKnob(e.code)
       },
       Period: {
         label: ".",
@@ -3058,7 +3061,7 @@
         held = e.repeat ? held + 1 : 0;
         const accel = 1 + Math.min(held / 8, 5);
         const step = (e.ctrlKey ? 2e-3 : 0.02) * accel;
-        actions.turnKnob(e.code === "Equal" ? step : -step);
+        actions.turnKnob(e.code === "Equal" ? step : -step, e.code);
       }
     };
     KEYS.Minus = KEYS.Equal = nudgeKey;

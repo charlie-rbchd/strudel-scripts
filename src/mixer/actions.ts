@@ -57,16 +57,18 @@ export function createActions({
       () => store.edit(fn),
       () => store.queue(fn),
     )
-  const switchTo = (name: string, value: number) =>
+  const switchTo = (name: string, value: number, source: string) => {
+    if (momentary()) return buttons.hold(source, name, value)
     change(
       () => mixer.set(name, value),
       () => store.queue((s) => (s.presses[name] = value)),
     )
+  }
   const press = (name: string, source: string) => {
     if (momentary()) return buttons.hold(source, name)
     quantize.land()
     const { params, presses } = M.staged ?? { params: null, presses: {} }
-    switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }))
+    switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }), source)
   }
   const goTo = (queue: () => void) => change(() => store.now(queue), queue)
 
@@ -149,16 +151,16 @@ export function createActions({
       if (buttons.is(name)) press(name, source)
       else M.selected = name
     },
-    turnKnob(by: number) {
+    turnKnob(by: number, source: string) {
       const name = knobs.selected()
       if (!name) return
-      if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0))
+      if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source)
       else mixer.nudgePos(name, by)
     },
-    snapKnob() {
+    snapKnob(source: string) {
       const name = knobs.selected()
       if (!name) return
-      if (buttons.is(name)) switchTo(name, knobs.saved(name))
+      if (buttons.is(name)) switchTo(name, knobs.saved(name), source)
       else mixer.set(name, knobs.saved(name))
     },
 
