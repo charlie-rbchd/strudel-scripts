@@ -24,7 +24,7 @@ export const between = (spec: KnobSpec, from: number, to: number, done: number) 
 // a mix as it is at some point of a morph: the knobs are on their way, and the rest changes at the end
 export function glideAt({ from, to, begin, end, landed }: Morph, specs: State['knobs'], mix: Mix, cycle: number): Mix {
   if (cycle < begin) return mix
-  const done = Math.min(1, (cycle - begin) / (end - begin))
+  const done = end > begin ? Math.min(1, (cycle - begin) / (end - begin)) : 1 // one of a chain can be a jump
   const params = { ...mix.params }
   for (const [name, start] of Object.entries(from)) {
     const spec = specs[name]
@@ -58,7 +58,7 @@ export function createMorph({
   // the knobs stay where the notes that are already planned have them, or the fader
   const stop = () => {
     if (scheduler()) store.glide(quantize.decided())
-    M.morph = M.fader = null
+    M.morph = M.fader = M.chain = null
     if (M.held) M.held.morph = null
   }
 
@@ -122,6 +122,7 @@ export function createMorph({
   const remaining = () => {
     const s = scheduler()
     const g = morphOf(M)
+    if (M.chain && g === M.morph) return null // the chain shows that
     return g && s ? { scene: g.scene, restore: !!g.restore, cycles: Math.max(0, g.end - heardNow(s)) } : null
   }
 

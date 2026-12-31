@@ -11,9 +11,8 @@ What may come next, grouped by subject. Nothing here is built yet. The notes on 
 | #   | Feature                                                         | For   | Size   | Builds on |
 | --- | --------------------------------------------------------------- | ----- | ------ | --------- |
 | 1   | [MIDI controllers](#1-midi-controllers)                         | Mixer | Large  |           |
-| 2   | [Chains of scenes](#2-chains-of-scenes)                         | Mixer | Medium | Scenes    |
-| 3   | [Turning a knob on all tracks](#3-turning-a-knob-on-all-tracks) | Mixer | Medium | Knobs     |
-| 4   | [Recording every track](#4-recording-every-track)               | Mixer | Medium | Recording |
+| 2   | [Turning a knob on all tracks](#2-turning-a-knob-on-all-tracks) | Mixer | Medium | Knobs     |
+| 3   | [Recording every track](#3-recording-every-track)               | Mixer | Medium | Recording |
 
 ## 1. MIDI controllers
 
@@ -29,18 +28,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
 
-## 2. Chains of scenes
-
-Scenes that follow each other by themselves, so that both hands are free for the knobs, as with the pattern chains of Elektron's boxes.
-
-- It is made and changed with the keys only, and nothing about it is in the code: hold Alt+N, for "next", and press the scenes in order, such as 1, 2, 2, 4. It starts when you let go, and goes around.
-- \- and = set how many cycles each scene lasts, as they do for morphs.
-- Going to a scene by hand, or Esc, ends it.
-- It is saved with the pattern, as the scenes are.
-
-**To decide:** how the dock shows it, and whether a chain can also morph from scene to scene.
-
-## 3. Turning a knob on all tracks
+## 2. Turning a knob on all tracks
 
 One turn moves the same knob of every track, as with Control All on Elektron's boxes: hold, sweep every filter shut, and let go on the drop.
 
@@ -53,7 +41,7 @@ One turn moves the same knob of every track, as with Control All on Elektron's b
 
 **To decide:** whether muted tracks turn too, and whether one that got to its end keeps its difference when you turn back.
 
-## 4. Recording every track
+## 3. Recording every track
 
 A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 

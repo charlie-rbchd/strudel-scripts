@@ -130,6 +130,59 @@ test('the fader between two scenes moves a note that rings, and is dragged with 
   await strudel.expectAudible('c')
 })
 
+test('a chain goes from scene to scene on the cycle, glides, and goes around', async ({ strudel }) => {
+  await strudel.hold(`setcps(1)\na: s("sine*8").gain(0.1).lpf(knob('x', 1000, 0, 4000))\n${drone('c')}`, {
+    tracks: ['c'],
+  })
+  await strudel.mixer((m) => {
+    m.set('x', 3000)
+    m.mute('c')
+    m.storeScene(2)
+    m.set('x', 1000)
+    m.unmute('c')
+    m.storeScene(1)
+    m.setMorphLen(1)
+    m.setChainLen(2)
+  })
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    const { scheduler } = g.strudelMirror.repl
+    const { pattern } = scheduler
+    g.events = []
+    scheduler.pattern = {
+      queryArc(begin: any, end: any, controls: any) {
+        const haps = pattern.queryArc(begin, end, controls)
+        for (const hap of haps)
+          if (controls?.cyclist && hap.value.cutoff !== undefined && hap.hasOnset())
+            g.events.push([hap.whole.begin.valueOf(), hap.value.cutoff])
+        return haps
+      },
+    }
+  })
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyN')
+  await strudel.page.keyboard.press('Digit1')
+  await strudel.page.keyboard.press('Shift+Digit2')
+  await strudel.page.keyboard.up('KeyN')
+  await strudel.page.keyboard.up('Alt')
+  const step = strudel.dock().locator('[data-r=chain]')
+  await step.waitFor()
+  expect(await step.textContent()).toContain('↗2')
+  await strudel.expectSilent('c')
+  await strudel.expectAudible('c')
+  const events: [number, number][] = await strudel.page.evaluate(() => (globalThis as any).events)
+  // the glide: from 1000 in the cycle before scene 2, which jumps back to 1000 two cycles later
+  const at2 = events.find(([, lpf]) => lpf === 3000)![0]
+  expect(at2 % 1).toBe(0)
+  const lpf = (cycle: number) => events.find(([begin]) => begin === cycle)![1]
+  expect(lpf(at2 - 1)).toBe(1000)
+  expect(lpf(at2 - 0.5)).toBeCloseTo(2000, 0)
+  expect(lpf(at2 + 1.875)).toBe(3000)
+  expect(lpf(at2 + 2)).toBe(1000)
+  await strudel.alt('Escape')
+  await step.waitFor({ state: 'hidden' })
+})
+
 test('morphs to a scene: each note at its own time, and one that rings along with them', async ({ strudel }) => {
   const code = `setcps(1)
 a: s("sine*8").gain(0.1).lpf(knob('x', 1000, 0, 4000))

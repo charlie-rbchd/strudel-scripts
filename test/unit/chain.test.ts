@@ -1,0 +1,214 @@
+import { note } from '@strudel/core'
+import { beforeEach, describe, expect, it } from 'vitest'
+import { dock, evaluate, install, key, press, releaseAlt, state, SYNC, useMixer, values, wait } from './helpers'
+
+useMixer()
+
+// It has asked for the events up to lastEnd, and half a cycle before that is heard
+const scheduler = {
+  started: true,
+  cps: 1,
+  latency: 0.1,
+  lastEnd: 2,
+  clock: { duration: 0.1 },
+  now: () => scheduler.lastEnd - 0.5,
+  getTime: () => 0,
+}
+// as the scheduler does, in small steps
+const reach = (cycle: number) => {
+  while (scheduler.lastEnd < cycle) {
+    scheduler.lastEnd = Math.min(cycle, scheduler.lastEnd + 0.125)
+    wait(SYNC)
+  }
+}
+const x = () => Math.round(state().live.params.x)
+const chain = (...scenes: number[]) => {
+  key('keydown', 'KeyN')
+  scenes.forEach((n) => press('Digit' + Math.abs(n), { shiftKey: n < 0 })) // below 0: glide into it
+  key('keyup', 'KeyN')
+}
+const lpf = (cycle: number) => values('a', cycle)[0].lpf
+
+// scene 1 has x at 100, 2 has 200 with b muted, and 3 has 300
+beforeEach(() => {
+  Object.assign(scheduler, { started: true, lastEnd: 2 })
+  globalThis.strudelMirror = { repl: { state: { pending: false }, scheduler } }
+  evaluate(() => {
+    note('c3')
+      .set(knob('x', 100, 0, 1000).withValue((lpf) => ({ lpf })))
+      .p('a')
+    note('c3').p('b')
+  })
+  mixer.set('x', 300)
+  mixer.storeScene(3)
+  mixer.set('x', 200)
+  mixer.mute('b')
+  mixer.storeScene(2)
+  mixer.set('x', 100)
+  mixer.unmute('b')
+  mixer.storeScene(1)
+  mixer.setMorphLen(2)
+  mixer.setChainLen(4)
+})
+
+describe('a chain of scenes', () => {
+  it('goes from scene to scene, and around', () => {
+    chain(2, 3, 3, 1)
+    const seen = []
+    for (let cycle = 3; cycle < 24; cycle += 4) {
+      reach(cycle)
+      seen.push(state().scene)
+    }
+    expect(seen).toEqual([2, 3, 3, 1, 2, 3])
+  })
+  it('changes the notes exactly where the scene starts', () => {
+    chain(2, 3)
+    reach(5.875)
+    expect([lpf(5), lpf(6)]).toEqual([200, 300])
+    expect(x()).toBe(200)
+    reach(6.75)
+    expect(x()).toBe(300)
+  })
+  it('starts on the next boundary with launch quantization', () => {
+    mixer.setLaunchQuant(4)
+    reach(2.5)
+    chain(2, 3)
+    reach(3.9)
+    expect(state().scene).toBe(1)
+    reach(4.25)
+    expect(state().scene).toBe(2)
+  })
+  it('glides into a scene, to be there when it starts', () => {
+    chain(1, -3)
+    reach(3.5)
+    expect([lpf(3), lpf(4)]).toEqual([100, 100])
+    reach(4.5)
+    expect(lpf(5)).toBeCloseTo(200)
+    expect(state().scene).toBe(1)
+    reach(6.75)
+    expect([x(), state().scene]).toEqual([300, 3])
+  })
+  it('leaves what you change until another scene starts', () => {
+    chain(2, 2, 3)
+    reach(3)
+    mixer.set('x', 700)
+    mixer.mute('a')
+    reach(9.5)
+    expect([x(), [...state().live.muted].sort()]).toEqual([700, ['a', 'b']])
+    reach(11)
+    expect([x(), [...state().live.muted]]).toEqual([300, []])
+  })
+  it('goes on after a revert during a glide', () => {
+    chain(1, -3)
+    reach(5)
+    press('KeyR')
+    reach(7)
+    expect([x(), state().scene]).toEqual([300, 3])
+  })
+
+  it.each([
+    ['a recall', () => mixer.recallScene(1)],
+    ['a morph', () => mixer.morphScene(1)],
+    ['a restore', () => mixer.restore()],
+    ['the fader', () => mixer.morphScene(1, 0)],
+    ['moving the fader', () => mixer.setFader(0.5)],
+    ['Esc', () => press('Escape')],
+    ['stopChain', () => mixer.stopChain()],
+  ])('ends with %s', (_, end) => {
+    chain(2, -3)
+    reach(5)
+    expect(state().chain).not.toBe(null)
+    end()
+    expect(state().chain).toBe(null)
+    const { scene } = state()
+    reach(5.25)
+    reach(30)
+    expect(state().scene === scene || state().scene === 1).toBe(true)
+  })
+  it('ends a morph and the fader, and lets go of its selection', () => {
+    mixer.morphScene(3, 0)
+    key('keydown', 'KeyW')
+    key('keyup', 'KeyW')
+    chain(2, 3)
+    expect(state().fader).toBe(null)
+    expect(state().selected).not.toBe(' fader')
+  })
+  it('goes on behind a scene that is held', () => {
+    chain(1, 2)
+    reach(3)
+    mixer.setMode('momentary')
+    key('keydown', 'KeyQ')
+    key('keydown', 'Digit3')
+    reach(7)
+    expect([x(), state().scene]).toEqual([300, 2])
+    key('keyup', 'Digit3')
+    key('keyup', 'KeyQ')
+    expect(x()).toBe(200)
+  })
+
+  it('starts over when the music does', () => {
+    chain(2, 3)
+    reach(7)
+    expect(state().scene).toBe(3)
+    scheduler.started = false
+    wait(SYNC * 2)
+    expect([state().scene, x()]).toEqual([2, 200])
+    Object.assign(scheduler, { started: true, lastEnd: 0.125 })
+    wait(SYNC)
+    reach(3.9)
+    expect(state().scene).toBe(2)
+    reach(4.25)
+    expect(state().scene).toBe(3)
+  })
+
+  it('changes its length while it plays', () => {
+    chain(2, 3)
+    reach(3)
+    key('keydown', 'KeyN')
+    press('Equal')
+    key('keyup', 'KeyN')
+    reach(9.75)
+    expect(state().scene).toBe(2)
+    reach(10.25)
+    expect(state().scene).toBe(3)
+    mixer.setChainLen(1)
+    reach(11.5)
+    expect(state().scene).toBe(2)
+  })
+  it('is kept with the pattern, and a tap plays it', () => {
+    chain(2, -3)
+    press('Escape')
+    install()
+    expect(state().chain).toBe(null)
+    chain()
+    expect(state().chain?.steps).toEqual([
+      { scene: 2, glide: false },
+      { scene: 3, glide: true },
+    ])
+  })
+  it('leaves out scenes that are empty, and those that you take back', () => {
+    key('keydown', 'KeyN')
+    for (const code of ['Digit2', 'Digit7', 'Digit1', 'Backspace', 'Digit3']) press(code)
+    key('keyup', 'KeyN')
+    expect(state().chain?.steps.map((step) => step.scene)).toEqual([2, 3])
+  })
+  it('is shown while you make it and while it plays, in the place of the fader', () => {
+    wait(4001) // what was stored is said first
+    mixer.morphScene(3, 0)
+    key('keydown', 'KeyN')
+    press('Digit2')
+    press('Digit3', { shiftKey: true })
+    wait(20)
+    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('2 ↗3_')
+    expect(dock().fader.style.display).toBe('none')
+    expect(dock().mode.textContent).toContain('NEXT')
+    key('keyup', 'KeyN')
+    releaseAlt()
+    reach(3)
+    wait(20)
+    expect(dock().mode.textContent).toContain('SCENE 3 in 3.5')
+    press('Escape')
+    wait(20)
+    expect(dock().chain.style.display).toBe('none')
+  })
+})

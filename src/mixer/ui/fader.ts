@@ -1,13 +1,24 @@
 import type { Component, Ui } from './shared'
 import type { State } from '../state'
 import type { Actions } from '../actions'
+import type { Chain } from '../chain'
 import { faderView, isFaderSelected, selectFader } from '../fader'
 import { clamp01 } from '../../shared/range'
 
 const WIDTH = 100 // pixels between its ends
 
-// The fader between two scenes, while there is one. Built once and updated in place, so a drag survives redraws.
-export function createFaderSlot({ ui, M, actions }: { ui: Ui; M: State; actions: Actions }): Component {
+// The fader between two scenes, while there is one. It shares its place with the chain. Built once and updated in place, so a drag survives redraws.
+export function createFaderSlot({
+  ui,
+  M,
+  actions,
+  chain,
+}: {
+  ui: Ui
+  M: State
+  actions: Actions
+  chain: Chain
+}): Component {
   const el = ui.box(`
     display:none; gap:8px; align-items:center; flex:none; padding:3px 6px; border-radius:4px;
     color:var(--mx-fg); font-weight:bold; pointer-events:auto; user-select:none;
@@ -49,7 +60,7 @@ export function createFaderSlot({ ui, M, actions }: { ui: Ui; M: State; actions:
   r.track.addEventListener('dblclick', () => actions.moveFader(0)) // snap back
 
   const render = () => {
-    const view = faderView(M)
+    const view = chain.view() ? null : faderView(M)
     el.style.display = view ? 'flex' : 'none'
     if (!view) return
     el.style.outline = isFaderSelected(M) ? '1px solid var(--mx-fg)' : '1px solid transparent'

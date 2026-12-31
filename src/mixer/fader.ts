@@ -7,7 +7,8 @@ import { heardNow, scheduler } from '../shared/strudel'
 
 export const FADER = ' fader' // what M.selected is when the keys move it. No knob is called that.
 
-export const hasFader = (M: State) => !!(M.fader ?? M.morph)
+// a chain shows its own
+export const hasFader = (M: State) => !!M.fader || (!!M.morph && !M.chain)
 export const isFaderSelected = (M: State) => M.selected === FADER && hasFader(M)
 export function selectFader(M: State) {
   if (M.selected === FADER) return
@@ -23,7 +24,7 @@ export function deselectFader(M: State) {
 export function faderView(M: State) {
   const { fader, morph } = M
   if (fader) return { left: fader.active.scene, right: fader.scene, pos: fader.pos }
-  if (!morph) return null
+  if (!morph || !hasFader(M)) return null
   const s = scheduler()
   const pos = s ? Math.min(1, Math.max(0, (heardNow(s) - morph.begin) / (morph.end - morph.begin))) : 0
   return { left: M.prev?.active.scene ?? M.scene, right: morph.scene, pos }

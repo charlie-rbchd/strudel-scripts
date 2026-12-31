@@ -338,7 +338,7 @@
 
   // src/mixer/fader.ts
   var FADER = " fader";
-  var hasFader = (M) => !!(M.fader ?? M.morph);
+  var hasFader = (M) => !!M.fader || !!M.morph && !M.chain;
   var isFaderSelected = (M) => M.selected === FADER && hasFader(M);
   function selectFader(M) {
     if (M.selected === FADER) return;
@@ -351,7 +351,7 @@
   function faderView(M) {
     const { fader, morph } = M;
     if (fader) return { left: fader.active.scene, right: fader.scene, pos: fader.pos };
-    if (!morph) return null;
+    if (!morph || !hasFader(M)) return null;
     const s = scheduler();
     const pos = s ? Math.min(1, Math.max(0, (heardNow(s) - morph.begin) / (morph.end - morph.begin))) : 0;
     return { left: M.prev?.active.scene ?? M.scene, right: morph.scene, pos };
@@ -499,7 +499,7 @@
   var between = (spec, from, to, done) => done === 0 ? from : done === 1 ? to : snapTo(spec, valIn(spec, posIn(spec, from) + done * (posIn(spec, to) - posIn(spec, from))));
   function glideAt({ from, to, begin, end, landed }, specs, mix, cycle) {
     if (cycle < begin) return mix;
-    const done = Math.min(1, (cycle - begin) / (end - begin));
+    const done = end > begin ? Math.min(1, (cycle - begin) / (end - begin)) : 1;
     const params = { ...mix.params };
     for (const [name, start] of Object.entries(from)) {
       const spec = specs[name];
@@ -519,7 +519,7 @@
   }) {
     const stop = () => {
       if (scheduler()) store.glide(quantize.decided());
-      M.morph = M.fader = null;
+      M.morph = M.fader = M.chain = null;
       if (M.held) M.held.morph = null;
     };
     const start = (scene, to, cycles, restore = null) => {
@@ -573,6 +573,7 @@
     const remaining = () => {
       const s = scheduler();
       const g = morphOf(M);
+      if (M.chain && g === M.morph) return null;
       return g && s ? { scene: g.scene, restore: !!g.restore, cycles: Math.max(0, g.end - heardNow(s)) } : null;
     };
     Object.assign(mixer, {
@@ -654,7 +655,10 @@
       if (M.preparing) M.staged.at = null;
       change(M.staged);
     };
-    const queueMix = (mix, from = {}) => queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from));
+    const queueMix = (mix, from = {}) => {
+      if (Object.values(from).some((x) => x !== null)) M.chain = null;
+      queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from));
+    };
     const queueRevert = (over = null) => queueMix(M.saved, { over });
     const queueRestore = (over = null) => {
       if (M.prev) queueMix(M.prev, { restore: M.prev.active, over });
@@ -680,8 +684,8 @@
       M.scene = scene;
       M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting());
     };
-    const keepPrevious = () => {
-      M.prev = { ...clone(M.live), active: { scene: M.scene, saved: clone(M.saved) } };
+    const keepPrevious = (mix = M.live) => {
+      M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } };
     };
     const apply = () => {
       const s = M.staged;
@@ -713,8 +717,17 @@
       leave();
       if (M.staged?.params) M.staged = null;
       keepPrevious();
-      M.fader = null;
+      M.fader = M.chain = null;
       M.morph = glideFrom(M.live, to);
+    };
+    const step = (to) => {
+      if (M.staged?.params) M.staged = null;
+      if (M.morph) glide(Infinity);
+      keepPrevious(lasting());
+      M.morph = glideFrom(lasting(), to);
+    };
+    const endMorph = () => {
+      M.morph = null;
     };
     const glide = (cycle) => {
       const move = (g, mix) => mix.params = glideAt(g, M.knobs, mix, cycle).params;
@@ -733,7 +746,7 @@
       leave();
       if (M.staged?.params) M.staged = null;
       keepPrevious();
-      M.morph = null;
+      M.morph = M.chain = null;
       const moves = Object.keys(glideFrom(M.live, { ...to, begin: 0, end: 0 }).from);
       M.fader = { ...to, active: M.prev.active, from: clone(M.live), moves, pos: 0, at: 0 };
     };
@@ -743,7 +756,7 @@
       const { scene, restore, to, landed } = morph2;
       const { muted, soloed } = clone(landed ? prev : lasting());
       const from = { muted, soloed, params: { ...prev.params, ...morph2.from } };
-      M.morph = null;
+      M.morph = M.chain = null;
       M.fader = { scene, restore, to, active: prev.active, from, moves: Object.keys(morph2.from), pos, at: landed ? 1 : 0 };
     };
     const moveFader = (pos) => {
@@ -777,7 +790,7 @@
     const forget = () => {
       leave();
       M.saved = empty();
-      M.prev = M.staged = M.morph = M.fader = null;
+      M.prev = M.staged = M.morph = M.fader = M.chain = null;
     };
     return {
       lasting,
@@ -797,6 +810,8 @@
       apply,
       now,
       morph,
+      step,
+      endMorph,
       glide,
       arrive,
       fade,
@@ -828,6 +843,7 @@
       staged: null,
       morph: null,
       fader: null,
+      chain: null,
       selected: null,
       lastKnob: null,
       scenes: {},
@@ -1011,7 +1027,9 @@
       const cuts = /* @__PURE__ */ new Map();
       const at = landsAt();
       if (at !== null && isInside(at)) cuts.set(at, begin.sub(begin).add(at));
-      if ((morphOf(M)?.begin ?? Infinity) < queried) {
+      const morph = morphOf(M);
+      if (morph && isInside(morph.end)) cuts.set(morph.end, begin.sub(begin).add(morph.end));
+      if ((morph?.begin ?? Infinity) < queried) {
         for (const { whole } of read(mixOn(begin.valueOf()), () => pat.query(state)))
           if (whole && isInside(whole.begin.valueOf())) cuts.set(whole.begin.valueOf(), whole.begin);
       }
@@ -1198,6 +1216,186 @@
     };
   }
 
+  // src/mixer/pattern-store.ts
+  var NO_ID = "default";
+  function createPatternStore(key, what) {
+    const read = () => {
+      try {
+        return JSON.parse(localStorage.getItem(key) || "{}") || {};
+      } catch (e) {
+        return {};
+      }
+    };
+    const write = (all3) => {
+      try {
+        localStorage.setItem(key, JSON.stringify(all3));
+      } catch (e) {
+        console.warn(`mixer: could not save ${what}`, e);
+      }
+    };
+    return {
+      get: (id) => read()[id],
+      set: (id, value) => write({ ...read(), [id]: value }),
+      // forget the patterns that were deleted in the repl
+      prune(current) {
+        const patterns = userPatternIds();
+        if (!patterns.length) return;
+        const all3 = read();
+        const left = Object.entries(all3).filter(([id]) => id === NO_ID || id === current || patterns.includes(id));
+        if (left.length < Object.keys(all3).length) write(Object.fromEntries(left));
+      }
+    };
+  }
+
+  // src/mixer/chain.ts
+  var MOST_STEPS = 16;
+  var EARLY = 0.5;
+  var LENGTH = 8;
+  var GLIDE = 4;
+  function createChain({
+    rt,
+    M,
+    mixer,
+    mixes,
+    store,
+    morph,
+    quantize
+  }) {
+    const chains = createPatternStore("mixer-chains", "the chain");
+    chains.prune(M.bankId);
+    let bank = null;
+    let stored = { steps: [], length: LENGTH };
+    const current = () => {
+      const id = M.bankId ?? NO_ID;
+      if (id !== bank) stored = chains.get(id) ?? { steps: [], length: LENGTH };
+      bank = id;
+      return stored;
+    };
+    const save = (change) => {
+      stored = { ...current(), ...change };
+      chains.set(M.bankId ?? NO_ID, stored);
+    };
+    const enter = ({ scene }, begin, end) => {
+      if (M.scenes[scene]) store.step({ scene, restore: null, to: mixes.fromSnap(M.scenes[scene]), begin, end });
+    };
+    const start = () => {
+      const steps = current().steps.filter(({ scene }) => M.scenes[scene]);
+      if (!steps.length) return;
+      deselectFader(M);
+      morph.stop();
+      if (!scheduler()) return wait(steps);
+      const at = quantize.active() ? quantize.next() : Math.ceil(quantize.decided());
+      M.chain = { steps, index: -1, at };
+      advance();
+    };
+    const wait = (steps) => {
+      M.chain = { steps, index: 0, at: null };
+      enter(steps[0], 0, 0);
+    };
+    const advance = () => {
+      const { chain } = M;
+      if (!chain) return;
+      const { steps, index } = chain;
+      const s = scheduler();
+      if (!s) {
+        if (chain.at !== null) wait(steps);
+        return;
+      }
+      const { length } = current();
+      chain.at ??= Math.max(0, Math.floor(heardNow(s))) + length;
+      const next = (index + 1) % steps.length;
+      const step = steps[next];
+      const decided = quantize.decided();
+      const isNew = index < 0 || steps[index].scene !== step.scene;
+      const isComing = !!M.morph && !M.morph.landed;
+      const glide = index >= 0 && step.glide ? Math.min(length, M.morphLen || GLIDE) : 0;
+      if (decided > chain.at && !isComing) {
+        if (isNew && M.scene !== step.scene && M.scenes[step.scene]) enter(step, chain.at, chain.at);
+        else Object.assign(chain, { index: next, at: chain.at + length });
+      } else if (isNew && !isComing && decided > chain.at - glide - EARLY * s.cps)
+        enter(step, glide ? Math.max(chain.at - glide, decided) : chain.at, chain.at);
+    };
+    const timer = setInterval(advance, 15);
+    rt.onCleanup(() => clearInterval(timer));
+    let draft = null;
+    let isTouched = false;
+    const arm = {
+      down() {
+        draft = [];
+        isTouched = false;
+      },
+      add(scene, glide) {
+        isTouched = true;
+        if (draft && M.scenes[scene] && draft.length < MOST_STEPS) draft.push({ scene, glide });
+      },
+      takeBack() {
+        isTouched = true;
+        draft?.pop();
+      },
+      changeLength(by) {
+        isTouched = true;
+        mixer.setChainLen(current().length * by);
+      },
+      up() {
+        const steps = draft ?? [];
+        draft = null;
+        if (steps.length) mixer.playChain(steps);
+        else if (!isTouched && !M.chain) start();
+      },
+      reset() {
+        draft = null;
+      }
+    };
+    Object.assign(mixer, {
+      playChain(steps) {
+        const all3 = steps?.map((step) => typeof step === "number" ? { scene: step, glide: false } : step);
+        const known = all3?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS);
+        if (known?.length) save({ steps: known });
+        start();
+      },
+      stopChain() {
+        if (M.chain) morph.stop();
+      },
+      setChainLen(cycles) {
+        const before = current().length;
+        const length = Math.min(64, Math.max(1, Math.round(cycles) || 1));
+        if (length === before) return;
+        save({ length });
+        const { chain } = M;
+        if (!chain || chain.at === null || chain.index < 0 || !scheduler()) return;
+        if (M.morph && !M.morph.landed) {
+          store.glide(quantize.decided());
+          store.endMorph();
+        }
+        const at = chain.at - before + length;
+        chain.at = at > quantize.decided() ? at : Math.floor(quantize.decided()) + 1;
+      }
+    });
+    const view = () => {
+      const { steps, length } = current();
+      if (draft) {
+        const isNew = draft.length > 0 || isTouched;
+        return { steps: isNew ? draft : steps, index: null, done: 0, isNew };
+      }
+      const { chain } = M;
+      if (!chain) return null;
+      const s = scheduler();
+      const left = s && chain.at !== null ? chain.at - heardNow(s) : length;
+      return { steps: chain.steps, index: chain.index, done: Math.min(1, Math.max(0, 1 - left / length)), isNew: false };
+    };
+    const remaining = () => {
+      const { chain } = M;
+      const s = scheduler();
+      if (!s || !chain || chain.at === null) return null;
+      const { steps, index, at } = chain;
+      const following = steps.map((_, i) => steps[(index + 1 + i) % steps.length].scene);
+      const skipped = index < 0 ? 0 : following.findIndex((scene) => scene !== steps[index].scene);
+      if (skipped < 0) return null;
+      return { scene: following[skipped], cycles: Math.max(0, at + skipped * current().length - heardNow(s)) };
+    };
+    return { arm, view, remaining, length: () => current().length };
+  }
+
   // src/mixer/session.ts
   function createSession({
     M,
@@ -1240,37 +1438,6 @@
       }
     });
     return { queueing, launch, releaseAll };
-  }
-
-  // src/mixer/pattern-store.ts
-  var NO_ID = "default";
-  function createPatternStore(key, what) {
-    const read = () => {
-      try {
-        return JSON.parse(localStorage.getItem(key) || "{}") || {};
-      } catch (e) {
-        return {};
-      }
-    };
-    const write = (all3) => {
-      try {
-        localStorage.setItem(key, JSON.stringify(all3));
-      } catch (e) {
-        console.warn(`mixer: could not save ${what}`, e);
-      }
-    };
-    return {
-      get: (id) => read()[id],
-      set: (id, value) => write({ ...read(), [id]: value }),
-      // forget the patterns that were deleted in the repl
-      prune(current) {
-        const patterns = userPatternIds();
-        if (!patterns.length) return;
-        const all3 = read();
-        const left = Object.entries(all3).filter(([id]) => id === NO_ID || id === current || patterns.includes(id));
-        if (left.length < Object.keys(all3).length) write(Object.fromEntries(left));
-      }
-    };
   }
 
   // src/mixer/keep.ts
@@ -1665,14 +1832,14 @@
     const [[t0, v0], [t1, v1]] = [points[i - 1], points[i]];
     return v0 + (v1 - v0) * (time - t0) / (t1 - t0);
   };
-  var GLIDE = 0.02;
+  var GLIDE2 = 0.02;
   function createDrawing(param, begin) {
     let points = [];
     return (curve, now, at = now) => {
       const change = Math.max(now, at);
       const heard = points.length ? points : [[now, 0]];
       const before = heard.filter(([t]) => t > now && t < change);
-      const start = change <= begin ? begin : change + GLIDE;
+      const start = change <= begin ? begin : change + GLIDE2;
       points = [[now, valueAt(heard, now)], ...before];
       if (change > now && change > begin) points.push([change, valueAt(heard, change)]);
       points.push(...trace(curve, start - begin).map(([t, v]) => [begin + t, v]));
@@ -3118,6 +3285,7 @@
     quantize,
     morph,
     scenes,
+    chain,
     recorder
   }) {
     const down = /* @__PURE__ */ new Set();
@@ -3218,6 +3386,30 @@
         }
       },
       {
+        code: "KeyN",
+        label: "N",
+        doc: "next: a chain of scenes, or tap to play the last one",
+        more: [
+          ["+1-9", "its scenes, in order"],
+          ["+Shift+1-9", "glide into it"],
+          ["+Delete", "take the last one back"],
+          ["- =", "how many cycles each"]
+        ],
+        hint: () => `<b>NEXT</b> press 1-9 in order · each lasts ${chain.length()} cycles, - = to change · shift to glide into it`,
+        digit(n, e) {
+          if (n > 0) chain.arm.add(n, e.shiftKey);
+        },
+        keys: {
+          Minus: () => chain.arm.changeLength(1 / 2),
+          Equal: () => chain.arm.changeLength(2),
+          Backspace: chain.arm.takeBack,
+          Delete: chain.arm.takeBack
+        },
+        down: chain.arm.down,
+        up: chain.arm.up,
+        reset: chain.arm.reset
+      },
+      {
         code: "KeyX",
         label: "X",
         doc: "tracks 10-18",
@@ -3310,7 +3502,12 @@
           last.run();
         }
       },
-      Escape: { label: "Esc", doc: "cancel queued changes, and stop a morph", picks: true, run: actions.cancel },
+      Escape: {
+        label: "Esc",
+        doc: "cancel queued changes, and stop a morph or a chain",
+        picks: true,
+        run: actions.cancel
+      },
       Backspace: {
         label: "Backspace",
         doc: "snap the selected knob to its saved value",
@@ -3444,7 +3641,9 @@
         const t = b.toast?.();
         if (t) return t;
       }
-      return armed ?? "";
+      if (armed) return armed;
+      const next = chain.remaining();
+      return next ? `<b>SCENE ${next.scene} in ${next.cycles.toFixed(1)}</b>` : "";
     };
     return { bindings, DIGIT, hint, helpShown: () => down.has("Slash") };
   }
@@ -3924,9 +4123,44 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     return { el, render };
   }
 
+  // src/mixer/ui/chain-steps.ts
+  var SHOWN = 8;
+  function createChainSteps({ ui, chain }) {
+    const el = ui.box("display:none; gap:4px; align-items:center; flex:none; color:var(--mx-dim);");
+    el.dataset.r = "chain";
+    const setHtml = ui.htmlSetter(el);
+    const render = () => {
+      const view = chain.view();
+      el.style.display = view ? "flex" : "none";
+      if (!view) return;
+      const { steps, index, done, isNew } = view;
+      const first2 = Math.max(0, Math.min((index ?? steps.length) - 3, steps.length - SHOWN));
+      const step = ({ scene, glide }, i) => {
+        const isOn = i + first2 === index;
+        const filled = `${isOn ? Math.round(done * 100) : 0}%`;
+        return `
+        <span style="
+          min-width:22px; padding:1px 0; border-radius:3px; text-align:center; box-sizing:border-box;
+          border:1px solid ${isOn ? "var(--mx-fg)" : "var(--mx-dim)"}; color:${isOn ? "var(--mx-fg)" : "var(--mx-dim)"};
+          background:linear-gradient(to right, ${ui.mix("var(--mx-fg)", 35)} ${filled}, transparent ${filled});
+        ">${glide ? "↗" : ""}${scene}</span>`;
+      };
+      const shown = steps.slice(first2, first2 + SHOWN);
+      setHtml(`
+      <span style="margin-right:4px">chain</span>
+      ${first2 > 0 ? "…" : ""}${shown.map(step).join("")}${first2 + SHOWN < steps.length ? "…" : ""}${isNew ? "_" : ""}`);
+    };
+    return { el, render };
+  }
+
   // src/mixer/ui/fader.ts
   var WIDTH = 100;
-  function createFaderSlot({ ui, M, actions }) {
+  function createFaderSlot({
+    ui,
+    M,
+    actions,
+    chain
+  }) {
     const el = ui.box(`
     display:none; gap:8px; align-items:center; flex:none; padding:3px 6px; border-radius:4px;
     color:var(--mx-fg); font-weight:bold; pointer-events:auto; user-select:none;
@@ -3966,7 +4200,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     r.track.addEventListener("pointercancel", end);
     r.track.addEventListener("dblclick", () => actions.moveFader(0));
     const render = () => {
-      const view = faderView(M);
+      const view = chain.view() ? null : faderView(M);
       el.style.display = view ? "flex" : "none";
       if (!view) return;
       el.style.outline = isFaderSelected(M) ? "1px solid var(--mx-fg)" : "1px solid transparent";
@@ -4475,6 +4709,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     knobKeys,
     actions,
     keyboard,
+    chain,
     fills,
     audio,
     recorder
@@ -4484,7 +4719,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       help: createHelpPanel({ ui, keyboard }),
       knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, fills }),
       scenes: createSceneSlots({ ui, M }),
-      fader: createFaderSlot({ ui, M, actions }),
+      chain: createChainSteps({ ui, chain }),
+      fader: createFaderSlot({ ui, M, actions, chain }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
     const dock = ui.box(`
@@ -4500,7 +4736,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix("var(--mx-fg)", 12)}; border-top:1px solid ${ui.mix("var(--mx-fg)", 22)};
   `);
-    bar.append(components.scenes.el, components.fader.el, components.mode.el);
+    bar.append(components.scenes.el, components.chain.el, components.fader.el, components.mode.el);
     dock.append(panels, bar);
     const host = codePane() ?? document.body;
     if (getComputedStyle(host).position === "static") {
@@ -4679,6 +4915,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const keep = createKeep({ rt, M, mixes, store });
     const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep });
     const morph = createMorph({ rt, M, mixer, mixes, store, prefs, quantize });
+    const chain = createChain({ rt, M, mixer, mixes, store, morph, quantize });
     const session = createSession({ M, mixer, store, mutes, buttons, scenes, morph, prefs, quantize });
     const audio = createAudio({ rt, M, mutes, evaluation, quantize });
     const liveKnobs = createLiveKnobs({ rt, M, quantize, audio, buttons });
@@ -4719,8 +4956,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       quantize
     });
     const recorder = createRecorder({ rt, mixer });
-    const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, recorder });
-    createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, fills, audio, recorder });
+    const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, chain, recorder });
+    createDock({ rt, M, mixer, prefs, mutes, buttons, knobs, knobKeys, actions, keyboard, chain, fills, audio, recorder });
     const output = createOutputWatch({ rt });
     createDiagnostics({ rt, M, audio, output, mixer });
     addToReference(rt, MIXER_DOCS);

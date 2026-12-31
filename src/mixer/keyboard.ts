@@ -6,6 +6,7 @@ import type { Actions } from './actions'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
+import type { Chain } from './chain'
 import type { Recorder } from './recorder'
 
 // an alt+key shortcut
@@ -28,6 +29,7 @@ export function createKeyboard({
   quantize,
   morph,
   scenes,
+  chain,
   recorder,
 }: {
   rt: FeatureContext
@@ -37,6 +39,7 @@ export function createKeyboard({
   quantize: Quantize
   morph: Morphs
   scenes: Scenes
+  chain: Chain
   recorder: Recorder
 }) {
   const down = new Set<string>() // arm keys currently held with alt
@@ -145,6 +148,31 @@ export function createKeyboard({
       },
     },
     {
+      code: 'KeyN',
+      label: 'N',
+      doc: 'next: a chain of scenes, or tap to play the last one',
+      more: [
+        ['+1-9', 'its scenes, in order'],
+        ['+Shift+1-9', 'glide into it'],
+        ['+Delete', 'take the last one back'],
+        ['- =', 'how many cycles each'],
+      ],
+      hint: () =>
+        `<b>NEXT</b> press 1-9 in order · each lasts ${chain.length()} cycles, - = to change · shift to glide into it`,
+      digit(n, e) {
+        if (n > 0) chain.arm.add(n, e.shiftKey)
+      },
+      keys: {
+        Minus: () => chain.arm.changeLength(1 / 2),
+        Equal: () => chain.arm.changeLength(2),
+        Backspace: chain.arm.takeBack,
+        Delete: chain.arm.takeBack,
+      },
+      down: chain.arm.down,
+      up: chain.arm.up,
+      reset: chain.arm.reset,
+    },
+    {
       code: 'KeyX',
       label: 'X',
       doc: 'tracks 10-18',
@@ -241,7 +269,12 @@ export function createKeyboard({
         last.run()
       },
     },
-    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', picks: true, run: actions.cancel },
+    Escape: {
+      label: 'Esc',
+      doc: 'cancel queued changes, and stop a morph or a chain',
+      picks: true,
+      run: actions.cancel,
+    },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -386,7 +419,9 @@ export function createKeyboard({
       const t = b.toast?.()
       if (t) return t
     }
-    return armed ?? ''
+    if (armed) return armed
+    const next = chain.remaining()
+    return next ? `<b>SCENE ${next.scene} in ${next.cycles.toFixed(1)}</b>` : ''
   }
 
   return { bindings, DIGIT, hint, helpShown: () => down.has('Slash') }

@@ -64,6 +64,17 @@ export interface Fader {
   at: 0 | 1 // the end it was at last, whose mutes and solos you hear
 }
 
+export interface ChainStep {
+  scene: number
+  glide: boolean // whether it morphs into it
+}
+// Scenes that follow each other
+export interface Playing {
+  steps: ChainStep[]
+  index: number // the one that plays, or -1 before the first
+  at: number | null // the cycle on which the next one starts, or null while nothing plays
+}
+
 export interface State {
   tracks: string[] // track keys in order of appearance (alt+1 = first)
   knobs: Record<string, KnobSpec & { def: number }> // by name
@@ -81,6 +92,7 @@ export interface State {
   staged: Staged | null
   morph: Morph | null
   fader: Fader | null // instead of a morph
+  chain: Playing | null
   selected: string | null // name of the knob the keyboard controls, or the fader
   lastKnob: string | null // that was selected before the fader
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
@@ -120,6 +132,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     staged: null,
     morph: null,
     fader: null,
+    chain: null,
     selected: null,
     lastKnob: null,
     scenes: {},

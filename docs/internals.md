@@ -20,9 +20,9 @@ Every feature is set up with `installFeature`, and undoes what it changed on tea
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-dock` inside `.code-container` (which gets `position: relative` if it has none, and a `padding-bottom` of its height) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, one for chains, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows), and `localStorage['mixer-knob-keys']` (the numbers of knobs, for each pattern). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows), `localStorage['mixer-knob-keys']` (the numbers of knobs, for each pattern) and `localStorage['mixer-chains']` (the chain of scenes, for each pattern). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -40,10 +40,11 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createEvaluation` | The start, ready, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
 | `createMorph` | Glides to a scene, by the clock, or puts up the fader. `fader.ts` tells where that is. |
+| `createChain` | Scenes that follow each other. Each is a morph that ends where the scene starts, and one without a length is a jump. |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |
-| `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, and the scenes. |
+| `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, the scenes and the chains. |
 | `createButtons` | Knobs with only two values: what a press does, momentary holds |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createKnobKeys` | The numbers that you give to knobs, for each pattern |
