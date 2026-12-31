@@ -524,7 +524,13 @@ It only hears the notes, without the loop and the other effects of `keys`. To pu
 
 #### Looper or take?
 
-Use the looper to build something up in layers, on its own track. Use a [take](#takes) to keep something as it is, and play it as a sound: chopped, at other notes, or on several tracks. To go from one to the other, solo the track and record a take of the loop, or put a take on the tape with `s("take1").slow(4).looper(1)`.
+Both give you a sound to play, chop and pitch: a loop once it is a [reel](#reels), and a [take](#takes) as it is.
+
+- **Use the looper to build something up.** It records one track in layers, for as long as you like, and needs `looper` in the code. It hears the notes before [most of the effects](#what-is-recorded).
+- **Use a take to capture something as it sounds.** It records what is soloed, also several tracks at once, with all the effects of those tracks. It needs no code, and stops by itself.
+- **For your voice,** a take keeps it without the pitch correction, so you can choose its notes afterwards. A loop has the correction in it.
+
+To go from one to the other, solo the track and record a take of the loop, or put a take on the tape with `s("take1").slow(4).looper(1)`.
 
 #### More about it
 
