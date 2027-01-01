@@ -400,6 +400,22 @@ test('clicks mute a track, restore what was before, and play a chain', async ({ 
   await expect(chain).toHaveCSS('opacity', '1')
 })
 
+test('clicks on the mode line change the settings, and the editor keeps the focus', async ({ strudel }) => {
+  await strudel.hold(drones('a'), { tracks: ['a'] })
+  const settings = strudel.dock().locator('[data-r=settings]')
+  await strudel.page.locator('.cm-content').focus()
+  await settings.locator('[data-r=launch]').click()
+  await settings.locator('[data-choice]', { hasText: '4' }).click()
+  await expect(settings).toContainText('launch 4')
+  await settings.locator('[data-r=launch]').click()
+  await expect(settings.locator('[data-choice]')).toHaveCount(5)
+  await strudel.page.locator('.cm-content').click()
+  await expect(settings.locator('[data-choice]')).toHaveCount(0)
+  await settings.locator('[data-r=switch]').click()
+  await expect(settings).toContainText('MOMENTARY')
+  await expect(strudel.page.locator('.cm-content')).toBeFocused()
+})
+
 test('a tapped letter stays on until you let go of alt', async ({ strudel }) => {
   const { keyboard } = strudel.page
   await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })

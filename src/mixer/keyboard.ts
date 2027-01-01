@@ -532,7 +532,12 @@ export function createKeyboard({
   }
   rt.listen('keydown', guard(onKeyDown), true)
   rt.listen('keyup', guard(onKeyUp), true)
-  rt.listen('pointerdown', () => (tap = null), true) // such as a drag with A
+  const onPointerDown = (e: Event) => {
+    tap = null // such as a drag with A
+    // like another key, a click anywhere else closes the menu
+    if (isPicking() && !(e.target instanceof Element && e.target.closest('[data-choice]'))) actions.settle()
+  }
+  rt.listen('pointerdown', onPointerDown, true)
   rt.listen('blur', onBlur, false) // non-capturing: only fires when the whole window loses focus
 
   // What is waiting, or on its way

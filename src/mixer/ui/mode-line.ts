@@ -1,7 +1,7 @@
 import type { Component, Ui } from './shared'
 import { extensions, type Status } from '../../shared/extensions'
 import type { State } from '../state'
-import { type FillGrid, VIEWS } from '../types'
+import { type FillGrid, type Mixer, VIEWS } from '../types'
 import { type Fills, GRIDS } from '../fills'
 import { CYCLES } from '../quantize'
 import type { Keyboard } from '../keyboard'
@@ -16,11 +16,13 @@ const ROW =
 // The first one never wraps, so this is there for the settings. Its margin takes the gap back.
 const FIRST = '<span style="height:22px; margin-left:-12px"></span>'
 const CUT = 'max-width:100%; overflow:hidden; text-overflow:ellipsis;' // for what never wraps
+const CLICK = 'pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px;'
 
 // Mode line, one fixed-height row like vim's
 export function createModeLine({
   ui,
   M,
+  mixer,
   fills,
   keyboard,
   audio,
@@ -29,6 +31,7 @@ export function createModeLine({
 }: {
   ui: Ui
   M: State
+  mixer: Mixer
   fills: Fills
   keyboard: Keyboard
   audio: Gating
@@ -39,10 +42,22 @@ export function createModeLine({
   const el = ui.box('display:flex; gap:12px; flex:1; min-width:0; white-space:nowrap; color:var(--mx-dim);')
   el.dataset.r = 'mode'
   const setHtml = ui.htmlSetter(el)
-  // The only part that takes clicks. On all of it, as it is drawn again all the time.
+  // The settings take clicks, and the hints and statuses don't. On all of it, as it is drawn again all the time.
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus
   el.addEventListener('pointerdown', (e) => {
-    if (e.button === 0 && e.target instanceof Element && e.target.closest('[data-r=restore]')) actions.restore()
+    if (e.button !== 0 || !(e.target instanceof Element)) return
+    const on = (selector: string) => (e.target as Element).closest<HTMLElement>(selector)
+    const choice = Number(on('[data-choice]')?.dataset.choice ?? NaN)
+    if (on('[data-r=restore]')) actions.restore()
+    else if (on('[data-r=launch]')) actions.openMenu('launchQuant')
+    else if (on('[data-r=fill]')) actions.openMenu('fillGrid')
+    else if (on('[data-r=switch]')) mixer.cycleMode()
+    else if (choice >= 0) {
+      const { view, fillGrid } = M.picked
+      if (view) actions.choose({ view: VIEWS[choice] })
+      else if (fillGrid) actions.choose({ fillGrid: GRIDS[choice] })
+      else actions.choose({ launchQuant: CYCLES[choice] })
+    }
   })
 
   const launchText = (cycles: number) => String(cycles || 'off')
@@ -50,16 +65,16 @@ export function createModeLine({
   // while you pick a setting: everything it can be, with the one you are at inverted
   const menu = (choices: string[], picked: string) =>
     choices
-      .map((x) => {
+      .map((x, i) => {
         const css = x === picked ? 'background:var(--mx-fg); color:var(--mx-bg);' : 'color:var(--mx-dim);'
-        return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`
+        return `<span data-choice="${i}" style="cursor:pointer; padding:1px 4px; border-radius:3px; ${css}">${x}</span>`
       })
       .join(' ')
 
   const render = () => {
     const { launchQuant, fillGrid, view } = M.picked
     const fill = fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`
-    const launch = M.launchQuant && `launch ${launchText(M.launchQuant)}`
+    const launch = `launch ${launchText(M.launchQuant)}`
     const picking =
       (view && `view ${menu([...VIEWS], view)}`) ||
       (fillGrid && `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}`) ||
@@ -80,20 +95,16 @@ export function createModeLine({
       item([title && `<b>${ui.esc(title)}</b>`, ui.esc(text)].filter(Boolean).join(' '), CUT) +
       ' ' +
       keys.map(key).join(' ')
-    const mode = item(`-- ${M.mode.toUpperCase()} --`, modeCss)
+    const mode = item(`-- ${M.mode.toUpperCase()} --`, CLICK + modeCss, 'data-r="switch" title="Alt+Tab switches"')
     // From right to left, so that those on the left go first and the mode last. What you pick takes the place of the others.
     const settings = [
       mode,
       ...(picking
-        ? [item(picking, 'color:var(--mx-fg)')]
+        ? [item(picking, 'pointer-events:auto; user-select:none; color:var(--mx-fg)')]
         : [
-            item(
-              restore,
-              'pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px',
-              'data-r="restore" title="Alt+Shift+R restores"',
-            ),
-            item(launch || '', 'color:var(--mx-fg)'),
-            item(fill || ''),
+            item(restore, CLICK, 'data-r="restore" title="Alt+Shift+R restores"'),
+            item(launch, CLICK + (M.launchQuant ? 'color:var(--mx-fg)' : ''), 'data-r="launch" title="Alt+B chooses"'),
+            item(fill || '', CLICK, 'data-r="fill" title="Alt+G chooses"'),
           ]),
       ...statuses
         .reverse()

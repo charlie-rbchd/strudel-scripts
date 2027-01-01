@@ -104,6 +104,15 @@ export function createActions({
 
   return {
     settle,
+    // with the mouse: a menu opens at what is set, and a choice applies at once
+    openMenu(menu: 'launchQuant' | 'fillGrid') {
+      settleOthers(menu)
+      M.picked = menu === 'fillGrid' ? { fillGrid: [M.fillQuant, M.fillSteps] } : { launchQuant: M.launchQuant }
+    },
+    choose(picked: Picked) {
+      M.picked = picked
+      settle()
+    },
     pickLaunchQuant() {
       settleOthers('launchQuant')
       M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant)

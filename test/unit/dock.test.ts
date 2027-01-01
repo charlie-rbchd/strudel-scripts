@@ -97,6 +97,49 @@ describe('the mouse', () => {
     click(restore()!)
     expect(state().live.muted.size).toBe(0)
   })
+
+  const on = (name: string) => dock().mode.querySelector<HTMLElement>(`[data-r=${name}]`)!
+  const choices = () => [...dock().mode.querySelectorAll<HTMLElement>('[data-choice]')]
+  const choose = (text: string) => click(choices().find((x) => x.textContent === text)!)
+
+  it('switches the mode with a click on it', () => {
+    click(on('switch'))
+    expect(state().mode).toBe('momentary')
+    click(on('switch'), { button: 2 })
+    expect(state().mode).toBe('momentary')
+    click(on('switch'))
+    expect(state().mode).toBe('immediate')
+  })
+  it('opens the menus of launch and the fill grid, and applies the choice that you click', () => {
+    mixer.setLaunchQuant(0)
+    evaluate(() => note('c').fill(note('d')).p('a'))
+    click(on('launch'))
+    expect(choices().map((x) => x.textContent)).toEqual(['off', '1', '2', '4', '8'])
+    choose('4')
+    expect([state().launchQuant, state().picked]).toEqual([4, {}])
+    click(on('fill'))
+    choose('1/8')
+    expect([state().fillQuant, state().fillSteps, choices()]).toEqual(['step', 8, []])
+  })
+  it('closes the menu with a click elsewhere or a key, and keeps what was set', () => {
+    mixer.setLaunchQuant(2)
+    click(on('launch'))
+    click(choices()[0].parentElement!) // next to the choices
+    expect([state().launchQuant, state().picked]).toEqual([2, {}])
+    click(on('launch'))
+    click(document.body)
+    expect([state().launchQuant, state().picked]).toEqual([2, {}])
+    click(on('launch'))
+    window.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a' }))
+    expect([state().launchQuant, state().picked]).toEqual([2, {}])
+  })
+  it('applies a choice of a menu that a key opened', () => {
+    press('KeyH')
+    choose('tracks')
+    releaseAlt()
+    expect(state().view).toBe('tracks')
+    mixer.setView('full')
+  })
 })
 
 describe('knob panel', () => {
@@ -267,9 +310,9 @@ describe('the rest of the dock', () => {
       [...dock().mode.querySelectorAll('[data-r=settings] > span')].map((el) => el.textContent).filter(Boolean)
     mixer.setLaunchQuant(0)
     evaluate(tracks('a'))
-    expect(items()).toEqual(['-- IMMEDIATE --'])
+    expect(items()).toEqual(['-- IMMEDIATE --', 'launch off'])
     evaluate(() => note('c').fill(note('d')).p('a'))
-    expect(items()).toEqual(['-- IMMEDIATE --', 'fill cycle'])
+    expect(items()).toEqual(['-- IMMEDIATE --', 'launch off', 'fill cycle'])
   })
 
   it('shows more scene slots once higher ones are used', () => {

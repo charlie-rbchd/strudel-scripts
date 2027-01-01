@@ -5374,6 +5374,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     return {
       settle,
+      // with the mouse: a menu opens at what is set, and a choice applies at once
+      openMenu(menu) {
+        settleOthers(menu);
+        M.picked = menu === "fillGrid" ? { fillGrid: [M.fillQuant, M.fillSteps] } : { launchQuant: M.launchQuant };
+      },
+      choose(picked) {
+        M.picked = picked;
+        settle();
+      },
       pickLaunchQuant() {
         settleOthers("launchQuant");
         M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant);
@@ -5960,7 +5969,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     rt.listen("keydown", guard(onKeyDown), true);
     rt.listen("keyup", guard(onKeyUp), true);
-    rt.listen("pointerdown", () => tap = null, true);
+    const onPointerDown = (e) => {
+      tap = null;
+      if (isPicking() && !(e.target instanceof Element && e.target.closest("[data-choice]"))) actions.settle();
+    };
+    rt.listen("pointerdown", onPointerDown, true);
     rt.listen("blur", onBlur, false);
     const state = () => {
       const text = OWN3.flatMap((b) => b.queued?.() ?? []).join(", ");
@@ -6483,9 +6496,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var ROW = "display:flex; flex-wrap:wrap; column-gap:12px; min-width:0; height:22px; line-height:22px; overflow:hidden;";
   var FIRST = '<span style="height:22px; margin-left:-12px"></span>';
   var CUT = "max-width:100%; overflow:hidden; text-overflow:ellipsis;";
+  var CLICK = "pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px;";
   function createModeLine({
     ui,
     M,
+    mixer,
     fills,
     keyboard,
     audio,
@@ -6497,18 +6512,30 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const setHtml = ui.htmlSetter(el);
     el.addEventListener("mousedown", (e) => e.preventDefault());
     el.addEventListener("pointerdown", (e) => {
-      if (e.button === 0 && e.target instanceof Element && e.target.closest("[data-r=restore]")) actions.restore();
+      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      const on = (selector) => e.target.closest(selector);
+      const choice = Number(on("[data-choice]")?.dataset.choice ?? NaN);
+      if (on("[data-r=restore]")) actions.restore();
+      else if (on("[data-r=launch]")) actions.openMenu("launchQuant");
+      else if (on("[data-r=fill]")) actions.openMenu("fillGrid");
+      else if (on("[data-r=switch]")) mixer.cycleMode();
+      else if (choice >= 0) {
+        const { view, fillGrid } = M.picked;
+        if (view) actions.choose({ view: VIEWS[choice] });
+        else if (fillGrid) actions.choose({ fillGrid: GRIDS[choice] });
+        else actions.choose({ launchQuant: CYCLES[choice] });
+      }
     });
     const launchText = (cycles) => String(cycles || "off");
     const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
-    const menu = (choices, picked) => choices.map((x) => {
+    const menu = (choices, picked) => choices.map((x, i) => {
       const css = x === picked ? "background:var(--mx-fg); color:var(--mx-bg);" : "color:var(--mx-dim);";
-      return `<span style="padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
+      return `<span data-choice="${i}" style="cursor:pointer; padding:1px 4px; border-radius:3px; ${css}">${x}</span>`;
     }).join(" ");
     const render = () => {
       const { launchQuant, fillGrid, view } = M.picked;
       const fill = fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
-      const launch = M.launchQuant && `launch ${launchText(M.launchQuant)}`;
+      const launch = `launch ${launchText(M.launchQuant)}`;
       const picking = view && `view ${menu([...VIEWS], view)}` || fillGrid && `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` || launchQuant !== void 0 && `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`;
@@ -6517,17 +6544,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const item = (text, css = "", attributes = "") => text && `<span style="${css}" ${attributes}>${text}</span>`;
       const key = ([key2, does]) => item(`${ui.esc(key2)} <span style="color:var(--mx-dim)">${ui.esc(does)}</span>`);
       const hint = ({ title = "", text = "", keys = [] }) => item([title && `<b>${ui.esc(title)}</b>`, ui.esc(text)].filter(Boolean).join(" "), CUT) + " " + keys.map(key).join(" ");
-      const mode = item(`-- ${M.mode.toUpperCase()} --`, modeCss);
+      const mode = item(`-- ${M.mode.toUpperCase()} --`, CLICK + modeCss, 'data-r="switch" title="Alt+Tab switches"');
       const settings = [
         mode,
-        ...picking ? [item(picking, "color:var(--mx-fg)")] : [
-          item(
-            restore,
-            "pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px",
-            'data-r="restore" title="Alt+Shift+R restores"'
-          ),
-          item(launch || "", "color:var(--mx-fg)"),
-          item(fill || "")
+        ...picking ? [item(picking, "pointer-events:auto; user-select:none; color:var(--mx-fg)")] : [
+          item(restore, CLICK, 'data-r="restore" title="Alt+Shift+R restores"'),
+          item(launch, CLICK + (M.launchQuant ? "color:var(--mx-fg)" : ""), 'data-r="launch" title="Alt+B chooses"'),
+          item(fill || "", CLICK, 'data-r="fill" title="Alt+G chooses"')
         ],
         ...statuses.reverse().map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)"))
       ].join("");
@@ -7018,7 +7041,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       scenes: createSceneSlots({ ui, M, actions }),
       chain: createChainSteps({ ui, chain, keyboard }),
       fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
-      mode: createModeLine({ ui, M, fills, keyboard, audio, recorder, actions })
+      mode: createModeLine({ ui, M, mixer, fills, keyboard, audio, recorder, actions })
     };
     const dock = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;
