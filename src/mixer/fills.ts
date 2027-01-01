@@ -3,6 +3,7 @@ import type { State } from './state'
 import type { FillGrid, Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Evaluation } from './evaluation'
+import { defineMethod } from '../shared/define-method'
 import { type Controls, isControls } from '../shared/controls'
 
 // the fill key, and the one-shots waiting to be played
@@ -258,30 +259,20 @@ export function createFills({
       })
       .withValue(strip)
 
-  const defineMethod = (
-    name: 'fill' | 'fillAdd' | 'fillSet' | 'perFill',
-    fn: (this: Pattern, arg?: unknown) => Pattern,
-  ) => {
-    const prev = Object.getOwnPropertyDescriptor(Pattern.prototype, name)
-    Pattern.prototype[name] = fn
-    rt.onCleanup(() =>
-      prev ? Object.defineProperty(Pattern.prototype, name, prev) : Reflect.deleteProperty(Pattern.prototype, name),
-    )
-  }
-  defineMethod('fill', function (alt) {
+  defineMethod(rt, 'fill', function (alt) {
     pending = true
     return stack(mark(this, 'main'), mark(from(this, alt), 'alt'))
   })
-  defineMethod('fillAdd', function (extra) {
+  defineMethod(rt, 'fillAdd', function (extra) {
     pending = true
     return stack(this, mark(from(this, extra), 'alt'))
   })
-  defineMethod('fillSet', function (locks) {
+  defineMethod(rt, 'fillSet', function (locks) {
     pending = true // the track declares a fill, so the badge and one-shots work
     return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
   })
   // A cycle of the pattern lasts one fill, or one cycle of a held fill: the nth plays the nth cycle, in time with the bar
-  defineMethod('perFill', function () {
+  defineMethod(rt, 'perFill', function () {
     count.used = true
     return new Pattern((state) =>
       state.span.spanCycles.flatMap((span) => {

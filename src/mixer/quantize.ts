@@ -114,7 +114,9 @@ export function createQuantize({
       const cuts = new Map<number, Strudel.Time>()
       const at = landsAt()
       if (at !== null && isInside(at)) cuts.set(at, begin.sub(begin).add(at)) // as an exact fraction
-      if ((morphOf(M)?.begin ?? Infinity) < queried)
+      const morph = morphOf(M)
+      if (morph && isInside(morph.end)) cuts.set(morph.end, begin.sub(begin).add(morph.end)) // the scene may change what plays
+      if ((morph?.begin ?? Infinity) < queried)
         for (const { whole } of read(mixOn(begin.valueOf()), () => pat.query(state)))
           if (whole && isInside(whole.begin.valueOf())) cuts.set(whole.begin.valueOf(), whole.begin)
       const times = [begin, ...[...cuts].sort(([a], [b]) => a - b).map(([, time]) => time), end]

@@ -3,6 +3,7 @@ import { MODES, type Mixer, type Mode } from './types'
 import type { MixStore } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Buttons } from './buttons'
+import type { All } from './all'
 import type { Prefs } from './prefs'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
@@ -15,6 +16,7 @@ export function createSession({
   store,
   mutes,
   buttons,
+  all,
   scenes,
   morph,
   prefs,
@@ -25,6 +27,7 @@ export function createSession({
   store: MixStore
   mutes: Mutes
   buttons: Buttons
+  all: All
   scenes: Scenes
   morph: Morphs
   prefs: Prefs
@@ -35,7 +38,7 @@ export function createSession({
   // the queue is complete: apply it, or let it wait for its boundary
   const launch = () => {
     if (store.queueChangesNothing()) store.cancel()
-    else if (M.staged!.over) morph.launch()
+    else if (M.staged!.over !== null) morph.launch()
     else if (!quantize.active()) store.apply()
     else if (M.staged!.at === null) store.landOn(quantize.next())
   }
@@ -44,11 +47,12 @@ export function createSession({
   const releaseAll = () => {
     mutes.releaseAll()
     buttons.releaseAll()
+    all.release()
     scenes.releaseAll()
   }
 
   Object.assign(mixer, {
-    commit: () => (M.staged?.over ? morph.launch() : store.apply()), // applies whatever is queued, now
+    commit: () => (M.staged && M.staged.over !== null ? morph.launch() : store.apply()), // applies whatever is queued, now
     revert: () => store.now(() => store.queueRevert()),
     restore: () => store.now(() => store.queueRestore()),
     prepareRevert: () => store.queueRevert(),

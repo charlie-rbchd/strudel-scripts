@@ -1,9 +1,17 @@
-import type { Active, Morph, Staged, State } from './state'
+import type { Active, Fader, Morph, Staged, State } from './state'
 import type { Mix } from './types'
 import type { Mixes } from './mixes'
-import { glideAt, morphOf } from './morph'
+import { between, glideAt, morphOf } from './morph'
 
 export type MuteState = Pick<Mix, 'muted' | 'soloed'>
+
+// the mutes and solos that differ between two mixes, changed in a third
+export function carry(before: MuteState, after: MuteState, into: MuteState) {
+  for (const kind of ['muted', 'soloed'] as const) {
+    for (const k of before[kind]) if (!after[kind].has(k)) into[kind].delete(k)
+    for (const k of after[kind]) if (!before[kind].has(k)) into[kind].add(k)
+  }
+}
 
 // Mix store: what you hear (live), what is saved, what is queued (staged), and what was there
 // before the last revert, restore or recall (prev). Everyone can read these, only this file
@@ -18,13 +26,24 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
 
   // Also to what is queued or on its way, so that applying it later doesn't undo them
   const edit = (change: (s: MuteState) => void) => [M.live, M.staged, morphOf(M)?.to].forEach((s) => s && change(s))
+  // the mixes of a morph, or of the fader
+  const ends = (g?: Morph | Fader | null) => (g ? ['active' in g ? g.from : undefined, g.to] : [])
   // the code itself asks for these, so they are not a difference from what is saved either
   const declare = (change: (s: MuteState) => void) =>
-    new Set([M.live, lasting(), M.saved, M.staged, M.morph?.to, M.held?.morph?.to]).forEach((s) => s && change(s))
+    new Set([M.live, lasting(), M.saved, M.staged, ...ends(M.morph), ...ends(M.held?.morph), ...ends(M.fader)]).forEach(
+      (s) => s && change(s),
+    )
+  const release = (name: string) => {
+    if (M.fader) M.fader.moves = M.fader.moves.filter((other) => other !== name)
+  }
   const setParam = (name: string, value: number) => {
     M.live.params[name] = value
     if (M.staged?.params) M.staged.params[name] = value // a drag during a queued revert wins
     delete M.staged?.presses[name]
+    if (M.fader && !M.held) {
+      release(name)
+      ends(M.fader).forEach((mix) => (mix!.params[name] = value))
+    }
     const morph = morphOf(M)
     if (!morph) return
     delete morph.from[name] // and so does one during a morph
@@ -32,8 +51,10 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   }
   const dropParam = (name: string) => {
     const morphs = [M.morph, M.held?.morph]
-    for (const s of [M.live, lasting(), M.saved, M.staged, ...morphs.map((g) => g?.to)]) delete s?.params?.[name]
+    for (const s of [M.live, lasting(), M.saved, M.staged, ...morphs.map((g) => g?.to), ...ends(M.fader)])
+      delete s?.params?.[name]
     morphs.forEach((g) => delete g?.from[name])
+    release(name)
     delete M.staged?.presses[name]
   }
 
@@ -59,8 +80,9 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     if (M.preparing) M.staged.at = null // more changes: they all wait for alt again
     change(M.staged)
   }
-  const queueMix = (mix: Mix, from: Partial<Pick<Staged, 'scene' | 'restore' | 'over'>> = {}) =>
+  const queueMix = (mix: Mix, from: Partial<Pick<Staged, 'scene' | 'restore' | 'over'>> = {}) => {
     queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from))
+  }
   // these do nothing when there is nothing to go to
   const queueRevert = (over: number | null = null) => queueMix(M.saved, { over })
   const queueRestore = (over: number | null = null) => {
@@ -84,13 +106,12 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const cancel = () => {
     M.staged = null
   }
-  // the mutes and solos that differ between two mixes, changed in a third
-  const carry = (before: MuteState, after: MuteState, into: MuteState) => {
-    for (const kind of ['muted', 'soloed'] as const) {
-      for (const k of before[kind]) if (!after[kind].has(k)) into[kind].delete(k)
-      for (const k of after[kind]) if (!before[kind].has(k)) into[kind].add(k)
-    }
+  // something else goes to a whole mix
+  const cancelMix = () => {
+    if (M.staged?.params) M.staged = null
   }
+  // whether what is queued goes to another scene, or to one again. A revert stays in its scene.
+  const isLeaving = () => !!M.staged && (M.staged.scene ?? M.staged.restore ?? M.staged.over) !== null
   // the scene itself is the baseline, not the live state with extra toggles on top
   const settle = (scene: number, before?: Active | null) => {
     if (scene === M.scene && !M.scenes[scene]) return // it was never stored
@@ -98,17 +119,19 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     M.saved = M.scenes[scene] ? fromSnap(M.scenes[scene]) : clone(before?.saved ?? lasting())
   }
   // a revert, restore, recall or morph can be undone, and that includes which scene was active
-  const keepPrevious = () => {
-    M.prev = { ...clone(M.live), active: { scene: M.scene, saved: clone(M.saved) } }
+  const keepPrevious = (mix = M.live) => {
+    M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } }
   }
   const apply = () => {
     const s = M.staged
     if (!s) return
+    if (isLeaving()) M.chain = null
     M.staged = null
     leave()
     if (s.params) {
       keepPrevious()
-      M.morph = null
+      M.morph = M.fader = null
+      M.arrived = true
     } else if (M.morph) carry(M.live, s, M.morph.to)
     M.live = { muted: s.muted, soloed: s.soloed, params: { ...(s.params ?? M.live.params) } }
     Object.entries(s.presses).forEach(([name, value]) => setParam(name, value))
@@ -134,9 +157,21 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   }
   const morph = (to: Omit<Morph, 'from' | 'landed'>) => {
     leave()
-    if (M.staged?.params) M.staged = null // it was going somewhere else
+    cancelMix()
     keepPrevious()
+    M.fader = M.chain = null
     M.morph = glideFrom(M.live, to)
+  }
+  // the next scene of a chain, also behind one that is held
+  const step = (to: Omit<Morph, 'from' | 'landed'>) => {
+    if (!isLeaving()) cancelMix()
+    if (M.morph) glide(Infinity) // the one before it may not be heard yet
+    keepPrevious(lasting())
+    M.morph = glideFrom(lasting(), to)
+  }
+  // the knobs stay where they are
+  const endMorph = () => {
+    M.morph = null
   }
   // bring the knobs to where they are at a cycle
   const glide = (cycle: number) => {
@@ -150,8 +185,51 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     const mix = lasts ? lasting() : M.live
     if (lasts && M.staged && !M.staged.params) carry(mix, g.to, M.staged)
     Object.assign(mix, { muted: new Set(g.to.muted), soloed: new Set(g.to.soloed) })
-    if (lasts) settle(g.scene, g.restore)
+    if (lasts) {
+      settle(g.scene, g.restore)
+      M.arrived = true
+    }
     g.landed = true
+  }
+
+  // --- the fader
+
+  const fade = (to: Pick<Fader, 'scene' | 'restore' | 'to'>) => {
+    leave()
+    cancelMix()
+    keepPrevious()
+    M.morph = M.chain = null
+    const moves = Object.keys(glideFrom(M.live, { ...to, begin: 0, end: 0 }).from)
+    M.fader = { ...to, active: M.prev!.active, from: clone(M.live), moves, pos: 0, at: 0 }
+  }
+  // the clock lets go of the morph
+  const takeOver = (pos: number) => {
+    const { morph, prev } = M
+    if (!morph || !prev) return
+    const { scene, restore, to, landed } = morph
+    const { muted, soloed } = clone(landed ? prev : lasting()) // with what was changed since it began
+    const from = { muted, soloed, params: { ...prev.params, ...morph.from } }
+    M.morph = M.chain = null
+    M.fader = { scene, restore, to, active: prev.active, from, moves: Object.keys(morph.from), pos, at: landed ? 1 : 0 }
+  }
+  // Moves the knobs. At another end than before, it returns what that changes in the mutes and solos.
+  const moveFader = (pos: number): ((s: MuteState) => void) | null => {
+    const { fader } = M
+    if (!fader) return null
+    const { from, to, active } = fader
+    const { params } = lasting()
+    fader.pos = pos
+    for (const name of fader.moves) {
+      const spec = M.knobs[name]
+      if (spec) params[name] = between(spec, from.params[name] ?? spec.def, to.params[name] ?? spec.def, pos)
+    }
+    if (pos !== 0 && pos !== 1) return null
+    if (pos === fader.at) return null
+    fader.at = pos
+    if (pos === 1) settle(fader.scene, fader.restore)
+    else settle(active.scene, active)
+    const [before, after] = pos === 1 ? [from, to] : [to, from]
+    return (s) => carry(before, after, s)
   }
 
   // --- what is saved
@@ -170,7 +248,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const forget = () => {
     leave()
     M.saved = empty()
-    M.prev = M.staged = M.morph = null
+    M.prev = M.staged = M.morph = M.fader = M.chain = null
   }
 
   return {
@@ -188,11 +266,18 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     queueChangesNothing,
     landOn,
     cancel,
+    cancelMix,
+    isLeaving,
     apply,
     now,
     morph,
+    step,
+    endMorph,
     glide,
     arrive,
+    fade,
+    takeOver,
+    moveFader,
     save,
     setSaved,
     replace,

@@ -288,11 +288,14 @@ describe('files', () => {
     mixer.solo('b')
     mixer.set('a.x', 2)
     mixer.storeScene(3)
+    mixer.playChain([{ scene: 3, glide: true, cycles: 16 }])
+    mixer.pauseChain()
     press('KeyE')
     expect(click).toHaveBeenCalledOnce()
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^scenes-\d{4}-\d\d-\d\d\.json$/)
-    const { scenes } = state()
+    const { scenes, steps } = state()
     mixer.clearScenes()
+    state().steps = []
     const text = await new Promise<string>((resolve) => {
       const reader = new FileReader()
       reader.onload = () => resolve(reader.result as string)
@@ -301,9 +304,11 @@ describe('files', () => {
     })
     await importing(text)
     expect(state().scenes).toEqual(scenes)
+    expect(state().steps).toEqual(steps)
+    expect(steps).toHaveLength(1)
     expect(stored().default).toEqual(JSON.parse(JSON.stringify(scenes)))
     expect(state().mode).toBe('immediate')
-    expect(line()).toContain('1 scene imported · alt+z to undo')
+    expect(line()).toContain('1 scene and a chain imported · alt+z to undo')
   })
 
   it('replace the scenes there are, and can be undone', async () => {
@@ -311,12 +316,15 @@ describe('files', () => {
     mixer.storeScene(1)
     mixer.storeScene(2)
     mixer.recallScene(1)
-    await importing(file({ 1: scene, 4: scene }))
+    mixer.playChain([1, 2])
+    await importing(file({ 1: scene, 4: scene })) // from before there were chains
+    expect([state().steps, state().chain]).toEqual([[], null])
     expect(Object.keys(state().scenes)).toEqual(['1', '4'])
     expect(muted()).toEqual([]) // what you hear stays
     expect([...state().saved.muted]).toEqual(['a'])
     press('KeyZ')
     expect(Object.keys(state().scenes)).toEqual(['1', '2'])
+    expect([state().steps.map((step) => step.scene), state().chain]).toEqual([[1, 2], null])
     expect([...state().saved.muted]).toEqual([])
   })
 
@@ -337,6 +345,10 @@ describe('files', () => {
     [file({ 1: scene, 2: { ...scene, muted: 'a' } }), 'damaged'],
     [file({ 1: { ...scene, params: { x: '2' } } }), 'damaged'],
     [file({}), 'empty'],
+    [file({ 1: scene }, { chain: 'x' }), 'damaged'],
+    [file({ 1: scene }, { chain: [{ scene: 1, glide: true, cycles: 0 }] }), 'damaged'],
+    [file({ 1: scene }, { chain: [{ scene: '<img>', glide: true, cycles: 8 }] }), 'damaged'],
+    [file({ 1: scene }, { chain: Array(9).fill({ scene: 1, glide: true, cycles: 8 }) }), 'damaged'],
   ])('are refused as a whole when something is wrong: %s', async (text, why) => {
     evaluate(tracks('a'))
     mixer.storeScene(2)

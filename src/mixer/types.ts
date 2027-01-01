@@ -59,6 +59,9 @@ export interface Mixer {
   morphBack(cycles?: number): void
   morphRestore(cycles?: number): void
   setMorphLen(cycles: number): void
+  setFader(position: number): void // from 0 to 1
+  playChain(steps?: (number | { scene: number; glide?: boolean; cycles?: number })[]): void // without steps: the one there is
+  pauseChain(): void
   storeScene(n: number): void
   prepareScene(n: number): void
   clearScene(n: number): void
@@ -70,6 +73,7 @@ export interface Mixer {
   set(name: string, value: number): void
   nudge(name: string, delta: number): void
   nudgePos(name: string, deltaPosition: number): void
+  nudgeAll(name: string, deltaPosition: number): void // with the same knob of the other tracks
   selectKnob(direction: number): void
   assignKnob(n: number): void // to the selected knob
   clearKnobKey(n: number): void

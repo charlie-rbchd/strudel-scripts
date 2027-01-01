@@ -4,6 +4,7 @@ import type { MixStore } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Gating } from './audio'
 import type { Fills } from './fills'
+import type { PerScene } from './per-scene'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import { isControls } from '../shared/controls'
@@ -16,6 +17,7 @@ export function createTracks({
   mutes,
   audio,
   fills,
+  perScene,
   evaluation,
   quantize,
 }: {
@@ -25,6 +27,7 @@ export function createTracks({
   mutes: Mutes
   audio: Gating
   fills: Fills
+  perScene: PerScene
   evaluation: Evaluation
   quantize: Quantize
 }) {
@@ -102,7 +105,10 @@ export function createTracks({
       fills.declare(key)
       if (!M.tracks.includes(key)) M.tracks.push(key)
       marks.push([key, mark])
-      return register.call(quantize.track(audio.tag(fills.apply(this, key), key)), anonymous ? '$' : name) // stripped id, so the repl doesn't silence it
+      return register.call(
+        quantize.track(audio.tag(fills.apply(perScene.apply(this), key), key)),
+        anonymous ? '$' : name,
+      ) // stripped id, so the repl doesn't silence it
     }
 
   evaluation.hookP(wrap)

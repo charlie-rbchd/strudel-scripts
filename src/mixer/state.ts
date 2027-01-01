@@ -52,6 +52,43 @@ export interface Morph {
   landed: boolean // whether it has its mutes and solos
 }
 
+// The same, moved by hand
+export interface Fader {
+  scene: number // on the right
+  restore: Active | null
+  to: Mix
+  active: Active // on the left
+  from: Mix
+  moves: string[] // the knobs it moves
+  pos: number // from 0, on the left, to 1
+  at: 0 | 1 // the end it was at last, whose mutes and solos you hear
+}
+
+export interface ChainStep {
+  scene: number
+  glide: boolean // whether it morphs into it
+  cycles: number // how long it lasts
+}
+// Where a chain is, also while it is paused
+export interface Place {
+  index: number // the last step that had its turn, or -1 before the first
+  now: ChainStep | null // the same, also after you took it out
+  left: number // cycles
+  to: ChainStep | null // where it goes next, if you chose that
+}
+export const atStart = (): Place => ({ index: -1, now: null, left: 0, to: null })
+// A chain that goes on by itself
+export interface Playing {
+  at: number | null // the cycle on which the next step starts, or null while nothing plays
+  isResuming: boolean // at that cycle, the step that it is in goes on
+}
+
+// where a whole mix landed, such as a scene
+export interface Landing {
+  at: Strudel.Time
+  n: number // how many came before it
+}
+
 export interface State {
   tracks: string[] // track keys in order of appearance (alt+1 = first)
   knobs: Record<string, KnobSpec & { def: number }> // by name
@@ -68,17 +105,31 @@ export interface State {
   prev: (Mix & { active: Active }) | null // what was there just before the last recall, revert or restore
   staged: Staged | null
   morph: Morph | null
-  selected: string | null // name of the knob the keyboard controls
+  fader: Fader | null // instead of a morph
+  steps: ChainStep[] // the chain of the current pattern, also while it doesn't play
+  place: Place
+  chain: Playing | null // null while it is paused
+  arrived: boolean // a whole mix landed, which perScene() has yet to see
+  landings: Landing[]
+  selected: string | null // name of the knob the keyboard controls, or the fader
+  lastKnob: string | null // that was selected before the fader
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
-  sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
+  // one level of undo for changes to the bank, and to the chain if that came from a file as well
+  sceneUndo: {
+    at: number
+    bank: string | null
+    scenes: Record<number, Snapshot>
+    stored: Stored | null
+    steps: ChainStep[] | null
+  } | null
   undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
   picked: Picked // with alt+B, alt+G and alt+H, until alt is released
   preparing: boolean // alt+P was pressed, and alt is still held: changes wait for its release
   launchQuant: number // queued changes land on a multiple of this many cycles, 0 = off
-  morphLen: number // cycles
+  morphLen: number // cycles, 0 = by hand
   fillQuant: FillQuant
   fillSteps: number // slots per cycle in step mode
   view: View // what the dock shows
@@ -105,7 +156,14 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     prev: null,
     staged: null,
     morph: null,
+    fader: null,
+    steps: [],
+    place: atStart(),
+    chain: null,
+    arrived: false,
+    landings: [],
     selected: null,
+    lastKnob: null,
     scenes: {},
     scene: 1,
     bankId: null,

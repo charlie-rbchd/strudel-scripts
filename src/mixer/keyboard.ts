@@ -6,6 +6,8 @@ import type { Actions } from './actions'
 import type { Quantize } from './quantize'
 import type { Morphs } from './morph'
 import type { Scenes } from './scenes'
+import type { Chain } from './chain'
+import type { All } from './all'
 import type { Recorder } from './recorder'
 
 // an alt+key shortcut
@@ -28,6 +30,8 @@ export function createKeyboard({
   quantize,
   morph,
   scenes,
+  chain,
+  all,
   recorder,
 }: {
   rt: FeatureContext
@@ -37,10 +41,13 @@ export function createKeyboard({
   quantize: Quantize
   morph: Morphs
   scenes: Scenes
+  chain: Chain
+  all: All
   recorder: Recorder
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
+  let isShiftTap = false // shift is down, and nothing else was pressed since
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
 
   // Delete, while a key is armed: the next digit clears that one, and a second Delete all of them
@@ -77,6 +84,20 @@ export function createKeyboard({
     ),
   }
 
+  // On a Mac, alt with N, E or I starts an accent, and preventDefault doesn't keep that out of the editor. So for as long
+  // as such a key is down, nothing has the focus.
+  let unfocused: { el: HTMLElement; code: string } | null = null
+  const unfocus = (code: string) => {
+    const el = document.activeElement
+    if (!(el instanceof HTMLElement) || el === document.body) return
+    unfocused = { el, code }
+    el.blur()
+  }
+  const refocus = () => {
+    if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true })
+    unfocused = null
+  }
+
   const holds = () => M.mode === 'momentary' && !M.preparing // a key only lasts while it is down
   const kindOf = (e: KeyboardEvent) => (e.shiftKey ? 'soloed' : 'muted')
   const DIGIT: Binding & { run(n: number, e: KeyboardEvent): unknown } = {
@@ -89,8 +110,8 @@ export function createKeyboard({
     run: (n: number, e: KeyboardEvent) => (n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)),
   }
 
-  // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
-  // the digits, and the first armed key supplies the mode-line hint.
+  // Hold-to-arm keys. Of those that are down, the last one that was pressed supplies the mode-line hint, and the last
+  // one with a `digit` handler gets the digits.
   const OWN_ARMS: ArmBinding[] = [
     {
       code: 'KeyQ',
@@ -116,7 +137,7 @@ export function createKeyboard({
         KeyE: () => mixer.exportScenes(),
         KeyI: () => mixer.importScenes(),
       },
-      queued: () => (M.staged?.scene ? (M.staged.over ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
+      queued: () => (M.staged?.scene ? (M.staged.over !== null ? 'morph to ' : '') + 'scene ' + M.staged.scene : null),
       ...clearing.scenes.hooks,
       toast() {
         const n = scenes.notice()
@@ -131,18 +152,53 @@ export function createKeyboard({
         ['+1-9', 'glide to a scene'],
         ['+R', 'back to the active one'],
         ['+Shift+R', 'restore'],
-        ['- =', 'how many cycles'],
+        ['- =', 'how many cycles, or by hand'],
       ],
       hint: () =>
-        `<b>MORPH</b> ${holds() ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · over ${M.morphLen} cycles, - = to change`,
+        `<b>MORPH</b> ${holds() && M.morphLen ? 'hold' : 'press'} 1-9, or R to ${shiftNow ? 'restore' : 'go back'} · ${M.morphLen ? `over ${M.morphLen} cycles` : 'by hand'}, - = to change`,
       digit(n, e) {
         if (n > 0) actions.morphScene(n, e.code)
       },
       keys: {
         KeyR: (e) => (e.shiftKey ? actions.morphRestore() : actions.morphBack()),
-        Minus: () => mixer.setMorphLen(M.morphLen / 2),
-        Equal: () => mixer.setMorphLen(M.morphLen * 2),
+        Minus: () => mixer.setMorphLen(M.morphLen > 1 ? M.morphLen / 2 : 0),
+        Equal: () => mixer.setMorphLen(M.morphLen * 2 || 1),
       },
+    },
+    {
+      code: 'KeyN',
+      label: 'N',
+      doc: 'next: a chain of scenes',
+      more: [
+        ['+1-9', 'its scenes, in order'],
+        ['+Shift+1-9', 'glide into it'],
+        ['- =', 'how many cycles the next one lasts, or the selected one'],
+        ['+Delete', 'take the last one out (hold = all)'],
+        ['+[ ]', 'select one, or 0 the first'],
+        ['+Enter', 'play, from the selected one or where it was'],
+        ['+.', 'pause'],
+        ['+Shift', 'whether to glide into the selected one'],
+      ],
+      hint: chain.arm.hint,
+      digit(n, e) {
+        if (n > 0) chain.arm.add(n, e.shiftKey)
+        else chain.arm.select(0)
+      },
+      keys: {
+        Minus: () => chain.arm.changeLength(1 / 2),
+        Equal: () => chain.arm.changeLength(2),
+        Enter: chain.arm.play,
+        Period: chain.arm.pause,
+        BracketLeft: () => chain.arm.move(-1),
+        BracketRight: () => chain.arm.move(1),
+        Backspace: chain.arm.takeOut,
+        Delete: chain.arm.takeOut,
+      },
+      repeats: ['Backspace', 'Delete'],
+      down: chain.arm.down,
+      up: chain.arm.up,
+      reset: chain.arm.reset,
+      tapShift: chain.arm.toggleGlide,
     },
     {
       code: 'KeyX',
@@ -187,6 +243,25 @@ export function createKeyboard({
       ...clearing.knobs.hooks,
     },
     {
+      code: 'KeyA',
+      label: 'A',
+      doc: 'all: turn the same knob of every track',
+      more: [
+        ['- =', 'or drag one'],
+        ['+[ ]', 'another knob'],
+        ['+Backspace', 'back to their saved values'],
+      ],
+      hint: () => `<b>ALL</b> - = or drag, to turn this knob on every track${holds() ? ' until you let go' : ''}`,
+      keys: {
+        BracketLeft: () => all.select(-1),
+        BracketRight: () => all.select(1),
+      },
+      repeats: ['BracketLeft', 'BracketRight'],
+      down: all.down,
+      up: all.up,
+      reset: all.up,
+    },
+    {
       code: 'KeyC',
       label: 'C',
       doc: 'capture: start or stop recording',
@@ -214,7 +289,7 @@ export function createKeyboard({
       queued() {
         const s = M.staged
         return s?.params && !s.scene
-          ? (s.over ? 'morph ' : '') + (s.restore ? 'restore' : s.over ? 'back' : 'revert')
+          ? (s.over !== null ? 'morph ' : '') + (s.restore ? 'restore' : s.over !== null ? 'back' : 'revert')
           : null
       },
     },
@@ -232,16 +307,23 @@ export function createKeyboard({
     },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last change to scenes, takes or splices, or save a deleted recording',
+      doc: 'undo the last change to scenes, the chain, takes or splices, or save a deleted recording',
       run() {
-        const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
+        const all = [scenes.undo(), chain.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter(
+          (u) => !!u,
+        )
         const last = all.sort((a, b) => b.at - a.at)[0]
         if (!last?.run || last.at <= M.undoneAt) return // never further back than the last change
         M.undoneAt = performance.now()
         last.run()
       },
     },
-    Escape: { label: 'Esc', doc: 'cancel queued changes, and stop a morph', picks: true, run: actions.cancel },
+    Escape: {
+      label: 'Esc',
+      doc: 'cancel queued changes, and stop a morph',
+      picks: true,
+      run: actions.cancel,
+    },
     Backspace: {
       label: 'Backspace',
       doc: 'snap the selected knob to its saved value',
@@ -267,14 +349,14 @@ export function createKeyboard({
   }
   const bracketKey: KeyBinding = {
     label: '[ ]',
-    doc: 'previous / next knob',
+    doc: 'previous / next knob, or the fader',
     repeat: true,
     run: (e) => mixer.selectKnob(e.code === 'BracketRight' ? 1 : -1),
   }
   KEYS.BracketLeft = KEYS.BracketRight = bracketKey
   const nudgeKey: KeyBinding = {
     label: '- =',
-    doc: 'nudge the selected knob',
+    doc: 'nudge the selected knob, or the fader',
     more: [['+Ctrl', 'fine']],
     repeat: true,
     run: (e) => {
@@ -293,7 +375,11 @@ export function createKeyboard({
     ...OWN,
     ...extensions().flatMap((x) => [...(x.arms ?? []), ...Object.values(x.keys ?? {})]),
   ]
-  const armedKeys = () => arms().filter((a) => down.has(a.code))
+  // the last one that was pressed comes first, and takes over from the others until it is let go
+  const armedKeys = () => [...down].reverse().flatMap((code) => arms().find((a) => a.code === code) ?? [])
+  const isPicking = () => Object.keys(M.picked).length > 0
+  // whether the digits are for this key, and no menu is open
+  const isActive = (code: string) => !isPicking() && armedKeys().find((a) => a.digit)?.code === code
 
   // find what a keydown should do: { fn, repeat, owner } or undefined
   const resolveKey = (
@@ -315,7 +401,8 @@ export function createKeyboard({
           arm.down?.()
         },
       }
-    for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
+    for (const a of armed)
+      if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e), repeat: a.repeats?.includes(e.code) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat, picks: k.picks }
   }
@@ -324,8 +411,10 @@ export function createKeyboard({
 
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
+    isShiftTap = e.key === 'Shift'
     if (!e.altKey) {
-      if (M.preparing || Object.keys(M.picked).length) actions.finish() // the release of alt got lost
+      refocus()
+      if (M.preparing || isPicking()) actions.finish() // the release of alt got lost
       down.clear() // alt is not held, so nothing can be armed
       arms().forEach((a) => a.reset?.())
       return
@@ -335,12 +424,19 @@ export function createKeyboard({
     if (!hit) return
     e.preventDefault()
     e.stopPropagation()
+    if (e.key === 'Dead' || e.keyCode === 229) unfocus(e.code)
     if (e.repeat && !hit.repeat) return
     if (!hit.picks) actions.settle()
     hit.fn()
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey
+    if (e.key === 'Shift' && isShiftTap)
+      armedKeys()
+        .find((a) => a.digit)
+        ?.tapShift?.()
+    isShiftTap = false
+    if (e.key === 'Alt' || e.code === unfocused?.code) refocus()
     const arm = arms().find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
     actions.release(e.code)
@@ -352,6 +448,7 @@ export function createKeyboard({
     }
   }
   const onBlur = () => {
+    refocus()
     down.clear()
     shiftNow = false
     arms().forEach((a) => a.reset?.())
@@ -371,7 +468,7 @@ export function createKeyboard({
   // the text of the mode line: queued changes, then a toast, then the armed key's hint
   const hint = () => {
     const queued = OWN.map((b) => b.queued?.()).filter(Boolean)
-    const armed = armedKeys()[0]?.hint()
+    const armed = isPicking() ? '' : armedKeys()[0]?.hint()
     const wait = quantize.remaining()
     if (M.staged && wait === null) return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
     const left = morph.remaining()
@@ -386,10 +483,10 @@ export function createKeyboard({
       const t = b.toast?.()
       if (t) return t
     }
-    return armed ?? ''
+    return armed || ''
   }
 
-  return { bindings, DIGIT, hint, helpShown: () => down.has('Slash') }
+  return { bindings, DIGIT, hint, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has('Slash') }
 }
 
 export type Keyboard = ReturnType<typeof createKeyboard>

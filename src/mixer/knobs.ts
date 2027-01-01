@@ -5,6 +5,7 @@ import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import type { LiveKnobs } from './live-knobs'
 import { clamp01, posIn, valIn } from '../shared/range'
+import { FADER, hasFader, isFaderSelected, selectFader } from './fader'
 
 // the closest value that the knob can have
 export const snapTo = ({ min, max, step }: KnobSpec, v: number) =>
@@ -60,7 +61,11 @@ export function createKnobs({
     return [...first].sort((a, b) => rank(a) - rank(b)).map((g) => ({ group: g, names: by.get(g)! }))
   }
   const order = () => groups().flatMap((g) => g.names) // also on screen: from left to right, and down in each group
-  const selected = () => (M.selected !== null && M.knobs[M.selected] ? M.selected : (order()[0] ?? null))
+  // without the fader, the one that was selected before it
+  const selected = () => {
+    const name = M.selected === FADER ? M.lastKnob : M.selected
+    return name !== null && M.knobs[name] ? name : (order()[0] ?? null)
+  }
 
   // knobs the code no longer declares are dropped once an evaluation has finished
   let seen = new Set<string>()
@@ -128,6 +133,18 @@ export function createKnobs({
     )
   }
 
+  // to the previous or next knob, or the fader. Knobs with the same `first` count as one, which that stands for.
+  const select = (dir: number, first = (name: string) => name) => {
+    const names = [...order().filter((n) => first(n) === n), ...(hasFader(M) ? [FADER] : [])]
+    if (!names.length) return
+    const name = selected()
+    const i = Math.max(0, names.indexOf(isFaderSelected(M) || name === null ? FADER : first(name)))
+    const next = names[(i + dir + names.length) % names.length]
+    if (next === names[i]) return
+    if (next === FADER) selectFader(M)
+    else M.selected = next
+  }
+
   Object.assign(mixer, {
     set: store.setParam,
     nudge(name, d) {
@@ -144,15 +161,10 @@ export function createKnobs({
       const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next
       mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least))
     },
-    selectKnob(dir) {
-      const names = order()
-      if (!names.length) return
-      const i = Math.max(0, names.indexOf(selected()))
-      M.selected = names[(i + dir + names.length) % names.length]
-    },
+    selectKnob: (dir) => select(dir),
   } satisfies Partial<Mixer>)
 
-  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, short, groups, order, selected }
+  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected, select }
 }
 
 export type Knobs = ReturnType<typeof createKnobs>

@@ -11,7 +11,7 @@ Every feature is set up with `installFeature`, and undoes what it changed on tea
 | Where | What |
 | --- | --- |
 | `Pattern.prototype.p` | Replaced by an accessor that wraps whatever the REPL assigns at the start of each evaluation |
-| `Pattern.prototype.fill`, `fillAdd`, `fillSet`, `perFill` | Added, and removed on teardown |
+| `Pattern.prototype.fill`, `fillAdd`, `fillSet`, `perFill`, `perScene` | Added, and removed on teardown |
 | `AudioNode.prototype.connect` | Wrapped so that connections into an orbit’s input nodes go through a gain node the mixer controls. Restored on teardown. |
 | `getSuperdoughAudioController().buses` | A bus for each knob and control, named `knob:…`, which carries the knob’s value. Notes with a calculated value get one each, until they end. |
 | `strudelMirror.repl.scheduler.setPattern` | Wrapped, so that mutes and live knobs come after everything else, `all()` included. Restored on teardown. |
@@ -20,9 +20,9 @@ Every feature is set up with `installFeature`, and undoes what it changed on tea
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-dock` inside `.code-container` (which gets `position: relative` if it has none, and a `padding-bottom` of its height) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
+| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, one for chains, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
 | Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
-| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear, for each pattern) and `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows), and `localStorage['mixer-knob-keys']` (the numbers of knobs, for each pattern). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
+| Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear and its chain, for each pattern), `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows) and `localStorage['mixer-knob-keys']` (the numbers of knobs, for each pattern). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
 For audio, each orbit’s dry input and its reverb and delay inputs get a gain node. Muting closes those gains with a 5 ms time constant (30 ms while a solo is active, and 5 ms just ahead of the boundary for quantized changes), which silences sustained notes immediately while the reverb and delay tails already in the orbit decay naturally. The gates are added when the first note reaches a new orbit. If that track is muted, its first note also gets `gain: 0`.
 
@@ -39,17 +39,20 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createPrefs` | Settings saved across page reloads |
 | `createEvaluation` | The start, ready, settled and failed events of an evaluation |
 | `createQuantize` | When queued changes land, and which mix each event gets |
-| `createMorph` | Glides to a scene |
+| `createMorph` | Glides to a scene, by the clock, or puts up the fader. `fader.ts` tells where that is. |
+| `createChain` | Scenes that follow each other. Each is a morph that ends where the scene starts, and one without a length is a jump. |
 | `createMutes` | Mute and solo logic, momentary holds, the mute API |
 | `createSession` | Modes, and when queued changes are launched |
 | `createScenes` | Banks, slots, persistence, clear, undo, export and import |
-| `createKeep` | What you hear, for each pattern, across page reloads. `pattern-store.ts` stores it, and the scenes. |
+| `createKeep` | What you hear and its chain, for each pattern, across page reloads. `pattern-store.ts` stores it and the scenes. |
 | `createButtons` | Knobs with only two values: what a press does, momentary holds |
 | `createKnobs` | `knob`, `knobLink`, dial math, groups, selection |
 | `createKnobKeys` | The numbers that you give to knobs, for each pattern |
+| `createAll` | One turn for the same knob of every track, and what goes back when its key is let go |
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |
+| `createPerScene` | Where the scenes land, and `perScene()`, which plays from there |
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
@@ -79,6 +82,17 @@ Shared state that must survive a prebake re-evaluation lives on `globalThis` (`_
 ### What it needs from Strudel
 
 The `p` assignment, `getSuperdoughAudioController`, `strudelMirror.repl.state` and `.scheduler`, `.code-container`, `sessionStorage.activePattern` and `viewingPatternData`, and the `userPatterns` key are not promised by Strudel. After an update of Strudel, run `mixer.check()` first. What the mixer uses of them is all in `src/shared/strudel.ts`.
+
+### Workarounds for live knobs
+
+[Live knobs](../MANUAL.md#live-knobs) move a note that rings through `bmod`. These parts of Strudel are in the way, as of the version pinned in `scripts/strudel.mjs`:
+
+- **Parts without a name.** `bmod` finds the nodes of a note by name, and the level envelope and FM have none. So the mixer finds them by how they are connected, and names them (`live-targets.ts`, `partName`). An update of Strudel can break that, and the integration tests would show it.
+- **Parameters under another name.** Strudel lists the speed of filter LFOs and the resonance of the ladder filter under names that its worklets don't have, and fails on them. `nameWorkletParams` adds those names.
+- **LFOs that cut off.** An LFO keeps to the depth it started with. `watchLfo` and `freeLfo` lift that limit once a knob changes the depth.
+- **Clicks.** A modulator is connected a few milliseconds after the note starts, which clicks when it already has a value by then. The mixer fades in its own (`live-knobs.ts`). A `bmod` in a pattern can still click.
+- **Shapes of LFOs.** Any value between two shapes stops an LFO with an error for the rest of the note. There is no way around it, so `lpshape` and the like aren't live.
+- **Frequencies out of range.** `clampWithWaveShaper` should keep modulated frequencies in range, but returns the signal from before the nodes that do. So nothing is limited.
 
 ## Master effects
 
@@ -122,4 +136,8 @@ Adds a `<style id='strudel-theme-overrides'>` element in the head, which also se
 
 ## Strudel fixes
 
-`AudioWorkletNode` is wrapped, so that notes of `pulse`, `bytebeat` and `goabd`, LFOs and envelopes start out with a `begin` and `end` far in the future. `createBiquadFilter` is wrapped until the first note with a filter, and then `BiquadFilterNode.prototype` gets a property that keeps Strudel from using filters again. All of it is put back on teardown. When the window changes size, it calls hydra's `setResolution`, if there is a hydra canvas.
+All of these are in `src/strudel-fixes.ts`, and put back on teardown.
+
+- **Notes that end before they begin.** The worklets of `pulse`, `bytebeat`, `goabd`, LFOs and envelopes have an `end` of 0 until Strudel sets it, right after making them. If the browser is busy in between, they stop for good. So `AudioWorkletNode` is wrapped, to give them a `begin` and `end` far in the future. An integration test fails once Strudel has fixed this, and then the fix can go.
+- **Filters that are used again.** Strudel keeps the `BiquadFilterNode` of a note for a later one (`nodePools.mjs`), and now and then that is silent for the whole note. The browser probably turns off a disconnected filter a little later, when it is connected again. So `createBiquadFilter` is wrapped until the first note with a filter, and then `BiquadFilterNode.prototype` gets a property that keeps Strudel from using them again.
+- **Hydra at the old size.** `getDrawContext` resizes the canvas with the window, but doesn't tell hydra. So this calls hydra's `setResolution`, if there is a hydra canvas.

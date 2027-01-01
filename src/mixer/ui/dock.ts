@@ -7,7 +7,9 @@ import type { Buttons } from '../buttons'
 import type { Actions } from '../actions'
 import type { Knobs } from '../knobs'
 import type { KnobKeys } from '../knob-keys'
+import type { All } from '../all'
 import type { Keyboard } from '../keyboard'
+import type { Chain } from '../chain'
 import type { Fills } from '../fills'
 import type { Gating } from '../audio'
 import type { Recorder } from '../recorder'
@@ -15,6 +17,8 @@ import { codePane, keepCursorInView } from '../../shared/strudel'
 import { type Component, createUi, viewOf } from './shared'
 import { createThemeSync } from './theme-sync'
 import { createSceneSlots } from './scene-slots'
+import { createChainSteps } from './chain-steps'
+import { createFaderSlot } from './fader'
 import { createModeLine } from './mode-line'
 import { createHelpPanel } from './help-panel'
 import { createKnobPanel } from './knob-panel'
@@ -29,8 +33,10 @@ export function createDock({
   buttons,
   knobs,
   knobKeys,
+  all,
   actions,
   keyboard,
+  chain,
   fills,
   audio,
   recorder,
@@ -43,8 +49,10 @@ export function createDock({
   buttons: Buttons
   knobs: Knobs
   knobKeys: KnobKeys
+  all: All
   actions: Actions
   keyboard: Keyboard
+  chain: Chain
   fills: Fills
   audio: Gating
   recorder: Recorder
@@ -52,8 +60,10 @@ export function createDock({
   const ui = createUi()
   const components: Record<string, Component> = {
     help: createHelpPanel({ ui, keyboard }),
-    knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, fills }),
-    scenes: createSceneSlots({ ui, M }),
+    knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all, fills }),
+    scenes: createSceneSlots({ ui, M, actions }),
+    chain: createChainSteps({ ui, chain, keyboard }),
+    fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
   const dock = ui.box(`
@@ -71,7 +81,7 @@ export function createDock({
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
     background:${ui.mix('var(--mx-fg)', 12)}; border-top:1px solid ${ui.mix('var(--mx-fg)', 22)};
   `)
-  bar.append(components.scenes.el, components.mode.el)
+  bar.append(components.scenes.el, components.chain.el, components.fader.el, components.mode.el)
   dock.append(panels, bar)
 
   // mounted inside the code pane, so it can never cover the settings panel

@@ -1,4 +1,4 @@
-import type { State } from './state'
+import type { Picked, State } from './state'
 import type { MixStore, MuteState } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Buttons } from './buttons'
@@ -7,9 +7,12 @@ import type { Scenes } from './scenes'
 import type { Session } from './session'
 import type { Knobs } from './knobs'
 import type { KnobKeys } from './knob-keys'
+import type { All } from './all'
 import { followingView, type Mixer } from './types'
 import type { Fills } from './fills'
 import type { Quantize } from './quantize'
+import { faderView, isFaderSelected } from './fader'
+import { clamp01 } from '../shared/range'
 
 // Actions: what a key does, and what a pad would do
 // These follow the mode and launch quantization, so a control only has to say what was pressed.
@@ -26,6 +29,7 @@ export function createActions({
   session,
   knobs,
   knobKeys,
+  all,
   fills,
   quantize,
 }: {
@@ -39,6 +43,7 @@ export function createActions({
   session: Session
   knobs: Knobs
   knobKeys: KnobKeys
+  all: All
   fills: Fills
   quantize: Quantize
 }) {
@@ -69,6 +74,18 @@ export function createActions({
     const { params, presses } = (!momentary() && M.staged) || { params: null, presses: {} }
     switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }), source)
   }
+  // the clock lets go of a morph as soon as it is moved by hand
+  const moveFader = (pos: number) => {
+    quantize.land()
+    if (!M.fader) store.takeOver(pos)
+    const land = store.moveFader(clamp01(pos))
+    if (land)
+      change(
+        () => land(store.lasting()),
+        () => store.queue(land),
+      )
+  }
+  mixer.setFader = moveFader
   const goTo = (queue: () => void) => change(() => store.now(queue), queue)
 
   // what was picked applies: alt was released, or another key was pressed
@@ -80,15 +97,23 @@ export function createActions({
     if (view !== M.view) mixer.setView(view)
   }
 
+  // one menu at a time: picking in another one applies what was picked before
+  const settleOthers = (menu: keyof Picked) => {
+    if (Object.keys(M.picked).some((other) => other !== menu)) settle()
+  }
+
   return {
     settle,
     pickLaunchQuant() {
+      settleOthers('launchQuant')
       M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant)
     },
     pickFillGrid() {
+      settleOthers('fillGrid')
       M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps])
     },
     pickView() {
+      settleOthers('view')
       M.picked.view = followingView(M.picked.view ?? M.view)
     },
 
@@ -117,7 +142,8 @@ export function createActions({
     // a morph has its own boundaries
     morphScene(n: number, source: string) {
       quantize.land()
-      if (momentary()) scenes.hold(source, n, morph.enter)
+      if (momentary() && M.morphLen)
+        scenes.hold(source, n, morph.enter) // the fader stays
       else if (M.preparing) store.queueScene(n, M.morphLen)
       else mixer.morphScene(n)
     },
@@ -137,7 +163,7 @@ export function createActions({
       M.picked = {}
       quantize.land()
       store.cancel()
-      morph.stop()
+      if (!M.chain) morph.stop() // it is too easy to lose one
     },
 
     fill: { press: fills.press, release: fills.release, cancel: fills.cancel },
@@ -150,16 +176,25 @@ export function createActions({
       if (buttons.is(name)) press(name, source)
       else M.selected = name
     },
+    moveFader,
     turnKnob(by: number, source: string) {
+      if (isFaderSelected(M)) return moveFader(faderView(M)!.pos + by)
       const name = knobs.selected()
       if (!name) return
       if (buttons.is(name)) switchTo(name, knobs.fromPos(name, by > 0 ? 1 : 0), source)
-      else mixer.nudgePos(name, by)
+      else if (all.isOn()) {
+        const { min, max, step = 0 } = M.knobs[name]
+        all.turn(name, Math.sign(by) * Math.max(Math.abs(by), step / (max - min)), momentary()) // at least a whole step
+      } else mixer.nudgePos(name, by)
     },
+    // by a drag of one of them
+    turnAll: (name: string, by: number) => all.turn(name, by, momentary()),
     snapKnob(source: string) {
+      if (isFaderSelected(M)) return moveFader(0)
       const name = knobs.selected()
       if (!name) return
       if (buttons.is(name)) switchTo(name, knobs.saved(name), source)
+      else if (all.isOn()) all.snap(name, momentary())
       else mixer.set(name, knobs.saved(name))
     },
 

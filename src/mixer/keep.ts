@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import type { State } from './state'
+import { atStart, type ChainStep, type State } from './state'
 import type { Snapshot } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -10,10 +10,13 @@ interface Kept {
   live: Snapshot
   saved: Snapshot
   marks: State['marks'] // or the markers in the code would count as new, and undo what you did by hand
+  chain?: ChainStep[]
+  isPlaying?: boolean // the chain
 }
 
 // Keep: what you hear is stored for each pattern, so that it is there again after a page reload
 // Scenes stay as they are. In the middle of a morph, the knobs are kept where they are, as if it was stopped.
+// A chain starts over, as it does when the music stops. If it wasn't paused, that is once the music plays.
 export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: State; mixes: Mixes; store: MixStore }) {
   const EVERY_MS = 500
   const kept = createPatternStore<Kept>('mixer-kept', 'what you hear')
@@ -24,6 +27,8 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     live: toSnap(store.lasting()),
     saved: toSnap(M.saved),
     marks: { ...M.marks },
+    chain: M.steps,
+    isPlaying: !!M.chain,
   })
   let last = '' // what was stored, or what there was to start with
   const save = () => {
@@ -38,10 +43,22 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
   const bringBack = () => {
     const mix = M.bankId !== null && M.bankId !== NO_ID ? kept.get(M.bankId) : undefined
     last = '' // whatever is heard is new to this pattern
+    M.steps = mix?.chain ?? []
+    M.place = atStart()
     if (!mix) return false
     M.scene = mix.scene
     M.marks = { ...mix.marks }
     store.replace(fromSnap(mix.live), fromSnap(mix.saved))
+    const [first] = M.steps
+    if (first && mix.isPlaying) {
+      const snap = M.scenes[first.scene]
+      if (snap) {
+        M.scene = first.scene
+        store.replace(fromSnap(snap), fromSnap(snap))
+      }
+      M.place = { index: 0, now: first, left: first.cycles, to: null }
+      M.chain = { at: null, isResuming: false }
+    }
     last = JSON.stringify(now())
     return true
   }
