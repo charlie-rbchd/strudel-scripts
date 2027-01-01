@@ -8,7 +8,7 @@
 </picture>
 
 - 🎛️ **[Mixer](#performance-mixer):** every track gets mutes, solos, fills and knobs. Changes can wait for the next bar.
-- 🎹 **[Synths](#synths):** a wavefolding oscillator, one with a ramp, a pulse and hard sync, plucked strings, and bells.
+- 🎹 **[Synths](#synths):** oscillators with wavefolding and hard sync, plucked strings, and bells.
 - 🌫️ **[Effects](#effects):** worn tape, layered loops, grains, drums that ring in tune, a filter that makes vowels, echoes that turn into drones, and a reverb that climbs.
 - 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, movement that never repeats, and tracks that move each other.
 - 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
