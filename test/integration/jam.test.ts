@@ -175,7 +175,17 @@ test('plays while the music is stopped, and not again when it starts', async ({ 
   await start(strudel, LEAD + '\n' + BEAT)
   await press(strudel, 'a')
   const orbit = await strudel.orbitOf('lead')
-  await page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await page.evaluate(() => {
+    const { scheduler } = (globalThis as any).strudelMirror.repl
+    const { pattern } = scheduler
+    const real = pattern.queryArc
+    pattern.queryArc = function (...args: unknown[]) {
+      const until = performance.now() + 30 // as for a lot of code on a busy computer
+      while (performance.now() < until);
+      return real.apply(this, args)
+    }
+    scheduler.stop()
+  })
   await page.waitForTimeout(500)
   await page.keyboard.down('d')
   await listen(() => strudel.peak(orbit, 200)).toBeGreaterThan(0.01)

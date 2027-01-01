@@ -655,6 +655,7 @@
   var LONGEST2 = 30;
   var RELEASE = 0.01;
   var SMALL = 1e-6;
+  var STOPPED = 0.01;
   var UNIT = 0.3;
   var FILTERS = [
     ["cutoff", "lp"],
@@ -732,7 +733,7 @@
       const s = stoppedOrNot();
       const pattern2 = playing();
       if (!s || !pattern2) return;
-      const cycle = s.started ? soonest(s) : 0;
+      const cycle = s.started ? soonest(s) : STOPPED;
       const at = Math.ceil(cycle / SMALL + 0.5) * SMALL;
       const note = {
         id: ++count,
@@ -747,7 +748,9 @@
       held.set(key, note);
       asking = note;
       try {
-        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id).filter((hap) => Math.abs(hap.whole.begin.valueOf() - at) < 1e-4).forEach((hap, n) => {
+        const haps = pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id).filter((hap) => Math.abs(hap.whole.begin.valueOf() - at) < 1e-4);
+        note.start = Math.max(note.start, s.getTime() + SOON);
+        haps.forEach((hap, n) => {
           watch(hap.value);
           const whole = hap.withValue((v) => releaseFilters(note, v, n));
           globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps);

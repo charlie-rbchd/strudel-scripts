@@ -14,6 +14,7 @@ import type { NoteRecorder } from './note-recorder'
 const LONGEST = 30 // seconds
 const RELEASE = 0.01 // seconds, as Strudel's synths have without one
 const SMALL = 1e-6 // cycles, to keep fractions short
+const STOPPED = 0.01 // the cycle of a note while the music is stopped. On 0, all other tracks have a note too.
 const UNIT = 0.3 // bmod divides its depth by this
 const FILTERS = [
   ['cutoff', 'lp'],
@@ -115,7 +116,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
     const s = strudel.stoppedOrNot()
     const pattern = strudel.playing()
     if (!s || !pattern) return
-    const cycle = s.started ? strudel.soonest(s) : 0
+    const cycle = s.started ? strudel.soonest(s) : STOPPED
     const at = Math.ceil(cycle / SMALL + 0.5) * SMALL // clearly after it, also as a fraction
     const note: Note = {
       id: ++count,
@@ -130,15 +131,16 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
     held.set(key, note)
     asking = note
     try {
-      pattern
+      const haps = pattern
         .queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...(s.started ? { cyclist: 'cyclist' } : {}) })
         .filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id)
         .filter((hap) => Math.abs(hap.whole!.begin.valueOf() - at) < 1e-4) // ply and arp also have some for later
-        .forEach((hap, n) => {
-          watch(hap.value as Controls)
-          const whole = hap.withValue((v) => releaseFilters(note, v as Controls, n))
-          globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps)
-        })
+      note.start = Math.max(note.start, s.getTime() + strudel.SOON) // finding them took some of that time
+      haps.forEach((hap, n) => {
+        watch(hap.value as Controls)
+        const whole = hap.withValue((v) => releaseFilters(note, v as Controls, n))
+        globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps)
+      })
     } finally {
       asking = null
     }
