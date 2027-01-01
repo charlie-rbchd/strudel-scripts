@@ -44,20 +44,24 @@ describe('after a reload', () => {
     expect(state().scene).toBe(3)
   })
 
-  it('brings back a chain, which does not play, and leaves the mix as it was', () => {
+  it.each([true, false])('brings back a chain where it was, if it plays: %s', (isPlaying) => {
     mixer.storeScene(1)
     mixer.set('a.x', 1.5)
     mixer.storeScene(2)
     mixer.playChain([1, { scene: 2, glide: true, cycles: 4 }])
+    if (!isPlaying) mixer.stopChain()
+    Object.assign(state().place, { index: 1, now: state().steps[1], left: 2.6 }) // as if it played for a while
     mixer.set('a.x', 1.2)
     wait(500)
     const { steps } = state()
     crash()
     evaluate(code)
-    expect([state().steps, state().chain, state().live.params]).toEqual([steps, null, { 'a.x': 1.2 }])
+    wait(100)
+    expect([state().steps, !!state().chain, state().live.params]).toEqual([steps, isPlaying, { 'a.x': 1.2 }])
+    expect(state().place).toEqual({ index: 1, now: steps[1], left: 3 })
     activate('two')
     evaluate(code)
-    expect(state().steps).toEqual([])
+    expect([state().steps, state().chain]).toEqual([[], null])
   })
 
   it('still reverts to the scene, or to the code without one', () => {

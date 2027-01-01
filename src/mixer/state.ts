@@ -69,11 +69,16 @@ export interface ChainStep {
   glide: boolean // whether it morphs into it
   cycles: number // how long it lasts
 }
-// Where a chain is, while it plays
-export interface Playing {
-  index: number // the one that plays, or -1 before the first
+// Where a chain is, also while it is paused
+export interface Place {
+  index: number // the last step that had its turn, or -1 before the first
   now: ChainStep | null // the same, also after you took it out
-  at: number | null // the cycle on which the next one starts, or null while nothing plays
+  left: number // cycles
+}
+// A chain that goes on by itself
+export interface Playing {
+  at: number | null // the cycle on which the next step starts, or null while nothing plays
+  isResuming: boolean // at that cycle, the step that it is in goes on
 }
 
 // where a whole mix landed, such as a scene
@@ -100,7 +105,8 @@ export interface State {
   morph: Morph | null
   fader: Fader | null // instead of a morph
   steps: ChainStep[] // the chain of the current pattern, also while it doesn't play
-  chain: Playing | null
+  place: Place
+  chain: Playing | null // null while it is paused
   arrived: boolean // a whole mix landed, which perScene() has yet to see
   landings: Landing[]
   selected: string | null // name of the knob the keyboard controls, or the fader
@@ -143,6 +149,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     morph: null,
     fader: null,
     steps: [],
+    place: { index: -1, now: null, left: 0 },
     chain: null,
     arrived: false,
     landings: [],

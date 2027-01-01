@@ -167,12 +167,12 @@ export function createKeyboard({
     {
       code: 'KeyN',
       label: 'N',
-      doc: 'next: a chain of scenes, tap to play or stop it',
+      doc: 'next: a chain of scenes, tap to play or pause it',
       more: [
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
         ['- =', 'how many cycles the next one lasts'],
-        ['+Delete', 'take the last one back (none left = clear it)'],
+        ['+Delete', 'take the last one back (hold = all)'],
       ],
       hint: chain.arm.hint,
       digit(n, e) {
@@ -184,6 +184,7 @@ export function createKeyboard({
         Backspace: chain.arm.takeBack,
         Delete: chain.arm.takeBack,
       },
+      repeats: ['Backspace', 'Delete'],
       down: chain.arm.down,
       up: chain.arm.up,
       reset: chain.arm.reset,
@@ -378,7 +379,8 @@ export function createKeyboard({
           arm.down?.()
         },
       }
-    for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e) } // keys an armed key adds
+    for (const a of armed)
+      if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e), repeat: a.repeats?.includes(e.code) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
     return k && { fn: () => k.run(e), repeat: k.repeat, picks: k.picks }
   }

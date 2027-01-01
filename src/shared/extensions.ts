@@ -57,6 +57,7 @@ export interface ArmBinding extends Binding {
   hint(): string
   digit?(n: number, e: KeyboardEvent): unknown
   keys?: Record<string, (e: KeyboardEvent) => void>
+  repeats?: string[] // those of its keys that go on while you hold them
   down?(): void
   up?(): void
   reset?(): void
