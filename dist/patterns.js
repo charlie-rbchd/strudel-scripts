@@ -267,11 +267,11 @@
     return `stack(${voices.map((voice, i) => withVelocity(`note("${notesOf(voice)}")`, velocities[i])).join(", ")})`;
   }
 
-  // src/jam/letters.ts
+  // src/jam/computer-keyboard.ts
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
   var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
-  function installLetters(rt, player, recorder) {
+  function installComputerKeyboard(rt, player, recorder) {
     const { say, latest } = createMessages();
     let isOn = false;
     let octave = 4;
@@ -378,7 +378,7 @@
       return [{ text: (recorder.kind() ? "rec " : "") + keys, stop: turnOff }];
     };
     rt.onCleanup(
-      extend("letters", {
+      extend("computer keyboard", {
         status,
         keys: {
           KeyJ: {
@@ -708,7 +708,7 @@
   // src/jam/index.ts
   function installJam(rt) {
     const recorder = createNoteRecorder();
-    installLetters(rt, installPlayer(rt, recorder), recorder);
+    installComputerKeyboard(rt, installPlayer(rt, recorder), recorder);
   }
 
   // src/patterns/reference.ts

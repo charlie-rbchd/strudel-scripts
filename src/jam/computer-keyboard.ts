@@ -6,14 +6,14 @@ import type { NoteRecorder } from './note-recorder'
 import { showVelocity, toCode } from './notation'
 import type { Player } from './player'
 
-// The letters of the keyboard as a piano, for jam(): A to ; are the white keys, and those above them the black ones.
+// The computer keyboard as a piano, for jam(): A to ; are the white keys, and those above them the black ones.
 // The keys in between choose the octave and the velocity, and record.
 
 const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon'.split(' ')
 const JAM = /\bjam\(\s*\)/g
 const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab'] // besides the keys with a character
 
-export function installLetters(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
+export function installComputerKeyboard(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
   const { say, latest } = createMessages()
   let isOn = false
   let octave = 4
@@ -123,7 +123,7 @@ export function installLetters(rt: FeatureContext, player: Player, recorder: Not
     return [{ text: (recorder.kind() ? 'rec ' : '') + keys, stop: turnOff }]
   }
   rt.onCleanup(
-    extend('letters', {
+    extend('computer keyboard', {
       status,
       keys: {
         KeyJ: {
