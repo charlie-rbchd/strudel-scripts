@@ -281,6 +281,7 @@ describe('the rest of the dock', () => {
     const shown = () => [dock().help.style.display, dock().knobs.style.display]
     expect(shown()).toEqual(['none', 'flex'])
     key('keydown', 'Slash')
+    wait(500)
     expect(shown()).toEqual(['grid', 'none'])
     key('keyup', 'Slash')
     expect(shown()).toEqual(['none', 'flex'])

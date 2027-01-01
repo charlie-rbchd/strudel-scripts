@@ -130,6 +130,7 @@ describe('all', () => {
     all(() => {
       to(70)
       expect(now().slice(0, 3)).toEqual([0.7, 0.3, 9])
+      wait(500)
     })
     to(40)
     expect(now().slice(0, 3)).toEqual([0.7, 0.3, 9])

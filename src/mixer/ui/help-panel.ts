@@ -20,7 +20,7 @@ export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }
       <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join('')}
     </div>`
   const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
+    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
     ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join('')}`
 
   let shown = false

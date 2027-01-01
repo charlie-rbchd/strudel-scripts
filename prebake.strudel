@@ -5506,6 +5506,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     recorder
   }) {
     const down = /* @__PURE__ */ new Set();
+    const TAP_MS = 400;
+    let tap = null;
+    let tapped = null;
     let held = 0;
     let isShiftTap = false;
     let pressedAt = -Infinity;
@@ -5553,6 +5556,26 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const refocus = () => {
       if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
       unfocused = null;
+    };
+    const disarm = (code) => {
+      if (down.delete(code))
+        arms().find((a) => a.code === code)?.up?.();
+      if (tapped === code) tapped = null;
+    };
+    const disarmAll = () => {
+      down.clear();
+      tap = tapped = null;
+      arms().forEach((a) => a.reset?.());
+    };
+    const arm = (a) => {
+      if (tapped === a.code) return void (tapped = null);
+      if (!a.hasTap) {
+        if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
+        if (tapped) disarm(tapped);
+        tap = { code: a.code, at: performance.now() };
+      }
+      down.add(a.code);
+      a.down?.();
     };
     const holds = () => M.mode === "momentary" && !M.preparing;
     const go = () => holds() ? "hold" : "go";
@@ -5687,6 +5710,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         code: "KeyF",
         label: "F",
         doc: "fill: tap = one-shot, hold = continuous",
+        hasTap: true,
         hint: () => ({
           title: "FILL",
           keys: [
@@ -5754,6 +5778,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         label: "C",
         doc: "capture: start or stop recording",
         more: [["+Delete", "stop without saving"]],
+        hasTap: true,
         hint: () => recorder.isEnding() ? { title: "RELEASE to save", keys: [[DELETE, "do not save"]] } : null,
         down: recorder.press,
         up: recorder.release,
@@ -5765,7 +5790,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         },
         message: recorder.message
       },
-      { code: "Slash", label: "/", doc: "hold to show this help", hint: () => ({ title: "HELP" }) }
+      { code: "Slash", label: "/", doc: "show this help", hint: () => ({ title: "HELP" }) }
     ];
     const KEYS = {
       KeyR: {
@@ -5867,18 +5892,11 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const armed = armedKeys();
       if (digit) {
         const n = +digit[1];
-        const owner = armed.find((a) => a.digit);
-        return { owner, fn: () => owner ? owner.digit(n, e) : DIGIT.run(n, e) };
+        const owner2 = armed.find((a) => a.digit);
+        return { owner: owner2, fn: () => owner2 ? owner2.digit(n, e) : DIGIT.run(n, e) };
       }
-      const arm = arms().find((a) => a.code === e.code);
-      if (arm)
-        return {
-          owner: arm,
-          fn: () => {
-            down.add(arm.code);
-            arm.down?.();
-          }
-        };
+      const owner = arms().find((a) => a.code === e.code);
+      if (owner) return { owner, fn: () => arm(owner) };
       for (const a of armed)
         if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e), repeat: a.repeats?.includes(e.code) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
@@ -5891,10 +5909,10 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!e.altKey) {
         refocus();
         if (M.preparing || isPicking()) actions.finish();
-        down.clear();
-        arms().forEach((a) => a.reset?.());
+        disarmAll();
         return;
       }
+      if (e.code !== tap?.code) tap = null;
       const hit = resolveKey(e);
       if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.());
       if (!hit) return;
@@ -5911,22 +5929,22 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (e.key === "Shift" && isShiftTap)
         armedKeys().find((a) => a.digit)?.tapShift?.();
       isShiftTap = false;
-      if (e.key === "Alt" || e.code === unfocused?.code) refocus();
-      const arm = arms().find((a) => a.code === e.code);
-      if (arm && down.delete(e.code)) arm.up?.();
+      if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code;
+      else disarm(e.code);
+      tap = null;
+      if (e.key === "Alt" || e.code === unfocused?.code && !down.has(e.code)) refocus();
       actions.release(e.code);
       if (e.key === "Alt") {
-        armedKeys().forEach((a) => a.up?.());
-        down.clear();
-        arms().forEach((a) => a.reset?.());
+        ;
+        [...down].forEach(disarm);
+        disarmAll();
         actions.finish();
       }
     };
     const onBlur = () => {
       refocus();
-      down.clear();
+      disarmAll();
       shiftNow = false;
-      arms().forEach((a) => a.reset?.());
       actions.abandon();
     };
     const guard = (fn) => (e) => {
@@ -5938,6 +5956,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     rt.listen("keydown", guard(onKeyDown), true);
     rt.listen("keyup", guard(onKeyUp), true);
+    rt.listen("pointerdown", () => tap = null, true);
     rt.listen("blur", onBlur, false);
     const state = () => {
       const text = OWN3.flatMap((b) => b.queued?.() ?? []).join(", ");
@@ -6529,7 +6548,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join("")}
     </div>`;
     const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
+    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
     ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join("")}`;
     let shown = false;
     const render = () => {

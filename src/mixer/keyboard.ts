@@ -46,7 +46,10 @@ export function createKeyboard({
   all: All
   recorder: Recorder
 }) {
-  const down = new Set<string>() // arm keys currently held with alt
+  const down = new Set<string>() // arm keys that are on: held with alt, or tapped
+  const TAP_MS = 400 // a longer press only lasts while it is down, as does one with which another key was pressed
+  let tap: { code: string; at: number } | null = null // what can still become a tap
+  let tapped: string | null = null // stays on until alt is let go, or it or another one is pressed
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
   let isShiftTap = false // shift is down, and nothing else was pressed since
   let pressedAt = -Infinity // the last key
@@ -100,6 +103,30 @@ export function createKeyboard({
     unfocused = null
   }
 
+  const disarm = (code: string) => {
+    if (down.delete(code))
+      arms()
+        .find((a) => a.code === code)
+        ?.up?.()
+    if (tapped === code) tapped = null
+  }
+  const disarmAll = () => {
+    down.clear()
+    tap = tapped = null
+    arms().forEach((a) => a.reset?.())
+  }
+  const arm = (a: ArmBinding) => {
+    // again: it ends when this one is let go
+    if (tapped === a.code) return void (tapped = null)
+    if (!a.hasTap) {
+      if (tapped && unfocused?.code === tapped) unfocused.code = a.code // its accent is still to come
+      if (tapped) disarm(tapped)
+      tap = { code: a.code, at: performance.now() }
+    }
+    down.add(a.code)
+    a.down?.()
+  }
+
   const holds = () => M.mode === 'momentary' && !M.preparing // a key only lasts while it is down
   const go = () => (holds() ? 'hold' : 'go')
   const kindOf = (e: KeyboardEvent) => (e.shiftKey ? 'soloed' : 'muted')
@@ -113,7 +140,7 @@ export function createKeyboard({
     run: (n: number, e: KeyboardEvent) => (n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)),
   }
 
-  // Hold-to-arm keys. Of those that are down, the last one that was pressed supplies the mode-line hint, and the last
+  // Keys that change what the others do, while you hold them or after a tap. Of those that are on, the last one that was pressed supplies the mode-line hint, and the last
   // one with a `digit` handler gets the digits.
   const OWN_ARMS: ArmBinding[] = [
     {
@@ -240,6 +267,7 @@ export function createKeyboard({
       code: 'KeyF',
       label: 'F',
       doc: 'fill: tap = one-shot, hold = continuous',
+      hasTap: true,
       hint: () => ({
         title: 'FILL',
         keys: [
@@ -311,6 +339,7 @@ export function createKeyboard({
       label: 'C',
       doc: 'capture: start or stop recording',
       more: [['+Delete', 'stop without saving']],
+      hasTap: true,
       hint: () => (recorder.isEnding() ? { title: 'RELEASE to save', keys: [[DELETE, 'do not save']] } : null),
       down: recorder.press,
       up: recorder.release,
@@ -321,7 +350,7 @@ export function createKeyboard({
       },
       message: recorder.message,
     },
-    { code: 'Slash', label: '/', doc: 'hold to show this help', hint: () => ({ title: 'HELP' }) },
+    { code: 'Slash', label: '/', doc: 'show this help', hint: () => ({ title: 'HELP' }) },
   ]
 
   // Plain alt+key bindings. `repeat: true` lets key auto-repeat re-run the action.
@@ -437,15 +466,8 @@ export function createKeyboard({
       const owner = armed.find((a) => a.digit)
       return { owner, fn: () => (owner ? owner.digit!(n, e) : DIGIT.run(n, e)) }
     }
-    const arm = arms().find((a) => a.code === e.code)
-    if (arm)
-      return {
-        owner: arm,
-        fn: () => {
-          down.add(arm.code)
-          arm.down?.()
-        },
-      }
+    const owner = arms().find((a) => a.code === e.code)
+    if (owner) return { owner, fn: () => arm(owner) }
     for (const a of armed)
       if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys![e.code](e), repeat: a.repeats?.includes(e.code) } // keys an armed key adds
     const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code]
@@ -460,10 +482,10 @@ export function createKeyboard({
     if (!e.altKey) {
       refocus()
       if (M.preparing || isPicking()) actions.finish() // the release of alt got lost
-      down.clear() // alt is not held, so nothing can be armed
-      arms().forEach((a) => a.reset?.())
+      disarmAll() // alt is not held
       return
     }
+    if (e.code !== tap?.code) tap = null
     const hit = resolveKey(e)
     if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.())
     if (!hit) return
@@ -482,22 +504,21 @@ export function createKeyboard({
         .find((a) => a.digit)
         ?.tapShift?.()
     isShiftTap = false
-    if (e.key === 'Alt' || e.code === unfocused?.code) refocus()
-    const arm = arms().find((a) => a.code === e.code)
-    if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
+    if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code
+    else disarm(e.code)
+    tap = null
+    if (e.key === 'Alt' || (e.code === unfocused?.code && !down.has(e.code))) refocus()
     actions.release(e.code)
     if (e.key === 'Alt') {
-      armedKeys().forEach((a) => a.up?.()) // alt came up first: finish whatever was armed
-      down.clear()
-      arms().forEach((a) => a.reset?.())
+      ;[...down].forEach(disarm) // finish whatever was armed
+      disarmAll()
       actions.finish()
     }
   }
   const onBlur = () => {
     refocus()
-    down.clear()
+    disarmAll()
     shiftNow = false
-    arms().forEach((a) => a.reset?.())
     actions.abandon()
   }
   const guard = (fn: (e: KeyboardEvent) => void) => (e: KeyboardEvent) => {
@@ -509,6 +530,7 @@ export function createKeyboard({
   }
   rt.listen('keydown', guard(onKeyDown), true)
   rt.listen('keyup', guard(onKeyUp), true)
+  rt.listen('pointerdown', () => (tap = null), true) // such as a drag with A
   rt.listen('blur', onBlur, false) // non-capturing: only fires when the whole window loses focus
 
   // What is waiting, or on its way

@@ -400,6 +400,32 @@ test('clicks mute a track, restore what was before, and play a chain', async ({ 
   await expect(chain).toHaveCSS('opacity', '1')
 })
 
+test('a tapped letter stays on until you let go of alt', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })
+  await strudel.mixer((m) => {
+    m.storeScene(1)
+    m.mute('b')
+    m.storeScene(2)
+  })
+  const code = await strudel.code()
+  await strudel.page.locator('.cm-content').focus()
+  await keyboard.down('Alt')
+  await keyboard.press('KeyN')
+  for (const scene of ['Digit1', 'Digit2']) await keyboard.press(scene)
+  await keyboard.press('KeyQ')
+  await keyboard.press('Digit1')
+  await strudel.expectAudible('b')
+  await keyboard.press('Digit2')
+  await strudel.expectSilent('b')
+  await keyboard.press('KeyQ')
+  await keyboard.press('Digit2') // the track
+  await strudel.expectAudible('b')
+  await keyboard.up('Alt')
+  await expect(strudel.dock().locator('[data-step]')).toHaveText(['1', '2'])
+  expect(await strudel.code()).toBe(code)
+})
+
 test('hints take the place of the settings when there is no room for both, and are never cut', async ({ strudel }) => {
   const { page } = strudel
   await strudel.evaluate(drones('a'))

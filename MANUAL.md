@@ -95,9 +95,16 @@ Hold Alt for all of them.
 | M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
-| / | | Show all shortcuts for as long as you hold it |
+| / | | Show all shortcuts |
 
-**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
+**Letters that change what the other keys do,** such as Q or N, work in two ways:
+
+- **Hold it** for as long as you need it.
+- **Tap it,** and it stays on while you hold Alt. Letting go of Alt ends it, and so does the same letter again. Another letter takes over from it. The mode line shows which one is on.
+
+F and C only work by holding, as a tap does something else.
+
+**To clear a number,** tap or hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
 
 **Three of these do something else in Strudel.** There, Alt+. stops the music, and Alt+Q and Alt+W jump to the previous and next `$` in the code. With the mixer, use Ctrl+. to stop.
 
@@ -155,7 +162,7 @@ Store a scene with `part` at 0 and another at 1. The last `1` makes the knob mov
 
 Alt+W then a digit goes to a scene over a number of cycles, for a build-up: the knobs glide, and the mutes and solos land at the end, as the drop.
 
-- **Length.** 4 cycles, until you change it with - and = while you hold W, from 1 to 64. Below 1, you move it [by hand](#crossfader).
+- **Length.** 4 cycles, until you change it with W and then - and =, from 1 to 64. Below 1, you move it [by hand](#crossfader).
 - **It ends on the beat,** and starts there too with launch quantization.
 - **You can go on playing.** What you change by hand stays, also after the end. Another morph takes over without stopping the knobs, and keeps the time of the drop.
 - **Ending it early.** Esc stops the knobs where they are, and Alt+Shift+R goes back to before the morph.
@@ -178,7 +185,7 @@ To move it by hand from the start, hold Alt+W and press - until it says "by hand
 
 A chain plays scenes one after the other, and around, so that both hands are free for the knobs. To make one, hold Alt+N, press the scenes in order, such as 1, 2, 2, 4, and then Enter to play it.
 
-These keys work while you hold Alt+N, also while it plays. A selected scene is inverted in the dock.
+These keys work with Alt+N, held or tapped, also while it plays. A selected scene is inverted in the dock.
 
 | Key | At the end of the chain | With a scene selected |
 | --- | --- | --- |
@@ -190,7 +197,7 @@ These keys work while you hold Alt+N, also while it plays. A selected scene is i
 | . | Pause | Pause |
 | \[ and \], or 0 | Select the previous, the next or the first one | After the last one, \] is back at the end |
 
-What you change counts when you let go, or with Enter and the dot. Alt+Z then undoes all of it at once.
+What you change counts when N is off again, or with Enter and the dot. Alt+Z then undoes all of it at once.
 
 - **When scenes start.** The first one starts on the next cycle, or on the next boundary with [launch quantization](#launch-quantization). So does one that you go to with Enter or a click, and it always has its whole turn.
 - **A glide** starts before the turn of its scene, to be there as it begins. It takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
