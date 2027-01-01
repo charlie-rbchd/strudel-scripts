@@ -3,7 +3,7 @@ import { extend } from '../shared/extensions'
 import { createMessages, DELETE, ENTER, type Hint, inCycles, SHIFT } from '../shared/hint'
 import * as strudel from '../shared/strudel'
 import type { NoteRecorder } from './note-recorder'
-import { toCode } from './notation'
+import { showVelocity, toCode } from './notation'
 import type { Player } from './player'
 
 // The letters of the keyboard as a piano, for played(): A to ; are the white keys, and those above them the black ones.
@@ -97,28 +97,30 @@ export function installLetters(rt: FeatureContext, player: Player, recorder: Not
       [DELETE, 'undo'],
       ['esc', 'drop'],
     ]
+    const plays: [string, string][] = [
+      ['Z X', `octave ${octave}`],
+      ['C V', `velocity ${showVelocity(velocity)}`],
+    ]
     const fraction: [string, string] = ['[ ]', `1/${grid}`]
     if (recorder.kind() === 'live')
-      return { title: `REC ${notes}`, keys: [[ENTER, 'write'], ['- =', inCycles(cycles)], fraction, ...ends] }
+      return {
+        title: `REC ${notes}`,
+        keys: [[ENTER, 'write'], ['- =', inCycles(cycles)], fraction, ...plays.slice(1), ...ends],
+      }
     if (recorder.kind() === 'steps')
       return {
         title: `STEP ${step}`,
-        keys: [[ENTER, 'write'], ['space', isOpen ? 'longer' : 'rest'], fraction, ...ends],
+        keys: [[ENTER, 'write'], ['space', isOpen ? 'longer' : 'rest'], fraction, ...plays.slice(1), ...ends],
       }
     return {
       title: 'KEYS',
-      keys: [
-        ['R', 'record'],
-        [SHIFT + 'R', 'by step'],
-        ['Z X', 'octave'],
-        ['C V', 'velocity'],
-      ],
+      keys: [['R', 'record'], [SHIFT + 'R', 'by step'], ...plays],
     }
   }
   const status = () => {
     if (!isOn) return []
-    const loudness = velocity === 1 ? '' : ` ${String(velocity).slice(1)}`
-    return [{ text: `${recorder.kind() ? 'rec ' : ''}keys c${octave}${loudness}`, stop: turnOff }]
+    const keys = `keys c${octave} ${showVelocity(velocity)}`
+    return [{ text: (recorder.kind() ? 'rec ' : '') + keys, stop: turnOff }]
   }
   rt.onCleanup(
     extend('letters', {

@@ -48,31 +48,52 @@ function voicesOf(notes: GridNote[]) {
   return voices
 }
 
+// a word for each part of a line, and how many steps it takes
+type Word = [word: string, length: number]
+function write(words: Word[], grid: number) {
+  const steps = words.reduce((sum, [, length]) => sum + length, 0)
+  const by = words.map(([, length]) => length).reduce(divisor, divisor(steps, grid))
+  const all = words.map(([word, length]) => (length === by ? word : `${word}@${length / by}`)).join(' ')
+  return steps === grid ? all : `<${all}>*${grid / by}`
+}
+const namesIn = (chord: GridNote[]) =>
+  chord.length > 1 ? `[${chord.map(({ note }) => note).join(',')}]` : chord[0].note
+export const showVelocity = (velocity: number) => String(+velocity.toFixed(2)).replace(/^0\./, '.')
+const velocityOf = (chord: GridNote[]) => showVelocity(Math.max(...chord.map(({ velocity }) => velocity)))
+
 export function toCode(phrase: Phrase) {
   const { notes, steps, grid } = tidy(phrase)
   const voices = voicesOf(notes)
-  const by = notes.flatMap(({ step, length }) => [step, length]).reduce(divisor, divisor(steps, grid))
-  const line = (voice: GridNote[][], show: (chord: GridNote[]) => string) => {
-    const words: string[] = []
-    const add = (word: string, length: number) => {
-      if (length > 0) words.push(length === by ? word : `${word}@${length / by}`)
-    }
+  const notesOf = (voice: GridNote[][]) => {
     let at = 0
-    voice.forEach((chord) => {
+    const words = voice.flatMap((chord): Word[] => {
       const { step, length } = chord[0]
-      add('~', step - at)
-      add(show(chord), length)
+      const rest = step - at
       at = step + length
+      return [
+        ['~', rest],
+        [namesIn(chord), length],
+      ]
     })
-    add('~', steps - at)
-    const all = words.join(' ')
-    return steps === grid ? all : `<${all}>*${grid / by}`
+    return write(
+      [...words, ['~', steps - at] as Word].filter(([, length]) => length > 0),
+      grid,
+    )
   }
-  const names = (chord: GridNote[]) =>
-    chord.length > 1 ? `[${chord.map(({ note }) => note).join(',')}]` : chord[0].note
-  const loudness = (chord: GridNote[]) =>
-    String(+Math.max(...chord.map(({ velocity }) => velocity)).toFixed(2)).replace(/^0\./, '.')
-  if (notes.every(({ velocity }) => velocity === 1)) return `note("${voices.map((v) => line(v, names)).join(', ')}")`
-  const parts = voices.map((v) => `note("${line(v, names)}").velocity("${line(v, loudness)}")`)
-  return parts.length > 1 ? `stack(${parts.join(', ')})` : parts[0]
+  // only where it changes, as a note has the one from when it starts
+  const velocitiesOf = (voice: GridNote[][]) => {
+    const changes = voice.filter((chord, i) => !i || velocityOf(chord) !== velocityOf(voice[i - 1]))
+    if (changes.length === 1) return velocityOf(changes[0])
+    const starts = changes.map((chord, i) => (i ? chord[0].step : 0))
+    return `"${write(
+      changes.map((chord, i) => [velocityOf(chord), (starts[i + 1] ?? steps) - starts[i]]),
+      grid,
+    )}"`
+  }
+  const withVelocity = (code: string, velocity: string) => (velocity === '1' ? code : `${code}.velocity(${velocity})`)
+
+  const velocities = voices.map(velocitiesOf)
+  if (new Set(velocities).size === 1 || voices.length === 1)
+    return withVelocity(`note("${voices.map(notesOf).join(', ')}")`, velocities[0])
+  return `stack(${voices.map((voice, i) => withVelocity(`note("${notesOf(voice)}")`, velocities[i])).join(', ')})`
 }

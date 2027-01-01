@@ -59,6 +59,7 @@ test('follows a scale, has a velocity, and closes its filter when you let go', a
     }
   })
   await press(strudel, 'd', 'c', 'c', 'a')
+  await expect(strudel.dock()).toContainText('velocity .8')
   const started = await page.evaluate(() => (globalThis as any).started)
   expect(started[0][1]).toBe(1)
   expect(started[1]).toEqual(['C4', 0.8])
@@ -109,13 +110,13 @@ test('plays while the music is stopped, and not again when it starts', async ({ 
 test('records by step, writes it into the code, and plays on', async ({ strudel }) => {
   const { page } = strudel
   await start(strudel, `// played() as it was\n${LEAD}\n${BEAT}`)
-  await press(strudel, 'Shift+R', 'a', 'Space')
+  await press(strudel, 'c', 'Shift+R', 'a', 'Space')
   await page.keyboard.down('d')
   await press(strudel, 'g', 'Space')
   await page.keyboard.up('d')
   await expect(strudel.dock()).toContainText('STEP 5')
   await press(strudel, 'Enter')
-  const written = 'note("<c4 ~ [e4,g4]@2>*16")'
+  const written = 'note("<c4 ~ [e4,g4]@2>*16").velocity(.9)'
   expect(await strudel.code()).toBe(`// played() as it was\n${LEAD.replace('played()', written)}\n${BEAT}`)
   await expect(strudel.dock()).toContainText('written into the code')
   await strudel.expectAudible('lead')

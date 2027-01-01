@@ -222,31 +222,48 @@
     }
     return voices;
   }
+  function write(words, grid) {
+    const steps = words.reduce((sum, [, length]) => sum + length, 0);
+    const by = words.map(([, length]) => length).reduce(divisor, divisor(steps, grid));
+    const all2 = words.map(([word, length]) => length === by ? word : `${word}@${length / by}`).join(" ");
+    return steps === grid ? all2 : `<${all2}>*${grid / by}`;
+  }
+  var namesIn = (chord) => chord.length > 1 ? `[${chord.map(({ note }) => note).join(",")}]` : chord[0].note;
+  var showVelocity = (velocity) => String(+velocity.toFixed(2)).replace(/^0\./, ".");
+  var velocityOf = (chord) => showVelocity(Math.max(...chord.map(({ velocity }) => velocity)));
   function toCode(phrase) {
     const { notes, steps, grid } = tidy(phrase);
     const voices = voicesOf(notes);
-    const by = notes.flatMap(({ step, length }) => [step, length]).reduce(divisor, divisor(steps, grid));
-    const line = (voice, show) => {
-      const words = [];
-      const add = (word, length) => {
-        if (length > 0) words.push(length === by ? word : `${word}@${length / by}`);
-      };
+    const notesOf = (voice) => {
       let at = 0;
-      voice.forEach((chord) => {
+      const words = voice.flatMap((chord) => {
         const { step, length } = chord[0];
-        add("~", step - at);
-        add(show(chord), length);
+        const rest = step - at;
         at = step + length;
+        return [
+          ["~", rest],
+          [namesIn(chord), length]
+        ];
       });
-      add("~", steps - at);
-      const all2 = words.join(" ");
-      return steps === grid ? all2 : `<${all2}>*${grid / by}`;
+      return write(
+        [...words, ["~", steps - at]].filter(([, length]) => length > 0),
+        grid
+      );
     };
-    const names = (chord) => chord.length > 1 ? `[${chord.map(({ note }) => note).join(",")}]` : chord[0].note;
-    const loudness = (chord) => String(+Math.max(...chord.map(({ velocity }) => velocity)).toFixed(2)).replace(/^0\./, ".");
-    if (notes.every(({ velocity }) => velocity === 1)) return `note("${voices.map((v) => line(v, names)).join(", ")}")`;
-    const parts = voices.map((v) => `note("${line(v, names)}").velocity("${line(v, loudness)}")`);
-    return parts.length > 1 ? `stack(${parts.join(", ")})` : parts[0];
+    const velocitiesOf = (voice) => {
+      const changes = voice.filter((chord, i) => !i || velocityOf(chord) !== velocityOf(voice[i - 1]));
+      if (changes.length === 1) return velocityOf(changes[0]);
+      const starts = changes.map((chord, i) => i ? chord[0].step : 0);
+      return `"${write(
+        changes.map((chord, i) => [velocityOf(chord), (starts[i + 1] ?? steps) - starts[i]]),
+        grid
+      )}"`;
+    };
+    const withVelocity = (code, velocity) => velocity === "1" ? code : `${code}.velocity(${velocity})`;
+    const velocities = voices.map(velocitiesOf);
+    if (new Set(velocities).size === 1 || voices.length === 1)
+      return withVelocity(`note("${voices.map(notesOf).join(", ")}")`, velocities[0]);
+    return `stack(${voices.map((voice, i) => withVelocity(`note("${notesOf(voice)}")`, velocities[i])).join(", ")})`;
   }
 
   // src/played/letters.ts
@@ -273,9 +290,9 @@
     const turnOff = () => {
       releaseAll();
       isOn = false;
-      if (recorder.kind()) write();
+      if (recorder.kind()) write2();
     };
-    const write = () => {
+    const write2 = () => {
       releaseAll();
       const phrase = recorder.finish();
       if (!phrase) return say("nothing recorded");
@@ -288,7 +305,7 @@
       say("written into the code", ["ctrl+enter", "play it from there"]);
     };
     const record = (kind) => {
-      if (recorder.kind()) return write();
+      if (recorder.kind()) return write2();
       if (!isInCode(PLAYED)) return say("no played() in the code");
       if (kind === "live" && !scheduler()) return say("live recording needs the music to play");
       recorder.start(kind);
@@ -299,7 +316,7 @@
       KeyC: () => velocity = Math.max(0.1, +(velocity - 0.1).toFixed(1)),
       KeyV: () => velocity = Math.min(1, +(velocity + 0.1).toFixed(1)),
       KeyR: (e) => record(e.shiftKey ? "steps" : "live"),
-      Enter: () => recorder.kind() && write(),
+      Enter: () => recorder.kind() && write2(),
       Space: recorder.rest,
       Backspace: recorder.undo,
       Delete: recorder.undo,
@@ -334,28 +351,30 @@
         [DELETE, "undo"],
         ["esc", "drop"]
       ];
+      const plays = [
+        ["Z X", `octave ${octave}`],
+        ["C V", `velocity ${showVelocity(velocity)}`]
+      ];
       const fraction = ["[ ]", `1/${grid}`];
       if (recorder.kind() === "live")
-        return { title: `REC ${notes}`, keys: [[ENTER, "write"], ["- =", inCycles(cycles)], fraction, ...ends] };
+        return {
+          title: `REC ${notes}`,
+          keys: [[ENTER, "write"], ["- =", inCycles(cycles)], fraction, ...plays.slice(1), ...ends]
+        };
       if (recorder.kind() === "steps")
         return {
           title: `STEP ${step}`,
-          keys: [[ENTER, "write"], ["space", isOpen ? "longer" : "rest"], fraction, ...ends]
+          keys: [[ENTER, "write"], ["space", isOpen ? "longer" : "rest"], fraction, ...plays.slice(1), ...ends]
         };
       return {
         title: "KEYS",
-        keys: [
-          ["R", "record"],
-          [SHIFT + "R", "by step"],
-          ["Z X", "octave"],
-          ["C V", "velocity"]
-        ]
+        keys: [["R", "record"], [SHIFT + "R", "by step"], ...plays]
       };
     };
     const status = () => {
       if (!isOn) return [];
-      const loudness = velocity === 1 ? "" : ` ${String(velocity).slice(1)}`;
-      return [{ text: `${recorder.kind() ? "rec " : ""}keys c${octave}${loudness}`, stop: turnOff }];
+      const keys = `keys c${octave} ${showVelocity(velocity)}`;
+      return [{ text: (recorder.kind() ? "rec " : "") + keys, stop: turnOff }];
     };
     rt.onCleanup(
       extend("letters", {

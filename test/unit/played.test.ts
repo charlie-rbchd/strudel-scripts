@@ -20,7 +20,7 @@ describe('the notation of what you played', () => {
   })
   it('makes chords, and voices next to each other for what overlaps', () => {
     expect(code(4, 4, n('c4', 0), n('e4', 0), n('g4', 2, 2))).toBe('note("[c4,e4] ~ g4@2")')
-    expect(code(4, 4, n('c3', 0, 4), n('e4', 1), n('g4', 2))).toBe('note("c3@4, ~ e4 g4 ~")')
+    expect(code(4, 4, n('c3', 0, 4), n('e4', 1), n('g4', 2))).toBe('note("c3, ~ e4 g4 ~")')
   })
   it('lets notes follow each other that overlap a little, and the same note start again', () => {
     expect(code(4, 4, n('c4', 0, 2), n('e4', 1, 3))).toBe('note("c4 e4@3")')
@@ -29,11 +29,15 @@ describe('the notation of what you played', () => {
   it('ends with the phrase', () => {
     expect(code(4, 4, n('c4', 3, 9))).toBe('note("~@3 c4")')
   })
-  it('has the velocity when it is not always the same', () => {
-    expect(code(4, 4, n('c4', 0, 1, 0.8), n('e4', 2, 2))).toBe('note("c4 ~ e4@2").velocity(".8 ~ 1@2")')
-    expect(code(3, 3, n('c3', 0, 3, 0.5), n('e4', 1, 2))).toBe(
-      'stack(note("c3@3").velocity(".5@3"), note("~ e4@2").velocity("~ 1@2"))',
-    )
+  it('has the velocity once when it is always the same, and not at all when it is 1', () => {
+    expect(code(4, 4, n('c4', 0, 1, 0.8), n('e4', 2, 2, 0.8))).toBe('note("c4 ~ e4@2").velocity(.8)')
+    expect(code(3, 3, n('c3', 0, 3, 0.5), n('e4', 1, 2, 0.5))).toBe('note("c3, ~ e4@2").velocity(.5)')
+  })
+  it('has it where it changes', () => {
+    expect(code(4, 4, n('c4', 1, 1, 0.8), n('e4', 2, 2))).toBe('note("~ c4 e4@2").velocity(".8 1")')
+    const notes = [n('c4', 0, 1, 0.8), n('e4', 1, 1, 0.8), n('g4', 2), n('c4', 5)]
+    expect(code(8, 4, ...notes)).toBe('note("<c4 e4 g4 ~@2 c4 ~@2>*4").velocity("<.8 1@3>*2")')
+    expect(code(3, 3, n('c3', 0, 3, 0.5), n('e4', 1, 2))).toBe('stack(note("c3").velocity(.5), note("~ e4@2"))')
   })
 })
 

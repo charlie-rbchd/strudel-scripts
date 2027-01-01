@@ -1279,7 +1279,7 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 | Enter, or R | Write it into the code |
 | Esc | Drop it |
 
-It is written in place of `played()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that changes. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `played()`.
+It is written in place of `played()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that isn't 1. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `played()`.
 
 ## Live input
 
