@@ -346,6 +346,14 @@ describe('a chain of scenes', () => {
       [3, 4],
     ])
   })
+  it('changes the length of the one that is selected after you took one out', () => {
+    chain(1, 2, 3)
+    edit('Digit0', 'Equal', 'BracketRight', 'Delete', 'Equal')
+    expect(state().steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
+      [1, 16],
+      [3, 4],
+    ])
+  })
   it.each([
     ['longer', 3.5, 'Equal', 10],
     ['shorter', 3.5, 'Minus', 4],

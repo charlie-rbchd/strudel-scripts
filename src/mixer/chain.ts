@@ -182,6 +182,7 @@ export function createChain({
       draft.splice(cursor--, 1)
       isChanged = true
       if (cursor < 0) isSelected = false
+      if (isSelected) cycles = draft[cursor].cycles
     },
     select(index: number) {
       if (!draft?.length) return

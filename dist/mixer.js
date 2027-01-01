@@ -1372,6 +1372,7 @@
         draft.splice(cursor--, 1);
         isChanged = true;
         if (cursor < 0) isSelected = false;
+        if (isSelected) cycles = draft[cursor].cycles;
       },
       select(index) {
         if (!draft?.length) return;
