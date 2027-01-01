@@ -62,7 +62,7 @@ export function createDock({
     help: createHelpPanel({ ui, keyboard }),
     knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all, fills }),
     scenes: createSceneSlots({ ui, M, actions }),
-    chain: createChainSteps({ ui, chain }),
+    chain: createChainSteps({ ui, chain, keyboard }),
     fader: createFaderSlot({ ui, M, actions, chain }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }

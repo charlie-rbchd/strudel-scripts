@@ -1,12 +1,13 @@
 import type { Component, Ui } from './shared'
 import type { Chain } from '../chain'
+import type { Keyboard } from '../keyboard'
 
 // The chain of scenes, which is dimmed while it is paused. Each step is as wide as its scene lasts, and
 // the one that plays fills up. A click goes to one.
 const NARROWEST = 20 // px, for its number
 const PER_CYCLE = 1.5 // px on top of that, or less to stay within the most
 const WIDEST = 280 // px, all of them together
-export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Component {
+export function createChainSteps({ ui, chain, keyboard }: { ui: Ui; chain: Chain; keyboard: Keyboard }): Component {
   const el = ui.box(
     'display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto; user-select:none;',
   )
@@ -22,7 +23,7 @@ export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Compo
 
   // how long the selected one lasts, or the next one that you add here
   const length = (cycles: number, isSelected: boolean) =>
-    `<span>${isSelected ? '' : '_'}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`
+    `<span>${isSelected ? '' : keyboard.isShiftDown() ? '↗_' : '_'}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`
 
   const render = () => {
     const view = chain.view()

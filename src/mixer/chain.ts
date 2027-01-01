@@ -13,6 +13,9 @@ const EARLY = 0.5 // seconds before a step that the next scene is known, which i
 const LENGTH = 8 // cycles that a scene lasts, until you change it
 const GLIDE = 4 // cycles, when morphs are by hand
 
+// What the steps become, and the ones that they were
+type Draft = (ChainStep & { of?: ChainStep })[]
+
 // Chain: scenes that follow each other by themselves, and go around
 // Each step is a morph that ends where the step begins. One that doesn't glide has no length. Anything else that goes to
 // a scene ends the chain (see mix-store.ts).
@@ -84,7 +87,7 @@ export function createChain({
     if (isNew) enter(step, 0, 0)
   }
   // While it plays, it goes on with the new steps. What you hear stays until its turn is over, also without a step for it.
-  const change = (to: (ChainStep & { of?: ChainStep })[]) => {
+  const change = (to: Draft) => {
     if (!to.length) {
       mixer.stopChain()
       M.steps = []
@@ -92,6 +95,7 @@ export function createChain({
     }
     const before = M.steps.length ? nextStep() : null
     const { place, steps: old } = M
+    const wasGlide = before?.glide
     const length = place.now?.cycles ?? 0
     const steps = to.map(({ of, ...step }) => (of ? Object.assign(of, step) : step)) // the same ones, to know where it is
     M.steps = steps
@@ -100,7 +104,7 @@ export function createChain({
       .slice(0, place.index + 1)
       .filter((step) => steps.includes(step))
       .at(-1)
-    place.index = last ? steps.indexOf(last) : -1
+    place.index = steps.indexOf((place.now && steps.includes(place.now) ? place.now : last)!)
     if (place.to && !steps.includes(place.to)) place.to = null
     // the turn that it is in changes as well, unless it is about to go elsewhere
     const longer = place.to ? 0 : (place.now?.cycles ?? 0) - length
@@ -112,7 +116,7 @@ export function createChain({
       const at = chain.at + longer
       chain.at = at > quantize.decided() ? at : boundary()
     }
-    if (nextStep() !== before || longer) turnBack()
+    if (nextStep() !== before || before?.glide !== wasGlide || longer) turnBack()
   }
 
   let isRunning = false // the music
@@ -148,9 +152,26 @@ export function createChain({
   const timer = setInterval(advance, 15)
   rt.onCleanup(() => clearInterval(timer))
 
+  const toDraft = (): Draft => M.steps.map((step) => ({ ...step, of: step }))
+  // one level of undo, for everything that you changed while the key was down
+  let last: { at: number; bank: string | null; steps: Draft } | null = null
+  const edit = (to: Draft) => {
+    last = { at: performance.now(), bank: M.bankId, steps: toDraft() }
+    change(to)
+  }
+  const undo = () => {
+    const before = last
+    if (!before) return null
+    const run = () => {
+      last = null
+      change(before.steps)
+    }
+    return { at: before.at, run: before.bank === M.bankId ? run : null }
+  }
+
   // --- while its key is down
 
-  let draft: (ChainStep & { of?: ChainStep })[] | null = null // what the steps become, and the ones that they were
+  let draft: Draft | null = null
   let cycles = LENGTH // of the scenes that you add next
   let isChanged = false
   let isTap = false // no other key since
@@ -164,7 +185,7 @@ export function createChain({
   const arm = {
     down() {
       reset()
-      draft = M.steps.map((step) => ({ ...step, of: step }))
+      draft = toDraft()
       isTap = true
       cursor = draft.length - 1
       cycles = draft.at(-1)?.cycles ?? LENGTH
@@ -207,9 +228,24 @@ export function createChain({
       draft[cursor].cycles = cycles
       isChanged = true
     },
+    // whether the knobs move to it
+    toggleGlide() {
+      isTap = false
+      if (!draft || !isSelected) return
+      draft[cursor].glide = !draft[cursor].glide
+      isChanged = true
+    },
+    // go to the one that is selected
+    confirm() {
+      isTap = false
+      if (!draft || !isSelected) return
+      if (isChanged) edit(draft)
+      go(M.steps[cursor])
+      draft = toDraft()
+      isChanged = false
+    },
     up() {
-      if (draft && isChanged) change(draft)
-      else if (draft && isSelected) go(draft[cursor].of!)
+      if (draft && isChanged) edit(draft)
       else if (isTap && M.chain) mixer.stopChain()
       else if (isTap) start()
       reset()
@@ -222,7 +258,7 @@ export function createChain({
       if (M.steps.length && !draft?.length) return '<b>RELEASE to clear the chain</b> · or press 1-9'
       if (draft && isSelected) {
         const { scene } = draft[cursor]
-        return `<b>${isChanged ? 'SCENE' : 'RELEASE: go to'} ${scene}</b> · - = how long · delete: take it out`
+        return `<b>SCENE ${scene}</b> enter: go · - = how long · tap shift: glide · delete: take it out`
       }
       const tap = isTap && M.steps.length ? `release to ${M.chain ? 'pause' : 'play'} · ` : ''
       return `<b>NEXT</b> ${tap}press 1-9 · shift to glide · - = how long the next one lasts`
@@ -236,6 +272,7 @@ export function createChain({
       if (known?.length) {
         mixer.stopChain()
         rewind()
+        last = null
         M.steps = known.map(({ scene, glide = false, cycles = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles) }))
       }
       start()
@@ -253,7 +290,7 @@ export function createChain({
     return {
       steps,
       now: draft ? draft.find(({ of }) => of && of === now) : now,
-      target: draft ? null : to,
+      target: draft ? draft.find(({ of }) => of && of === to) : to,
       selected: isSelected ? draft?.[cursor] : null,
       done: now ? 1 - left / now.cycles : 0,
       cursor: draft && (isSelected || draft.length < MOST_STEPS) ? { after: cursor, cycles } : null,
@@ -265,7 +302,7 @@ export function createChain({
     if (draft) arm.select(index)
     else if (M.steps[index]) go(M.steps[index])
   }
-  return { arm, view, pick }
+  return { arm, view, pick, undo }
 }
 
 export type Chain = ReturnType<typeof createChain>

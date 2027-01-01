@@ -47,6 +47,7 @@ export function createKeyboard({
 }) {
   const down = new Set<string>() // arm keys currently held with alt
   let held = 0 // consecutive auto-repeats of a nudge key, used for acceleration
+  let isShiftTap = false // shift is down, and nothing else was pressed since
   let shiftNow = false // follows the shift key, so hints can show recall vs store live
 
   // Delete, while a key is armed: the next digit clears that one, and a second Delete all of them
@@ -173,8 +174,9 @@ export function createKeyboard({
         ['+Shift+1-9', 'glide into it'],
         ['- =', 'how many cycles the next one lasts, or the selected one'],
         ['+Delete', 'take the last one out (hold = all)'],
-        ['+[ ]', 'go to another one, or select it to take it out'],
-        ['+0', 'go to the first one'],
+        ['+[ ]', 'select one, or 0 the first'],
+        ['+Enter', 'go to the selected one'],
+        ['+Shift', 'whether to glide into the selected one'],
       ],
       hint: chain.arm.hint,
       digit(n, e) {
@@ -184,6 +186,7 @@ export function createKeyboard({
       keys: {
         Minus: () => chain.arm.changeLength(1 / 2),
         Equal: () => chain.arm.changeLength(2),
+        Enter: chain.arm.confirm,
         BracketLeft: () => chain.arm.move(-1),
         BracketRight: () => chain.arm.move(1),
         Backspace: chain.arm.takeOut,
@@ -194,6 +197,7 @@ export function createKeyboard({
       up: chain.arm.up,
       reset: chain.arm.reset,
       stray: chain.arm.stray,
+      tapShift: chain.arm.toggleGlide,
     },
     {
       code: 'KeyX',
@@ -296,9 +300,11 @@ export function createKeyboard({
     },
     KeyZ: {
       label: 'Z',
-      doc: 'undo the last change to scenes, takes or splices, or save a deleted recording',
+      doc: 'undo the last change to scenes, the chain, takes or splices, or save a deleted recording',
       run() {
-        const all = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u)
+        const all = [scenes.undo(), chain.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter(
+          (u) => !!u,
+        )
         const last = all.sort((a, b) => b.at - a.at)[0]
         if (!last?.run || last.at <= M.undoneAt) return // never further back than the last change
         M.undoneAt = performance.now()
@@ -394,6 +400,7 @@ export function createKeyboard({
 
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
+    isShiftTap = e.key === 'Shift'
     if (!e.altKey) {
       refocus()
       if (M.preparing || Object.keys(M.picked).length) actions.finish() // the release of alt got lost
@@ -413,6 +420,8 @@ export function createKeyboard({
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey
+    if (e.key === 'Shift' && isShiftTap) armedKeys().forEach((a) => a.tapShift?.())
+    isShiftTap = false
     if (e.key === 'Alt' || e.code === unfocused?.code) refocus()
     const arm = arms().find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
@@ -463,7 +472,7 @@ export function createKeyboard({
     return armed || ''
   }
 
-  return { bindings, DIGIT, hint, helpShown: () => down.has('Slash') }
+  return { bindings, DIGIT, hint, isShiftDown: () => shiftNow, helpShown: () => down.has('Slash') }
 }
 
 export type Keyboard = ReturnType<typeof createKeyboard>

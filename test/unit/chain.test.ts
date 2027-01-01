@@ -271,11 +271,11 @@ describe('a chain of scenes', () => {
   }
 
   it.each([
-    ['] twice', () => edit('BracketRight', 'BracketRight'), 3],
-    ['[, and around', () => edit('BracketLeft'), 3],
-    ['0', () => edit('BracketRight', 'Digit0'), 1],
+    ['] twice', () => edit('BracketRight', 'BracketRight', 'Enter'), 3],
+    ['[, and around', () => edit('BracketLeft', 'Enter'), 3],
+    ['0', () => edit('BracketRight', 'Digit0', 'Enter'), 1],
     ['a click', () => click(1), 2],
-    ['a click while you hold N', () => (key('keydown', 'KeyN'), click(1), key('keyup', 'KeyN')), 2],
+    ['a click while you hold N', () => (key('keydown', 'KeyN'), click(1), press('Enter'), key('keyup', 'KeyN')), 2],
   ])('goes to another scene with %s, which gets its whole turn', (_, goTo, scene) => {
     chain(1, -2, 3) // scene 1 is heard from 2 to 6
     reach(3.5)
@@ -293,8 +293,8 @@ describe('a chain of scenes', () => {
     chain(1, 2, 3)
     reach(3)
     mixer.setLaunchQuant(8)
-    edit('BracketRight')
-    edit('BracketRight')
+    edit('BracketRight', 'Enter')
+    edit('BracketRight', 'Enter')
     wait(20)
     expect(dock().chain.querySelector<HTMLElement>('[data-step="2"]')!.style.border).toContain('dashed')
     reach(7.75)
@@ -305,7 +305,7 @@ describe('a chain of scenes', () => {
   it('turns back from a glide to go to another scene', () => {
     chain(1, -3, 2)
     reach(5.5)
-    edit('BracketLeft')
+    edit('BracketLeft', 'Enter')
     reach(6.5)
     expect([state().scene, x()]).toEqual([2, 200])
   })
@@ -313,7 +313,7 @@ describe('a chain of scenes', () => {
     chain(1, 2, 3)
     reach(3.5)
     tap()
-    edit('BracketLeft')
+    edit('BracketLeft', 'Enter')
     reach(8.5)
     expect([state().chain, state().scene]).toEqual([null, 1])
     tap()
@@ -388,6 +388,107 @@ describe('a chain of scenes', () => {
     expect(selected()).toBe(0)
     key('keyup', 'KeyN')
     expect([scenes(), state().place.to]).toEqual([[1, 2, 1], null])
+  })
+  it('stays where it is when you select a scene and let go', () => {
+    chain(1, 2, 3)
+    reach(3)
+    edit('BracketRight')
+    edit('Digit0')
+    expect([state().place.to, !!state().chain]).toEqual([null, true])
+    reach(5.75)
+    expect(state().scene).toBe(1)
+    reach(6.5)
+    expect(state().scene).toBe(2)
+  })
+  it('applies what you changed before it goes to a scene', () => {
+    chain(1, 2)
+    reach(3)
+    key('keydown', 'KeyN')
+    for (const code of ['BracketRight', 'Digit3', 'BracketLeft', 'BracketRight', 'Minus', 'Enter']) press(code)
+    expect([state().steps.map(({ scene, cycles }) => [scene, cycles]), state().place.to?.scene]).toEqual([
+      [
+        [1, 4],
+        [2, 4],
+        [3, 2],
+      ],
+      3,
+    ])
+    press('Enter', { repeat: true })
+    key('keyup', 'KeyN')
+    reach(4.5)
+    expect(state().scene).toBe(3)
+  })
+  const tapShift = () => {
+    key('keydown', 'ShiftLeft', { key: 'Shift', shiftKey: true })
+    key('keyup', 'ShiftLeft', { key: 'Shift' })
+  }
+  it('glides into the selected scene or not with a tap on Shift', () => {
+    chain(1, 3)
+    key('keydown', 'KeyN')
+    tapShift() // nothing is selected
+    press('Digit0')
+    press('BracketRight')
+    tapShift()
+    key('keydown', 'ShiftLeft', { key: 'Shift', shiftKey: true })
+    press('Digit2', { shiftKey: true }) // this one is for the digit
+    key('keyup', 'ShiftLeft', { key: 'Shift' })
+    key('keyup', 'KeyN')
+    expect(state().steps.map(({ scene, glide }) => [scene, glide])).toEqual([
+      [1, false],
+      [3, true],
+      [2, true],
+    ])
+  })
+  it('turns back from a glide that you take away', () => {
+    chain(1, -3)
+    reach(5)
+    key('keydown', 'KeyN')
+    press('Digit0')
+    press('BracketRight')
+    tapShift()
+    key('keyup', 'KeyN')
+    const stopped = x()
+    reach(5.9)
+    expect([state().steps[1].glide, x()]).toEqual([false, stopped])
+    reach(6.75)
+    expect([state().scene, x()]).toEqual([3, 300])
+  })
+  it('shows an arrow where you add while Shift is down', () => {
+    key('keydown', 'KeyN')
+    key('keydown', 'ShiftLeft', { key: 'Shift', shiftKey: true })
+    wait(20)
+    expect(dock().chain.textContent).toContain('↗_')
+    key('keyup', 'ShiftLeft', { key: 'Shift' })
+    wait(20)
+    expect(dock().chain.textContent).not.toContain('↗')
+    key('keyup', 'KeyN')
+  })
+
+  it('undoes what you changed while you held N, as one change', () => {
+    chain(1, 2, 3)
+    reach(7)
+    edit('Digit0', 'Equal', 'BracketRight', 'Delete', 'Digit3')
+    expect(scenes()).toEqual([1, 3, 3])
+    edit('BracketRight') // not a change
+    press('KeyZ')
+    expect(state().steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
+      [1, 4],
+      [2, 4],
+      [3, 4],
+    ])
+    expect(state().place.index).toBe(1) // where it still is
+    press('KeyZ')
+    expect(scenes()).toEqual([1, 2, 3])
+    reach(10.5)
+    expect(state().scene).toBe(3)
+  })
+  it('brings back a chain that you cleared, paused', () => {
+    chain(1, 2)
+    reach(3)
+    edit('Delete', 'Delete')
+    expect(scenes()).toEqual([])
+    press('KeyZ')
+    expect([scenes(), state().chain]).toEqual([[1, 2], null])
   })
   it('goes on from the same scene when you take out one before it', () => {
     chain(1, 2, 3)
@@ -499,7 +600,7 @@ describe('a chain of scenes', () => {
     wait(20)
     const widths = [...dock().chain.querySelectorAll('span')].map((el) => parseInt(el.style.width)).filter((w) => w)
     expect(widths).toEqual([26, 32]) // 4 and 8 cycles
-    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('2 ↗3_8')
+    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('2 ↗3↗_8')
     expect(dock().fader.style.display).toBe('none')
     expect(dock().mode.textContent).toContain('NEXT')
     key('keyup', 'KeyN')

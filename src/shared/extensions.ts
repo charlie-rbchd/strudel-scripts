@@ -62,6 +62,7 @@ export interface ArmBinding extends Binding {
   up?(): void
   reset?(): void
   stray?(): void
+  tapShift?(): void // shift on its own, while this is down
 }
 
 // A control whose parameters belong to an orbit, not to a note

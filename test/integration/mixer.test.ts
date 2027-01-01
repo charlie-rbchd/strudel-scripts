@@ -394,6 +394,19 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await expect(chain).toContainText('↗2')
   await strudel.alt('KeyN')
   await strudel.expectSilent('b')
+  // Enter goes to the selected scene, and not to the editor, which has the focus
+  const code = await strudel.code()
+  const isFocused = () => strudel.page.locator('.cm-content').evaluate((el) => el === document.activeElement)
+  expect(await isFocused()).toBe(true)
+  await strudel.page.keyboard.down('Alt')
+  for (const key of ['BracketRight', 'Enter', 'Digit0', 'Enter']) {
+    await strudel.page.keyboard.down('KeyN')
+    await strudel.page.keyboard.press(key)
+  }
+  await strudel.page.keyboard.up('KeyN')
+  await strudel.page.keyboard.up('Alt')
+  expect(await strudel.code()).toBe(code)
+  await strudel.expectSilent('b')
   const { x, y } = (await chain.locator('[data-step="1"]').boundingBox())!
   await strudel.page.mouse.click(x + 5, y + 5)
   await strudel.expectAudible('b')
