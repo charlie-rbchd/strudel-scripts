@@ -660,7 +660,6 @@
       change(M.staged);
     };
     const queueMix = (mix, from = {}) => {
-      if (Object.values(from).some((x) => x !== null)) M.chain = null;
       queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from));
     };
     const queueRevert = (over = null) => queueMix(M.saved, { over });
@@ -683,6 +682,10 @@
     const cancel = () => {
       M.staged = null;
     };
+    const cancelMix = () => {
+      if (M.staged?.params) M.staged = null;
+    };
+    const isLeaving = () => !!M.staged && (M.staged.scene ?? M.staged.restore ?? M.staged.over) !== null;
     const settle = (scene, before) => {
       if (scene === M.scene && !M.scenes[scene]) return;
       M.scene = scene;
@@ -694,6 +697,7 @@
     const apply = () => {
       const s = M.staged;
       if (!s) return;
+      if (isLeaving()) M.chain = null;
       M.staged = null;
       leave();
       if (s.params) {
@@ -720,13 +724,13 @@
     };
     const morph = (to) => {
       leave();
-      if (M.staged?.params) M.staged = null;
+      cancelMix();
       keepPrevious();
       M.fader = M.chain = null;
       M.morph = glideFrom(M.live, to);
     };
     const step = (to) => {
-      if (M.staged?.params) M.staged = null;
+      if (!isLeaving()) cancelMix();
       if (M.morph) glide(Infinity);
       keepPrevious(lasting());
       M.morph = glideFrom(lasting(), to);
@@ -752,7 +756,7 @@
     };
     const fade = (to) => {
       leave();
-      if (M.staged?.params) M.staged = null;
+      cancelMix();
       keepPrevious();
       M.morph = M.chain = null;
       const moves = Object.keys(glideFrom(M.live, { ...to, begin: 0, end: 0 }).from);
@@ -815,6 +819,8 @@
       queueChangesNothing,
       landOn,
       cancel,
+      cancelMix,
+      isLeaving,
       apply,
       now,
       morph,
@@ -1258,6 +1264,7 @@
     const start = () => {
       if (!M.steps.some(({ scene }) => M.scenes[scene])) return;
       deselectFader(M);
+      store.cancelMix();
       morph.stop();
       M.chain = { at: null, isResuming: true };
       if (!scheduler()) return wait();
@@ -1268,6 +1275,7 @@
       const { chain } = M;
       M.place.to = step;
       if (!chain) return;
+      store.cancelMix();
       if (chain.at === null) return wait();
       turnBack();
       Object.assign(chain, { at: boundary(), isResuming: false });
@@ -1327,6 +1335,7 @@
       const { at, isResuming } = chain;
       const { now } = place;
       if (now && !isResuming) place.left = Math.min(now.cycles, Math.max(0, at - heardNow(s)));
+      if (store.isLeaving() && M.staged.at !== null && M.staged.at <= at) return;
       const step = nextStep();
       const decided = quantize.decided();
       const isNew = !!place.to || (isResuming && now ? M.scene : now?.scene) !== step.scene;

@@ -56,6 +56,7 @@ export function createChain({
   const start = () => {
     if (!M.steps.some(({ scene }) => M.scenes[scene])) return
     deselectFader(M)
+    store.cancelMix()
     morph.stop()
     M.chain = { at: null, isResuming: true }
     if (!scheduler()) return wait()
@@ -67,6 +68,7 @@ export function createChain({
     const { chain } = M
     M.place.to = step
     if (!chain) return
+    store.cancelMix()
     if (chain.at === null) return wait()
     turnBack()
     Object.assign(chain, { at: boundary(), isResuming: false })
@@ -135,6 +137,7 @@ export function createChain({
     const { at, isResuming } = chain
     const { now } = place
     if (now && !isResuming) place.left = Math.min(now.cycles, Math.max(0, at - heardNow(s)))
+    if (store.isLeaving() && M.staged!.at !== null && M.staged!.at <= at) return // that lands before the next step
     const step = nextStep()
     const decided = quantize.decided()
     // The same scene again only makes it longer, and leaves what you changed in it. So does going on with it.

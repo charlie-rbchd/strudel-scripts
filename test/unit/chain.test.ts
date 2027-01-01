@@ -152,6 +152,55 @@ describe('a chain of scenes', () => {
     expect(x()).toBe(200)
   })
 
+  describe('with a scene that waits for the boundary', () => {
+    const queue = () => {
+      mixer.setLaunchQuant(8)
+      key('keydown', 'KeyQ')
+      press('Digit3')
+      key('keyup', 'KeyQ')
+    }
+    it('goes on until that lands', () => {
+      chain(1, 2) // scene 2 is next at 6, and scene 1 at 10
+      reach(3)
+      queue()
+      reach(6.75)
+      expect([state().scene, !!state().chain, state().staged?.scene]).toEqual([2, true, 3])
+      reach(8.25)
+      expect([state().scene, x(), state().chain]).toEqual([3, 300, null])
+      reach(11)
+      expect(state().scene).toBe(3)
+    })
+    it('goes on when you cancel it', () => {
+      chain(1, 2)
+      reach(3)
+      queue()
+      press('Escape')
+      reach(6.75)
+      expect([state().scene, !!state().chain]).toEqual([2, true])
+    })
+    it('ends when both land at once', () => {
+      reach(3.5)
+      chain(1, -2) // from 4 to 8
+      reach(4.5)
+      queue()
+      reach(7.75)
+      expect([state().scene, x()]).toEqual([1, 100]) // without the glide
+      reach(8.5)
+      expect([state().scene, x(), state().chain]).toEqual([3, 300, null])
+    })
+    it('cancels that when you play it or go to another scene', () => {
+      chain(1, 2)
+      reach(3)
+      queue()
+      key('keydown', 'KeyN')
+      for (const code of ['BracketRight', 'Enter']) press(code)
+      key('keyup', 'KeyN')
+      expect(state().staged).toBe(null)
+      reach(8.5)
+      expect([state().scene, !!state().chain]).toEqual([2, true])
+    })
+  })
+
   it('starts over when the music does', () => {
     chain(2, 3)
     reach(7)
