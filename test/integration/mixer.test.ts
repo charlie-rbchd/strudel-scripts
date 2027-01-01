@@ -64,7 +64,7 @@ for (const effect of ['.room(1).size(8)', '.delay(0.8).delaytime(0.3).delayfeedb
     await strudel.evaluate(drone('a'))
     await strudel.expectAudible('a')
     await strudel.evaluate(drone('a', effect))
-    await strudel.page.waitForTimeout(2500)
+    await strudel.expectSilent('b')
     await strudel.mixer((m) => m.mute('a'))
     await strudel.page.waitForTimeout(300) // the dry sound is gone after a few ms
     expect(await strudel.peak(await strudel.orbitOf('a'), 200)).toBeGreaterThan(SILENT * 10)
@@ -362,15 +362,15 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await expect(chain).toContainText('↗2')
   await strudel.alt('KeyN')
   await strudel.expectSilent('b')
-  // and where it was, if it plays
+  // and it starts over by itself, if it plays
   await strudel.mixer((m) =>
     m.playChain([
-      { scene: 1, cycles: 1 },
-      { scene: 2, cycles: 64 },
+      { scene: 2, cycles: 2 },
+      { scene: 1, cycles: 64 },
     ]),
   )
   await strudel.expectAudible('b')
-  await strudel.page.waitForTimeout(2500)
+  await strudel.expectSilent('b')
   await strudel.reload()
   await strudel.evaluate(drones('a', 'b'))
   await strudel.expectAudible('b')
