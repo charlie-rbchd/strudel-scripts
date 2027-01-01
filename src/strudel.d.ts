@@ -1,4 +1,4 @@
-/* eslint-disable no-var -- only var declares a property of globalThis */
+/* oxlint-disable no-var -- only var declares a property of globalThis */
 
 // The parts of Strudel and the browser this project uses. Strudel puts its functions on globalThis
 // and ships no types, so these are written by hand, and only cover what is needed here.

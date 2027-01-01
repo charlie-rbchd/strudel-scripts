@@ -29,7 +29,7 @@ export function toneWav() {
 
 export const test = base.extend<{ micRequests: () => Promise<number> }, { microphone: string }>({
   microphone: [
-    // eslint-disable-next-line no-empty-pattern
+    // oxlint-disable-next-line no-empty-pattern
     async ({}, use) => {
       const dir = mkdtempSync(join(tmpdir(), 'mixer-microphone-'))
       const file = join(dir, 'tone.wav')
