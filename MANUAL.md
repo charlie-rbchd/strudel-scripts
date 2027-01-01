@@ -546,11 +546,11 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 
 ```js
 kick: s("square*4").freq(1).decay(.01).sustain(0) // only a click
-  .diode(1).diodelp(2).diodesalt(knob('kick.salt', 0, 0, 1))
+  .diode(1).diodelp(3).diodesalt(knob('kick.salt', 0, 0, 1))
   .diodefreq(knob('kick.pitch', 50, 25, 200, 'log'))
   .env({ c: 'diodefreq', a: .001, d: knob('kick.drop', .05, .01, .3, 'log'), s: 0, depthabs: knob('kick.bend', 100, 0, 400) })
   .diodeq(knob('kick.reso', .5, 0, 1))
-  .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .4 })
+  .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .3 })
 bass: note("c2 eb2 g1 bb1").s("sawtooth").diode(1).diodefreq(sine.rangex(150, 2000).slow(4)).diodeq(.68).diodesalt("0 .2 .4 .7")
 ```
 
@@ -563,10 +563,10 @@ bass: note("c2 eb2 g1 bb1").s("sawtooth").diode(1).diodefreq(sine.rangex(150, 20
 | `diodelp` | 1 | How loud the sound goes in, up to 3, to lose what is above the frequency |
 | `diodehp` | 0 | The same, to lose what is below the frequency instead. With both, the sound keeps its lows and its highs. |
 
-- **The kick** sings for a moment with each click, as the `env` on `diodeq` lifts it above .75. So `kick.length` is how long it is, and with a `kick.reso` close to .75 it never ends.
+- **The kick** sings for a moment with each click, as the `env` on `diodeq` lifts it above .75. So `kick.length` is how long it is, and with a `kick.reso` close to .75 it never ends. Without that `env`, it only rings, which is softer.
 - **Salt and resonance work together.** With a `diodeq` below .5, salt does little.
 - **A soft sound lets it ring more,** and a loud one covers it. That is what `diodelp` is for.
-- **It is out of tune when it sings,** up to 2 semitones lower than `diodefreq`, and gets to its pitch as it fades.
+- **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `diodeq` of .85. It gets to its pitch as it fades.
 - **It is on the whole track,** so it goes on ringing from one note to the next.
 
 ### Sway

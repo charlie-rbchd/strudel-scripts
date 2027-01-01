@@ -2110,24 +2110,29 @@ try {
   var DIODE_CONTROLS = Object.keys(SETTINGS3);
   var diodeDefault = (control) => SETTINGS3[control][0];
   function createDiode(rate) {
-    const TIMES = 2;
-    const H = 1 / (rate * TIMES);
     const VOLT = 0.0455;
     const INPUT = 0.0163 / 0.3 / VOLT;
     const GAIN = 1 + 68 / 3.9;
     const SINGS = 7.598;
     const MOST3 = 10 ** (-5.5 / 20) * GAIN;
     const MARK = 0.75;
-    const BEND = 2.08;
+    const CLIP = 0.56;
     const PITCH = 0.317;
-    const OUT = 0.8;
-    const CEILING = 0.8;
-    const SALT = { most: 4.1, clip: 0.6, octaves: 7.5, rate: 18500 };
+    const OUT = 1.3;
+    const SALT = 1.85;
+    const OCTAVES = 12.6;
     const TOP = 4e4;
     const SMOOTH2 = 1 - Math.exp(-1 / (2e-3 * rate));
     const FADE5 = 1 - Math.exp(-1 / (0.01 * rate));
-    const blocker = 1 - Math.exp(-2 * Math.PI * 9 * H);
-    const soft = 1 - Math.exp(-2 * Math.PI * SALT.rate * H);
+    const pace = (times) => {
+      const seconds = 1 / (rate * times);
+      const [average, before, amplifier, after] = [9, 18500, 10600, 23e3].map(
+        (hz) => 1 - Math.exp(-2 * Math.PI * hz * seconds)
+      );
+      return { times, seconds, average, before, amplifier, after };
+    };
+    const [PLAIN, SALTED] = [pace(2), pace(4)];
+    const clip = (x) => x / (1 + Math.abs(x / CLIP) ** 5) ** 0.2;
     const resonance = (q) => q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + (MOST3 - SINGS) * (q - MARK) / (1 - MARK);
     const limited = (x) => Math.min(30, Math.max(-30, x));
     const createCore = () => {
@@ -2136,9 +2141,8 @@ try {
       const flow = new Float64Array(7);
       const [diag, rhs, column, above] = [0, 0, 0, 0].map(() => new Float64Array(7));
       const pass = new Float64Array(8);
-      let [fed, mean, smooth, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0];
-      const step = (low, high, w, k) => {
-        const half = w * (H / 2);
+      let [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0];
+      const step = (low, high, half, k) => {
         for (let i = 0; i < 7; i++) rhs[i] = 0;
         for (let tries = 0; tries < 8; tries++) {
           for (let i = 0; i < 8; i++) pass[i] = Math.exp(limited((i === 0 ? low : v[i - 1]) - (i === 7 ? low : v[i])));
@@ -2177,37 +2181,40 @@ try {
       return {
         // returns volts
         run(low, high, hz, k, salt) {
+          const { times, seconds, average, before, amplifier, after } = salt > 1e-6 || Math.abs(salted) > 1e-6 ? SALTED : PLAIN;
           let sum = 0;
-          for (let n = 1; n <= TIMES; n++) {
-            const part = n / TIMES;
-            const now2 = Math.min(TOP, Math.max(5, hz * 2 ** (-SALT.octaves * salted)));
+          for (let n = 1; n <= times; n++) {
+            const part = n / times;
+            const now2 = Math.min(TOP, Math.max(5, hz * 2 ** (-OCTAVES * salted)));
             step(
               lastLow + (low - lastLow) * part,
               lastHigh + (high - lastHigh) * part,
-              2 * Math.PI * now2 / PITCH,
+              2 * Math.PI * now2 / PITCH * (seconds / 2),
               k * fed
             );
             const out = GAIN * VOLT * v[3];
-            fed = Math.abs(out) < 1e-3 ? 1 : Math.tanh(out / BEND) * BEND / out;
-            smooth += (2 * Math.abs(out) - smooth) * soft;
-            mean += (smooth - mean) * blocker;
-            salted = salt > 0 ? Math.tanh(salt * SALT.most * (smooth - mean) / SALT.clip) : 0;
-            sum += out;
+            const cut2 = clip(out);
+            fed = Math.abs(out) < 1e-3 ? 1 : cut2 / out;
+            smooth += (2 * Math.abs(cut2) - smooth) * before;
+            mean += (smooth - mean) * average;
+            louder += (salt * SALT * (smooth - mean) - louder) * amplifier;
+            salted += (clip(louder) - salted) * after;
+            sum += cut2;
           }
           ;
           [lastLow, lastHigh] = [low, high];
-          return sum / TIMES;
+          return sum / times;
         },
-        copy: () => ({ held, v, flow, rest: [fed, mean, smooth, salted, lastLow, lastHigh] }),
+        copy: () => ({ held, v, flow, rest: [fed, mean, smooth, louder, salted, lastLow, lastHigh] }),
         become(other) {
           held.set(other.held);
           v.set(other.v);
           flow.set(other.flow);
-          [fed, mean, smooth, salted, lastLow, lastHigh] = other.rest;
+          [fed, mean, smooth, louder, salted, lastLow, lastHigh] = other.rest;
         },
         clear() {
           for (const list of [held, v, flow]) list.fill(0);
-          [fed, mean, smooth, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0];
+          [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0];
         }
       };
     };
@@ -2241,8 +2248,7 @@ try {
           const hz = Math.min(18e3, Math.max(10, 2 ** now.freq + by[by.length > 1 ? i : 0]));
           const filter = (x, c) => {
             const hiss = (Math.random() - 0.5) * 1e-5;
-            const volts = cores[c].run(x * INPUT * now.lp + hiss, x * INPUT * now.hp, hz, resonance(now.q), now.salt ** 2);
-            return CEILING * Math.tanh(volts * OUT / CEILING);
+            return OUT * cores[c].run(x * INPUT * now.lp + hiss, x * INPUT * now.hp, hz, resonance(now.q), now.salt ** 2);
           };
           a = filter(left, 0);
           b = isStereo ? filter(right, 1) : a;
@@ -3855,7 +3861,7 @@ try {
     diode: {
       text: "A dirty filter made of diodes, which sings by itself and can fall apart. A short click makes it ring, as a kick.",
       args: { amount: ["from 0 (only the sound) to 1 (only the filter)"] },
-      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.73)'
+      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.68)'
     },
     diodefreq: {
       text: "The frequency of `diode`, which is also the pitch that it rings at.",
@@ -3865,7 +3871,7 @@ try {
     diodeq: {
       text: "The resonance of `diode`. It rings longer and longer up to about 0.75, and from there it sings by itself.",
       args: { amount: ["from 0 to 1", 0.5] },
-      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.6 .7 .73 .75>")'
+      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.5 .6 .68 .7>")'
     },
     diodesalt: {
       text: "Lets the sound of `diode` shake its own frequency: from grit to chaos, and more so with a high `diodeq`.",

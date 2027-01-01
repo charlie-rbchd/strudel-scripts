@@ -48,7 +48,7 @@ describe('diode', () => {
   it('rings at its frequency when it is struck, and longer with more resonance', () => {
     for (const hz of [50, 400]) {
       const [x] = run([ping(1)], { diodefreq: hz, diodeq: 0.7, diodelp: 0.3 })
-      expect(Math.abs(12 * Math.log2(pitch(x, 0.3, 0.6) / hz))).toBeLessThan(0.3)
+      expect(Math.abs(12 * Math.log2(pitch(x, 0.3, 0.6) / hz))).toBeLessThan(0.7)
     }
     const left = [0.5, 0.6, 0.7].map((diodeq) =>
       peak(run([ping(0.5)], { diodefreq: 50, diodeq, diodelp: 0.3 })[0], 0.1, 0.13),
@@ -64,7 +64,7 @@ describe('diode', () => {
     expect(peak(run([silence], { diodefreq: 200, diodeq: 0.72 })[0])).toBeLessThan(0.001)
     const [x] = run([silence], { diodefreq: 200, diodeq: 0.85 })
     expect(peak(x, 2.5)).toBeGreaterThan(0.6)
-    expect(Math.abs(12 * Math.log2(pitch(x, 2.5, 3) / 200))).toBeLessThan(2.5) // lower when it is loud
+    expect(Math.abs(12 * Math.log2(pitch(x, 2.5, 3) / 200))).toBeLessThan(1.8) // lower when it is loud
     for (const diodefreq of [10, 1000, 18000])
       for (const diodesalt of [0, 0.3, 1]) {
         const [loud] = run([sine(110, 1)], { diodefreq, diodesalt, diodeq: 1, diodelp: 3, diodehp: 3 })
@@ -86,6 +86,11 @@ describe('diode', () => {
     }
     expect(Math.max(rough(0.5), rough(1))).toBeGreaterThan(0.1)
     expect(run([sine(100)], { diodesalt: 0.5 })).not.toEqual(run([sine(100)], { diodesalt: 0 }))
+  })
+
+  it('goes around with the sound when there is some salt, without a noise of its own', () => {
+    const [x] = run([sine(100, 0.3)], { diodefreq: 500, diodesalt: 0.4 })
+    for (let i = 0.3 * RATE; i < 0.45 * RATE; i++) expect(Math.abs(x[i] - x[i - RATE / 100])).toBeLessThan(0.001)
   })
 
   it('keeps the sides apart once they differ', () => {

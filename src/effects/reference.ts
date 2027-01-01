@@ -71,7 +71,7 @@ const DOCS: Docs = {
   diode: {
     text: 'A dirty filter made of diodes, which sings by itself and can fall apart. A short click makes it ring, as a kick.',
     args: { amount: ['from 0 (only the sound) to 1 (only the filter)'] },
-    example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.73)',
+    example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.68)',
   },
   diodefreq: {
     text: 'The frequency of `diode`, which is also the pitch that it rings at.',
@@ -81,7 +81,7 @@ const DOCS: Docs = {
   diodeq: {
     text: 'The resonance of `diode`. It rings longer and longer up to about 0.75, and from there it sings by itself.',
     args: { amount: ['from 0 to 1', 0.5] },
-    example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.6 .7 .73 .75>")',
+    example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.5 .6 .68 .7>")',
   },
   diodesalt: {
     text: 'Lets the sound of `diode` shake its own frequency: from grit to chaos, and more so with a high `diodeq`.',

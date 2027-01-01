@@ -4,8 +4,8 @@ import { byMod, defineWorklet, type Mod } from '../shared/worklet'
 // simulation of it: https://github.com/wntrblm/Neptune (the hardware is © Winterbloom, under CERN-OHL-P v2).
 //
 // Eight diodes are in a row, with a capacitor at each of the seven points between them. The sound goes in at both ends,
-// and comes out in the middle. Resonance is the output on the first and the last capacitor. Diodes let more through the
-// further they are pushed, so the filter bends with the level: when it sings loudly it is almost 2 semitones lower.
+// and comes out in the middle. Two more diodes clip it there. Resonance is that output on the first and the last
+// capacitor. Diodes let more through the further they are pushed, so the filter bends with the level.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 const SETTINGS = {
@@ -22,25 +22,34 @@ export const diodeDefault = (control: DiodeControl) => SETTINGS[control][0]
 export type DiodeParams = Record<DiodeControl, number> & { diodefreqby?: Mod } // that is added for each sample, in Hz
 
 export function createDiode(rate: number) {
-  const TIMES = 2 // as many steps as samples
-  const H = 1 / (rate * TIMES) // seconds
   const VOLT = 0.0455 // what makes a diode let e times as much through. All in the filter is in this unit.
   const INPUT = 0.0163 / 0.3 / VOLT // at the mark of its volume knobs, if 5 V is as loud as an oscillator of Strudel, 0.3
   const GAIN = 1 + 68 / 3.9 // of the output
   const SINGS = 7.598 // from how much resonance it goes on by itself
   const MOST = 10 ** (-5.5 / 20) * GAIN
   const MARK = 0.75 // where that is on the knob. What matters for how long it rings is right below it, so that gets more room.
-  const BEND = 2.08 // volts at the output where the amplifier of the resonance saturates
+  const CLIP = 0.56 // volts, where two diodes cut off the output, before the resonance and the salt get it
   const PITCH = 0.317 // how much lower it resonates than each step alone would
-  const OUT = 0.8 // from volts
-  const CEILING = 0.8 // of its last amplifier
-  const SALT = { most: 4.1, clip: 0.6, octaves: 7.5, rate: 18500 }
+  const OUT = 1.3 // from volts
+  // The salt: how far the output is from the middle, on either side, without its average. Then it is amplified, and two
+  // diodes clip it too. It closes the filter where the sound is loud, and opens it where that is near the middle.
+  const SALT = 1.85 // times as loud at most
+  const OCTAVES = 12.6 // for each volt
   const TOP = 40000 // Hz, where the salt can push it
 
   const SMOOTH = 1 - Math.exp(-1 / (0.002 * rate))
   const FADE = 1 - Math.exp(-1 / (0.01 * rate))
-  const blocker = 1 - Math.exp(-2 * Math.PI * 9 * H) // the capacitor in front of the salt
-  const soft = 1 - Math.exp(-2 * Math.PI * SALT.rate * H)
+  // How it goes on in a number of steps for each sample: the seconds of one, and what the capacitors on the way of the salt
+  // let through. The salt is fast, so it needs more of them.
+  const pace = (times: number) => {
+    const seconds = 1 / (rate * times)
+    const [average, before, amplifier, after] = [9, 18500, 10600, 23000].map(
+      (hz) => 1 - Math.exp(-2 * Math.PI * hz * seconds),
+    )
+    return { times, seconds, average, before, amplifier, after }
+  }
+  const [PLAIN, SALTED] = [pace(2), pace(4)]
+  const clip = (x: number) => x / (1 + Math.abs(x / CLIP) ** 5) ** 0.2
   const resonance = (q: number) =>
     q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + ((MOST - SINGS) * (q - MARK)) / (1 - MARK)
   const limited = (x: number) => Math.min(30, Math.max(-30, x))
@@ -51,10 +60,9 @@ export function createDiode(rate: number) {
     const flow = new Float64Array(7) // into each capacitor
     const [diag, rhs, column, above] = [0, 0, 0, 0].map(() => new Float64Array(7))
     const pass = new Float64Array(8)
-    let [fed, mean, smooth, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0]
+    let [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0]
 
-    const step = (low: number, high: number, w: number, k: number) => {
-      const half = w * (H / 2)
+    const step = (low: number, high: number, half: number, k: number) => {
       for (let i = 0; i < 7; i++) rhs[i] = 0
       // where it is after this step depends on itself, so get closer to it a few times
       for (let tries = 0; tries < 8; tries++) {
@@ -97,37 +105,40 @@ export function createDiode(rate: number) {
     return {
       // returns volts
       run(low: number, high: number, hz: number, k: number, salt: number) {
+        const { times, seconds, average, before, amplifier, after } =
+          salt > 1e-6 || Math.abs(salted) > 1e-6 ? SALTED : PLAIN
         let sum = 0
-        for (let n = 1; n <= TIMES; n++) {
-          const part = n / TIMES
-          const now = Math.min(TOP, Math.max(5, hz * 2 ** (-SALT.octaves * salted)))
+        for (let n = 1; n <= times; n++) {
+          const part = n / times
+          const now = Math.min(TOP, Math.max(5, hz * 2 ** (-OCTAVES * salted)))
           step(
             lastLow + (low - lastLow) * part,
             lastHigh + (high - lastHigh) * part,
-            (2 * Math.PI * now) / PITCH,
+            ((2 * Math.PI * now) / PITCH) * (seconds / 2),
             k * fed,
           )
           const out = GAIN * VOLT * v[3]
-          fed = Math.abs(out) < 1e-3 ? 1 : (Math.tanh(out / BEND) * BEND) / out
-          // salt is how far the output is from the middle, on either side, clipped by two diodes
-          smooth += (2 * Math.abs(out) - smooth) * soft
-          mean += (smooth - mean) * blocker
-          salted = salt > 0 ? Math.tanh((salt * SALT.most * (smooth - mean)) / SALT.clip) : 0
-          sum += out
+          const cut = clip(out)
+          fed = Math.abs(out) < 1e-3 ? 1 : cut / out
+          smooth += (2 * Math.abs(cut) - smooth) * before
+          mean += (smooth - mean) * average
+          louder += (salt * SALT * (smooth - mean) - louder) * amplifier
+          salted += (clip(louder) - salted) * after
+          sum += cut
         }
         ;[lastLow, lastHigh] = [low, high]
-        return sum / TIMES
+        return sum / times
       },
-      copy: () => ({ held, v, flow, rest: [fed, mean, smooth, salted, lastLow, lastHigh] }),
+      copy: () => ({ held, v, flow, rest: [fed, mean, smooth, louder, salted, lastLow, lastHigh] }),
       become(other: { held: Float64Array; v: Float64Array; flow: Float64Array; rest: number[] }) {
         held.set(other.held)
         v.set(other.v)
         flow.set(other.flow)
-        ;[fed, mean, smooth, salted, lastLow, lastHigh] = other.rest
+        ;[fed, mean, smooth, louder, salted, lastLow, lastHigh] = other.rest
       },
       clear() {
         for (const list of [held, v, flow]) list.fill(0)
-        ;[fed, mean, smooth, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0]
+        ;[fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0]
       },
     }
   }
@@ -162,8 +173,7 @@ export function createDiode(rate: number) {
         const hz = Math.min(18000, Math.max(10, 2 ** now.freq + by[by.length > 1 ? i : 0]))
         const filter = (x: number, c: number) => {
           const hiss = (Math.random() - 0.5) * 1e-5 // for it to start to sing by itself
-          const volts = cores[c].run(x * INPUT * now.lp + hiss, x * INPUT * now.hp, hz, resonance(now.q), now.salt ** 2)
-          return CEILING * Math.tanh((volts * OUT) / CEILING)
+          return OUT * cores[c].run(x * INPUT * now.lp + hiss, x * INPUT * now.hp, hz, resonance(now.q), now.salt ** 2)
         }
         a = filter(left, 0)
         b = isStereo ? filter(right, 1) : a
