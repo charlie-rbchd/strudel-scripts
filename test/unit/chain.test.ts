@@ -27,6 +27,11 @@ const chain = (...scenes: number[]) => {
   press('Minus') // 4 cycles each
   scenes.forEach((n) => press('Digit' + Math.abs(n), { shiftKey: n < 0 })) // below 0: glide into it
   key('keyup', 'KeyN')
+  tap()
+}
+const tap = () => {
+  key('keydown', 'KeyN')
+  key('keyup', 'KeyN')
 }
 const lpf = (cycle: number) => values('a', cycle)[0].lpf
 
@@ -164,7 +169,8 @@ describe('a chain of scenes', () => {
     key('keydown', 'KeyN')
     for (const code of ['Minus', 'Digit2', 'Minus', 'Digit3', 'Equal', 'Equal', 'Digit1', 'Equal']) press(code)
     key('keyup', 'KeyN')
-    expect(state().chain?.steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
+    tap()
+    expect(state().steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
       [2, 4],
       [3, 2],
       [1, 8],
@@ -189,23 +195,45 @@ describe('a chain of scenes', () => {
   })
   it('has 8 scenes at most, and 8 cycles for each from code', () => {
     mixer.playChain([1, 2, 3, 1, 2, 3, 1, 2, 3])
-    expect(state().chain?.steps.map(({ cycles }) => cycles)).toEqual(Array(8).fill(8))
+    expect(state().steps.map(({ cycles }) => cycles)).toEqual(Array(8).fill(8))
   })
-  it('goes on with Esc, and with a tap', () => {
+  it('goes on with Esc', () => {
     chain(1, -3)
     reach(5)
     press('Escape')
-    key('keydown', 'KeyN')
-    key('keyup', 'KeyN')
     reach(7)
-    expect([x(), state().scene, state().chain?.steps.length]).toEqual([300, 3, 2])
+    expect([x(), state().scene]).toEqual([300, 3])
+  })
+  it('stops and plays with a tap, and stays when something else stops it', () => {
+    chain(2, 3)
+    reach(7)
+    tap()
+    expect([state().chain, scenes(), state().scene]).toEqual([null, [2, 3], 3])
+    tap()
+    reach(8.5)
+    expect(state().scene).toBe(2)
+    mixer.recallScene(1)
+    expect([state().chain, scenes()]).toEqual([null, [2, 3]])
+  })
+  it('does not play or stop when you press another key, or only change it', () => {
+    chain(2, 3)
+    tap()
+    edit('Digit1')
+    edit('Equal')
+    edit('KeyG')
+    edit('Digit7') // an empty scene
+    expect([state().chain, scenes()]).toEqual([null, [2, 3, 1]])
+    edit('Delete', 'Delete', 'Delete')
+    expect(scenes()).toEqual([])
+    tap()
+    expect(state().chain).toBe(null)
   })
   const edit = (...codes: string[]) => {
     key('keydown', 'KeyN')
     codes.forEach((code) => press(code))
     key('keyup', 'KeyN')
   }
-  const scenes = () => state().chain?.steps.map((step) => step.scene)
+  const scenes = () => state().steps.map((step) => step.scene)
 
   it('adds scenes to the one that plays, which goes on', () => {
     chain(2, 3)
@@ -238,7 +266,7 @@ describe('a chain of scenes', () => {
     reach(14.5)
     expect([x(), state().scene]).toEqual([100, 1])
   })
-  it('ends without scenes, when you let go, and stays where it is', () => {
+  it('is cleared without scenes, when you let go, and stays where it is', () => {
     wait(4001) // what was stored is said first
     chain(2, 3)
     reach(3)
@@ -246,7 +274,7 @@ describe('a chain of scenes', () => {
     press('Delete')
     press('Delete')
     wait(20)
-    expect(dock().mode.textContent).toContain('RELEASE to end')
+    expect(dock().mode.textContent).toContain('RELEASE to clear')
     expect(state().chain).not.toBe(null)
     key('keyup', 'KeyN')
     expect(state().chain).toBe(null)
@@ -267,7 +295,7 @@ describe('a chain of scenes', () => {
     key('keydown', 'KeyN')
     for (const code of ['Digit2', 'Digit7', 'Digit1', 'Backspace', 'Digit3']) press(code)
     key('keyup', 'KeyN')
-    expect(state().chain?.steps.map((step) => step.scene)).toEqual([2, 3])
+    expect(state().steps.map((step) => step.scene)).toEqual([2, 3])
   })
   it('is shown while you make it and while it plays, in the place of the fader', () => {
     wait(4001) // what was stored is said first
@@ -281,12 +309,17 @@ describe('a chain of scenes', () => {
     expect(dock().fader.style.display).toBe('none')
     expect(dock().mode.textContent).toContain('NEXT')
     key('keyup', 'KeyN')
+    wait(20)
+    expect(dock().chain.style.display).toBe('none')
+    expect(dock().fader.style.display).toBe('flex')
+    tap()
     releaseAlt()
     reach(3)
     wait(20)
-    expect(dock().mode.textContent).toContain('SCENE 3 in 3.5')
+    expect([dock().chain.style.display, dock().chain.style.opacity]).toEqual(['flex', '1'])
+    expect(dock().mode.textContent).not.toContain('SCENE')
     mixer.stopChain()
     wait(20)
-    expect(dock().chain.style.display).toBe('none')
+    expect([dock().chain.style.display, dock().chain.style.opacity]).toEqual(['flex', '0.5'])
   })
 })

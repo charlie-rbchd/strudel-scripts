@@ -69,9 +69,8 @@ export interface ChainStep {
   glide: boolean // whether it morphs into it
   cycles: number // how long it lasts
 }
-// Scenes that follow each other
+// Where a chain is, while it plays
 export interface Playing {
-  steps: ChainStep[]
   index: number // the one that plays, or -1 before the first
   now: ChainStep | null // the same, also after you took it out
   at: number | null // the cycle on which the next one starts, or null while nothing plays
@@ -100,6 +99,7 @@ export interface State {
   staged: Staged | null
   morph: Morph | null
   fader: Fader | null // instead of a morph
+  steps: ChainStep[] // the chain of the current pattern, also while it doesn't play
   chain: Playing | null
   arrived: boolean // a whole mix landed, which perScene() has yet to see
   landings: Landing[]
@@ -142,6 +142,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     staged: null,
     morph: null,
     fader: null,
+    steps: [],
     chain: null,
     arrived: false,
     landings: [],

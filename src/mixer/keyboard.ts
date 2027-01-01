@@ -167,12 +167,12 @@ export function createKeyboard({
     {
       code: 'KeyN',
       label: 'N',
-      doc: 'next: make a chain of scenes, or change the one that plays',
+      doc: 'next: a chain of scenes, tap to play or stop it',
       more: [
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
         ['- =', 'how many cycles the next one lasts'],
-        ['+Delete', 'take the last one back (none left = end it)'],
+        ['+Delete', 'take the last one back (none left = clear it)'],
       ],
       hint: chain.arm.hint,
       digit(n, e) {
@@ -187,6 +187,7 @@ export function createKeyboard({
       down: chain.arm.down,
       up: chain.arm.up,
       reset: chain.arm.reset,
+      stray: chain.arm.stray,
     },
     {
       code: 'KeyX',
@@ -452,9 +453,7 @@ export function createKeyboard({
       const t = b.toast?.()
       if (t) return t
     }
-    if (armed) return armed
-    const next = chain.remaining()
-    return next ? `<b>SCENE ${next.scene} in ${next.cycles.toFixed(1)}</b>` : ''
+    return armed || ''
   }
 
   return { bindings, DIGIT, hint, helpShown: () => down.has('Slash') }

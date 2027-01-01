@@ -60,7 +60,7 @@ export interface Mixer {
   morphRestore(cycles?: number): void
   setMorphLen(cycles: number): void
   setFader(position: number): void // from 0 to 1
-  playChain(steps: (number | { scene: number; glide?: boolean; cycles?: number })[]): void
+  playChain(steps?: (number | { scene: number; glide?: boolean; cycles?: number })[]): void // without steps: the one there is
   stopChain(): void
   storeScene(n: number): void
   prepareScene(n: number): void

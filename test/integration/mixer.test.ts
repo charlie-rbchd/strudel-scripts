@@ -341,7 +341,7 @@ test('scenes survive a page reload', async ({ strudel }) => {
   expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
 })
 
-test('a chain survives a page reload, with what you added while it played', async ({ strudel }) => {
+test('a chain survives a page reload, and a tap plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {
     m.storeScene(2)
@@ -355,9 +355,12 @@ test('a chain survives a page reload, with what you added while it played', asyn
   await expect(chain).toContainText('↗28')
   await strudel.reload()
   await strudel.evaluate(drones('a', 'b'))
+  await strudel.expectAudible('a')
+  await strudel.mixer((m) => m.recallScene(2))
+  await strudel.expectAudible('b')
   await expect(chain).toContainText('18')
   await expect(chain).toContainText('↗28')
-  await strudel.expectAudible('a')
+  await strudel.alt('KeyN')
   await strudel.expectSilent('b')
 })
 
