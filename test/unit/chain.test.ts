@@ -335,6 +335,52 @@ describe('a chain of scenes', () => {
     reach(6.5)
     expect(state().scene).toBe(2)
   })
+  it('changes how long the selected scene lasts, or else the next one that you add', () => {
+    chain(1, 2, 3)
+    edit('BracketRight', 'Equal', 'BracketRight', 'Minus', 'Digit1', 'Equal', 'Digit2')
+    expect(state().steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
+      [1, 8],
+      [2, 2],
+      [1, 2],
+      [2, 4],
+      [3, 4],
+    ])
+  })
+  it.each([
+    ['longer', 3.5, 'Equal', 10],
+    ['shorter', 3.5, 'Minus', 4],
+    ['shorter than it has lasted, which ends it', 5.25, 'Minus', 6],
+    ['longer during the glide to the next one', 5.25, 'Equal', 10],
+  ])('makes the turn of the scene that plays %s', (_, at, code, end) => {
+    chain(1, -3) // scene 1 is heard from 2 to 6
+    reach(at)
+    edit('Digit0', code)
+    reach(end - 0.25)
+    expect(state().scene).toBe(1)
+    reach(end + 0.75)
+    expect([state().scene, x()]).toEqual([3, 300])
+  })
+  it('shows what is selected, also after you took one out', () => {
+    chain(1, 2, 3, 1)
+    const selected = () => {
+      wait(20)
+      const steps = [...dock().chain.querySelectorAll<HTMLElement>('[data-step]')]
+      return steps.findIndex((el) => el.style.outline.includes('solid'))
+    }
+    key('keydown', 'KeyN')
+    expect(selected()).toBe(-1)
+    press('Digit0')
+    press('BracketRight')
+    press('BracketRight')
+    press('Delete')
+    expect(selected()).toBe(1)
+    press('BracketRight')
+    expect(selected()).toBe(2)
+    press('BracketRight')
+    expect(selected()).toBe(0)
+    key('keyup', 'KeyN')
+    expect([scenes(), state().place.to]).toEqual([[1, 2, 1], null])
+  })
   it('goes on from the same scene when you take out one before it', () => {
     chain(1, 2, 3)
     reach(7)
@@ -444,7 +490,7 @@ describe('a chain of scenes', () => {
     press('Digit3', { shiftKey: true })
     wait(20)
     const widths = [...dock().chain.querySelectorAll('span')].map((el) => parseInt(el.style.width)).filter((w) => w)
-    expect(widths).toEqual([34, 46]) // 4 and 8 cycles
+    expect(widths).toEqual([26, 32]) // 4 and 8 cycles
     expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('2 ↗3_8')
     expect(dock().fader.style.display).toBe('none')
     expect(dock().mode.textContent).toContain('NEXT')

@@ -1285,22 +1285,30 @@
       M.chain = { at: null, isResuming: false };
       if (isNew) enter(step, 0, 0);
     };
-    const change = (steps) => {
-      if (!steps.length) {
+    const change = (to) => {
+      if (!to.length) {
         mixer.stopChain();
-        M.steps = steps;
+        M.steps = [];
         return rewind();
       }
       const before = M.steps.length ? nextStep() : null;
       const { place, steps: old } = M;
+      const length = place.now?.cycles ?? 0;
+      const steps = to.map(({ of, ...step }) => of ? Object.assign(of, step) : step);
       M.steps = steps;
       const last = old.slice(0, place.index + 1).filter((step) => steps.includes(step)).at(-1);
       place.index = last ? steps.indexOf(last) : -1;
       if (place.to && !steps.includes(place.to)) place.to = null;
+      const longer = place.to ? 0 : (place.now?.cycles ?? 0) - length;
+      if (longer) place.left = Math.max(1, place.left + longer);
       const { chain } = M;
       if (!chain) return;
       if (chain.at === null && !isIn(M.place)) return wait();
-      if (nextStep() !== before) turnBack();
+      if (chain.at !== null && !chain.isResuming && longer) {
+        const at = chain.at + longer;
+        chain.at = at > quantize.decided() ? at : boundary();
+      }
+      if (nextStep() !== before || longer) turnBack();
     };
     let isRunning = false;
     const advance = () => {
@@ -1337,16 +1345,16 @@
     let isChanged = false;
     let isTap = false;
     let cursor = -1;
-    let isMoved = false;
+    let isSelected = false;
     const lengthOf = (cycles2) => Math.min(64, Math.max(1, Math.round(cycles2) || LENGTH));
     const reset = () => {
       draft = null;
-      isChanged = isTap = isMoved = false;
+      isChanged = isTap = isSelected = false;
     };
     const arm = {
       down() {
         reset();
-        draft = [...M.steps];
+        draft = M.steps.map((step) => ({ ...step, of: step }));
         isTap = true;
         cursor = draft.length - 1;
         cycles = draft.at(-1)?.cycles ?? LENGTH;
@@ -1356,34 +1364,41 @@
         if (!draft || !M.scenes[scene] || draft.length >= MOST_STEPS) return;
         draft.splice(++cursor, 0, { scene, glide, cycles });
         isChanged = true;
+        isSelected = false;
       },
       takeOut() {
         isTap = false;
         if (!draft || cursor < 0) return;
         draft.splice(cursor--, 1);
         isChanged = true;
+        if (cursor < 0) isSelected = false;
       },
       select(index) {
         if (!draft?.length) return;
         isTap = false;
-        isMoved = true;
+        isSelected = true;
         cursor = index;
+        cycles = draft[index].cycles;
       },
       // first from the one that plays, and around
       move(by) {
         if (!draft?.length) return;
         const { to, now } = M.place;
-        const from = isMoved || isChanged ? cursor : draft.indexOf(to ?? now);
+        const from = isSelected || isChanged ? cursor : draft.findIndex(({ of }) => of === (to ?? now));
         const last = draft.length - 1;
         arm.select(from < 0 && by < 0 ? last : (from + by + draft.length) % draft.length);
       },
+      // of the one that is selected, or else of the next one
       changeLength(by) {
         isTap = false;
         cycles = lengthOf(Math.max(1, cycles * by));
+        if (!draft || !isSelected || draft[cursor].cycles === cycles) return;
+        draft[cursor].cycles = cycles;
+        isChanged = true;
       },
       up() {
         if (draft && isChanged) change(draft);
-        else if (draft && isMoved) go(draft[cursor]);
+        else if (draft && isSelected) go(draft[cursor].of);
         else if (isTap && M.chain) mixer.stopChain();
         else if (isTap) start();
         reset();
@@ -1394,7 +1409,10 @@
       },
       hint() {
         if (M.steps.length && !draft?.length) return "<b>RELEASE to clear the chain</b> · or press 1-9";
-        if (draft && isMoved && !isChanged) return `<b>RELEASE: go to ${draft[cursor].scene}</b> · delete: take it out`;
+        if (draft && isSelected) {
+          const { scene } = draft[cursor];
+          return `<b>${isChanged ? "SCENE" : "RELEASE: go to"} ${scene}</b> · - = how long · delete: take it out`;
+        }
         const tap = isTap && M.steps.length ? `release to ${M.chain ? "pause" : "play"} · ` : "";
         return `<b>NEXT</b> ${tap}press 1-9 · shift to glide · - = how long the next one lasts`;
       }
@@ -1418,13 +1436,13 @@
       if (!draft && (!M.steps.length || hasFader(M))) return null;
       const steps = draft ?? M.steps;
       const { now, left, to } = M.place;
-      const target = !draft ? to : isMoved && !isChanged ? draft[cursor] : null;
       return {
         steps,
-        now,
-        target,
+        now: draft ? draft.find(({ of }) => of && of === now) : now,
+        target: draft ? null : to,
+        selected: isSelected ? draft?.[cursor] : null,
         done: now ? 1 - left / now.cycles : 0,
-        add: draft && draft.length < MOST_STEPS ? { after: cursor, cycles } : null,
+        cursor: draft && (isSelected || draft.length < MOST_STEPS) ? { after: cursor, cycles } : null,
         isOn: !!M.chain || !!draft
       };
     };
@@ -3670,7 +3688,7 @@
         more: [
           ["+1-9", "its scenes, in order"],
           ["+Shift+1-9", "glide into it"],
-          ["- =", "how many cycles the next one lasts"],
+          ["- =", "how many cycles the next one lasts, or the selected one"],
           ["+Delete", "take the last one out (hold = all)"],
           ["+[ ]", "go to another one, or select it to take it out"],
           ["+0", "go to the first one"]
@@ -4438,9 +4456,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/chain-steps.ts
-  var NARROWEST = 22;
-  var PER_CYCLE = 3;
-  var WIDEST = 340;
+  var NARROWEST = 20;
+  var PER_CYCLE = 1.5;
+  var WIDEST = 280;
   function createChainSteps({ ui, chain }) {
     const el = ui.box(
       "display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto; user-select:none;"
@@ -4452,30 +4470,31 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (step && e.button === 0) chain.pick(Number(step.dataset.step));
     });
     el.addEventListener("mousedown", (e) => e.preventDefault());
-    const cursor = (cycles) => `<span>_<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
+    const length = (cycles, isSelected) => `<span>${isSelected ? "" : "_"}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
     const render = () => {
       const view = chain.view();
       el.style.display = view ? "flex" : "none";
       if (!view) return;
-      const { steps, now, target, done, add, isOn: isPlaying } = view;
+      const { steps, now, target, selected, done, cursor, isOn: isPlaying } = view;
       const total = steps.reduce((sum, { cycles }) => sum + cycles, 0);
       const perCycle = Math.min(PER_CYCLE, (WIDEST - NARROWEST * steps.length) / total);
       const step = (it, i) => {
         const { scene, glide, cycles } = it;
         const isOn = it === now;
-        const color = isOn || it === target ? "var(--mx-fg)" : "var(--mx-dim)";
+        const color = isOn || it === target || it === selected ? "var(--mx-fg)" : "var(--mx-dim)";
         const filled = `${isOn ? Math.round(done * 100) : 0}%`;
         return `
         <span data-step="${i}" style="
           cursor:pointer; width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
           border:1px ${it === target ? "dashed" : "solid"} ${color}; color:${color};
+          ${it === selected ? "outline:1px solid var(--mx-fg); outline-offset:1px;" : ""}
           background:linear-gradient(to right, ${ui.mix("var(--mx-fg)", 35)} ${filled}, transparent ${filled});
-        ">${glide ? "↗" : ""}${scene}</span>${add?.after === i ? cursor(add.cycles) : ""}`;
+        ">${glide ? "↗" : ""}${scene}</span>${cursor?.after === i ? length(cursor.cycles, !!selected) : ""}`;
       };
       el.style.opacity = isPlaying ? "1" : ".5";
       setHtml(`
       <span style="margin-right:4px">chain</span>
-      ${add?.after === -1 ? cursor(add.cycles) : ""}${steps.map(step).join("")}`);
+      ${cursor?.after === -1 ? length(cursor.cycles, false) : ""}${steps.map(step).join("")}`);
     };
     return { el, render };
   }

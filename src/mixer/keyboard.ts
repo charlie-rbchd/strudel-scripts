@@ -171,7 +171,7 @@ export function createKeyboard({
       more: [
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
-        ['- =', 'how many cycles the next one lasts'],
+        ['- =', 'how many cycles the next one lasts, or the selected one'],
         ['+Delete', 'take the last one out (hold = all)'],
         ['+[ ]', 'go to another one, or select it to take it out'],
         ['+0', 'go to the first one'],
