@@ -1,0 +1,154 @@
+import { expect, listen, type Strudel, test } from './strudel'
+
+const BEAT = 'beat: s("square*4").decay(.02).sustain(0).gain(.4)'
+const LEAD = 'lead: played().s("sawtooth").release(.1)'
+const start = async (strudel: Strudel, code: string) => {
+  await strudel.evaluate(code)
+  await strudel.expectAudible('beat')
+  await strudel.page.locator('.cm-content').click()
+  await strudel.alt('KeyJ')
+  await expect(strudel.dock()).toContainText('keys c4')
+}
+const press = async ({ page }: Strudel, ...keys: string[]) => {
+  for (const key of keys) await page.keyboard.press(key, { delay: 40 })
+}
+// the notes of a track, as the scheduler asks for them
+const notes = ({ page }: Strudel, from: number, to: number) =>
+  page.evaluate(
+    ([from, to]) =>
+      (globalThis as any).strudelMirror.repl.scheduler.pattern
+        .queryArc(from, to)
+        .filter((hap: any) => hap.hasOnset() && hap.value.s === 'sawtooth')
+        .map((hap: any) => [hap.value.note, hap.whole.begin.valueOf(), hap.whole.end.valueOf()])
+        .sort((a: any, b: any) => a[1] - b[1]),
+    [from, to],
+  )
+
+test('holds the notes that you play on the letters, and nothing is typed', async ({ strudel }) => {
+  const { page } = strudel
+  const code = LEAD + '.add(note("0,7"))\n' + BEAT
+  await start(strudel, code)
+  await page.keyboard.down('a')
+  await strudel.expectAudible('lead')
+  await page.waitForTimeout(1500)
+  await strudel.expectAudible('lead')
+  await page.keyboard.up('a')
+  await strudel.expectSilent('lead')
+  await press(strudel, 'x', 'q', 'Enter', 'Backspace')
+  await expect(strudel.dock()).toContainText('keys c5')
+  expect(await strudel.code()).toBe(code)
+  await strudel.alt('KeyJ')
+  await press(strudel, 'a')
+  expect(await strudel.code()).not.toBe(code)
+  expect(strudel.problems).toEqual([])
+})
+
+test('follows a scale, has a velocity, and closes its filter when you let go', async ({ strudel }) => {
+  const { page } = strudel
+  await start(
+    strudel,
+    `lead: played().scale("C:minor").s("sawtooth").lpf(200).lpenv(5).lps(1).lprelease(.5).release(1)\n${BEAT}`,
+  )
+  await page.evaluate(() => {
+    const g = globalThis as any
+    const real = g.getScheduleFunc
+    g.started = []
+    g.getScheduleFunc = () => (hap: any, time: number, cps: number) => {
+      g.started.push([hap.value.note, hap.value.velocity ?? 1])
+      return real()(hap, time, cps)
+    }
+  })
+  await press(strudel, 'd', 'c', 'c', 'a')
+  const started = await page.evaluate(() => (globalThis as any).started)
+  expect(started[0][1]).toBe(1)
+  expect(started[1]).toEqual(['C4', 0.8])
+  expect(started[0][0]).toMatch(/^(Eb|F)4$/) // e isn't in it
+  // how bright it is: the highs as a part of all
+  const orbit = await strudel.orbitOf('lead')
+  const highs = () =>
+    page.evaluate((orbit) => {
+      const g = globalThis as any
+      const { nodes, audioContext } = g.getSuperdoughAudioController()
+      if (!g.seen) {
+        g.seen = audioContext.createAnalyser()
+        g.seen.smoothingTimeConstant = 0
+        nodes[orbit].output.connect(g.seen)
+      }
+      const bins = new Float32Array(g.seen.frequencyBinCount)
+      g.seen.getFloatFrequencyData(bins)
+      const sum = (from: number, to: number) =>
+        bins.slice(from, to).reduce((all: number, dB: number) => all + 10 ** (dB / 10), 0)
+      const hz = audioContext.sampleRate / g.seen.fftSize
+      return 10 * Math.log10(sum(Math.round(2000 / hz), Math.round(6000 / hz)) / sum(1, Math.round(6000 / hz)))
+    }, orbit)
+  await page.keyboard.down('a')
+  await highs()
+  await page.waitForTimeout(800)
+  const open = await highs()
+  await page.keyboard.up('a')
+  await page.waitForTimeout(450)
+  expect(await highs()).toBeLessThan(open - 15)
+})
+
+test('plays while the music is stopped, and not again when it starts', async ({ strudel }) => {
+  const { page } = strudel
+  await start(strudel, LEAD + '\n' + BEAT)
+  await press(strudel, 'a')
+  const orbit = await strudel.orbitOf('lead')
+  await page.evaluate(() => (globalThis as any).strudelMirror.stop())
+  await page.waitForTimeout(500)
+  await page.keyboard.down('d')
+  await listen(() => strudel.peak(orbit, 200)).toBeGreaterThan(0.01)
+  await page.keyboard.up('d')
+  await listen(() => strudel.peak(orbit, 200)).toBeLessThan(0.001)
+  await strudel.evaluate(LEAD + '\n' + BEAT)
+  await strudel.expectAudible('beat')
+  expect(await strudel.peak(orbit, 1500)).toBeLessThan(0.001)
+})
+
+test('records by step, writes it into the code, and plays on', async ({ strudel }) => {
+  const { page } = strudel
+  await start(strudel, `// played() as it was\n${LEAD}\n${BEAT}`)
+  await press(strudel, 'Shift+R', 'a', 'Space')
+  await page.keyboard.down('d')
+  await press(strudel, 'g', 'Space')
+  await page.keyboard.up('d')
+  await expect(strudel.dock()).toContainText('STEP 5')
+  await press(strudel, 'Enter')
+  const written = 'note("<c4 ~ [e4,g4]@2>*16")'
+  expect(await strudel.code()).toBe(`// played() as it was\n${LEAD.replace('played()', written)}\n${BEAT}`)
+  await expect(strudel.dock()).toContainText('written into the code')
+  await strudel.expectAudible('lead')
+  const before = await notes(strudel, 100, 102)
+  expect(before).toHaveLength(24)
+  await page.keyboard.press('Control+Enter')
+  await expect
+    .poll(() => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.activeCode))
+    .toContain(written)
+  expect(await notes(strudel, 100, 102)).toEqual(before) // the same from the code
+})
+
+test('records live, around a loop that you hear while you add to it', async ({ strudel }) => {
+  await start(strudel, LEAD + '\n' + BEAT)
+  await press(strudel, 'r', '-', '-')
+  await expect(strudel.dock()).toContainText('1 cycle')
+  await strudel.waitForCycle(0.45, 0.5, 1)
+  await press(strudel, 'a')
+  await strudel.expectSilent('lead')
+  await strudel.expectAudible('lead')
+  await strudel.waitForCycle(0.95, 1, 1)
+  await press(strudel, 'g')
+  await press(strudel, 'r')
+  const code = await strudel.code()
+  expect(code).toMatch(/^lead: note\(".*c4.*"\)\.s/)
+  expect(code).toContain('g4')
+  const before = await notes(strudel, 100, 101)
+  expect(before).toHaveLength(2)
+  await strudel.page.keyboard.press('Control+Enter')
+  await expect
+    .poll(() => strudel.page.evaluate(() => (globalThis as any).strudelMirror.repl.state.activeCode))
+    .toBe(code)
+  expect(await notes(strudel, 100, 101)).toEqual(before)
+  await strudel.page.keyboard.press('Meta+z')
+  expect(await strudel.code()).toContain('played()')
+})

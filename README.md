@@ -163,6 +163,7 @@ Ideas from modular synths for making notes and movement, with any sound:
 - **`trail`** makes chords of the last notes of a melody, **`tie`** joins equal notes, and **`strum`** plays a chord as a hand does on a guitar.
 - **`lorenz` and `rossler`** are LFOs that never go around the same way twice. `lfo` gets two random shapes, `steps` and `drift`.
 - **`levelOf`** lets a track move another one, as an envelope follower does, and **`trigBy`** plays a note with each of its hits. They need the mixer.
+- **`played()`** is a track that you play on your keyboard, and that writes what you record into the code. It needs the mixer too.
 
 <!-- prettier-ignore -->
 ```js

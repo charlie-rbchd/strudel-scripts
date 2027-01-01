@@ -4212,7 +4212,8 @@
       const first2 = latest ?? armed;
       const waiting2 = state();
       if (!first2 && !waiting2.length && M.preparing) return [{ title: "PREPARE", text: "press what lands together" }];
-      return [...first2 ? [first2] : [], ...waiting2];
+      const lasting = extensions().flatMap((x) => Object.values(x.keys ?? {}).flatMap((k) => k.hint?.() ?? []));
+      return [...first2 ? [first2] : lasting, ...waiting2];
     };
     return { bindings, DIGIT, hints, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has("Slash") };
   }

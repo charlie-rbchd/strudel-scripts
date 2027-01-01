@@ -74,7 +74,7 @@ export const PATTERN_DOCS: Docs = {
       'drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3")\npad: note("<c3 ab2>").s("sawtooth").lpf(levelOf(\'drums\', 200, 4000, \'log\'))',
   },
   played: {
-    text: 'The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. Alt+J turns that on and off, which needs the mixer, and Z and X change the octave.',
+    text: 'The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. It needs the mixer: Alt+J turns that on and off. R records, and writes the notes into the code.',
     example: 'lead: played().s("sawtooth").lpf(1200).release(.2)',
   },
   pitchOf: {

@@ -559,7 +559,8 @@ export function createKeyboard({
     const first = latest ?? armed
     const waiting = state()
     if (!first && !waiting.length && M.preparing) return [{ title: 'PREPARE', text: 'press what lands together' }]
-    return [...(first ? [first] : []), ...waiting]
+    const lasting = extensions().flatMap((x) => Object.values(x.keys ?? {}).flatMap((k) => k.hint?.() ?? []))
+    return [...(first ? [first] : lasting), ...waiting]
   }
 
   return { bindings, DIGIT, hints, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has('Slash') }

@@ -58,10 +58,10 @@ declare namespace Strudel {
   }
   interface Editor {
     editor?: {
-      state: { selection: { main: { head: number } } }
+      state: { selection: { main: { head: number } }; doc: { toString(): string } }
       scrollDOM: HTMLElement
       coordsAtPos(position: number): { top: number; bottom: number } | null
-      dispatch(change: { scrollIntoView: boolean }): void
+      dispatch(change: { scrollIntoView?: boolean; changes?: { from: number; to: number; insert: string }[] }): void
     } // of CodeMirror
     repl?: { state?: { pending: boolean; evalError?: unknown }; scheduler?: Scheduler }
   }

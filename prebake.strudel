@@ -339,6 +339,7 @@
   // src/shared/strudel.ts
   var strudel_exports = {};
   __export(strudel_exports, {
+    SOON: () => SOON,
     activePatternId: () => activePatternId,
     audioController: () => audioController,
     codePane: () => codePane,
@@ -352,6 +353,7 @@
     helpers: () => helpers,
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
+    isInCode: () => isInCode,
     keepCursorInView: () => keepCursorInView,
     nameWorkletParams: () => nameWorkletParams,
     openPatternId: () => openPatternId,
@@ -361,10 +363,12 @@
     playMissed: () => playMissed,
     playing: () => playing,
     registerSound: () => registerSound,
+    replaceInCode: () => replaceInCode,
     scheduler: () => scheduler,
     soonest: () => soonest,
     soundData: () => soundData,
     startOf: () => startOf,
+    stoppedOrNot: () => stoppedOrNot,
     userPatternIds: () => userPatternIds,
     watchLfo: () => watchLfo,
     watchNotes: () => watchNotes,
@@ -446,6 +450,7 @@
     const s = repl()?.scheduler;
     return s?.started ? s : void 0;
   };
+  var stoppedOrNot = () => repl()?.scheduler;
   var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
@@ -534,6 +539,18 @@
     const wasInView = isInView();
     resize();
     if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true });
+  }
+  var placesOf = (what) => {
+    const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+    return [...code.matchAll(what)].filter(
+      ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf("\n", index) + 1, index))
+    );
+  };
+  var isInCode = (what) => placesOf(what).length > 0;
+  function replaceInCode(what, insert) {
+    const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }));
+    if (changes.length) globalThis.strudelMirror?.editor?.dispatch({ changes });
+    return changes.length > 0;
   }
   var dependencies = () => ({
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",
@@ -935,8 +952,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const SIZE = 1 << 14;
     const MASK = SIZE - 1;
     const HOP = 128;
-    const LOWEST3 = 65;
-    const HIGHEST3 = 1100;
+    const LOWEST2 = 65;
+    const HIGHEST2 = 1100;
     const SUNG = 0.015;
     const heard = Array.from({ length: 128 }, () => ({
       pitch: 0,
@@ -955,7 +972,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const recent = new Float32Array(SIZE);
     const coarse = new Float32Array(SIZE);
     const step = Math.max(1, Math.round(rate / 12e3));
-    const match = new Float32Array(Math.ceil(rate / step / LOWEST3) + 3);
+    const match = new Float32Array(Math.ceil(rate / step / LOWEST2) + 3);
     let sum = 0;
     let time = 0;
     let period = rate / 200;
@@ -1022,7 +1039,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }
     function findPeriod() {
       const end2 = Math.floor(time / step) + 1;
-      const shortest = Math.floor(rate / step / HIGHEST3);
+      const shortest = Math.floor(rate / step / HIGHEST2);
       const longest = match.length - 2;
       let energy = 0;
       for (let i = 1; i <= longest; i++) energy += coarse[end2 - i & MASK] ** 2;
@@ -4424,7 +4441,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   function createAskAgain({ M, quantize }) {
     let playing3;
     const ask3 = (pat, begin, end2, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end2, { ...controls, cyclist: void 0 }));
-    const nameOf4 = ({ value, whole }) => {
+    const nameOf5 = ({ value, whole }) => {
       const { orbit, s, bank } = value;
       return [whole?.begin.valueOf(), whole?.end.valueOf(), orbit, s, bank].join();
     };
@@ -4432,7 +4449,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const byName = (haps) => {
       const names2 = /* @__PURE__ */ new Map();
       haps.filter(starts).forEach((h) => {
-        const name = nameOf4(h);
+        const name = nameOf5(h);
         names2.set(name, [...names2.get(name) ?? [], h.value]);
       });
       return names2;
@@ -4463,7 +4480,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
       return (h, control) => {
         if (!starts(h)) return;
-        const name = nameOf4(h);
+        const name = nameOf5(h);
         const same2 = now.get(name);
         const i = same2.indexOf(h.value);
         const pick2 = (notes) => {
@@ -4788,8 +4805,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
     rt.onCleanup(() => clearInterval(timer));
-    const nameOf4 = (v, control) => markIn(v, control)?.key;
-    return { mark, apply, nameOf: nameOf4 };
+    const nameOf5 = (v, control) => markIn(v, control)?.key;
+    return { mark, apply, nameOf: nameOf5 };
   }
 
   // src/mixer/fills.ts
@@ -5999,7 +6016,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const first2 = latest ?? armed;
       const waiting2 = state();
       if (!first2 && !waiting2.length && M.preparing) return [{ title: "PREPARE", text: "press what lands together" }];
-      return [...first2 ? [first2] : [], ...waiting2];
+      const lasting = extensions().flatMap((x) => Object.values(x.keys ?? {}).flatMap((k) => k.hint?.() ?? []));
+      return [...first2 ? [first2] : lasting, ...waiting2];
     };
     return { bindings, DIGIT, hints, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has("Slash") };
   }
@@ -8470,6 +8488,460 @@ try {
   // src/entries/synths.ts
   installFeature("synths", installSynths);
 
+  // src/played/notation.ts
+  var NAMES2 = ["c", "c#", "d", "eb", "e", "f", "f#", "g", "ab", "a", "bb", "b"];
+  var nameOf3 = (midi) => NAMES2[midi % 12] + (Math.floor(midi / 12) - 1);
+  var LEGATO = 1;
+  function tidy({ notes, steps, grid }) {
+    const sorted = [...notes].sort((a, b) => a.step - b.step || b.length - a.length);
+    const once = sorted.filter((x, i) => sorted.findIndex((y) => y.step === x.step && y.note === x.note) === i);
+    const end2 = ({ step, length }) => Math.min(steps, step + length);
+    const cut3 = once.map((x) => {
+      const later = once.filter((y) => y.step > x.step && y.step < end2(x));
+      const next = later.find((y) => y.note === x.note || end2(x) - y.step <= LEGATO);
+      return { ...x, length: (next?.step ?? end2(x)) - x.step };
+    });
+    return { notes: cut3, steps, grid };
+  }
+  var divisor = (a, b) => b ? divisor(b, a % b) : a;
+  function voicesOf(notes) {
+    const chords = /* @__PURE__ */ new Map();
+    notes.forEach((x) => {
+      const key = `${x.step} ${x.length}`;
+      chords.set(key, [...chords.get(key) ?? [], x]);
+    });
+    const voices = [];
+    for (const chord of chords.values()) {
+      const { step } = chord[0];
+      const free = voices.find((voice) => voice.at(-1)[0].step + voice.at(-1)[0].length <= step);
+      if (free) free.push(chord);
+      else voices.push([chord]);
+    }
+    return voices;
+  }
+  function toCode(phrase) {
+    const { notes, steps, grid } = tidy(phrase);
+    const voices = voicesOf(notes);
+    const by = notes.flatMap(({ step, length }) => [step, length]).reduce(divisor, divisor(steps, grid));
+    const line = (voice, show) => {
+      const words = [];
+      const add = (word, length) => {
+        if (length > 0) words.push(length === by ? word : `${word}@${length / by}`);
+      };
+      let at = 0;
+      voice.forEach((chord) => {
+        const { step, length } = chord[0];
+        add("~", step - at);
+        add(show(chord), length);
+        at = step + length;
+      });
+      add("~", steps - at);
+      const all3 = words.join(" ");
+      return steps === grid ? all3 : `<${all3}>*${grid / by}`;
+    };
+    const names2 = (chord) => chord.length > 1 ? `[${chord.map(({ note }) => note).join(",")}]` : chord[0].note;
+    const loudness = (chord) => String(+Math.max(...chord.map(({ velocity }) => velocity)).toFixed(2)).replace(/^0\./, ".");
+    if (notes.every(({ velocity }) => velocity === 1)) return `note("${voices.map((v) => line(v, names2)).join(", ")}")`;
+    const parts = voices.map((v) => `note("${line(v, names2)}").velocity("${line(v, loudness)}")`);
+    return parts.length > 1 ? `stack(${parts.join(", ")})` : parts[0];
+  }
+
+  // src/played/letters.ts
+  var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
+  var PLAYED = /\bplayed\(\s*\)/g;
+  var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
+  function installLetters(rt, player, recorder) {
+    const { say, latest } = createMessages();
+    let isOn2 = false;
+    let octave = 4;
+    let velocity = 1;
+    const down = /* @__PURE__ */ new Set();
+    const press = (key, note) => {
+      down.add(key);
+      player.press(key, note, velocity);
+      recorder.press(key, note, velocity);
+    };
+    const release = (key) => {
+      if (!down.delete(key)) return;
+      player.release(key);
+      recorder.release(key);
+    };
+    const releaseAll = () => down.forEach(release);
+    const turnOff = () => {
+      releaseAll();
+      isOn2 = false;
+      if (recorder.kind()) write();
+    };
+    const write = () => {
+      releaseAll();
+      const phrase = recorder.finish();
+      if (!phrase) return say("nothing recorded");
+      const code = toCode(phrase);
+      if (!replaceInCode(PLAYED, code)) {
+        console.log("played():", code);
+        return say("no played() to write to: it is in the console");
+      }
+      isOn2 = false;
+      say("written into the code", ["ctrl+enter", "play it from there"]);
+    };
+    const record = (kind) => {
+      if (recorder.kind()) return write();
+      if (!isInCode(PLAYED)) return say("no played() in the code");
+      if (kind === "live" && !scheduler()) return say("live recording needs the music to play");
+      recorder.start(kind);
+    };
+    const CONTROLS5 = {
+      KeyZ: () => octave = Math.max(0, octave - 1),
+      KeyX: () => octave = Math.min(8, octave + 1),
+      KeyC: () => velocity = Math.max(0.1, +(velocity - 0.1).toFixed(1)),
+      KeyV: () => velocity = Math.min(1, +(velocity + 0.1).toFixed(1)),
+      KeyR: (e) => record(e.shiftKey ? "steps" : "live"),
+      Enter: () => recorder.kind() && write(),
+      Space: recorder.rest,
+      Backspace: recorder.undo,
+      Delete: recorder.undo,
+      BracketLeft: () => recorder.changeGrid(-1),
+      BracketRight: () => recorder.changeGrid(1),
+      Minus: () => recorder.changeCycles(-1),
+      Equal: () => recorder.changeCycles(1)
+    };
+    const onKeyDown = (e) => {
+      if (!isOn2 || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const drops = e.code === "Escape" && !!recorder.kind();
+      if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (drops) {
+        recorder.cancel();
+        return say("recording dropped");
+      }
+      const step = KEYS.indexOf(e.code);
+      if (step >= 0) press(e.code, (octave + 1) * 12 + step);
+      else CONTROLS5[e.code]?.(e);
+    };
+    rt.listen("keydown", onKeyDown, true);
+    rt.listen("keyup", (e) => release(e.code), true);
+    rt.listen("blur", releaseAll);
+    const hint = () => {
+      if (!isOn2) return null;
+      const { grid, cycles, notes, step, isOpen } = recorder.settings();
+      const ends = [
+        [DELETE, "undo"],
+        ["esc", "drop"]
+      ];
+      const fraction = ["[ ]", `1/${grid}`];
+      if (recorder.kind() === "live")
+        return { title: `REC ${notes}`, keys: [[ENTER, "write"], ["- =", inCycles(cycles)], fraction, ...ends] };
+      if (recorder.kind() === "steps")
+        return {
+          title: `STEP ${step}`,
+          keys: [[ENTER, "write"], ["space", isOpen ? "longer" : "rest"], fraction, ...ends]
+        };
+      return {
+        title: "KEYS",
+        keys: [
+          ["R", "record"],
+          [SHIFT + "R", "by step"],
+          ["Z X", "octave"],
+          ["C V", "velocity"]
+        ]
+      };
+    };
+    const status = () => {
+      if (!isOn2) return [];
+      const loudness = velocity === 1 ? "" : ` ${String(velocity).slice(1)}`;
+      return [{ text: `${recorder.kind() ? "rec " : ""}keys c${octave}${loudness}`, stop: turnOff }];
+    };
+    rt.onCleanup(
+      extend("letters", {
+        status,
+        keys: {
+          KeyJ: {
+            label: "J",
+            doc: "jam: play played() with the letters, until you press it again",
+            more: [
+              ["R", "record over some cycles, and again to write it into the code"],
+              ["Shift+R", "record step by step"],
+              ["Z X", "octave"],
+              ["C V", "velocity"]
+            ],
+            run: () => isOn2 ? turnOff() : isOn2 = true,
+            message: latest,
+            hint
+          }
+        }
+      })
+    );
+  }
+
+  // src/played/note-recorder.ts
+  var GRIDS2 = [4, 6, 8, 12, 16, 24, 32];
+  var LONGEST3 = 16;
+  function createNoteRecorder() {
+    let kind = null;
+    let grid = 16;
+    let cycles = 4;
+    let live = [];
+    let steps = [];
+    let open2 = null;
+    const held = /* @__PURE__ */ new Set();
+    let kept = null;
+    const now = () => {
+      const s = scheduler();
+      return s ? cycleAt(s, s.getTime() - (audioController()?.audioContext.outputLatency || 0)) : null;
+    };
+    const ofLive = () => {
+      const total = cycles * grid;
+      const notes = live.map(({ at, cycles: lasts, note, velocity }) => {
+        const step = Math.round(at * grid);
+        const length = lasts === null ? 1 : Math.max(1, Math.round((at + lasts) * grid) - step);
+        const after = (step + total / 2) / grid;
+        return { step: (step % total + total) % total, length, note: nameOf3(note), velocity, after };
+      });
+      return { notes, steps: total, grid };
+    };
+    const ofSteps = () => {
+      let at = 0;
+      const notes = steps.flatMap(({ notes: notes2, length }) => {
+        const step = at;
+        at += length;
+        return notes2.map(({ note, velocity }) => ({ step, length, note: nameOf3(note), velocity, after: -Infinity }));
+      });
+      return { notes, steps: at, grid };
+    };
+    const phrase = () => kind === "live" ? ofLive() : ofSteps();
+    const clear = () => {
+      live = [];
+      steps = [];
+      open2 = null;
+      kind = null;
+    };
+    return {
+      kind: () => kind,
+      start(next) {
+        clear();
+        kept = null;
+        kind = next;
+      },
+      press(key, note, velocity = 1) {
+        held.add(key);
+        if (kind === "live") {
+          const at = now();
+          if (at !== null) live.push({ key, at, cycles: null, note, velocity });
+        } else if (kind === "steps") {
+          if (!open2) steps.push(open2 = { notes: [], length: 1 });
+          open2.notes.push({ note, velocity });
+        }
+      },
+      release(key) {
+        held.delete(key);
+        if (!held.size) open2 = null;
+        const note = live.find((x) => x.key === key && x.cycles === null);
+        if (note) note.cycles = Math.max(0, (now() ?? note.at) - note.at);
+      },
+      // the next step is a rest, or the one that you hold gets longer
+      rest() {
+        if (open2) open2.length++;
+        else if (kind === "steps") steps.push({ notes: [], length: 1 });
+      },
+      undo() {
+        if (kind === "live") live.pop();
+        else steps.pop();
+        open2 = null;
+      },
+      changeGrid(by) {
+        grid = GRIDS2[GRIDS2.indexOf(grid) + by] ?? grid;
+      },
+      changeCycles(by) {
+        cycles = Math.min(LONGEST3, Math.max(1, cycles * 2 ** by));
+      },
+      settings: () => {
+        const taken = steps.reduce((sum, { length }) => sum + length, 0);
+        return { grid, cycles, notes: live.length, step: taken + (open2 ? 0 : 1), isOpen: !!open2 };
+      },
+      // ends it. What it returns is null without notes, and repeats until forget().
+      finish() {
+        const done = phrase();
+        clear();
+        if (!done.notes.length) return null;
+        kept = done;
+        return done;
+      },
+      cancel: clear,
+      forget() {
+        if (!kind) kept = null;
+      },
+      // the notes that start between two cycles, of what goes around
+      repeated(begin, end2) {
+        const loop = kind === "live" ? ofLive() : kept;
+        if (!loop) return [];
+        const { notes, steps: steps2, grid: grid2 } = loop;
+        const after = new Map(notes.map((x) => [`${x.step} ${x.note}`, x.after]));
+        return tidy({ notes, steps: steps2, grid: grid2 }).notes.flatMap((x) => {
+          const starts = after.get(`${x.step} ${x.note}`) ?? -Infinity;
+          const from = Math.ceil((begin * grid2 - x.step) / steps2 - 1e-9);
+          const found = [];
+          for (let n = from; (x.step + n * steps2) / grid2 < end2; n++) {
+            const step = x.step + n * steps2;
+            if (step / grid2 > starts) found.push({ ...x, step, grid: grid2 });
+          }
+          return found;
+        });
+      }
+    };
+  }
+
+  // src/played/player.ts
+  var LONGEST4 = 30;
+  var RELEASE = 0.01;
+  var SMALL2 = 1e-6;
+  var UNIT2 = 0.3;
+  var FILTERS = [
+    ["cutoff", "lp"],
+    ["hcutoff", "hp"],
+    ["bandf", "bp"]
+  ];
+  function installPlayer(rt, recorder) {
+    let count2 = 0;
+    let notes = [];
+    let asking = null;
+    const held = /* @__PURE__ */ new Map();
+    const end2 = (note, ending) => {
+      const now = audioController()?.audioContext.currentTime ?? 0;
+      ending(Math.max(now, note.start + 5e-3));
+    };
+    const whenReleased = (note, ending) => {
+      note.endings.push(ending);
+      if (note.isReleased) end2(note, ending);
+    };
+    const stop = ({ node, stop: stop2 }, release2) => (at) => {
+      if (node instanceof GainNode) {
+        if (node.gain.cancelAndHoldAtTime) node.gain.cancelAndHoldAtTime(at);
+        else node.gain.cancelScheduledValues(at).setValueAtTime(node.gain.value, at);
+        node.gain.setTargetAtTime(0, at, release2 / 5);
+      }
+      stop2(at + release2 + 0.01);
+    };
+    const unwatch = /* @__PURE__ */ new Map();
+    const watch = (v) => {
+      const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
+      if (unwatch.has(name)) return;
+      const undo = watchSound(name, "played", (value, handle) => {
+        const note = isControls(value) && notes.find(({ id }) => id === value.playedid);
+        if (note) whenReleased(note, stop(handle, Math.max(RELEASE, Number(value.release) || 0)));
+      });
+      if (undo) unwatch.set(name, undo);
+    };
+    const releaseFilters = (note, v, n) => {
+      const ctrl = audioController();
+      const added = {};
+      for (const [cutoff, prefix] of FILTERS) {
+        const stages2 = ["env", "attack", "decay", "sustain", "release"].map((stage) => v[prefix + stage]);
+        if (!ctrl?.buses || v[cutoff] == null || stages2.every((stage) => stage == null)) continue;
+        const bus = `played:${prefix}:${note.id}:${n}`;
+        const node = new ConstantSourceNode(ctrl.audioContext, { offset: 0 });
+        node.start();
+        ctrl.buses[bus] = node;
+        const drop = () => {
+          node.disconnect();
+          if (ctrl.buses?.[bus] === node) Reflect.deleteProperty(ctrl.buses, bus);
+        };
+        node.onended = drop;
+        node.stop(note.start + LONGEST4 + 1);
+        added["played_" + prefix] = { control: cutoff, bus, dc: 0, depthabs: UNIT2 };
+        whenReleased(note, (at) => {
+          const held2 = at - note.start;
+          const release2 = Math.max(0.01, Number(v[prefix + "release"] ?? 0.1));
+          const before = filterCurve(v, cutoff, prefix, LONGEST4);
+          const now = filterCurve(v, cutoff, prefix, held2);
+          const points = Array.from({ length: 33 }, (_, i) => held2 + release2 * i / 32);
+          node.offset.setValueCurveAtTime(
+            points.map((t) => now.at(t) - before.at(t)),
+            at,
+            release2
+          );
+          node.stop(at + Math.max(release2, Number(v.release) || 0) + 0.1);
+        });
+      }
+      const names2 = Object.keys(added);
+      if (!names2.length) return v;
+      const own = v.bmod;
+      return { ...v, bmod: { ...own, ...added, __ids: /* @__PURE__ */ new Set([...own?.__ids ?? [], ...names2]) } };
+    };
+    const press = (key, midi, velocity = 1) => {
+      release(key);
+      const s = stoppedOrNot();
+      const pattern2 = playing();
+      if (!s || !pattern2) return;
+      const cycle = s.started ? soonest(s) : 0;
+      const at = Math.ceil(cycle / SMALL2 + 0.5) * SMALL2;
+      const note = {
+        id: ++count2,
+        at,
+        start: s.started ? heardAt(s, at) : s.getTime() + SOON,
+        cycles: LONGEST4 * s.cps,
+        value: { note: nameOf3(midi), ...velocity === 1 ? {} : { velocity }, playedid: count2 },
+        isReleased: false,
+        endings: []
+      };
+      notes = [...notes.slice(-32), note];
+      held.set(key, note);
+      asking = note;
+      try {
+        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.playedid === note.id).forEach((hap, n) => {
+          watch(hap.value);
+          const whole = hap.withValue((v) => releaseFilters(note, v, n));
+          globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps);
+        });
+      } finally {
+        asking = null;
+      }
+    };
+    const release = (key) => {
+      const note = held.get(key);
+      if (!note) return;
+      held.delete(key);
+      note.isReleased = true;
+      note.endings.forEach((ending) => end2(note, ending));
+    };
+    const event = (value, begin, length, per) => reify(value).queryArc(0, 1).map((hap) => {
+      const moved = hap.withSpan(
+        (whole) => whole.withTime((time) => (time === whole.begin ? time.add(begin) : time.add(begin + length - 1)).div(per))
+      );
+      return Object.assign(moved, { part: moved.whole });
+    });
+    const pattern = () => new Pattern(({ span, controls }) => {
+      const [begin, end3] = [span.begin.valueOf(), span.end.valueOf()];
+      const isInside = ({ at }) => at >= begin && at < end3;
+      const mine = asking ? [asking] : controls?._cps !== void 0 && !controls.cyclist ? notes : [];
+      return [
+        ...mine.filter(isInside).flatMap(({ at, cycles, value }) => event(value, at, cycles, 1)),
+        ...(asking ? [] : recorder.repeated(begin, end3)).flatMap(
+          ({ step, length, grid, note, velocity }) => event({ note, ...velocity === 1 ? {} : { velocity } }, step, length, grid)
+        )
+      ];
+    });
+    globalThis.played = () => {
+      recorder.forget();
+      return pattern();
+    };
+    rt.onCleanup(() => {
+      ;
+      [...held.keys()].forEach(release);
+      unwatch.forEach((undo) => undo?.());
+      Reflect.deleteProperty(globalThis, "played");
+    });
+    return { press, release };
+  }
+
+  // src/played/index.ts
+  function installPlayed(rt) {
+    const recorder = createNoteRecorder();
+    installLetters(rt, installPlayer(rt, recorder), recorder);
+  }
+
   // src/patterns/reference.ts
   var PATTERN_DOCS = {
     strum: {
@@ -8544,7 +9016,7 @@ keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).
 pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     },
     played: {
-      text: "The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. Alt+J turns that on and off, which needs the mixer, and Z and X change the octave.",
+      text: "The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. It needs the mixer: Alt+J turns that on and off. R records, and writes the notes into the code.",
       example: 'lead: played().s("sawtooth").lpf(1200).release(.2)'
     },
     pitchOf: {
@@ -8634,7 +9106,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   };
   var STEPS = 64;
   var SETTLE = 20;
-  var [SHORTEST, LONGEST3] = [500, 600];
+  var [SHORTEST, LONGEST5] = [500, 600];
   function pathOf({ flow, start, period }) {
     const d = period / STEPS;
     const along = (p2, v, by) => p2.map((x, i) => x + v[i] * by);
@@ -8648,7 +9120,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let p = start;
     for (let i = 0; i < SETTLE * STEPS; i++) p = next(p);
     const path = [p];
-    while (path.length <= LONGEST3 * STEPS) path.push(p = next(p));
+    while (path.length <= LONGEST5 * STEPS) path.push(p = next(p));
     const ranges = [0, 1, 2].map((i) => {
       const values = path.map((p2) => p2[i]);
       const min = values.reduce((a, b) => Math.min(a, b));
@@ -8816,15 +9288,15 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/patterns/steps.ts
   var LOOK_AHEAD = 32;
-  var SMALL2 = 1e-6;
+  var SMALL3 = 1e-6;
   var startOf3 = (hap) => hap.whole.begin.valueOf();
   function stepAfter(pattern, last, controls) {
     const from = Math.max(0, Math.floor(last));
     for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
-      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf3(hap) > last + SMALL2);
+      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf3(hap) > last + SMALL3);
       if (!notes.length) continue;
       const first2 = Math.min(...notes.map(startOf3));
-      return { at: first2, notes: notes.filter((hap) => startOf3(hap) < first2 + SMALL2) };
+      return { at: first2, notes: notes.filter((hap) => startOf3(hap) < first2 + SMALL3) };
     }
   }
 
@@ -8877,38 +9349,6 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       });
     };
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "lengths"));
-  }
-
-  // src/patterns/letters.ts
-  var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
-  var [LOWEST, HIGHEST] = [0, 8];
-  function installLetters(rt, player) {
-    let isOn2 = false;
-    let octave = 4;
-    const turn = (on) => {
-      isOn2 = on;
-      if (!on) player.releaseAll();
-    };
-    const onKeyDown = (e) => {
-      if (!isOn2 || e.altKey || e.ctrlKey || e.metaKey || e.key.length !== 1) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-      const step = KEYS.indexOf(e.code);
-      if (step >= 0) player.press(e.code, (octave + 1) * 12 + step);
-      if (e.code === "KeyZ") octave = Math.max(LOWEST, octave - 1);
-      if (e.code === "KeyX") octave = Math.min(HIGHEST, octave + 1);
-    };
-    rt.listen("keydown", onKeyDown, true);
-    rt.listen("keyup", (e) => player.release(e.code), true);
-    rt.listen("blur", () => player.releaseAll());
-    rt.onCleanup(
-      extend("letters", {
-        status: () => isOn2 ? [{ text: `keys c${octave}`, stop: () => turn(false) }] : [],
-        keys: { KeyJ: { label: "J", doc: "jam: play played() with the letters", run: () => turn(!isOn2) } }
-      })
-    );
   }
 
   // src/patterns/level-of.ts
@@ -9005,7 +9445,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     return best.name;
   }
   var MOST2 = 24;
-  var nameOf3 = (value) => value?.note ?? value;
+  var nameOf4 = (value) => value?.note ?? value;
   function installOpen(rt) {
     const scales = /* @__PURE__ */ new Map();
     const notesOf = (scale) => {
@@ -9028,7 +9468,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
           const value = counts2.queryArc(onset, onset, state.controls)[0]?.value;
           const amount = Math.max(1, Number(value));
           const notes = notesOf(scale);
-          const name = nameOf3(hap.value);
+          const name = nameOf4(hap.value);
           const midi = typeof name === "number" ? name : noteToMidi(name);
           if (!(amount < notes.length) || !Number.isFinite(midi)) return hap;
           const whole = Math.floor(amount);
@@ -9054,88 +9494,6 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     rt.onCleanup(() => {
       if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "pitchOf");
     });
-  }
-
-  // src/patterns/player.ts
-  var LONGEST4 = 16;
-  var RELEASE = 0.01;
-  var SMALL3 = 1e-6;
-  function installPlayer(rt) {
-    let notes = [];
-    let count2 = 0;
-    const held = /* @__PURE__ */ new Map();
-    const end2 = ({ start }, [handle, release2]) => {
-      const { node } = handle;
-      const at = Math.max(node.context.currentTime, start + 5e-3);
-      if (node instanceof GainNode) {
-        if (node.gain.cancelAndHoldAtTime) node.gain.cancelAndHoldAtTime(at);
-        else node.gain.cancelScheduledValues(at).setValueAtTime(node.gain.value, at);
-        node.gain.setTargetAtTime(0, at, release2 / 5);
-      }
-      handle.stop(at + release2 + 0.01);
-    };
-    const unwatch = /* @__PURE__ */ new Map();
-    const watch = (v) => {
-      const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
-      if (unwatch.has(name)) return;
-      const undo = watchSound(name, "played", (value, handle) => {
-        if (!isControls(value)) return;
-        const note = notes.find(({ id }) => id === value.playedid);
-        if (!note) return;
-        const sound = [handle, Math.max(RELEASE, Number(value.release) || 0)];
-        note.sounds.push(sound);
-        if (note.isReleased) end2(note, sound);
-      });
-      if (undo) unwatch.set(name, undo);
-    };
-    const press = (key, note, velocity) => {
-      release(key);
-      const s = scheduler();
-      if (!s) return;
-      const cycle = soonest(s);
-      const at = Math.ceil(cycle / SMALL3 + 0.5) * SMALL3;
-      const id = ++count2;
-      const one = {
-        id,
-        at,
-        start: heardAt(s, at),
-        cycles: LONGEST4 * s.cps,
-        value: { note, ...velocity === void 0 ? {} : { velocity }, playedid: id },
-        isReleased: false,
-        sounds: []
-      };
-      notes = [...notes.filter((other) => one.start - other.start < LONGEST4 && other.at <= at), one];
-      held.set(key, one);
-      playMissed(s, cycle, (hap) => {
-        if (!isControls(hap.value) || hap.value.playedid !== id) return false;
-        watch(hap.value);
-        return true;
-      });
-    };
-    const release = (key) => {
-      const note = held.get(key);
-      if (!note) return;
-      held.delete(key);
-      note.isReleased = true;
-      note.sounds.forEach((sound) => end2(note, sound));
-    };
-    globalThis.played = () => new Pattern(
-      ({ span }) => notes.filter(({ at }) => at >= span.begin.valueOf() && at < span.end.valueOf()).flatMap(
-        ({ at, cycles, value }) => reify(value).queryArc(0, 1).map((hap) => {
-          const moved = hap.withSpan(
-            (whole) => whole.withTime((time) => time === whole.begin ? time.add(at) : time.add(at + cycles - 1))
-          );
-          return Object.assign(moved, { part: moved.whole });
-        })
-      )
-    );
-    const releaseAll = () => [...held.keys()].forEach(release);
-    rt.onCleanup(() => {
-      releaseAll();
-      unwatch.forEach((undo) => undo?.());
-      Reflect.deleteProperty(globalThis, "played");
-    });
-    return { press, release, releaseAll };
   }
 
   // src/patterns/random-lfo.ts
@@ -9520,7 +9878,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     installLevelOf(rt, ears);
     installTrigBy(rt, ears);
     installPitchOf(rt);
-    installLetters(rt, installPlayer(rt));
+    installPlayed(rt);
     addToReference(rt, PATTERN_DOCS);
   }
 
@@ -9938,7 +10296,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   function createGrains(rate, parts, ask3 = (_) => {
   }) {
     const MOST6 = 30;
-    const LONGEST5 = 4 * rate;
+    const LONGEST6 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE2 = 256;
     const FARTHEST = SIZE - EDGE2;
@@ -10084,7 +10442,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const count2 = Math.min(MOST6, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
-      let length = Math.min(LONGEST5, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
+      let length = Math.min(LONGEST6, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
       if (closer) length = Math.min(length, (FARTHEST - EDGE2) / Math.abs(closer));
       let delay = EDGE2 + p.graindelay * cycle;
       if (p.grainseek >= 0) {
@@ -10168,7 +10526,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const cycle = p.cycle * rate;
       const [shortest, longest] = range(p, "grainsize");
       const time = range(p, "graindelay")[1] * cycle;
-      const size = Math.min(LONGEST5, Math.max(-shortest, longest) * cycle);
+      const size = Math.min(LONGEST6, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
       const played = EDGE2 + (shortest < 0 ? time + covers : Math.max(time, covers));
       const isSeeking = range(p, "grainseek")[1] >= 0;
@@ -10471,8 +10829,8 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var HAZE_CONTROLS = Object.keys(SETTINGS2);
   var hazeDefault = (control) => SETTINGS2[control][0];
   function createHaze(rate, parts) {
-    const LONGEST5 = 5;
-    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST5 * rate + 8));
+    const LONGEST6 = 5;
+    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST6 * rate + 8));
     const SMOOTH3 = 1 - Math.exp(-1 / (0.03 * rate));
     const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
     const FASTEST = 0.8;
@@ -10543,7 +10901,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       if (!last || p.haze > 0) last = { ...p };
       const { hazedensity, hazetime, hazedegrade, hazeself } = last;
       let seconds = Math.max(4e-3, hazetime * p.cycle);
-      while (seconds * 1.03 > LONGEST5) seconds /= 2;
+      while (seconds * 1.03 > LONGEST6) seconds /= 2;
       const faster = 1 - last.hazewidth / 2;
       const size = output[0].length;
       const follow = (seconds2) => 1 - Math.exp(-size / (seconds2 * rate));
@@ -10882,7 +11240,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var PARTIALS = 64;
   var LEVEL = 0.4;
   var [SILENCE, LOUD] = [0.02, 0.7];
-  var [LOWEST2, HIGHEST2] = [45, 1200];
+  var [LOWEST, HIGHEST] = [45, 1200];
   function spectrum(samples) {
     const size = samples.length;
     const [re, im] = [new Float64Array(size), new Float64Array(size)];
@@ -10961,7 +11319,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         return (left[at] + right[at]) / 2;
       });
       const levels = spectrum(part);
-      const partials = partialsOf(levels, findNote(levels, LOWEST2 / step, HIGHEST2 / step));
+      const partials = partialsOf(levels, findNote(levels, LOWEST / step, HIGHEST / step));
       moments.push({ partials, level: Math.hypot(...partials) });
     }
     const loudest = Math.max(...moments.map(({ level: level2 }) => level2));
@@ -11790,10 +12148,10 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/effects/stutter.ts
   function createStutter(rate, start) {
-    const LONGEST5 = Math.ceil(4 * rate);
+    const LONGEST6 = Math.ceil(4 * rate);
     const EARLY2 = Math.round(5e-3 * rate);
     const FADE7 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST5 + 2 * (EARLY2 + FADE7);
+    const SIZE = LONGEST6 + 2 * (EARLY2 + FADE7);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -11801,7 +12159,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let before = 0;
     let fading = 0;
     return function play2(input, output, seconds, frame) {
-      const length = Math.min(LONGEST5, Math.max(FADE7, seconds * rate));
+      const length = Math.min(LONGEST6, Math.max(FADE7, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -11879,7 +12237,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var swayDefault = (control) => SETTINGS6[control][0];
   function createSway(rate, line) {
     const SHORTEST3 = 12e-4 * rate;
-    const LONGEST5 = 8e-3 * rate;
+    const LONGEST6 = 8e-3 * rate;
     const STEP3 = 8;
     const FADE7 = 1 - Math.exp(-1 / (0.01 * rate));
     const settle = 1 - Math.exp(-STEP3 / (0.3 * rate));
@@ -11896,7 +12254,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       };
     };
     const sides = [0, 1].map(() => ({
-      line: line(Math.ceil(SHORTEST3 + 2 * LONGEST5) + 4),
+      line: line(Math.ceil(SHORTEST3 + 2 * LONGEST6) + 4),
       filters: [createFilter2(), createFilter2()],
       delay: 0,
       slope: 0
@@ -11910,7 +12268,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       return triangle + (-(2 / Math.PI) * Math.cos(2 * Math.PI * at) - triangle) * round;
     };
     const look = ({ swayrate, swaydepth, swaywidth }, side) => {
-      const reach = Math.min(LONGEST5, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
+      const reach = Math.min(LONGEST6, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
       return SHORTEST3 + reach * (1 + shape(turns + side * swaywidth / 2, swayrate));
     };
     return function play2(input, output, wanted, frame) {
@@ -11968,7 +12326,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   };
   var PEAKS_CONTROLS = Object.keys(SETTINGS7);
   var peaksDefault = (control) => SETTINGS7[control][0];
-  var TYPES = ["bp", "lp", "hp", "smile"];
+  var TYPES2 = ["bp", "lp", "hp", "smile"];
   function createPeaks(rate) {
     const BLOCK = 32;
     const CEILING = 0.9;
@@ -12082,7 +12440,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
         for (const core of [lower.core, upper.core, last2]) core.settle(amount === 0);
     };
   }
-  var typeOf = ({ peakstype }) => ({ type: Math.max(0, TYPES.indexOf(String(peakstype))) });
+  var typeOf = ({ peakstype }) => ({ type: Math.max(0, TYPES2.indexOf(String(peakstype))) });
   var param7 = (name, [defaultValue, minValue, maxValue]) => ({
     name,
     defaultValue,
@@ -12093,7 +12451,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     "peaks",
     [
       ...PEAKS_CONTROLS.map((name) => param7(name, SETTINGS7[name])),
-      param7("type", [0, 0, TYPES.length - 1]),
+      param7("type", [0, 0, TYPES2.length - 1]),
       byMod("peaksfreqby"),
       byMod("peaksspreadby")
     ],
@@ -12114,7 +12472,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var tapeDefault = (control) => SETTINGS8[control][0];
   function createTape2(rate, line) {
     const [WOW, FLUTTER] = [70, 35];
-    const LONGEST5 = 0.015;
+    const LONGEST6 = 0.015;
     const MIDDLE = 2;
     const LEAST = 2;
     const STEP3 = 8;
@@ -12149,9 +12507,9 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const shape = Math.sin(angle) + 0.25 * Math.sin(2 * angle + 2) + 0.12 * Math.sin(3 * angle + 4);
       return shape * (0.8 + 0.4 * strength(turns2 * 0.11)) + 0.35 * shiver(turns2 * 1.3);
     };
-    const reach = (cents2, hz) => Math.min(LONGEST5, Math.LN2 / 1200 * cents2 / (2 * Math.PI * hz)) * rate;
+    const reach = (cents2, hz) => Math.min(LONGEST6, Math.LN2 / 1200 * cents2 / (2 * Math.PI * hz)) * rate;
     const curve = (amount) => amount * (0.4 + 0.6 * amount * amount);
-    const lines = [line(Math.ceil(4 * MIDDLE * LONGEST5 * rate)), line(Math.ceil(4 * MIDDLE * LONGEST5 * rate))];
+    const lines = [line(Math.ceil(4 * MIDDLE * LONGEST6 * rate)), line(Math.ceil(4 * MIDDLE * LONGEST6 * rate))];
     let now;
     const turns = { wow: 0, flutter: 0 };
     const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
@@ -12296,15 +12654,15 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/effects/tape-stop.ts
   function createTapeStop(rate, start) {
-    const LONGEST5 = Math.ceil(16 * rate);
-    const SIZE = LONGEST5 / 2 + 4;
+    const LONGEST6 = Math.ceil(16 * rate);
+    const SIZE = LONGEST6 / 2 + 4;
     const FADE7 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
     let mix = 0;
     return function play2(input, output, seconds, frame) {
-      const length = Math.min(LONGEST5, seconds * rate);
+      const length = Math.min(LONGEST6, seconds * rate);
       for (let i = 0; i < output[0].length; i++) {
         const on = seconds > 0 && frame + i >= start;
         if (on && since < 0) {
@@ -13319,7 +13677,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
   var SMOOTH = 5e-3;
   var BUS_UNIT = 0.3;
   var ENDLESS2 = 1e9;
-  var TYPES2 = ["lfo", "env", "bmod"];
+  var TYPES3 = ["lfo", "env", "bmod"];
   var num3 = (value, otherwise) => {
     const given = Number(value ?? otherwise);
     return Number.isFinite(given) ? given : otherwise;
@@ -13338,7 +13696,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     env: { "": "depth", depth: "depth", depthabs: "depth" },
     bmod: {}
   };
-  function takeModulations(v, isOurs, types = TYPES2) {
+  function takeModulations(v, isOurs, types = TYPES3) {
     const all3 = types.flatMap((type) => {
       const group = v[type];
       return [...group?.__ids ?? []].map((id) => ({ type, id, name: `${type}_${id}`, settings: group[id] }));
@@ -13488,7 +13846,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       source.gate.disconnect();
       source.out.disconnect();
     };
-    const tidy = () => {
+    const tidy2 = () => {
       const isOver = ({ over = Infinity }) => context.currentTime > over + 0.1;
       all3.filter(isOver).forEach(drop);
       all3 = all3.filter((running) => !isOver(running));
@@ -13526,7 +13884,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     };
     return {
       set,
-      tidy,
+      tidy: tidy2,
       remove() {
         all3.forEach((running) => {
           if (running.over === void 0) end2(running, 0);

@@ -115,6 +115,9 @@ export const scheduler = () => {
   return s?.started ? s : undefined
 }
 
+// the same, also while it isn't
+export const stoppedOrNot = () => repl()?.scheduler
+
 // the pattern it was given last. A new one for every evaluation that worked.
 export const playing = () => repl()?.scheduler?.pattern
 
@@ -133,7 +136,7 @@ export const cycleAt = (s: Strudel.Scheduler, time: number) =>
 const play = (s: Strudel.Scheduler, hap: Strudel.Hap) =>
   globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole!.begin.valueOf()), s.cps)
 
-const SOON = 0.012 // seconds that it takes to start a note
+export const SOON = 0.012 // seconds that it takes to start a note
 // the first cycle on which a note can still start, from a time on
 export const soonest = (s: Strudel.Scheduler, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON))
 
@@ -241,6 +244,21 @@ export function keepCursorInView(resize: () => void) {
 }
 
 // what of the above is there, by name
+// places in the open code, but for those in a comment
+const placesOf = (what: RegExp) => {
+  const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? ''
+  return [...code.matchAll(what)].filter(
+    ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf('\n', index) + 1, index)),
+  )
+}
+export const isInCode = (what: RegExp) => placesOf(what).length > 0
+// one change for all of them, so that one undo of the editor brings them back. Returns whether there were any.
+export function replaceInCode(what: RegExp, insert: string) {
+  const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }))
+  if (changes.length) globalThis.strudelMirror?.editor?.dispatch({ changes })
+  return changes.length > 0
+}
+
 export const dependencies = (): Record<string, boolean> => ({
   'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
   getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',

@@ -107,6 +107,590 @@
     });
   }
 
+  // src/shared/extensions.ts
+  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
+  var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
+
+  // src/shared/hint.ts
+  var SHIFT = "⇧";
+  var DELETE = "⌫";
+  var ENTER = "↩";
+  var inCycles = (n) => `${n} cycle${n === 1 ? "" : "s"}`;
+  var LASTS = 4e3;
+  function createMessages() {
+    let last = null;
+    return {
+      say(text, ...keys) {
+        last = { text, keys, at: performance.now() };
+      },
+      latest: () => last && performance.now() - last.at < LASTS ? last : null
+    };
+  }
+
+  // src/shared/strudel.ts
+  var audioController = () => globalThis.getSuperdoughAudioController?.();
+  var watched = /* @__PURE__ */ new WeakMap();
+  function watchSound(name, by, see) {
+    const sound = globalThis.getSound?.(name);
+    if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return;
+    const { onTrigger } = sound;
+    const all2 = watched.get(sound)?.all ?? /* @__PURE__ */ new Map();
+    if (!watched.has(sound)) {
+      const done = (value, handle) => {
+        if (handle) all2.forEach((see2) => see2(value, handle));
+        return handle;
+      };
+      sound.onTrigger = (time, value, ...rest) => {
+        const handle = onTrigger(time, value, ...rest);
+        return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
+      };
+      watched.set(sound, { all: all2, undo: () => sound.onTrigger = onTrigger });
+    }
+    all2.set(by, see);
+    return () => {
+      all2.delete(by);
+      if (all2.size) return;
+      watched.get(sound)?.undo();
+      watched.delete(sound);
+    };
+  }
+  var repl = () => globalThis.strudelMirror?.repl;
+  var scheduler = () => {
+    const s = repl()?.scheduler;
+    return s?.started ? s : void 0;
+  };
+  var stoppedOrNot = () => repl()?.scheduler;
+  var playing = () => repl()?.scheduler?.pattern;
+  var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var SOON = 0.012;
+  var soonest = (s, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON));
+  function playMissed(s, cycle, isMissed) {
+    if (s.lastEnd === void 0 || cycle >= s.lastEnd) return;
+    for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }) ?? [])
+      if (hap.hasOnset() && isMissed(hap)) play(s, hap);
+  }
+  var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
+  var placesOf = (what) => {
+    const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+    return [...code.matchAll(what)].filter(
+      ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf("\n", index) + 1, index))
+    );
+  };
+  var isInCode = (what) => placesOf(what).length > 0;
+  function replaceInCode(what, insert) {
+    const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }));
+    if (changes.length) globalThis.strudelMirror?.editor?.dispatch({ changes });
+    return changes.length > 0;
+  }
+
+  // src/played/notation.ts
+  var NAMES = ["c", "c#", "d", "eb", "e", "f", "f#", "g", "ab", "a", "bb", "b"];
+  var nameOf = (midi) => NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
+  var LEGATO = 1;
+  function tidy({ notes, steps, grid }) {
+    const sorted = [...notes].sort((a, b) => a.step - b.step || b.length - a.length);
+    const once = sorted.filter((x, i) => sorted.findIndex((y) => y.step === x.step && y.note === x.note) === i);
+    const end = ({ step, length }) => Math.min(steps, step + length);
+    const cut = once.map((x) => {
+      const later = once.filter((y) => y.step > x.step && y.step < end(x));
+      const next = later.find((y) => y.note === x.note || end(x) - y.step <= LEGATO);
+      return { ...x, length: (next?.step ?? end(x)) - x.step };
+    });
+    return { notes: cut, steps, grid };
+  }
+  var divisor = (a, b) => b ? divisor(b, a % b) : a;
+  function voicesOf(notes) {
+    const chords = /* @__PURE__ */ new Map();
+    notes.forEach((x) => {
+      const key = `${x.step} ${x.length}`;
+      chords.set(key, [...chords.get(key) ?? [], x]);
+    });
+    const voices = [];
+    for (const chord of chords.values()) {
+      const { step } = chord[0];
+      const free = voices.find((voice) => voice.at(-1)[0].step + voice.at(-1)[0].length <= step);
+      if (free) free.push(chord);
+      else voices.push([chord]);
+    }
+    return voices;
+  }
+  function toCode(phrase) {
+    const { notes, steps, grid } = tidy(phrase);
+    const voices = voicesOf(notes);
+    const by = notes.flatMap(({ step, length }) => [step, length]).reduce(divisor, divisor(steps, grid));
+    const line = (voice, show) => {
+      const words = [];
+      const add = (word, length) => {
+        if (length > 0) words.push(length === by ? word : `${word}@${length / by}`);
+      };
+      let at = 0;
+      voice.forEach((chord) => {
+        const { step, length } = chord[0];
+        add("~", step - at);
+        add(show(chord), length);
+        at = step + length;
+      });
+      add("~", steps - at);
+      const all2 = words.join(" ");
+      return steps === grid ? all2 : `<${all2}>*${grid / by}`;
+    };
+    const names = (chord) => chord.length > 1 ? `[${chord.map(({ note }) => note).join(",")}]` : chord[0].note;
+    const loudness = (chord) => String(+Math.max(...chord.map(({ velocity }) => velocity)).toFixed(2)).replace(/^0\./, ".");
+    if (notes.every(({ velocity }) => velocity === 1)) return `note("${voices.map((v) => line(v, names)).join(", ")}")`;
+    const parts = voices.map((v) => `note("${line(v, names)}").velocity("${line(v, loudness)}")`);
+    return parts.length > 1 ? `stack(${parts.join(", ")})` : parts[0];
+  }
+
+  // src/played/letters.ts
+  var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
+  var PLAYED = /\bplayed\(\s*\)/g;
+  var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
+  function installLetters(rt, player, recorder) {
+    const { say, latest } = createMessages();
+    let isOn = false;
+    let octave = 4;
+    let velocity = 1;
+    const down = /* @__PURE__ */ new Set();
+    const press = (key, note) => {
+      down.add(key);
+      player.press(key, note, velocity);
+      recorder.press(key, note, velocity);
+    };
+    const release = (key) => {
+      if (!down.delete(key)) return;
+      player.release(key);
+      recorder.release(key);
+    };
+    const releaseAll = () => down.forEach(release);
+    const turnOff = () => {
+      releaseAll();
+      isOn = false;
+      if (recorder.kind()) write();
+    };
+    const write = () => {
+      releaseAll();
+      const phrase = recorder.finish();
+      if (!phrase) return say("nothing recorded");
+      const code = toCode(phrase);
+      if (!replaceInCode(PLAYED, code)) {
+        console.log("played():", code);
+        return say("no played() to write to: it is in the console");
+      }
+      isOn = false;
+      say("written into the code", ["ctrl+enter", "play it from there"]);
+    };
+    const record = (kind) => {
+      if (recorder.kind()) return write();
+      if (!isInCode(PLAYED)) return say("no played() in the code");
+      if (kind === "live" && !scheduler()) return say("live recording needs the music to play");
+      recorder.start(kind);
+    };
+    const CONTROLS2 = {
+      KeyZ: () => octave = Math.max(0, octave - 1),
+      KeyX: () => octave = Math.min(8, octave + 1),
+      KeyC: () => velocity = Math.max(0.1, +(velocity - 0.1).toFixed(1)),
+      KeyV: () => velocity = Math.min(1, +(velocity + 0.1).toFixed(1)),
+      KeyR: (e) => record(e.shiftKey ? "steps" : "live"),
+      Enter: () => recorder.kind() && write(),
+      Space: recorder.rest,
+      Backspace: recorder.undo,
+      Delete: recorder.undo,
+      BracketLeft: () => recorder.changeGrid(-1),
+      BracketRight: () => recorder.changeGrid(1),
+      Minus: () => recorder.changeCycles(-1),
+      Equal: () => recorder.changeCycles(1)
+    };
+    const onKeyDown = (e) => {
+      if (!isOn || e.altKey || e.ctrlKey || e.metaKey) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      const drops = e.code === "Escape" && !!recorder.kind();
+      if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      if (drops) {
+        recorder.cancel();
+        return say("recording dropped");
+      }
+      const step = KEYS.indexOf(e.code);
+      if (step >= 0) press(e.code, (octave + 1) * 12 + step);
+      else CONTROLS2[e.code]?.(e);
+    };
+    rt.listen("keydown", onKeyDown, true);
+    rt.listen("keyup", (e) => release(e.code), true);
+    rt.listen("blur", releaseAll);
+    const hint = () => {
+      if (!isOn) return null;
+      const { grid, cycles, notes, step, isOpen } = recorder.settings();
+      const ends = [
+        [DELETE, "undo"],
+        ["esc", "drop"]
+      ];
+      const fraction = ["[ ]", `1/${grid}`];
+      if (recorder.kind() === "live")
+        return { title: `REC ${notes}`, keys: [[ENTER, "write"], ["- =", inCycles(cycles)], fraction, ...ends] };
+      if (recorder.kind() === "steps")
+        return {
+          title: `STEP ${step}`,
+          keys: [[ENTER, "write"], ["space", isOpen ? "longer" : "rest"], fraction, ...ends]
+        };
+      return {
+        title: "KEYS",
+        keys: [
+          ["R", "record"],
+          [SHIFT + "R", "by step"],
+          ["Z X", "octave"],
+          ["C V", "velocity"]
+        ]
+      };
+    };
+    const status = () => {
+      if (!isOn) return [];
+      const loudness = velocity === 1 ? "" : ` ${String(velocity).slice(1)}`;
+      return [{ text: `${recorder.kind() ? "rec " : ""}keys c${octave}${loudness}`, stop: turnOff }];
+    };
+    rt.onCleanup(
+      extend("letters", {
+        status,
+        keys: {
+          KeyJ: {
+            label: "J",
+            doc: "jam: play played() with the letters, until you press it again",
+            more: [
+              ["R", "record over some cycles, and again to write it into the code"],
+              ["Shift+R", "record step by step"],
+              ["Z X", "octave"],
+              ["C V", "velocity"]
+            ],
+            run: () => isOn ? turnOff() : isOn = true,
+            message: latest,
+            hint
+          }
+        }
+      })
+    );
+  }
+
+  // src/played/note-recorder.ts
+  var GRIDS = [4, 6, 8, 12, 16, 24, 32];
+  var LONGEST = 16;
+  function createNoteRecorder() {
+    let kind = null;
+    let grid = 16;
+    let cycles = 4;
+    let live = [];
+    let steps = [];
+    let open = null;
+    const held = /* @__PURE__ */ new Set();
+    let kept = null;
+    const now = () => {
+      const s = scheduler();
+      return s ? cycleAt(s, s.getTime() - (audioController()?.audioContext.outputLatency || 0)) : null;
+    };
+    const ofLive = () => {
+      const total = cycles * grid;
+      const notes = live.map(({ at, cycles: lasts, note, velocity }) => {
+        const step = Math.round(at * grid);
+        const length = lasts === null ? 1 : Math.max(1, Math.round((at + lasts) * grid) - step);
+        const after = (step + total / 2) / grid;
+        return { step: (step % total + total) % total, length, note: nameOf(note), velocity, after };
+      });
+      return { notes, steps: total, grid };
+    };
+    const ofSteps = () => {
+      let at = 0;
+      const notes = steps.flatMap(({ notes: notes2, length }) => {
+        const step = at;
+        at += length;
+        return notes2.map(({ note, velocity }) => ({ step, length, note: nameOf(note), velocity, after: -Infinity }));
+      });
+      return { notes, steps: at, grid };
+    };
+    const phrase = () => kind === "live" ? ofLive() : ofSteps();
+    const clear = () => {
+      live = [];
+      steps = [];
+      open = null;
+      kind = null;
+    };
+    return {
+      kind: () => kind,
+      start(next) {
+        clear();
+        kept = null;
+        kind = next;
+      },
+      press(key, note, velocity = 1) {
+        held.add(key);
+        if (kind === "live") {
+          const at = now();
+          if (at !== null) live.push({ key, at, cycles: null, note, velocity });
+        } else if (kind === "steps") {
+          if (!open) steps.push(open = { notes: [], length: 1 });
+          open.notes.push({ note, velocity });
+        }
+      },
+      release(key) {
+        held.delete(key);
+        if (!held.size) open = null;
+        const note = live.find((x) => x.key === key && x.cycles === null);
+        if (note) note.cycles = Math.max(0, (now() ?? note.at) - note.at);
+      },
+      // the next step is a rest, or the one that you hold gets longer
+      rest() {
+        if (open) open.length++;
+        else if (kind === "steps") steps.push({ notes: [], length: 1 });
+      },
+      undo() {
+        if (kind === "live") live.pop();
+        else steps.pop();
+        open = null;
+      },
+      changeGrid(by) {
+        grid = GRIDS[GRIDS.indexOf(grid) + by] ?? grid;
+      },
+      changeCycles(by) {
+        cycles = Math.min(LONGEST, Math.max(1, cycles * 2 ** by));
+      },
+      settings: () => {
+        const taken = steps.reduce((sum, { length }) => sum + length, 0);
+        return { grid, cycles, notes: live.length, step: taken + (open ? 0 : 1), isOpen: !!open };
+      },
+      // ends it. What it returns is null without notes, and repeats until forget().
+      finish() {
+        const done = phrase();
+        clear();
+        if (!done.notes.length) return null;
+        kept = done;
+        return done;
+      },
+      cancel: clear,
+      forget() {
+        if (!kind) kept = null;
+      },
+      // the notes that start between two cycles, of what goes around
+      repeated(begin, end) {
+        const loop = kind === "live" ? ofLive() : kept;
+        if (!loop) return [];
+        const { notes, steps: steps2, grid: grid2 } = loop;
+        const after = new Map(notes.map((x) => [`${x.step} ${x.note}`, x.after]));
+        return tidy({ notes, steps: steps2, grid: grid2 }).notes.flatMap((x) => {
+          const starts = after.get(`${x.step} ${x.note}`) ?? -Infinity;
+          const from = Math.ceil((begin * grid2 - x.step) / steps2 - 1e-9);
+          const found = [];
+          for (let n = from; (x.step + n * steps2) / grid2 < end; n++) {
+            const step = x.step + n * steps2;
+            if (step / grid2 > starts) found.push({ ...x, step, grid: grid2 });
+          }
+          return found;
+        });
+      }
+    };
+  }
+
+  // src/mixer/live-envelopes.ts
+  var num = (v, otherwise = 0) => v == null || isNaN(Number(v)) ? otherwise : Number(v);
+  var FLOOR = 1e-3;
+  var adsrOf = (v, prefix, defaults, suffix = "") => {
+    const [a, d, s, r] = ["attack", "decay", "sustain", "release"].map((c) => v[prefix + c + suffix]);
+    if (a == null && d == null && s == null && r == null) return defaults;
+    const sustain = s != null ? num(s) : d == null ? 1 : FLOOR;
+    return [Math.max(num(a), FLOOR), Math.max(num(d), FLOOR), Math.min(sustain, 1), Math.max(num(r), 0.01)];
+  };
+  function adsrCurve([attack, decay, sustain, release], min, max, end, exp) {
+    if (exp) {
+      min ||= FLOOR;
+      max ||= FLOOR;
+    }
+    const held = min + sustain * (max - min);
+    const planned = (t) => {
+      const v = t < attack ? min + (max - min) * t / attack : max + (held - max) * (t - attack) / (decay || 1);
+      return exp ? v || FLOOR : v;
+    };
+    const points = [[0, min]];
+    if (attack <= end) points.push([attack, max]);
+    points.push(attack + decay <= end ? [attack + decay, held] : [end, planned(end)]);
+    if (end < Infinity) points.push([end, points.at(-1)[1]], [end + release, min]);
+    const at = (t) => {
+      const i = points.findIndex(([time]) => time > t);
+      if (i <= 0) return i ? points.at(-1)[1] : min;
+      const [[t0, v0], [t1, v1]] = [points[i - 1], points[i]];
+      const x = (t - t0) / (t1 - t0);
+      if (!exp) return v0 + (v1 - v0) * x;
+      return v0 * v1 > 0 ? v0 * (v1 / v0) ** x : v0;
+    };
+    return { at, corners: points.map(([time]) => time) };
+  }
+  var clampHz = (v) => Math.min(2e4, Math.max(0, v));
+  var filterCurve = (v, cutoff, prefix, end) => {
+    const env = num(v[prefix + "env"], 1);
+    const below = Math.abs(env) * num(v.fanchor);
+    const low = clampHz(2 ** -below * num(v[cutoff]));
+    const high = clampHz(2 ** (Math.abs(env) - below) * num(v[cutoff]));
+    const adsr = adsrOf(v, prefix, [5e-3, 0.14, 0, 0.1]);
+    return env < 0 ? adsrCurve(adsr, high, low, end, true) : adsrCurve(adsr, low, high, end, true);
+  };
+
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/played/player.ts
+  var LONGEST2 = 30;
+  var RELEASE = 0.01;
+  var SMALL = 1e-6;
+  var UNIT = 0.3;
+  var FILTERS = [
+    ["cutoff", "lp"],
+    ["hcutoff", "hp"],
+    ["bandf", "bp"]
+  ];
+  function installPlayer(rt, recorder) {
+    let count = 0;
+    let notes = [];
+    let asking = null;
+    const held = /* @__PURE__ */ new Map();
+    const end = (note, ending) => {
+      const now = audioController()?.audioContext.currentTime ?? 0;
+      ending(Math.max(now, note.start + 5e-3));
+    };
+    const whenReleased = (note, ending) => {
+      note.endings.push(ending);
+      if (note.isReleased) end(note, ending);
+    };
+    const stop = ({ node, stop: stop2 }, release2) => (at) => {
+      if (node instanceof GainNode) {
+        if (node.gain.cancelAndHoldAtTime) node.gain.cancelAndHoldAtTime(at);
+        else node.gain.cancelScheduledValues(at).setValueAtTime(node.gain.value, at);
+        node.gain.setTargetAtTime(0, at, release2 / 5);
+      }
+      stop2(at + release2 + 0.01);
+    };
+    const unwatch = /* @__PURE__ */ new Map();
+    const watch = (v) => {
+      const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
+      if (unwatch.has(name)) return;
+      const undo = watchSound(name, "played", (value, handle) => {
+        const note = isControls(value) && notes.find(({ id }) => id === value.playedid);
+        if (note) whenReleased(note, stop(handle, Math.max(RELEASE, Number(value.release) || 0)));
+      });
+      if (undo) unwatch.set(name, undo);
+    };
+    const releaseFilters = (note, v, n) => {
+      const ctrl = audioController();
+      const added = {};
+      for (const [cutoff, prefix] of FILTERS) {
+        const stages = ["env", "attack", "decay", "sustain", "release"].map((stage) => v[prefix + stage]);
+        if (!ctrl?.buses || v[cutoff] == null || stages.every((stage) => stage == null)) continue;
+        const bus = `played:${prefix}:${note.id}:${n}`;
+        const node = new ConstantSourceNode(ctrl.audioContext, { offset: 0 });
+        node.start();
+        ctrl.buses[bus] = node;
+        const drop = () => {
+          node.disconnect();
+          if (ctrl.buses?.[bus] === node) Reflect.deleteProperty(ctrl.buses, bus);
+        };
+        node.onended = drop;
+        node.stop(note.start + LONGEST2 + 1);
+        added["played_" + prefix] = { control: cutoff, bus, dc: 0, depthabs: UNIT };
+        whenReleased(note, (at) => {
+          const held2 = at - note.start;
+          const release2 = Math.max(0.01, Number(v[prefix + "release"] ?? 0.1));
+          const before = filterCurve(v, cutoff, prefix, LONGEST2);
+          const now = filterCurve(v, cutoff, prefix, held2);
+          const points = Array.from({ length: 33 }, (_, i) => held2 + release2 * i / 32);
+          node.offset.setValueCurveAtTime(
+            points.map((t) => now.at(t) - before.at(t)),
+            at,
+            release2
+          );
+          node.stop(at + Math.max(release2, Number(v.release) || 0) + 0.1);
+        });
+      }
+      const names = Object.keys(added);
+      if (!names.length) return v;
+      const own = v.bmod;
+      return { ...v, bmod: { ...own, ...added, __ids: /* @__PURE__ */ new Set([...own?.__ids ?? [], ...names]) } };
+    };
+    const press = (key, midi, velocity = 1) => {
+      release(key);
+      const s = stoppedOrNot();
+      const pattern2 = playing();
+      if (!s || !pattern2) return;
+      const cycle = s.started ? soonest(s) : 0;
+      const at = Math.ceil(cycle / SMALL + 0.5) * SMALL;
+      const note = {
+        id: ++count,
+        at,
+        start: s.started ? heardAt(s, at) : s.getTime() + SOON,
+        cycles: LONGEST2 * s.cps,
+        value: { note: nameOf(midi), ...velocity === 1 ? {} : { velocity }, playedid: count },
+        isReleased: false,
+        endings: []
+      };
+      notes = [...notes.slice(-32), note];
+      held.set(key, note);
+      asking = note;
+      try {
+        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.playedid === note.id).forEach((hap, n) => {
+          watch(hap.value);
+          const whole = hap.withValue((v) => releaseFilters(note, v, n));
+          globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps);
+        });
+      } finally {
+        asking = null;
+      }
+    };
+    const release = (key) => {
+      const note = held.get(key);
+      if (!note) return;
+      held.delete(key);
+      note.isReleased = true;
+      note.endings.forEach((ending) => end(note, ending));
+    };
+    const event = (value, begin, length, per) => reify(value).queryArc(0, 1).map((hap) => {
+      const moved = hap.withSpan(
+        (whole) => whole.withTime((time) => (time === whole.begin ? time.add(begin) : time.add(begin + length - 1)).div(per))
+      );
+      return Object.assign(moved, { part: moved.whole });
+    });
+    const pattern = () => new Pattern(({ span, controls }) => {
+      const [begin, end2] = [span.begin.valueOf(), span.end.valueOf()];
+      const isInside = ({ at }) => at >= begin && at < end2;
+      const mine = asking ? [asking] : controls?._cps !== void 0 && !controls.cyclist ? notes : [];
+      return [
+        ...mine.filter(isInside).flatMap(({ at, cycles, value }) => event(value, at, cycles, 1)),
+        ...(asking ? [] : recorder.repeated(begin, end2)).flatMap(
+          ({ step, length, grid, note, velocity }) => event({ note, ...velocity === 1 ? {} : { velocity } }, step, length, grid)
+        )
+      ];
+    });
+    globalThis.played = () => {
+      recorder.forget();
+      return pattern();
+    };
+    rt.onCleanup(() => {
+      ;
+      [...held.keys()].forEach(release);
+      unwatch.forEach((undo) => undo?.());
+      Reflect.deleteProperty(globalThis, "played");
+    });
+    return { press, release };
+  }
+
+  // src/played/index.ts
+  function installPlayed(rt) {
+    const recorder = createNoteRecorder();
+    installLetters(rt, installPlayer(rt, recorder), recorder);
+  }
+
   // src/patterns/reference.ts
   var PATTERN_DOCS = {
     strum: {
@@ -181,7 +765,7 @@ keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).
 pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     },
     played: {
-      text: "The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. Alt+J turns that on and off, which needs the mixer, and Z and X change the octave.",
+      text: "The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. It needs the mixer: Alt+J turns that on and off. R records, and writes the notes into the code.",
       example: 'lead: played().s("sawtooth").lpf(1200).release(.2)'
     },
     pitchOf: {
@@ -271,7 +855,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   };
   var STEPS = 64;
   var SETTLE = 20;
-  var [SHORTEST, LONGEST] = [500, 600];
+  var [SHORTEST, LONGEST3] = [500, 600];
   function pathOf({ flow, start, period }) {
     const d = period / STEPS;
     const along = (p2, v, by) => p2.map((x, i) => x + v[i] * by);
@@ -285,7 +869,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let p = start;
     for (let i = 0; i < SETTLE * STEPS; i++) p = next(p);
     const path = [p];
-    while (path.length <= LONGEST * STEPS) path.push(p = next(p));
+    while (path.length <= LONGEST3 * STEPS) path.push(p = next(p));
     const ranges = [0, 1, 2].map((i) => {
       const values = path.map((p2) => p2[i]);
       const min = values.reduce((a, b) => Math.min(a, b));
@@ -323,61 +907,6 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       return Math.min(1, Math.max(0, (10 * Math.log10(energy + 1e-12) + 50) / 40));
     };
   }
-
-  // src/shared/extensions.ts
-  var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
-  var extensions = () => [...all().values()];
-  function extend(name, extension) {
-    all().set(name, extension);
-    return () => {
-      if (all().get(name) === extension) all().delete(name);
-    };
-  }
-
-  // src/shared/strudel.ts
-  var audioController = () => globalThis.getSuperdoughAudioController?.();
-  var watched = /* @__PURE__ */ new WeakMap();
-  function watchSound(name, by, see) {
-    const sound = globalThis.getSound?.(name);
-    if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return;
-    const { onTrigger } = sound;
-    const all2 = watched.get(sound)?.all ?? /* @__PURE__ */ new Map();
-    if (!watched.has(sound)) {
-      const done = (value, handle) => {
-        if (handle) all2.forEach((see2) => see2(value, handle));
-        return handle;
-      };
-      sound.onTrigger = (time, value, ...rest) => {
-        const handle = onTrigger(time, value, ...rest);
-        return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
-      };
-      watched.set(sound, { all: all2, undo: () => sound.onTrigger = onTrigger });
-    }
-    all2.set(by, see);
-    return () => {
-      all2.delete(by);
-      if (all2.size) return;
-      watched.get(sound)?.undo();
-      watched.delete(sound);
-    };
-  }
-  var repl = () => globalThis.strudelMirror?.repl;
-  var scheduler = () => {
-    const s = repl()?.scheduler;
-    return s?.started ? s : void 0;
-  };
-  var playing = () => repl()?.scheduler?.pattern;
-  var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
-  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
-  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
-  var SOON = 0.012;
-  var soonest = (s, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON));
-  function playMissed(s, cycle, isMissed) {
-    if (s.lastEnd === void 0 || cycle >= s.lastEnd) return;
-    for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }) ?? [])
-      if (hap.hasOnset() && isMissed(hap)) play(s, hap);
-  }
-  var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
   // src/shared/worklet.ts
   var TAIL = 0.03;
@@ -590,15 +1119,15 @@ try {
 
   // src/patterns/steps.ts
   var LOOK_AHEAD = 32;
-  var SMALL = 1e-6;
+  var SMALL2 = 1e-6;
   var startOf = (hap) => hap.whole.begin.valueOf();
   function stepAfter(pattern, last, controls) {
     const from = Math.max(0, Math.floor(last));
     for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
-      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf(hap) > last + SMALL);
+      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf(hap) > last + SMALL2);
       if (!notes.length) continue;
       const first = Math.min(...notes.map(startOf));
-      return { at: first, notes: notes.filter((hap) => startOf(hap) < first + SMALL) };
+      return { at: first, notes: notes.filter((hap) => startOf(hap) < first + SMALL2) };
     }
   }
 
@@ -651,38 +1180,6 @@ try {
       });
     };
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "lengths"));
-  }
-
-  // src/patterns/letters.ts
-  var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
-  var [LOWEST, HIGHEST] = [0, 8];
-  function installLetters(rt, player) {
-    let isOn = false;
-    let octave = 4;
-    const turn = (on) => {
-      isOn = on;
-      if (!on) player.releaseAll();
-    };
-    const onKeyDown = (e) => {
-      if (!isOn || e.altKey || e.ctrlKey || e.metaKey || e.key.length !== 1) return;
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      e.preventDefault();
-      e.stopPropagation();
-      if (e.repeat) return;
-      const step = KEYS.indexOf(e.code);
-      if (step >= 0) player.press(e.code, (octave + 1) * 12 + step);
-      if (e.code === "KeyZ") octave = Math.max(LOWEST, octave - 1);
-      if (e.code === "KeyX") octave = Math.min(HIGHEST, octave + 1);
-    };
-    rt.listen("keydown", onKeyDown, true);
-    rt.listen("keyup", (e) => player.release(e.code), true);
-    rt.listen("blur", () => player.releaseAll());
-    rt.onCleanup(
-      extend("letters", {
-        status: () => isOn ? [{ text: `keys c${octave}`, stop: () => turn(false) }] : [],
-        keys: { KeyJ: { label: "J", doc: "jam: play played() with the letters", run: () => turn(!isOn) } }
-      })
-    );
   }
 
   // src/shared/follow.ts
@@ -786,7 +1283,7 @@ try {
     return best.name;
   }
   var MOST2 = 24;
-  var nameOf = (value) => value?.note ?? value;
+  var nameOf2 = (value) => value?.note ?? value;
   function installOpen(rt) {
     const scales = /* @__PURE__ */ new Map();
     const notesOf = (scale) => {
@@ -809,7 +1306,7 @@ try {
           const value = counts.queryArc(onset, onset, state.controls)[0]?.value;
           const amount = Math.max(1, Number(value));
           const notes = notesOf(scale);
-          const name = nameOf(hap.value);
+          const name = nameOf2(hap.value);
           const midi = typeof name === "number" ? name : noteToMidi(name);
           if (!(amount < notes.length) || !Number.isFinite(midi)) return hap;
           const whole = Math.floor(amount);
@@ -835,91 +1332,6 @@ try {
     rt.onCleanup(() => {
       if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "pitchOf");
     });
-  }
-
-  // src/shared/controls.ts
-  var isControls = (value) => !!value && typeof value === "object";
-
-  // src/patterns/player.ts
-  var LONGEST2 = 16;
-  var RELEASE = 0.01;
-  var SMALL2 = 1e-6;
-  function installPlayer(rt) {
-    let notes = [];
-    let count = 0;
-    const held = /* @__PURE__ */ new Map();
-    const end = ({ start }, [handle, release2]) => {
-      const { node } = handle;
-      const at = Math.max(node.context.currentTime, start + 5e-3);
-      if (node instanceof GainNode) {
-        if (node.gain.cancelAndHoldAtTime) node.gain.cancelAndHoldAtTime(at);
-        else node.gain.cancelScheduledValues(at).setValueAtTime(node.gain.value, at);
-        node.gain.setTargetAtTime(0, at, release2 / 5);
-      }
-      handle.stop(at + release2 + 0.01);
-    };
-    const unwatch = /* @__PURE__ */ new Map();
-    const watch = (v) => {
-      const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
-      if (unwatch.has(name)) return;
-      const undo = watchSound(name, "played", (value, handle) => {
-        if (!isControls(value)) return;
-        const note = notes.find(({ id }) => id === value.playedid);
-        if (!note) return;
-        const sound = [handle, Math.max(RELEASE, Number(value.release) || 0)];
-        note.sounds.push(sound);
-        if (note.isReleased) end(note, sound);
-      });
-      if (undo) unwatch.set(name, undo);
-    };
-    const press = (key, note, velocity) => {
-      release(key);
-      const s = scheduler();
-      if (!s) return;
-      const cycle = soonest(s);
-      const at = Math.ceil(cycle / SMALL2 + 0.5) * SMALL2;
-      const id = ++count;
-      const one = {
-        id,
-        at,
-        start: heardAt(s, at),
-        cycles: LONGEST2 * s.cps,
-        value: { note, ...velocity === void 0 ? {} : { velocity }, playedid: id },
-        isReleased: false,
-        sounds: []
-      };
-      notes = [...notes.filter((other) => one.start - other.start < LONGEST2 && other.at <= at), one];
-      held.set(key, one);
-      playMissed(s, cycle, (hap) => {
-        if (!isControls(hap.value) || hap.value.playedid !== id) return false;
-        watch(hap.value);
-        return true;
-      });
-    };
-    const release = (key) => {
-      const note = held.get(key);
-      if (!note) return;
-      held.delete(key);
-      note.isReleased = true;
-      note.sounds.forEach((sound) => end(note, sound));
-    };
-    globalThis.played = () => new Pattern(
-      ({ span }) => notes.filter(({ at }) => at >= span.begin.valueOf() && at < span.end.valueOf()).flatMap(
-        ({ at, cycles, value }) => reify(value).queryArc(0, 1).map((hap) => {
-          const moved = hap.withSpan(
-            (whole) => whole.withTime((time) => time === whole.begin ? time.add(at) : time.add(at + cycles - 1))
-          );
-          return Object.assign(moved, { part: moved.whole });
-        })
-      )
-    );
-    const releaseAll = () => [...held.keys()].forEach(release);
-    rt.onCleanup(() => {
-      releaseAll();
-      unwatch.forEach((undo) => undo?.());
-      Reflect.deleteProperty(globalThis, "played");
-    });
-    return { press, release, releaseAll };
   }
 
   // src/patterns/random-lfo.ts
@@ -1304,7 +1716,7 @@ try {
     installLevelOf(rt, ears);
     installTrigBy(rt, ears);
     installPitchOf(rt);
-    installLetters(rt, installPlayer(rt));
+    installPlayed(rt);
     addToReference(rt, PATTERN_DOCS);
   }
 
