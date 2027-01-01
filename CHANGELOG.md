@@ -2,6 +2,23 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 5.3.0 (2027-01-01)
+
+A dirty filter that sings, and a mode line that takes clicks.
+
+**Effects**
+
+- **Diode:** `diode` is a dirty filter that sings at the top of its resonance, for basses, and for a kick when a short click strikes it. It works on a track and in `master`. See [Diode](MANUAL.md#diode).
+
+**Playing the mixer**
+
+- **Settings with the mouse:** click the mode to switch it, and the fill grid or launch quantization to choose another one. Launch quantization now also shows while it is off. See [Dock](MANUAL.md#dock).
+- **Stopping with the mouse:** a click on a recording saves it, one on a take cancels it, and one on the microphone turns it off.
+
+**Recipes**
+
+- "Worn echoes" has more shape, and a knob for everything in its delay. Recipes are now named after what they do. See [Recipes](RECIPES.md).
+
 ## 5.2.0 (2027-01-01)
 
 Scenes that follow each other, a crossfader between them, and a mixer that you can also play with the mouse.
