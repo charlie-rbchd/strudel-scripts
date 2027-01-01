@@ -2115,6 +2115,187 @@ try {
     delete node.perGrain;
   };
 
+  // src/effects/diode.ts
+  var SETTINGS3 = {
+    diode: [0, 0, 1],
+    // default, from, to
+    diodefreq: [800, 10, 18e3],
+    // Hz
+    diodeq: [0.5, 0, 1],
+    diodesalt: [0, 0, 1],
+    diodelp: [1, 0, 3],
+    // what goes in
+    diodehp: [0, 0, 3]
+  };
+  var DIODE_CONTROLS = Object.keys(SETTINGS3);
+  var diodeDefault = (control) => SETTINGS3[control][0];
+  function createDiode(rate) {
+    const VOLT = 0.0455;
+    const INPUT = 0.0163 / 0.3 / VOLT;
+    const GAIN = 1 + 68 / 3.9;
+    const SINGS = 7.598;
+    const MOST3 = 10 ** (-5.5 / 20) * GAIN;
+    const MARK = 0.9;
+    const CLIP = 0.56;
+    const PITCH = 0.317;
+    const OUT = 1.3;
+    const SALT = 1.85;
+    const OCTAVES = 12.6;
+    const TOP = 4e4;
+    const SMOOTH2 = 1 - Math.exp(-1 / (2e-3 * rate));
+    const FADE5 = 1 - Math.exp(-1 / (0.01 * rate));
+    const pace = (times) => {
+      const seconds = 1 / (rate * times);
+      const [average, before, amplifier, after] = [9, 18500, 10600, 23e3].map(
+        (hz) => 1 - Math.exp(-2 * Math.PI * hz * seconds)
+      );
+      return { times, seconds, average, before, amplifier, after };
+    };
+    const [PLAIN, SALTED] = [pace(2), pace(4)];
+    const clip = (x) => x / (1 + Math.abs(x / CLIP) ** 5) ** 0.2;
+    const resonance = (q) => q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + (MOST3 - SINGS) * (q - MARK) / (1 - MARK);
+    const QUIET = 0.5;
+    const limited = (x) => Math.min(30, Math.max(-30, x));
+    const createCore = () => {
+      const held = new Float64Array(7);
+      const v = new Float64Array(7);
+      const flow = new Float64Array(7);
+      const [diag, rhs, column, above] = [0, 0, 0, 0].map(() => new Float64Array(7));
+      const pass = new Float64Array(8);
+      let [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0];
+      const step = (low, high, half, k) => {
+        for (let i = 0; i < 7; i++) rhs[i] = 0;
+        for (let tries = 0; tries < 8; tries++) {
+          for (let i = 0; i < 8; i++) pass[i] = Math.exp(limited((i === 0 ? low : v[i - 1]) - (i === 7 ? low : v[i])));
+          for (let i = 0; i < 7; i++) {
+            const on = i === 0 || i === 6 ? k * v[3] : high;
+            const off = v[i] - on - held[i] - half * (flow[i] + pass[i] - pass[i + 1]);
+            rhs[i] = -off;
+            diag[i] = 1 + half * (pass[i] + pass[i + 1]);
+            column[i] = i === 0 || i === 6 ? k : 0;
+          }
+          for (let i = 0; i < 7; i++) {
+            const below = i ? -half * pass[i] : 0;
+            const pivot = diag[i] - (i ? below * above[i - 1] : 0);
+            above[i] = -half * pass[i + 1] / pivot;
+            rhs[i] = (rhs[i] - (i ? below * rhs[i - 1] : 0)) / pivot;
+            column[i] = (column[i] - (i ? below * column[i - 1] : 0)) / pivot;
+          }
+          for (let i = 5; i >= 0; i--) {
+            rhs[i] -= above[i] * rhs[i + 1];
+            column[i] -= above[i] * column[i + 1];
+          }
+          const middle = rhs[3] / (1 - column[3]);
+          let most = 0;
+          for (let i = 0; i < 7; i++) {
+            const by = rhs[i] + column[i] * middle;
+            v[i] += Math.min(2, Math.max(-2, by));
+            most = Math.max(most, Math.abs(by));
+          }
+          if (most < 1e-5) break;
+        }
+        for (let i = 0; i < 7; i++) {
+          held[i] = v[i] - (i === 0 || i === 6 ? k * v[3] : high);
+          flow[i] = (i === 0 ? Math.exp(limited(low - v[0])) : Math.exp(limited(v[i - 1] - v[i]))) - Math.exp(limited(v[i] - (i === 6 ? low : v[i + 1])));
+        }
+      };
+      return {
+        // returns volts
+        run(low, high, hz, k, salt) {
+          const { times, seconds, average, before, amplifier, after } = salt > 1e-6 || Math.abs(salted) > 1e-6 ? SALTED : PLAIN;
+          let sum = 0;
+          for (let n = 1; n <= times; n++) {
+            const part = n / times;
+            const now2 = Math.min(TOP, Math.max(5, hz * 2 ** (-OCTAVES * salted)));
+            step(
+              lastLow + (low - lastLow) * part,
+              lastHigh + (high - lastHigh) * part,
+              2 * Math.PI * now2 / PITCH * (seconds / 2),
+              k * fed
+            );
+            const out = GAIN * VOLT * v[3];
+            const cut2 = clip(out);
+            fed = Math.abs(out) < 1e-3 ? 1 : cut2 / out;
+            smooth += (2 * Math.abs(cut2) - smooth) * before;
+            mean += (smooth - mean) * average;
+            louder += (salt * SALT * (smooth - mean) - louder) * amplifier;
+            salted += (clip(louder) - salted) * after;
+            sum += cut2;
+          }
+          ;
+          [lastLow, lastHigh] = [low, high];
+          return sum / times;
+        },
+        copy: () => ({ held, v, flow, rest: [fed, mean, smooth, louder, salted, lastLow, lastHigh] }),
+        become(other) {
+          held.set(other.held);
+          v.set(other.v);
+          flow.set(other.flow);
+          [fed, mean, smooth, louder, salted, lastLow, lastHigh] = other.rest;
+        },
+        clear() {
+          for (const list of [held, v, flow]) list.fill(0);
+          [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0];
+        }
+      };
+    };
+    const cores = [createCore(), createCore()];
+    const now = { freq: 0, q: 0, salt: 0, lp: 0, hp: 0 };
+    let last;
+    let amount = 0;
+    let isStereo = false;
+    const NONE = [0];
+    return function play(input, output, p) {
+      const { diodefreqby: by = NONE, open: open2 = 1 } = p;
+      if (p.diode > 0) last = { ...p };
+      for (let i = 0; i < output[0].length; i++) {
+        const left = input[0]?.[i] ?? 0;
+        const right = (input[1] ?? input[0])?.[i] ?? 0;
+        const isNew = amount === 0;
+        amount += (p.diode - amount) * FADE5;
+        if (p.diode === 0 && amount < 1e-5) amount = 0;
+        let [a, b] = [left, right];
+        if (last && amount > 0) {
+          const speed = isNew ? 1 : SMOOTH2;
+          now.freq += (Math.log2(last.diodefreq) - now.freq) * speed;
+          now.q += ((open2 > 0.5 ? last.diodeq : Math.min(last.diodeq, QUIET)) - now.q) * speed;
+          now.salt += (last.diodesalt - now.salt) * speed;
+          now.lp += (last.diodelp - now.lp) * speed;
+          now.hp += (last.diodehp - now.hp) * speed;
+          if (!isStereo && left !== right) {
+            isStereo = true;
+            cores[1].become(cores[0].copy());
+          }
+          const hz = Math.min(18e3, Math.max(10, 2 ** now.freq + by[by.length > 1 ? i : 0]));
+          const filter = (x, c) => {
+            const hiss = (Math.random() - 0.5) * 1e-5;
+            return OUT * cores[c].run(x * INPUT * now.lp + hiss, x * INPUT * now.hp, hz, resonance(now.q), now.salt ** 2);
+          };
+          a = filter(left, 0);
+          b = isStereo ? filter(right, 1) : a;
+        } else if (!isNew) {
+          cores.forEach((core) => core.clear());
+          isStereo = false;
+        }
+        output[0][i] = left + (a - left) * amount;
+        if (output[1]) output[1][i] = right + (b - right) * amount;
+      }
+    };
+  }
+  var diode = defineWorklet(
+    "diode",
+    [
+      ...DIODE_CONTROLS.map((name) => {
+        const [defaultValue, minValue, maxValue] = SETTINGS3[name];
+        return { name, defaultValue, minValue, maxValue };
+      }),
+      byMod("diodefreqby"),
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
+    ],
+    { createDiode },
+    `createDiode(sampleRate)`
+  );
+
   // src/synths/resonator.ts
   function createFilter() {
     let [g, r, h] = [0, 1, 1];
@@ -2515,7 +2696,7 @@ try {
 
   // src/effects/glow.ts
   var MODELS = ["modal", "string", "sympathetic"];
-  var SETTINGS3 = {
+  var SETTINGS4 = {
     glow: [0, 0, 1],
     // default, from, to
     glowstructure: [-1, -1, 1],
@@ -2525,8 +2706,8 @@ try {
     glowposition: [-1, -1, 1]
     // the same
   };
-  var GLOW_CONTROLS = Object.keys(SETTINGS3);
-  var glowDefault = (control) => SETTINGS3[control][0];
+  var GLOW_CONTROLS = Object.keys(SETTINGS4);
+  var glowDefault = (control) => SETTINGS4[control][0];
   var DEFAULT_NOTE = 48;
   var NOTES = ["note0", "note1", "note2", "note3"];
   var EACH2 = MODELS.map((model) => ({ model, structure: STRUCTURE[model], position: POSITION[model] }));
@@ -2655,7 +2836,7 @@ try {
   var glow = defineWorklet(
     "glow",
     [
-      ...GLOW_CONTROLS.map((name) => param3(name, SETTINGS3[name])),
+      ...GLOW_CONTROLS.map((name) => param3(name, SETTINGS4[name])),
       ...NOTES.map((name) => param3(name, [-1, -1, 150])),
       param3("model", [0, 0, MODELS.length - 1])
     ],
@@ -2689,7 +2870,7 @@ try {
   );
 
   // src/effects/shimmer.ts
-  var SETTINGS4 = {
+  var SETTINGS5 = {
     shimmer: [0, 0, 1],
     // default, from, to
     shimmersize: [0.7, 0, 1],
@@ -2697,8 +2878,8 @@ try {
     shimmerpitch: [12, -24, 24]
     // semitones
   };
-  var SHIMMER_CONTROLS = Object.keys(SETTINGS4);
-  var shimmerDefault = (control) => SETTINGS4[control][0];
+  var SHIMMER_CONTROLS = Object.keys(SETTINGS5);
+  var shimmerDefault = (control) => SETTINGS5[control][0];
   function createShimmer(rate, parts) {
     const SMOOTH2 = 1 - Math.exp(-1 / (0.02 * rate));
     const PIECE = Math.round(0.16 * rate);
@@ -2775,7 +2956,7 @@ try {
   var shimmer = defineWorklet(
     "shimmer",
     SHIMMER_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS4[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createReverb, createLimiter, createShimmer },
@@ -2860,7 +3041,7 @@ try {
   }
 
   // src/effects/sway.ts
-  var SETTINGS5 = {
+  var SETTINGS6 = {
     sway: [0, 0, 1],
     // default, from, to
     swayrate: [0.5, 0.05, 10],
@@ -2869,8 +3050,8 @@ try {
     // cents
     swaywidth: [1, 0, 1]
   };
-  var SWAY_CONTROLS = Object.keys(SETTINGS5);
-  var swayDefault = (control) => SETTINGS5[control][0];
+  var SWAY_CONTROLS = Object.keys(SETTINGS6);
+  var swayDefault = (control) => SETTINGS6[control][0];
   function createSway(rate, line) {
     const SHORTEST = 12e-4 * rate;
     const LONGEST = 8e-3 * rate;
@@ -2942,7 +3123,7 @@ try {
   var sway = defineWorklet(
     "sway",
     SWAY_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS6[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createLine, createSway },
@@ -2950,7 +3131,7 @@ try {
   );
 
   // src/effects/peaks.ts
-  var SETTINGS6 = {
+  var SETTINGS7 = {
     peaks: [0, 0, 1],
     // default, from, to
     peaksfreq: [800, 20, 2e4],
@@ -2960,8 +3141,8 @@ try {
     peakswidth: [0, 0, 1],
     peaksq: [0.5, 0, 1]
   };
-  var PEAKS_CONTROLS = Object.keys(SETTINGS6);
-  var peaksDefault = (control) => SETTINGS6[control][0];
+  var PEAKS_CONTROLS = Object.keys(SETTINGS7);
+  var peaksDefault = (control) => SETTINGS7[control][0];
   var TYPES = ["bp", "lp", "hp", "smile"];
   function createPeaks(rate) {
     const BLOCK = 32;
@@ -3086,7 +3267,7 @@ try {
   var peaks = defineWorklet(
     "peaks",
     [
-      ...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS6[name])),
+      ...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS7[name])),
       param4("type", [0, 0, TYPES.length - 1]),
       byMod("peaksfreqby"),
       byMod("peaksspreadby")
@@ -3096,7 +3277,7 @@ try {
   );
 
   // src/effects/tape.ts
-  var SETTINGS7 = {
+  var SETTINGS8 = {
     wow: [0, 0, 1],
     // default, from, to
     wowrate: [1, 0.1, 10],
@@ -3104,8 +3285,8 @@ try {
     flutter: [0, 0, 1],
     flutterrate: [12, 10, 100]
   };
-  var TAPE_CONTROLS = Object.keys(SETTINGS7);
-  var tapeDefault = (control) => SETTINGS7[control][0];
+  var TAPE_CONTROLS = Object.keys(SETTINGS8);
+  var tapeDefault = (control) => SETTINGS8[control][0];
   function createTape(rate, line) {
     const [WOW, FLUTTER] = [70, 35];
     const LONGEST = 0.015;
@@ -3181,7 +3362,7 @@ try {
   var tape = defineWorklet(
     "tape",
     TAPE_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS7[name];
+      const [defaultValue, minValue, maxValue] = SETTINGS8[name];
       return { name, defaultValue, minValue, maxValue };
     }),
     { createLine, createTape },
@@ -3468,6 +3649,23 @@ try {
       prepare: peaks.prepare
     },
     {
+      on: "diode",
+      controls: Object.fromEntries(
+        DIODE_CONTROLS.map((name) => [
+          name,
+          {
+            param: name,
+            def: diodeDefault(name),
+            jumps: true,
+            by: name === "diodefreq" ? "diodefreqby" : void 0
+          }
+        ])
+      ),
+      endless: ["diodeq"],
+      make: (context) => diode.create(context, STEREO),
+      prepare: diode.prepare
+    },
+    {
       on: "sway",
       controls: Object.fromEntries(
         SWAY_CONTROLS.map((name) => [name, { param: name, def: swayDefault(name), jumps: true }])
@@ -3596,6 +3794,7 @@ try {
   var LISTS = {
     glow: ["glownote", "glowmodel", "glowstructure", "glowbrightness", "glowdamping", "glowposition"],
     peaks: ["peaksfreq", "peaksspread", "peakswidth", "peaksq", "peakstype"],
+    diode: ["diodefreq", "diodeq", "diodesalt", "diodelp", "diodehp"],
     sway: ["swayrate", "swaydepth", "swaywidth"],
     grains: [
       ...["graindensity", "grainjitter", "graindelay", "grainsize", "grainpitch", "grainshape", "grainfeedback"],
@@ -3680,6 +3879,36 @@ try {
       text: 'What else gets through `peaks`: `"bp"` for what is between the peaks, `"lp"` for all that is below too, `"hp"` for all that is above, or `"smile"` for what is below and above, but not between.',
       args: { type: ['"bp", "lp", "hp" or "smile"', "bp", "string | Pattern"] },
       example: 'note("c2*4").s("sawtooth").peaks(1).peakstype("<bp lp hp smile>")'
+    },
+    diode: {
+      text: "A dirty filter made of diodes, which sings by itself and can fall apart. A short click makes it ring, as a kick.",
+      args: { amount: ["from 0 (only the sound) to 1 (only the filter)"] },
+      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.82)'
+    },
+    diodefreq: {
+      text: "The frequency of `diode`, which is also the pitch that it rings at.",
+      args: { frequency: ["in Hz, from 10 to 18000", 800] },
+      example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.7).diodefreq(sine.rangex(100, 3000).slow(4))'
+    },
+    diodeq: {
+      text: "The resonance of `diode`. It rings longer and longer up to 0.9, and from there it sings by itself.",
+      args: { amount: ["from 0 to 1", 0.5] },
+      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.6 .72 .82 .85>")'
+    },
+    diodesalt: {
+      text: "Lets the sound of `diode` shake its own frequency: from grit to chaos, and more so with a high `diodeq`.",
+      args: { amount: ["from 0 to 1", 0] },
+      example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.8).diodesalt("<0 .1 .3 1>")'
+    },
+    diodelp: {
+      text: "How loud the sound goes into `diode`, which takes away what is above its frequency. Softer is cleaner, and lets it ring more.",
+      args: { level: ["from 0 to 3", 1] },
+      example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.8).diodelp("<.3 1 3>")'
+    },
+    diodehp: {
+      text: "The same for a second way in, which takes away what is below its frequency instead.",
+      args: { level: ["from 0 to 3", 0] },
+      example: 's("white*8").decay(.1).sustain(0).diode(1).diodelp(0).diodehp(1).diodefreq("<500 2000>")'
     },
     sway: {
       text: "From a chorus to a vibrato: a copy of the sound whose pitch goes up and down.",

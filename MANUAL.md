@@ -16,9 +16,11 @@ Each feature works on its own. The [README](README.md) tells how to install them
 
 **In Strudel:** all functions here are also in its reference panel, each with its range and an example. Search for one, or choose `strudel-scripts` above the list. If the panel is open while the page loads, they show up as soon as you search.
 
+Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.
+
 ## Performance mixer
 
-Mutes, solos, scenes, fills and knobs in the style of Elektron's grooveboxes, played from the keyboard and shown on screen.
+Mutes, solos, scenes, fills and knobs in the style of Elektron grooveboxes, played from the keyboard and shown on screen.
 
 ### Quick start
 
@@ -180,6 +182,15 @@ To move it by hand from the start, hold Alt+W and press - until it says "by hand
 - **It stays,** so you can go back and forth, until you go to a scene, start a morph or press Esc. Esc leaves the knobs where they are, and Alt+Shift+R goes back to before the fader.
 - **What you change by hand** is yours. A knob that you turn no longer follows the fader.
 - **In momentary mode,** it stays as well.
+- **All knobs that differ move.** To leave one out, give it the same value in both scenes.
+
+To try it, store this in scene 1. Then turn `kick.level` down and the others up, and store that in scene 2:
+
+```js
+kick: s("sbd*4").decay(.3).gain(.7).level(knob('kick.level', 1, 0, 1))
+hats: s("white*16").decay(.04).sustain(0).hpf(6000).gain(.4).grains(knob('hats.grains', 0, 0, 1)).grainsize(.2).grainpitch(-12)
+bass: note("c2 c2 [~ c3] eb2").s("sawtooth").lpf(knob('bass.lpf', 300, 100, 5000, 'log')).haze(knob('bass.haze', 0, 0, 1))
+```
 
 #### Chains
 
@@ -368,7 +379,7 @@ It goes on a line of its own, anywhere in the code. They go in this order, whate
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level after the compressor | `postgain` |
-| [Effects](#effects) | `glow`, `peaks`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `glow`, `peaks`, `diode`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | DJ filter | `djf` |
 | Level at the end | [`level`](#level) |
 | Limiter | `limit`, only here |
@@ -399,6 +410,7 @@ master(x => x.wow(.3).hiss(.3))
 | | [`looper`](#looper) | A loop that everything new is added to |
 | **Another instrument** | [`glow`](#glow) | Bells, strings and chords that ring when the sound strikes them |
 | **Filters** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
+| | [`diode`](#diode) | A dirty filter that sings, and that a click makes ring as a kick |
 | | [`lpg`](#low-pass-gate) | A low-pass gate, which makes a woody pluck of each note |
 | **Movement** | [`sway`](#sway) | From a wide chorus to a vibrato |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
@@ -426,7 +438,7 @@ master(x => x.wow(.3).hiss(.3))
 
 The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
 
-`glow` → `peaks` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → [`fxbus`](#cables) → `level`
+`glow` → `peaks` → `diode` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → [`fxbus`](#cables) → `level`
 
 `fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
 
@@ -509,7 +521,7 @@ bell: note("c4 g4").s("sine").level(0).bmod({ b: 1, depthabs: 1 }) // ring modul
 
 ### Glow
 
-`glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):
+`glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after the Mutable Instruments Rings, and uses the same resonators as [these synths](#strings-and-bells):
 
 ```js
 bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>").glowdamping(.6)
@@ -537,7 +549,7 @@ chords: s("hh*8").glow(.9).glowmodel("sympathetic").glownote("<c3:eb3:g3 ab2:c3:
 
 ### Peaks
 
-`peaks` is a stereo filter with two peaks on each side, after the QPAS by Make Noise. The distance between them is a control of its own, so the filter can do more than open and close:
+`peaks` is a stereo filter with two peaks on each side, after the Make Noise QPAS. The distance between them is a control of its own, so the filter can do more than open and close:
 
 ```js
 acid: note("c2 c2 eb2 c3 c2 g2 bb1 c2").s("sawtooth").peaks(1).peakstype("lp")
@@ -561,6 +573,37 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 - **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
 - **It comes after [`glow`](#glow) and before the others,** so a loop records what it does.
 
+### Diode
+
+`diode` is a dirty filter that sings by itself, after the Winterbloom Neptune. It follows the circuit of that one, which its makers published. A short click makes it ring, which is a kick:
+
+```js
+kick: s("square*4").freq(1).decay(.01).sustain(0) // only a click
+  .diode(1).diodelp(3).diodesalt(knob('kick.salt', 0, 0, 1))
+  .diodefreq(knob('kick.pitch', 50, 25, 200, 'log'))
+  .env({ c: 'diodefreq', a: .001, d: knob('kick.drop', .05, .01, .3, 'log'), s: 0, depthabs: knob('kick.bend', 100, 0, 400) })
+  .diodeq(knob('kick.reso', .6, 0, 1))
+  .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .35 })
+bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").diode(1) // and as a filter like any other
+  .diodefreq(knob('bass.freq', 500, 50, 8000, 'log')).diodeq(knob('bass.reso', .7, 0, 1)).diodesalt(knob('bass.salt', 0, 0, 1))
+  .diodelp(knob('bass.lows', 1, 0, 3)).diodehp(knob('bass.highs', 0, 0, 3))
+```
+
+| Control | Default | What it does |
+| --- | --- | --- |
+| `diode` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
+| `diodefreq` | 800 | Its frequency in Hz, and the pitch that it rings at |
+| `diodeq` | .5 | The resonance, from 0 to 1. It rings longer and longer up to .9, and sings by itself from there. A loud sound already makes it sing from about .86. |
+| `diodesalt` | 0 | Lets its sound shake its own frequency: from grit to chaos, up to 1 |
+| `diodelp` | 1 | How loud the sound goes in, up to 3, to lose what is above the frequency |
+| `diodehp` | 0 | The same, to lose what is below the frequency instead. With both, the sound keeps its lows and its highs. |
+
+- **The kick** sings for a moment with each click, as the `env` on `diodeq` lifts it above .9. So `kick.length` is how long it is, and with a `kick.reso` close to .9 it never ends. Without that `env`, it only rings, which is softer.
+- **Salt and resonance work together.** With a `diodeq` below .6, salt does little.
+- **A soft sound lets it ring more,** and a loud one covers it. That is what `diodelp` is for.
+- **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `diodeq` of .95. It gets to its pitch as it fades.
+- **It is on the whole track,** so it goes on ringing from one note to the next. When you mute or stop the track, it fades out.
+
 ### Sway
 
 `sway` goes from a chorus to a vibrato. It makes a copy of the sound whose pitch goes up and down, and mixes the two:
@@ -583,7 +626,7 @@ lead: note("c4 eb4 g4 bb4").s("triangle").sway(1).swayrate(6).swaydepth(30).sway
 
 ### Low-pass gate
 
-`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
+`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla synths:
 
 ```js
 pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
@@ -618,7 +661,7 @@ A piece is a cycle long, unless you change that with `tapelength`: `tapespeed(-1
 
 ### Haze
 
-`haze` goes from a few echoes to a dense room, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: Bruxa, Strega and Plexiphon.
+`haze` goes from a few echoes to a dense room, and gets darker and dirtier each time around, up to a drone. It takes after the Make Noise Bruxa, Strega and Plexiphon.
 
 ```js
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7) // echoes
@@ -667,7 +710,7 @@ As with `haze`, notes can send different amounts. It comes after `grains` and `h
 
 ### Grains
 
-`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It shares its tape with the [looper](#looper). It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
+`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It shares its tape with the [looper](#looper). It is inspired by the [Mutable Instruments Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/), and its envelopes, panning and feedback come from there.
 
 ```js
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).shimmer(.3)
@@ -721,7 +764,7 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 
 ### Looper
 
-`looper` is for sound on sound. It turns the tape into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Morphagene by Make Noise.
+`looper` is for sound on sound. It turns the tape into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Make Noise Morphagene.
 
 **The looper and the [grains](#grains) of a track share one tape.** So the grains can play from the loop, and be recorded in it, and what stops the recording or empties the tape does so for both. The looper also works without grains:
 
@@ -811,7 +854,7 @@ To go from one to the other, solo the track and record a take of the loop, or pu
 
 #### Reels
 
-A loop with a name is a reel: it is kept in your browser, as on the SD card of a Morphagene, and any pattern can go on with it:
+A loop with a name is a reel: it is kept in your browser, and any pattern can go on with it:
 
 ```js
 // one pattern records it
@@ -831,7 +874,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 
 ##### Splices
 
-Markers cut a reel into splices, as on the Morphagene, and each one is a sound with a number:
+Markers cut a reel into splices, and each one is a sound with a number:
 
 ```js
 s("pads")           // all of it
@@ -872,7 +915,7 @@ New sounds, which take Strudel's own controls too, such as `attack` to `release`
 
 ### DCO
 
-`dco` is a ramp, a pulse and a sub from one oscillator, so they stay locked together. The layout comes from Roland's Juno synths, and the hard sync from Winterbloom's [Castor & Pollux](https://gemini.wntr.dev/):
+`dco` is a ramp, a pulse and a sub from one oscillator, so they stay locked together. The layout comes from the Roland Juno synths, and the hard sync from the [Winterbloom Castor & Pollux](https://gemini.wntr.dev/):
 
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
@@ -893,7 +936,7 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 
 ### Complex oscillator
 
-`complex` starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. It takes after Buchla's 259 and Make Noise's DPO: one oscillator that is folded, and a second one that modulates it.
+`complex` starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. It takes after the Buchla 259 and the Make Noise DPO: one oscillator that is folded, and a second one that modulates it.
 
 ```js
 pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
@@ -921,7 +964,7 @@ growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
 
 ### Strings and bells
 
-Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on Rings by Mutable Instruments:
+Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on the Mutable Instruments Rings:
 
 ```js
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
@@ -1015,7 +1058,7 @@ back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s
 
 ### Branch
 
-`branch` plays a melody that you wrote, and then variations of it, each made from the one before. So it wanders off and comes back, as with Bloom by Qu-Bit:
+`branch` plays a melody that you wrote, and then variations of it, each made from the one before. So it wanders off and comes back, as with the Qu-Bit Bloom:
 
 ```js
 // the melody, and three variations

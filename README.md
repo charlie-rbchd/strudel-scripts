@@ -8,7 +8,7 @@
 </picture>
 
 - 🎛️ **[Mixer](#performance-mixer):** every track gets mutes, solos, fills and knobs. Changes can wait for the next bar.
-- 🎹 **[Synths](#synths):** a wavefolding oscillator, a Juno-like one with hard sync, plucked strings, and bells.
+- 🎹 **[Synths](#synths):** oscillators with wavefolding and hard sync, plucked strings, and bells.
 - 🌫️ **[Effects](#effects):** worn tape, layered loops, grains, drums that ring in tune, a filter that makes vowels, echoes that turn into drones, and a reverb that climbs.
 - 🌱 **[Patterns](#patterns):** melodies that slowly change, scales that open, movement that never repeats, and tracks that move each other.
 - 🎤 **[Live input](#live-input):** sing in tune, in chords or through a vocoder, and chop up what you sang.
@@ -110,12 +110,13 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
-- **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
-- **`looper`** builds a track up in layers, inspired by the Morphagene by Make Noise. Loops with a name are kept, as sounds that you can chop or play as an oscillator, and go to and from a real Morphagene as files.
-- **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
-- **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
-- **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
-- **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
+- **`haze`** goes from echoes to a drone that wears out, and the echoes can influence themselves.
+- **`looper`** builds a track up in layers. Loops with a name are kept, as sounds that you can chop or play as an oscillator, and save as files.
+- **`grains`** turns a sound into a cloud of small pieces.
+- **`glow`** lets drums play notes, as they strike bars, strings or chords.
+- **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels.
+- **`diode`** is a dirty filter that sings, for basses, and for a kick when a click strikes it.
+- **`sway`** goes from a wide chorus to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
 - **`fxbus`** sends a track with all of its effects to another one, also back again as feedback.
@@ -138,9 +139,9 @@ dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 
 ### Synths
 
-- **`complex`** starts as a sine and gets brighter as you fold it, inspired by Buchla and Make Noise.
+- **`complex`** starts as a sine and gets brighter as you fold it, in the tradition of West Coast synths.
 - **`dco`** has a ramp, a pulse and a sub from one oscillator, with hard sync.
-- **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings, inspired by Rings by Mutable Instruments.
+- **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings.
 - **`glide`** slides from note to note.
 
 <!-- prettier-ignore -->
@@ -210,3 +211,10 @@ Much of the code, tests and documentation here was written with Claude, Anthropi
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
 
 Parts of the grains and the shimmer come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The resonators come from [Rings](https://github.com/pichenettes/eurorack/tree/master/rings), by the same author and under the same license. The notices are in the source of the [grains](src/effects/grain-parts.ts) and the [resonators](src/synths/resonator.ts), and in the built files.
+
+Two others follow the circuits of open hardware by Winterbloom, without any of its files or code. The hardware is under the CERN-OHL-P v2 license:
+
+- `diode` follows [Neptune](https://github.com/wntrblm/Neptune), © 2024 Winterbloom LLC, Alethea Katherine Flowers and Carson Walls.
+- The hard sync and the sub of `dco` follow [Castor & Pollux](https://github.com/wntrblm/Castor_and_Pollux), © 2020 Winterbloom / Alethea Katherine Flowers. So does [its recipe](RECIPES.md#twin-oscillators).
+
+Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.

@@ -47,7 +47,7 @@ Cables between tracks, movement for every effect, and notes that find their own 
 
 **Recipes**
 
-- The [recipes](RECIPES.md) now rebuild hardware: sequencers, voices, a dub desk and a tape system, such as Make Noise's René and 0-Ctrl, Moog's Labyrinth, the trig conditions of Elektron and a Krell patch. The voice that plays all drums is gone.
+- The [recipes](RECIPES.md) now rebuild hardware: sequencers, voices, a dub desk and a tape system. The voice that plays all drums is gone.
 
 ## 5.0.0 (2026-12-31)
 
@@ -98,7 +98,7 @@ A looper that builds a track up in layers, and loops that you can keep, cut and 
 
 - **Looper:** `looper` turns the sound of a track, or of the whole mix, into a loop that everything new is added to. `looprecord` and `loopclear` play it like a pedal, `looprounds` stops the recording by itself, and Alt+L and a digit undo the last layer. See [Looper](MANUAL.md#looper).
 - **Reels:** a loop with a name, by `loopreel`, stays in your browser for all patterns, and is a sound too: `s("pads").loopAt(4).chop(8)`. See [Reels](MANUAL.md#reels).
-- **Splices:** markers cut a reel into sounds with a number, such as `s("pads:2")`. Reels go to and from Make Noise's Morphagene as files, with their splices. See [Splices](MANUAL.md#splices).
+- **Splices:** markers cut a reel into sounds with a number, such as `s("pads:2")`. Reels go to and from the Make Noise Morphagene as files, with their splices. See [Splices](MANUAL.md#splices).
 - `grainseek` plays the grains from one place in the loop. See [With grains](MANUAL.md#with-grains).
 - Grains can go back 40 seconds instead of 10.
 - `grainfreeze` no longer freezes silence: it waits for a sound, and records it first.
@@ -139,7 +139,7 @@ A new place for the mixer, and melodies that open, hold and follow themselves.
 
 **Manual**
 
-- It is half as long, and has a new part on melodies that take [paths on a grid](RECIPES.md#rené). How the features work inside is now in [a file of its own](docs/internals.md).
+- It is half as long, and has a new part on melodies that take [paths on a grid](RECIPES.md#snake). How the features work inside is now in [a file of its own](docs/internals.md).
 
 ## 3.2.0 (2026-12-28)
 
@@ -147,12 +147,12 @@ An oscillator that folds, a gate that plucks, and echoes that fall apart.
 
 **Synths**
 
-- **Complex oscillator:** the sound `complex` starts as a sine and gets brighter as you fold it with `warp`, inspired by the synths of Buchla and Make Noise. A second oscillator bends the first (`cross`) and moves its folds (`crossfold`), and `selfmod` takes it from an edge to noise. See [Complex oscillator](MANUAL.md#complex-oscillator).
+- **Complex oscillator:** the sound `complex` starts as a sine and gets brighter as you fold it with `warp`. A second oscillator bends the first (`cross`) and moves its folds (`crossfold`), and `selfmod` takes it from an edge to noise. See [Complex oscillator](MANUAL.md#complex-oscillator).
 - `lpg` is a low-pass gate, which turns any sound into a pluck: the level and the brightness of each note close together. See [Low-pass gate](MANUAL.md#low-pass-gate).
 
 **Effects**
 
-- **Haze:** `haze` goes from a few echoes to a dense room, and wears out each time around, up to a drone. It is inspired by the delays of Make Noise, and works on tracks and on the whole mix. `hazedegrade` takes it from clean to warm to noisy, and `hazeself` lets the echoes influence themselves, so that a drone keeps moving. See [Haze](MANUAL.md#haze).
+- **Haze:** `haze` goes from a few echoes to a dense room, and wears out each time around, up to a drone. It works on tracks and on the whole mix. `hazedegrade` takes it from clean to warm to noisy, and `hazeself` lets the echoes influence themselves, so that a drone keeps moving. See [Haze](MANUAL.md#haze).
 - **`wow` and `flutter` sound different.** They now turn as a tape machine does, never twice the same, and `flutter` no longer changes the level. `wow` goes much further at the same setting, so you may want to turn it down.
 - `wowrate` and `flutterrate` set how fast they turn. See [Effects](MANUAL.md#effects).
 
@@ -194,7 +194,7 @@ New sounds that are plucked and struck, notes that slide, and a reverb that clim
 
 **Synths**
 
-- **Strings and bells:** the sounds `modal`, `string` and `sympathetic`, inspired by Rings by Mutable Instruments. `structure`, `brightness`, `damping` and `position` shape them. See [Strings and bells](MANUAL.md#strings-and-bells).
+- **Strings and bells:** the sounds `modal`, `string` and `sympathetic`, inspired by the Mutable Instruments Rings. `structure`, `brightness`, `damping` and `position` shape them. See [Strings and bells](MANUAL.md#strings-and-bells).
 - `glide` makes a note slide from the one before it, on `dco` and the new sounds. See [Glide](MANUAL.md#glide).
 - `strum` plays the notes of a chord one after the other, with any sound. See [Strum](MANUAL.md#strum).
 

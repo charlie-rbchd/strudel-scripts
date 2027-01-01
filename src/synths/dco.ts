@@ -6,6 +6,8 @@ import { defineWorklet } from '../shared/worklet'
 // follows the sync (U9 in https://github.com/wntrblm/Castor_and_Pollux/blob/main/hardware/mainboard/castor.kicad_sch).
 // The pulse is high while the ramp is above some level (U10), so the two make each other stronger. The other way around,
 // they would cancel each other out, up to all of the note itself.
+// Castor & Pollux is © 2020 Winterbloom / Alethea Katherine Flowers, and its hardware is under CERN-OHL-P v2. This is code
+// of our own.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 type Values = ArrayLike<number> // one for each sample, or a single one for all of them
