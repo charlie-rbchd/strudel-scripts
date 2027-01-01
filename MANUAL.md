@@ -102,7 +102,7 @@ Hold Alt for all of them.
 - **Hold it** for as long as you need it.
 - **Tap it,** and it stays on while you hold Alt. Letting go of Alt ends it, and so does the same letter again. Another letter takes over from it. The mode line shows which one is on.
 
-F and C only work by holding, as a tap does something else.
+F only works by holding, as a tap is a fill of its own. C stays on after the tap that stops a recording.
 
 **To clear a number,** tap or hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
 
@@ -320,7 +320,7 @@ The dock is under the code, in the colors of your theme. Alt+H shows only the tr
 
 Alt+C starts recording what you hear, and stops it. You get a WAV file, in 32-bit floating point, so nothing clips.
 
-- **To delete it instead,** hold Alt+C and press Delete. Alt+Z still saves it for the next 50 seconds.
+- **To delete it instead,** press Delete before you let go of Alt. Alt+Z still saves it for the next 50 seconds.
 - **For a single track,** solo it first.
 - **Length.** Almost 3 hours at most. An hour takes about 1.4 GB, on your disk until it is saved.
 - **After a crash,** the mode line says that a recording was cut short. Alt+C saves it, all but the last 2 seconds or so.

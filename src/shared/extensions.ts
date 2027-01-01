@@ -55,7 +55,7 @@ export interface Binding {
 // a key held together with alt, that changes what the other keys do
 export interface ArmBinding extends Binding {
   code: string
-  hasTap?: boolean // a tap does something by itself, so it doesn't stay on after one
+  stays?(): boolean // whether it stays on after a tap, as it does without this
   hint(): Hint | null
   digit?(n: number, e: KeyboardEvent): unknown
   keys?: Record<string, (e: KeyboardEvent) => void>

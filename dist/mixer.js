@@ -3782,14 +3782,17 @@
       arms().forEach((a) => a.reset?.());
     };
     const arm = (a) => {
-      if (tapped === a.code) return void (tapped = null);
-      if (!a.hasTap) {
-        if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
-        if (tapped) disarm(tapped);
-        tap = { code: a.code, at: performance.now() };
+      const stays = () => a.stays?.() ?? true;
+      if (tapped === a.code) {
+        tapped = null;
+        if (stays()) return;
       }
       down.add(a.code);
       a.down?.();
+      if (!stays()) return;
+      if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
+      if (tapped) disarm(tapped);
+      tap = { code: a.code, at: performance.now() };
     };
     const holds = () => M.mode === "momentary" && !M.preparing;
     const go = () => holds() ? "hold" : "go";
@@ -3924,7 +3927,7 @@
         code: "KeyF",
         label: "F",
         doc: "fill: tap = one-shot, hold = continuous",
-        hasTap: true,
+        stays: () => false,
         hint: () => ({
           title: "FILL",
           keys: [
@@ -3992,7 +3995,8 @@
         label: "C",
         doc: "capture: start or stop recording",
         more: [["+Delete", "stop without saving"]],
-        hasTap: true,
+        stays: recorder.isEnding,
+        // to delete it
         hint: () => recorder.isEnding() ? { title: "RELEASE to save", keys: [[DELETE, "do not save"]] } : null,
         down: recorder.press,
         up: recorder.release,

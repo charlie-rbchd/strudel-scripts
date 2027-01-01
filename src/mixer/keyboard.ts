@@ -116,15 +116,17 @@ export function createKeyboard({
     arms().forEach((a) => a.reset?.())
   }
   const arm = (a: ArmBinding) => {
-    // again: it ends when this one is let go
-    if (tapped === a.code) return void (tapped = null)
-    if (!a.hasTap) {
-      if (tapped && unfocused?.code === tapped) unfocused.code = a.code // its accent is still to come
-      if (tapped) disarm(tapped)
-      tap = { code: a.code, at: performance.now() }
+    const stays = () => a.stays?.() ?? true
+    if (tapped === a.code) {
+      tapped = null
+      if (stays()) return // it ends when this press does
     }
     down.add(a.code)
     a.down?.()
+    if (!stays()) return
+    if (tapped && unfocused?.code === tapped) unfocused.code = a.code // its accent is still to come
+    if (tapped) disarm(tapped)
+    tap = { code: a.code, at: performance.now() }
   }
 
   const holds = () => M.mode === 'momentary' && !M.preparing // a key only lasts while it is down
@@ -267,7 +269,7 @@ export function createKeyboard({
       code: 'KeyF',
       label: 'F',
       doc: 'fill: tap = one-shot, hold = continuous',
-      hasTap: true,
+      stays: () => false,
       hint: () => ({
         title: 'FILL',
         keys: [
@@ -339,7 +341,7 @@ export function createKeyboard({
       label: 'C',
       doc: 'capture: start or stop recording',
       more: [['+Delete', 'stop without saving']],
-      hasTap: true,
+      stays: recorder.isEnding, // to delete it
       hint: () => (recorder.isEnding() ? { title: 'RELEASE to save', keys: [[DELETE, 'do not save']] } : null),
       down: recorder.press,
       up: recorder.release,

@@ -125,3 +125,25 @@ test('deletes a recording instead of saving it, which can be undone', async ({ s
   await expect(mode(strudel)).not.toContainText('rec ')
   expect(saved).toHaveLength(1)
 })
+
+test('a tap that stops a recording leaves time to delete it, until you let go of alt', async ({ strudel }) => {
+  await strudel.evaluate('a: s("sine*8")')
+  await strudel.expectAudible('a')
+  const { keyboard } = strudel.page
+  await keyboard.down('Alt')
+  await keyboard.press('KeyC')
+  await expect(mode(strudel)).toContainText('rec 0:0')
+  await strudel.page.waitForTimeout(500)
+  await keyboard.press('KeyC')
+  await expect(mode(strudel)).toContainText('RELEASE to save')
+  await keyboard.press('Delete')
+  await expect(mode(strudel)).toContainText('recording deleted')
+  await keyboard.press('KeyC') // it starts again at once
+  await expect(mode(strudel)).toContainText('rec 0:0')
+  await strudel.page.waitForTimeout(500)
+  await keyboard.press('KeyC')
+  await expect(mode(strudel)).toContainText('RELEASE to save')
+  const downloading = strudel.page.waitForEvent('download')
+  await keyboard.up('Alt')
+  await downloading
+})
