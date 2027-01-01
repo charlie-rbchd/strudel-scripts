@@ -243,7 +243,6 @@ export function keepCursorInView(resize: () => void) {
   if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true })
 }
 
-// what of the above is there, by name
 // places in the open code, but for those in a comment
 const placesOf = (what: RegExp) => {
   const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? ''
@@ -259,6 +258,7 @@ export function replaceInCode(what: RegExp, insert: string) {
   return changes.length > 0
 }
 
+// what of the above is there, by name
 export const dependencies = (): Record<string, boolean> => ({
   'Pattern/signal/stack': typeof Pattern === 'function' && typeof signal === 'function' && typeof stack === 'function',
   getSuperdoughAudioController: typeof globalThis.getSuperdoughAudioController === 'function',

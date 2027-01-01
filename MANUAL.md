@@ -1263,6 +1263,7 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 
 - **A note lasts** for as long as you hold its key, and 30 seconds at most. When you let go, its volume and its filter go through their release.
 - **What comes after it** works as with any notes, also for what you record: a `scale` moves each note to the nearest one in it, and `.add(note("0,7"))` adds a fifth.
+- **What moves notes in time,** such as `fast`, `late`, `swingBy`, `off`, `ply` or `arp`, is for what you recorded. A note that you play starts right away, without the copies that come later, and with some of these it doesn't sound at all. For echoes as you play, use `delay`.
 - **Any sound** works. One that rings by itself, such as `string` or a sample, is cut short when you let go, so give it a longer `release`.
 - **The music can be stopped,** once you evaluated the code.
 - **Several tracks** with `jam()` all play the same notes.

@@ -18,7 +18,7 @@ interface Step {
   notes: { note: number; velocity: number }[]
   length: number // steps
 }
-// a note that repeats, and the cycle from which it does
+// a note that repeats, but not in the round before this cycle
 type Repeated = GridNote & { after: number }
 
 // how long a step is: as chosen, two thirds of that, or whatever makes all of them fit in a cycle
@@ -146,12 +146,14 @@ export function createNoteRecorder() {
       const { notes, steps, grid } = loop
       const after = new Map(notes.map((x) => [`${x.step} ${x.note}`, x.after]))
       return tidy({ notes, steps, grid }).notes.flatMap((x) => {
-        const starts = after.get(`${x.step} ${x.note}`) ?? -Infinity
+        const until = after.get(`${x.step} ${x.note}`) ?? -Infinity
+        // only that round, as the cycles start from 0 again when the music does
+        const isHeard = (cycle: number) => cycle <= until && cycle > until - steps / grid
         const from = Math.ceil((begin * grid - x.step) / steps - 1e-9)
         const found: (GridNote & { grid: number })[] = []
         for (let n = from; (x.step + n * steps) / grid < end; n++) {
           const step = x.step + n * steps
-          if (step / grid > starts) found.push({ ...x, step, grid })
+          if (!isHeard(step / grid)) found.push({ ...x, step, grid })
         }
         return found
       })

@@ -271,7 +271,7 @@
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
   var REPEATS = "KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete".split(" ");
-  var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
+  var TYPES = ["Enter", "Backspace", "Delete", "Tab", "Dead"];
   function installComputerKeyboard(rt, player, recorder) {
     const { say, latest } = createMessages();
     let isOn = false;
@@ -335,6 +335,7 @@
       Equal: () => recorder.changeCycles(1)
     };
     const onKeyDown = (e) => {
+      if (e.key === "Meta") releaseAll();
       if (!isOn || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const drops = e.code === "Escape" && !!recorder.kind();
@@ -531,12 +532,13 @@
         const { notes, steps: steps2, grid } = loop;
         const after = new Map(notes.map((x) => [`${x.step} ${x.note}`, x.after]));
         return tidy({ notes, steps: steps2, grid }).notes.flatMap((x) => {
-          const starts = after.get(`${x.step} ${x.note}`) ?? -Infinity;
+          const until = after.get(`${x.step} ${x.note}`) ?? -Infinity;
+          const isHeard = (cycle) => cycle <= until && cycle > until - steps2 / grid;
           const from = Math.ceil((begin * grid - x.step) / steps2 - 1e-9);
           const found = [];
           for (let n = from; (x.step + n * steps2) / grid < end; n++) {
             const step = x.step + n * steps2;
-            if (step / grid > starts) found.push({ ...x, step, grid });
+            if (!isHeard(step / grid)) found.push({ ...x, step, grid });
           }
           return found;
         });
@@ -621,15 +623,14 @@
       }
       stop2(at + release2 + 0.01);
     };
-    const unwatch = /* @__PURE__ */ new Map();
+    const unwatch = [];
     const watch = (v) => {
       const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
-      if (unwatch.has(name)) return;
       const undo = watchSound(name, "jam", (value, handle) => {
         const note = isControls(value) && notes.find(({ id }) => id === value.jamid);
         if (note) whenReleased(note, stop(handle, Math.max(RELEASE, Number(value.release) || 0)));
       });
-      if (undo) unwatch.set(name, undo);
+      if (undo) unwatch.push(undo);
     };
     const releaseFilters = (note, v, n) => {
       const ctrl = audioController();
@@ -687,7 +688,7 @@
       held.set(key, note);
       asking = note;
       try {
-        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id).forEach((hap, n) => {
+        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id).filter((hap) => Math.abs(hap.whole.begin.valueOf() - at) < 1e-4).forEach((hap, n) => {
           watch(hap.value);
           const whole = hap.withValue((v) => releaseFilters(note, v, n));
           globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps);
@@ -727,7 +728,7 @@
     rt.onCleanup(() => {
       ;
       [...held.keys()].forEach(release);
-      unwatch.forEach((undo) => undo?.());
+      unwatch.forEach((undo) => undo());
       Reflect.deleteProperty(globalThis, "jam");
     });
     return { press, release };

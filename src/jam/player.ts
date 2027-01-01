@@ -61,15 +61,15 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
       }
       stop(at + release + 0.01)
     }
-  const unwatch = new Map<string, (() => void) | undefined>()
+  const unwatch: (() => void)[] = []
   const watch = (v: Controls) => {
     const name = [v.bank, v.s ?? 'triangle'].filter(Boolean).join('_')
-    if (unwatch.has(name)) return
+    // each time, as the code can load its samples again under the same name
     const undo = strudel.watchSound(name, 'jam', (value, handle) => {
       const note = isControls(value) && notes.find(({ id }) => id === value.jamid)
       if (note) whenReleased(note, stop(handle, Math.max(RELEASE, Number(value.release) || 0)))
     })
-    if (undo) unwatch.set(name, undo)
+    if (undo) unwatch.push(undo)
   }
 
   // The release of a filter envelope: what is added to its frequency, from when the note is let go
@@ -133,6 +133,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
       pattern
         .queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...(s.started ? { cyclist: 'cyclist' } : {}) })
         .filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id)
+        .filter((hap) => Math.abs(hap.whole!.begin.valueOf() - at) < 1e-4) // ply and arp also have some for later
         .forEach((hap, n) => {
           watch(hap.value as Controls)
           const whole = hap.withValue((v) => releaseFilters(note, v as Controls, n))
@@ -179,7 +180,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
   }
   rt.onCleanup(() => {
     ;[...held.keys()].forEach(release)
-    unwatch.forEach((undo) => undo?.())
+    unwatch.forEach((undo) => undo())
     Reflect.deleteProperty(globalThis, 'jam')
   })
   return { press, release }

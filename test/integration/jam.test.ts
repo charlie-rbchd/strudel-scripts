@@ -94,6 +94,45 @@ test('follows a scale, has a velocity, and closes its filter when you let go', a
   expect(await highs()).toBeLessThan(open - 15)
 })
 
+test('lets go of a note also when its sound was loaded again, or when cmd is pressed', async ({ strudel }) => {
+  const { page } = strudel
+  const original = await page.evaluateHandle(() => (globalThis as any).getSound('sawtooth').onTrigger)
+  await start(strudel, LEAD + '\n' + BEAT)
+  await press(strudel, 'a')
+  await page.evaluate((onTrigger) => (globalThis as any).registerSound('sawtooth', onTrigger, {}), original)
+  await page.keyboard.down('a')
+  await strudel.expectAudible('lead')
+  await page.keyboard.up('a')
+  await strudel.expectSilent('lead')
+  await page.keyboard.down('a')
+  await strudel.expectAudible('lead')
+  await page.keyboard.press('Meta') // macOS doesn't tell that a goes up after this
+  await strudel.expectSilent('lead')
+})
+
+test('starts one note for each key, without the copies that come later', async ({ strudel }) => {
+  await start(strudel, LEAD.replace('jam()', 'jam().ply(2)') + '\n' + BEAT)
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    const real = g.getScheduleFunc
+    g.started = 0
+    g.getScheduleFunc = () => {
+      g.started++
+      return real()
+    }
+  })
+  await press(strudel, 'a', 'd')
+  expect(await strudel.page.evaluate(() => (globalThis as any).started)).toBe(2)
+})
+
+test('has keys that are accents on other keyboards', async ({ strudel }) => {
+  await start(strudel, LEAD + '\n' + BEAT)
+  await press(strudel, 'Shift+R')
+  await expect(strudel.dock()).toContainText('1/16')
+  await strudel.page.locator('.cm-content').dispatchEvent('keydown', { key: 'Dead', code: 'BracketLeft' })
+  await expect(strudel.dock()).toContainText('1/8')
+})
+
 test('plays while the music is stopped, and not again when it starts', async ({ strudel }) => {
   const { page } = strudel
   await start(strudel, LEAD + '\n' + BEAT)

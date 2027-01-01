@@ -13,7 +13,7 @@ const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK K
 const JAM = /\bjam\(\s*\)/g
 // those that step through something go on while you hold them
 const REPEATS = 'KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete'.split(' ')
-const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab'] // besides the keys with a character
+const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab', 'Dead'] // besides the keys with a character. Dead is an accent.
 
 export function installComputerKeyboard(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
   const { say, latest } = createMessages()
@@ -81,6 +81,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
     Equal: () => recorder.changeCycles(1),
   }
   const onKeyDown = (e: KeyboardEvent) => {
+    if (e.key === 'Meta') releaseAll() // macOS doesn't tell when a key goes up while cmd is down
     if (!isOn || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
     const drops = e.code === 'Escape' && !!recorder.kind()

@@ -112,6 +112,7 @@ describe('recording what you play', () => {
     recorder.changeCycles(-1) // one cycle
     play(60, 4.01, 4.24)
     expect([starts(4, 5), starts(5, 7)]).toEqual([[], [5, 6]]) // not again in the round that you played it in
+    expect(starts(0, 3)).toEqual([0, 1, 2]) // the music was started again
     play(64, 5.49, 5.77)
     play(67, 5.98, 6.1) // early, for the next round
     recorder.undo()
