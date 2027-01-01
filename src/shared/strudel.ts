@@ -68,23 +68,31 @@ export const partOf = (name: string, param: AudioParam) =>
   ({ parameters: new Map([[name, param]]) }) as unknown as AudioNode
 
 type Sound = NonNullable<ReturnType<NonNullable<typeof globalThis.getSound>>>
-// Lets `see` look at each note of a sound right after it is made. Returns a function that undoes this.
-const watched = new WeakSet<Sound>()
-export function watchSound(name: string, see: (value: unknown, handle: Strudel.SoundHandle) => void) {
+// Lets `see` look at each note of a sound right after it is made, once for each name in `by`. Returns a function that
+// undoes this.
+type See = (value: unknown, handle: Strudel.SoundHandle) => void
+const watched = new WeakMap<Sound, { all: Map<string, See>; undo(): void }>()
+export function watchSound(name: string, by: string, see: See) {
   const sound = globalThis.getSound?.(name)
-  if (!sound?.onTrigger || watched.has(sound)) return
+  if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return
   const { onTrigger } = sound
-  const done = (value: unknown, handle?: Strudel.SoundHandle) => {
-    if (handle) see(value, handle)
-    return handle
+  const all = watched.get(sound)?.all ?? new Map<string, See>()
+  if (!watched.has(sound)) {
+    const done = (value: unknown, handle?: Strudel.SoundHandle) => {
+      if (handle) all.forEach((see) => see(value, handle))
+      return handle
+    }
+    sound.onTrigger = (time, value, ...rest) => {
+      const handle = onTrigger(time, value, ...rest)
+      return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle)
+    }
+    watched.set(sound, { all, undo: () => (sound.onTrigger = onTrigger) })
   }
-  sound.onTrigger = (time, value, ...rest) => {
-    const handle = onTrigger(time, value, ...rest)
-    return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle)
-  }
-  watched.add(sound)
+  all.set(by, see)
   return () => {
-    sound.onTrigger = onTrigger
+    all.delete(by)
+    if (all.size) return
+    watched.get(sound)?.undo()
     watched.delete(sound)
   }
 }

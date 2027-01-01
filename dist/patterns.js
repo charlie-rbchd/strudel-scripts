@@ -180,6 +180,10 @@ keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).
       example: `drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3")
 pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     },
+    played: {
+      text: "The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. Alt+J turns that on and off, which needs the mixer, and Z and X change the octave.",
+      example: 'lead: played().s("sawtooth").lpf(1200).release(.2)'
+    },
     pitchOf: {
       text: "The note that you sing into the live input, or without a scale the exact pitch.",
       args: {
@@ -323,9 +327,40 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
+  function extend(name, extension) {
+    all().set(name, extension);
+    return () => {
+      if (all().get(name) === extension) all().delete(name);
+    };
+  }
 
   // src/shared/strudel.ts
   var audioController = () => globalThis.getSuperdoughAudioController?.();
+  var watched = /* @__PURE__ */ new WeakMap();
+  function watchSound(name, by, see) {
+    const sound = globalThis.getSound?.(name);
+    if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return;
+    const { onTrigger } = sound;
+    const all2 = watched.get(sound)?.all ?? /* @__PURE__ */ new Map();
+    if (!watched.has(sound)) {
+      const done = (value, handle) => {
+        if (handle) all2.forEach((see2) => see2(value, handle));
+        return handle;
+      };
+      sound.onTrigger = (time, value, ...rest) => {
+        const handle = onTrigger(time, value, ...rest);
+        return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
+      };
+      watched.set(sound, { all: all2, undo: () => sound.onTrigger = onTrigger });
+    }
+    all2.set(by, see);
+    return () => {
+      all2.delete(by);
+      if (all2.size) return;
+      watched.get(sound)?.undo();
+      watched.delete(sound);
+    };
+  }
   var repl = () => globalThis.strudelMirror?.repl;
   var scheduler = () => {
     const s = repl()?.scheduler;
@@ -618,6 +653,38 @@ try {
     rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "lengths"));
   }
 
+  // src/patterns/letters.ts
+  var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
+  var [LOWEST, HIGHEST] = [0, 8];
+  function installLetters(rt, player) {
+    let isOn = false;
+    let octave = 4;
+    const turn = (on) => {
+      isOn = on;
+      if (!on) player.releaseAll();
+    };
+    const onKeyDown = (e) => {
+      if (!isOn || e.altKey || e.ctrlKey || e.metaKey || e.key.length !== 1) return;
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (e.repeat) return;
+      const step = KEYS.indexOf(e.code);
+      if (step >= 0) player.press(e.code, (octave + 1) * 12 + step);
+      if (e.code === "KeyZ") octave = Math.max(LOWEST, octave - 1);
+      if (e.code === "KeyX") octave = Math.min(HIGHEST, octave + 1);
+    };
+    rt.listen("keydown", onKeyDown, true);
+    rt.listen("keyup", (e) => player.release(e.code), true);
+    rt.listen("blur", () => player.releaseAll());
+    rt.onCleanup(
+      extend("letters", {
+        status: () => isOn ? [{ text: `keys c${octave}`, stop: () => turn(false) }] : [],
+        keys: { KeyJ: { label: "J", doc: "jam: play played() with the letters", run: () => turn(!isOn) } }
+      })
+    );
+  }
+
   // src/shared/follow.ts
   var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
   var following = (pat, key, read) => extensions().find((x) => x.follow)?.follow(pat, "heard:" + key, read) ?? pat;
@@ -768,6 +835,91 @@ try {
     rt.onCleanup(() => {
       if (!rt.reinstalling) Reflect.deleteProperty(globalThis, "pitchOf");
     });
+  }
+
+  // src/shared/controls.ts
+  var isControls = (value) => !!value && typeof value === "object";
+
+  // src/patterns/player.ts
+  var LONGEST2 = 16;
+  var RELEASE = 0.01;
+  var SMALL2 = 1e-6;
+  function installPlayer(rt) {
+    let notes = [];
+    let count = 0;
+    const held = /* @__PURE__ */ new Map();
+    const end = ({ start }, [handle, release2]) => {
+      const { node } = handle;
+      const at = Math.max(node.context.currentTime, start + 5e-3);
+      if (node instanceof GainNode) {
+        if (node.gain.cancelAndHoldAtTime) node.gain.cancelAndHoldAtTime(at);
+        else node.gain.cancelScheduledValues(at).setValueAtTime(node.gain.value, at);
+        node.gain.setTargetAtTime(0, at, release2 / 5);
+      }
+      handle.stop(at + release2 + 0.01);
+    };
+    const unwatch = /* @__PURE__ */ new Map();
+    const watch = (v) => {
+      const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
+      if (unwatch.has(name)) return;
+      const undo = watchSound(name, "played", (value, handle) => {
+        if (!isControls(value)) return;
+        const note = notes.find(({ id }) => id === value.playedid);
+        if (!note) return;
+        const sound = [handle, Math.max(RELEASE, Number(value.release) || 0)];
+        note.sounds.push(sound);
+        if (note.isReleased) end(note, sound);
+      });
+      if (undo) unwatch.set(name, undo);
+    };
+    const press = (key, note, velocity) => {
+      release(key);
+      const s = scheduler();
+      if (!s) return;
+      const cycle = soonest(s);
+      const at = Math.ceil(cycle / SMALL2 + 0.5) * SMALL2;
+      const id = ++count;
+      const one = {
+        id,
+        at,
+        start: heardAt(s, at),
+        cycles: LONGEST2 * s.cps,
+        value: { note, ...velocity === void 0 ? {} : { velocity }, playedid: id },
+        isReleased: false,
+        sounds: []
+      };
+      notes = [...notes.filter((other) => one.start - other.start < LONGEST2 && other.at <= at), one];
+      held.set(key, one);
+      playMissed(s, cycle, (hap) => {
+        if (!isControls(hap.value) || hap.value.playedid !== id) return false;
+        watch(hap.value);
+        return true;
+      });
+    };
+    const release = (key) => {
+      const note = held.get(key);
+      if (!note) return;
+      held.delete(key);
+      note.isReleased = true;
+      note.sounds.forEach((sound) => end(note, sound));
+    };
+    globalThis.played = () => new Pattern(
+      ({ span }) => notes.filter(({ at }) => at >= span.begin.valueOf() && at < span.end.valueOf()).flatMap(
+        ({ at, cycles, value }) => reify(value).queryArc(0, 1).map((hap) => {
+          const moved = hap.withSpan(
+            (whole) => whole.withTime((time) => time === whole.begin ? time.add(at) : time.add(at + cycles - 1))
+          );
+          return Object.assign(moved, { part: moved.whole });
+        })
+      )
+    );
+    const releaseAll = () => [...held.keys()].forEach(release);
+    rt.onCleanup(() => {
+      releaseAll();
+      unwatch.forEach((undo) => undo?.());
+      Reflect.deleteProperty(globalThis, "played");
+    });
+    return { press, release, releaseAll };
   }
 
   // src/patterns/random-lfo.ts
@@ -922,15 +1074,15 @@ try {
 
   // src/patterns/tie.ts
   var PHRASE = 4;
-  var SMALL2 = 1e-6;
+  var SMALL3 = 1e-6;
   var keyOf = (value) => {
     if (typeof value !== "object" || value === null) return String(value);
     const { s, n, note, freq } = value;
     return JSON.stringify([s, n, note, freq]);
   };
-  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL2;
-  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL2;
-  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL2;
+  var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL3;
+  var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL3;
+  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL3;
   var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
   var pick = ({ begin, end }) => ({ begin, end });
   function partOf({ hap, begin, end }, span) {
@@ -957,7 +1109,7 @@ try {
       return new Pattern((state) => {
         const { span, controls } = state;
         const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
-        if (from > since - SMALL2 && to < until + SMALL2) return partsIn(planned, span);
+        if (from > since - SMALL3 && to < until + SMALL3) return partsIn(planned, span);
         const haps = this.query(state);
         if (haps.some((hap) => !hap.whole)) return haps;
         const cycles = /* @__PURE__ */ new Map();
@@ -968,7 +1120,7 @@ try {
         const startOf3 = (note) => {
           let first = note;
           while (!startsPhrase(first.begin)) {
-            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL2)).find(
+            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL3)).find(
               ({ key, end }) => key === note.key && isSame(end, first.begin)
             );
             if (!before) break;
@@ -979,7 +1131,7 @@ try {
         const tied = (first) => {
           let { end } = first;
           while (!startsPhrase(end)) {
-            const after = notesIn(Math.floor(end.valueOf() + SMALL2)).find(
+            const after = notesIn(Math.floor(end.valueOf() + SMALL3)).find(
               ({ key, begin }) => key === first.key && isSame(begin, end)
             );
             if (!after) break;
@@ -988,7 +1140,7 @@ try {
           return { ...first, end };
         };
         const steps = haps.map(toNote);
-        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL2;
+        const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL3;
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
@@ -1012,7 +1164,7 @@ try {
   // src/patterns/trail.ts
   var MOST3 = 8;
   var LOOK_BACK = 32;
-  var SMALL3 = 1e-6;
+  var SMALL4 = 1e-6;
   var startOf2 = (hap) => hap.whole.begin.valueOf();
   var lengthOf = ({ whole }) => whole.end.valueOf() - whole.begin.valueOf();
   function installTrail(rt) {
@@ -1026,7 +1178,7 @@ try {
           const notes = this.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset());
           for (const note of notes.sort((a, b) => startOf2(b) - startOf2(a))) {
             const step = steps.at(-1);
-            if (step && startOf2(step[0]) - startOf2(note) < SMALL3) step.push(note);
+            if (step && startOf2(step[0]) - startOf2(note) < SMALL4) step.push(note);
             else steps.push([note]);
           }
           known.set(cycle, steps);
@@ -1034,10 +1186,10 @@ try {
         return known.get(cycle);
       };
       const notesBefore = (time, steps, controls) => {
-        const last = Math.ceil(time - SMALL3) - 1;
+        const last = Math.ceil(time - SMALL4) - 1;
         const first = Math.max(last - LOOK_BACK + 1, time < 0 ? -Infinity : 0);
         for (let cycle = last; cycle >= first; cycle--) {
-          const before = stepsIn(cycle, controls).filter(([note]) => startOf2(note) < time - SMALL3);
+          const before = stepsIn(cycle, controls).filter(([note]) => startOf2(note) < time - SMALL4);
           if (before.length >= steps) return before[steps - 1];
           steps -= before.length;
         }
@@ -1075,7 +1227,7 @@ try {
 
   // src/patterns/trig-by.ts
   var REMEMBERS = 32;
-  var SMALL4 = 1e-6;
+  var SMALL5 = 1e-6;
   function installTrigBy(rt, ears) {
     const trigs = globalThis.__trigs ??= { playing: playing(), active: [], coming: [], count: 0 };
     const settle = () => {
@@ -1102,8 +1254,8 @@ try {
         hit(cycle) {
           if (cycle < (played.at(-1)?.at ?? 0) - 1) [played, last] = [[], -Infinity];
           const size = Number(grids.queryArc(cycle, cycle)[0]?.value) || 0;
-          const at = size > 0 ? Math.ceil(cycle / size - SMALL4) * size : Math.ceil(cycle / SMALL4) * SMALL4;
-          if (played.some((other) => Math.abs(other.at - at) < SMALL4)) return;
+          const at = size > 0 ? Math.ceil(cycle / size - SMALL5) * size : Math.ceil(cycle / SMALL5) * SMALL5;
+          if (played.some((other) => Math.abs(other.at - at) < SMALL5)) return;
           const step = next();
           if (!step) return;
           last = step.at;
@@ -1152,6 +1304,7 @@ try {
     installLevelOf(rt, ears);
     installTrigBy(rt, ears);
     installPitchOf(rt);
+    installLetters(rt, installPlayer(rt));
     addToReference(rt, PATTERN_DOCS);
   }
 

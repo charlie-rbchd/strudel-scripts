@@ -248,3 +248,29 @@ loud: note("e").trigBy('beat', 0, knob('loud.level', -20, -40, 0)).s("spy")`)
   expect(await counts()).toEqual([6, 6])
   expect(strudel.problems).toEqual([])
 })
+
+test('played() holds the notes that you play on the letters, and nothing is typed', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate(
+    'lead: played().s("sawtooth").release(.1).add(note("0,7"))\nbeat: s("square*4").decay(.02).sustain(0).gain(.4)',
+  )
+  await strudel.expectAudible('beat')
+  await page.locator('.cm-content').click()
+  const code = await strudel.code()
+  await strudel.alt('KeyJ')
+  await expect(strudel.dock()).toContainText('keys c4')
+  await page.keyboard.down('a')
+  await strudel.expectAudible('lead')
+  await page.waitForTimeout(1500)
+  await strudel.expectAudible('lead')
+  await page.keyboard.up('a')
+  await strudel.expectSilent('lead')
+  await page.keyboard.press('x')
+  await expect(strudel.dock()).toContainText('keys c5')
+  await page.keyboard.press('q') // plays nothing
+  expect(await strudel.code()).toBe(code)
+  await strudel.alt('KeyJ')
+  await page.keyboard.press('a')
+  expect(await strudel.code()).not.toBe(code)
+  expect(strudel.problems).toEqual([])
+})

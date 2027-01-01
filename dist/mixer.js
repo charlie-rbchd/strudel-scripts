@@ -212,22 +212,28 @@
     lfos.set(offset, free);
   }
   var freeLfo = (param) => lfos.get(param)?.();
-  var watched = /* @__PURE__ */ new WeakSet();
-  function watchSound(name, see) {
+  var watched = /* @__PURE__ */ new WeakMap();
+  function watchSound(name, by, see) {
     const sound = globalThis.getSound?.(name);
-    if (!sound?.onTrigger || watched.has(sound)) return;
+    if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return;
     const { onTrigger } = sound;
-    const done = (value, handle) => {
-      if (handle) see(value, handle);
-      return handle;
-    };
-    sound.onTrigger = (time, value, ...rest) => {
-      const handle = onTrigger(time, value, ...rest);
-      return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
-    };
-    watched.add(sound);
+    const all3 = watched.get(sound)?.all ?? /* @__PURE__ */ new Map();
+    if (!watched.has(sound)) {
+      const done = (value, handle) => {
+        if (handle) all3.forEach((see2) => see2(value, handle));
+        return handle;
+      };
+      sound.onTrigger = (time, value, ...rest) => {
+        const handle = onTrigger(time, value, ...rest);
+        return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
+      };
+      watched.set(sound, { all: all3, undo: () => sound.onTrigger = onTrigger });
+    }
+    all3.set(by, see);
     return () => {
-      sound.onTrigger = onTrigger;
+      all3.delete(by);
+      if (all3.size) return;
+      watched.get(sound)?.undo();
       watched.delete(sound);
     };
   }
@@ -2845,7 +2851,7 @@
     const unwatch = [];
     const watch = (v) => {
       const name = String(v.s ?? "triangle");
-      const undo = watchSound(v.bank ? v.bank + "_" + name : name, (value, handle) => {
+      const undo = watchSound(v.bank ? v.bank + "_" + name : name, "live knobs", (value, handle) => {
         const { bmod } = value;
         Object.values(bmod ?? {}).forEach((m) => m.see?.(handle));
       });

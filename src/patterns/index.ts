@@ -5,10 +5,12 @@ import { installBranch } from './branch'
 import { installChaos } from './chaos'
 import { createEars } from './ears'
 import { installLengths } from './lengths'
+import { installLetters } from './letters'
 import { installLevelOf } from './level-of'
 import { installMutate } from './mutate'
 import { installOpen } from './open'
 import { installPitchOf } from './pitch-of'
+import { installPlayer } from './player'
 import { installRandomLfo } from './random-lfo'
 import { installStrum } from './strum'
 import { installTie } from './tie'
@@ -30,5 +32,6 @@ export function installPatterns(rt: FeatureContext) {
   installLevelOf(rt, ears)
   installTrigBy(rt, ears)
   installPitchOf(rt)
+  installLetters(rt, installPlayer(rt))
   addToReference(rt, PATTERN_DOCS)
 }
