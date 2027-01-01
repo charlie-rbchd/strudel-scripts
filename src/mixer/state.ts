@@ -67,6 +67,7 @@ export interface Fader {
 export interface ChainStep {
   scene: number
   glide: boolean // whether it morphs into it
+  cycles: number // how long it lasts
 }
 // Scenes that follow each other
 export interface Playing {

@@ -155,7 +155,7 @@ export function createActions({
       M.picked = {}
       quantize.land()
       store.cancel()
-      morph.stop()
+      if (!M.chain) morph.stop() // that takes more to end, as it takes more to make
     },
 
     fill: { press: fills.press, release: fills.release, cancel: fills.cancel },

@@ -142,7 +142,6 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
     m.unmute('c')
     m.storeScene(1)
     m.setMorphLen(1)
-    m.setChainLen(2)
   })
   await strudel.page.evaluate(() => {
     const g = globalThis as any
@@ -161,6 +160,8 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
   })
   await strudel.page.keyboard.down('Alt')
   await strudel.page.keyboard.down('KeyN')
+  await strudel.page.keyboard.press('Minus')
+  await strudel.page.keyboard.press('Minus')
   await strudel.page.keyboard.press('Digit1')
   await strudel.page.keyboard.press('Shift+Digit2')
   await strudel.page.keyboard.up('KeyN')
@@ -179,7 +180,12 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
   expect(lpf(at2 - 0.5)).toBeCloseTo(2000, 0)
   expect(lpf(at2 + 1.875)).toBe(3000)
   expect(lpf(at2 + 2)).toBe(1000)
-  await strudel.alt('Escape')
+  await strudel.page.keyboard.down('Alt')
+  await strudel.page.keyboard.down('KeyN')
+  await strudel.page.keyboard.press('Delete')
+  await strudel.page.keyboard.press('Delete')
+  await strudel.page.keyboard.up('KeyN')
+  await strudel.page.keyboard.up('Alt')
   await step.waitFor({ state: 'hidden' })
 })
 

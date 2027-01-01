@@ -77,7 +77,7 @@ Hold Alt for all of them.
 | . | | Mute everything |
 | Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
-| N, then 1-9 | next | Make a [chain](#chains) of scenes, which starts when you let go. With Shift, glide into the scene. A tap plays the last chain again. |
+| N, then 1-9 | next | Make a [chain](#chains) of scenes, which starts when you let go. With Shift, glide into the scene. - and = set how long it lasts. |
 | R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
@@ -90,7 +90,7 @@ Hold Alt for all of them.
 | P | prepare | [Prepare](#preparing-changes) several changes, which land when you release Alt |
 | B | beat | Choose the [launch quantization](#launch-quantization) |
 | Tab | | Switch between immediate and momentary [mode](#modes) |
-| Esc | | Cancel what is waiting, and stop a morph or a chain |
+| Esc | | Cancel what is waiting, and stop a morph |
 | Z | as in Cmd+Z | Undo the last change to the scenes, the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
 | C | capture | Start or stop [recording](#recording) |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
@@ -99,7 +99,7 @@ Hold Alt for all of them.
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
 | / | | Show all shortcuts for as long as you hold it |
 
-**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
+**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them, and with N it ends the chain.
 
 **Three of these do something else in Strudel.** There, Alt+. stops the music, and Alt+Q and Alt+W jump to the previous and next `$` in the code. With the mixer, use Ctrl+. to stop.
 
@@ -188,15 +188,15 @@ bass: note("c2 c2 [~ c3] eb2").s("sawtooth").lpf(knob('bass.lpf', 300, 100, 5000
 
 A chain plays scenes one after the other, so that both hands are free for the knobs. Hold Alt+N and press the scenes in order, such as 1, 2, 2, 4. It starts on the next cycle when you let go, or on the next boundary with [launch quantization](#launch-quantization), and goes around until you end it.
 
-- **Length.** Each scene lasts 8 cycles, until you change it with - and = while you hold N, from 1 to 64. Press a scene twice to have it last twice as long.
-- **To glide into a scene,** press it with Shift. The knobs start to move before its turn, and get there as it starts. That takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than a scene lasts.
-- **While you make it,** Delete takes the last scene back. There can be 16, and an empty scene is left out.
+- **Length.** - and = change how long the scene that you pressed last goes on, from 1 to 64 cycles. The next one starts with the same length, and the first with 8.
+- **To glide into a scene,** press it with Shift. The knobs start to move before its turn, and get there as it starts. That takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
+- **While you make it,** Delete takes the last scene back. There can be 8, and an empty scene is left out. The same scene twice in a row only lasts longer.
 - **You can go on playing.** What you change by hand stays until another scene starts.
-- **Ending it.** Go to a scene, start a morph or press Esc, and you stay where you are from there.
+- **Ending it.** Hold Alt+N and press Delete twice, and you stay where you are. Going to a scene or starting a morph ends it as well, and Esc doesn't.
 - **In momentary mode,** a scene that you hold covers the chain, which goes on behind it.
-- **It is kept** with the pattern. Tap Alt+N to play it again. When the music stops, it starts over with it.
+- **When the music stops,** it starts over with it. It isn't kept after it ends, or after a page reload.
 
-The dock shows the chain in the place of the fader. The scene that plays fills up, and ↗ is one that it glides into.
+The dock shows the chain in the place of the fader, with how many cycles each scene lasts in small. The scene that plays fills up, and ↗ is one that it glides into.
 
 #### Sounds for a scene
 
@@ -323,7 +323,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `nudgeAll(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)`, `clearKnobKey(number)`, `clearKnobKeys` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true }])`, `stopChain`, `setChainLen(cycles)`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true, cycles: 16 }])`, `stopChain`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)`, where 0 is off, `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`. `setFillQuant('step', 3)` sets any number of slots in a cycle. |
 | Dock | `setView('full')`, `'tracks'` or `'hidden'`, `cycleView` |

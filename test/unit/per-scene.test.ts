@@ -81,9 +81,12 @@ describe('perScene', () => {
   })
   it('plays with each other scene of a chain', () => {
     mixer.setLaunchQuant(0)
-    mixer.setChainLen(2)
     play(1)
-    mixer.playChain([2, { scene: 3, glide: true }, 3])
+    mixer.playChain([
+      { scene: 2, cycles: 2 },
+      { scene: 3, glide: true, cycles: 2 },
+      { scene: 3, cycles: 2 },
+    ])
     const sounds = play(9.5)
     expect(sounds.map(([, sound]) => sound)).toEqual(['x', 'y', 'z', 'x']) // it goes around
     const [first] = sounds[0]
