@@ -2,6 +2,20 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 5.4.0 (2027-01-01)
+
+Play a track on the letters of your keyboard, and record it into the code.
+
+**Jamming**
+
+- **`jam()`** is a track that you play yourself. Press Alt+J, and the letters are a piano for any sound, with the effects that you give it. It needs the mixer. See [Jamming](MANUAL.md#jamming).
+- **Recording:** R records live, around a loop that you hear while you add to it, and Shift+R records by step. What you played is written into the code as notes, in place of `jam()`. See [Recording what you play](MANUAL.md#recording-what-you-play).
+
+**Playing the mixer**
+
+- **The help** of Alt+/ has two columns over the full width, so that more of it fits.
+- **Keys that repeat:** hold - or = to change a length, and \[ or \] to go through the scenes of a chain.
+
 ## 5.3.0 (2027-01-01)
 
 A dirty filter that sings, and a mode line that takes clicks.
