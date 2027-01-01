@@ -214,9 +214,11 @@
     helpers: () => helpers,
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
+    isEvaluated: () => isEvaluated,
     isInCode: () => isInCode,
     keepCursorInView: () => keepCursorInView,
     nameWorkletParams: () => nameWorkletParams,
+    onLoad: () => onLoad,
     openPatternId: () => openPatternId,
     partName: () => partName,
     partOf: () => partOf,
@@ -401,13 +403,25 @@
     resize();
     if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true });
   }
-  var placesOf = (what) => {
-    const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+  function onLoad(then) {
+    const mirror = globalThis.strudelMirror;
+    if (!mirror?.setCode) return () => {
+    };
+    const { setCode } = mirror;
+    mirror.setCode = (code) => {
+      setCode.call(mirror, code);
+      then();
+    };
+    return () => void Reflect.deleteProperty(mirror, "setCode");
+  }
+  var openCode = () => globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+  var placesOf = (what, code = openCode()) => {
     return [...code.matchAll(what)].filter(
       ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf("\n", index) + 1, index))
     );
   };
   var isInCode = (what) => placesOf(what).length > 0;
+  var isEvaluated = (what) => placesOf(what, repl()?.state?.activeCode ?? "").length > 0;
   function replaceInCode(what, insert) {
     const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }));
     if (changes.length) globalThis.strudelMirror?.editor?.dispatch({ changes });

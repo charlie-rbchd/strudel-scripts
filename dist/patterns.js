@@ -201,13 +201,25 @@
       if (hap.hasOnset() && isMissed(hap)) play(s, hap);
   }
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
-  var placesOf = (what) => {
-    const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+  function onLoad(then) {
+    const mirror = globalThis.strudelMirror;
+    if (!mirror?.setCode) return () => {
+    };
+    const { setCode } = mirror;
+    mirror.setCode = (code) => {
+      setCode.call(mirror, code);
+      then();
+    };
+    return () => void Reflect.deleteProperty(mirror, "setCode");
+  }
+  var openCode = () => globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+  var placesOf = (what, code = openCode()) => {
     return [...code.matchAll(what)].filter(
       ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf("\n", index) + 1, index))
     );
   };
   var isInCode = (what) => placesOf(what).length > 0;
+  var isEvaluated = (what) => placesOf(what, repl()?.state?.activeCode ?? "").length > 0;
   function replaceInCode(what, insert) {
     const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }));
     if (changes.length) globalThis.strudelMirror?.editor?.dispatch({ changes });
@@ -302,6 +314,8 @@
     let velocity = 1;
     const down = /* @__PURE__ */ new Set();
     const focus = createFocusKeeper();
+    let unwatch = () => {
+    };
     const press = (key, note) => {
       down.add(key);
       player.press(key, note, velocity);
@@ -315,11 +329,22 @@
     const releaseAll = () => down.forEach(release);
     const turnOn = () => {
       if (!isInCode(JAM)) return say("no jam() in the code");
+      if (!isEvaluated(JAM)) return say("evaluate the code first", ["ctrl+enter", "evaluate"]);
       isOn = true;
+      unwatch = onLoad(() => {
+        turnOff();
+        if (!recorder.kind()) return;
+        recorder.cancel();
+        say("recording dropped");
+      });
     };
     const turnOff = () => {
       releaseAll();
       isOn = false;
+      unwatch();
+    };
+    const finish = () => {
+      turnOff();
       if (recorder.kind()) write2();
     };
     const write2 = () => {
@@ -331,7 +356,7 @@
         console.log("jam():", code);
         return say("no jam() to write to: it is in the console");
       }
-      isOn = false;
+      turnOff();
       say("written into the code", ["ctrl+enter", "play it from there"]);
     };
     const record = (kind) => {
@@ -419,8 +444,9 @@
     const status = () => {
       if (!isOn) return [];
       const keys = `keys c${octave} ${showVelocity(velocity)}`;
-      return [{ text: (recorder.kind() ? "rec " : "") + keys, stop: turnOff }];
+      return [{ text: (recorder.kind() ? "rec " : "") + keys, stop: finish }];
     };
+    rt.onCleanup(() => unwatch());
     rt.onCleanup(
       extend("computer keyboard", {
         status,
@@ -437,7 +463,7 @@
               ["- =", "cycles"],
               ["1 2 3", "all steps in 1 cycle, straight, triplets"]
             ],
-            run: () => isOn ? turnOff() : turnOn(),
+            run: () => isOn ? finish() : turnOn(),
             message: latest,
             hint
           }

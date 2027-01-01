@@ -143,6 +143,33 @@ test('has keys that start an accent on other keyboards, which stays out of the e
   expect(await strudel.code()).toBe(code)
 })
 
+test('needs code that was evaluated, and ends when another pattern is loaded', async ({ strudel }) => {
+  const { page } = strudel
+  const keys = 'keys c4'
+  const load = (code: string) => page.evaluate((code) => (globalThis as any).strudelMirror.setCode(code), code)
+  await strudel.evaluate(BEAT)
+  await load(LEAD + '\n' + BEAT)
+  await page.locator('.cm-content').click()
+  await strudel.alt('KeyJ')
+  await expect(strudel.dock()).toContainText('evaluate the code first')
+  await expect(strudel.dock()).not.toContainText(keys)
+  await page.keyboard.press('Control+Enter')
+  await strudel.expectAudible('beat')
+  await strudel.alt('KeyJ')
+  await expect(strudel.dock()).toContainText(keys)
+  await page.keyboard.press('Control+Enter') // the same pattern
+  await press(strudel, 'Shift+R', 'd')
+  await expect(strudel.dock()).toContainText('STEP 2')
+  const other = LEAD.replace('sawtooth', 'triangle') + '\n' + BEAT
+  await load(other)
+  await expect(strudel.dock()).toContainText('recording dropped')
+  await expect(strudel.dock()).not.toContainText(keys)
+  expect(await strudel.code()).toBe(other)
+  await page.keyboard.press('a')
+  expect(await strudel.code()).not.toBe(other) // the letters type again
+  expect(await page.evaluate(() => Object.hasOwn((globalThis as any).strudelMirror, 'setCode'))).toBe(false)
+})
+
 test('plays while the music is stopped, and not again when it starts', async ({ strudel }) => {
   const { page } = strudel
   await start(strudel, LEAD + '\n' + BEAT)

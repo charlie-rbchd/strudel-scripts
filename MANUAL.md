@@ -1251,7 +1251,7 @@ pong: n("7 5 9 4").scale("C:minor").trigBy('ping').late(1/8).s("sine").decay(.2)
 lead: jam().scale("C:minor").s("complex").warp(.4).sustain(.8).release(.2)
 ```
 
-Evaluate it, and press Alt+J. Until you press that again, the letters play notes and nothing is typed. The shortcuts with Alt still work.
+Evaluate it, and press Alt+J. Until you press that again, the letters play notes and nothing is typed. The shortcuts with Alt still work. Loading another pattern turns it off too, and drops what you are recording.
 
 | Keys | What they do |
 | --- | --- |

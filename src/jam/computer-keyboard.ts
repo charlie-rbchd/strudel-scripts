@@ -23,6 +23,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
   let velocity = 1
   const down = new Set<string>()
   const focus = createFocusKeeper()
+  let unwatch = () => {} // for another pattern in the editor
   const press = (key: string, note: number) => {
     down.add(key)
     player.press(key, note, velocity)
@@ -38,11 +39,22 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
   const turnOn = () => {
     // what was written over plays on until the code is evaluated, but isn't there to play on anymore
     if (!strudel.isInCode(JAM)) return say('no jam() in the code')
+    if (!strudel.isEvaluated(JAM)) return say('evaluate the code first', ['ctrl+enter', 'evaluate'])
     isOn = true
+    unwatch = strudel.onLoad(() => {
+      turnOff()
+      if (!recorder.kind()) return
+      recorder.cancel() // it was for the code that was there
+      say('recording dropped')
+    })
   }
   const turnOff = () => {
     releaseAll()
     isOn = false
+    unwatch()
+  }
+  const finish = () => {
+    turnOff()
     if (recorder.kind()) write()
   }
   const write = () => {
@@ -54,7 +66,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
       console.log('jam():', code)
       return say('no jam() to write to: it is in the console')
     }
-    isOn = false // there is nothing to play on anymore
+    turnOff() // there is nothing to play on anymore
     say('written into the code', ['ctrl+enter', 'play it from there'])
   }
   const record = (kind: 'live' | 'steps') => {
@@ -144,8 +156,9 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
   const status = () => {
     if (!isOn) return []
     const keys = `keys c${octave} ${showVelocity(velocity)}`
-    return [{ text: (recorder.kind() ? 'rec ' : '') + keys, stop: turnOff }]
+    return [{ text: (recorder.kind() ? 'rec ' : '') + keys, stop: finish }]
   }
+  rt.onCleanup(() => unwatch())
   rt.onCleanup(
     extend('computer keyboard', {
       status,
@@ -162,7 +175,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
             ['- =', 'cycles'],
             ['1 2 3', 'all steps in 1 cycle, straight, triplets'],
           ],
-          run: () => (isOn ? turnOff() : turnOn()),
+          run: () => (isOn ? finish() : turnOn()),
           message: latest,
           hint,
         },

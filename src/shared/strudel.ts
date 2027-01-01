@@ -243,14 +243,28 @@ export function keepCursorInView(resize: () => void) {
   if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true })
 }
 
+// calls `then` when a pattern is loaded into the editor, which isn't when you edit or evaluate the code. Returns a
+// function that undoes this.
+export function onLoad(then: () => void) {
+  const mirror = globalThis.strudelMirror
+  if (!mirror?.setCode) return () => {}
+  const { setCode } = mirror
+  mirror.setCode = (code) => {
+    setCode.call(mirror, code)
+    then()
+  }
+  return () => void Reflect.deleteProperty(mirror, 'setCode')
+}
+
 // places in the open code, but for those in a comment
-const placesOf = (what: RegExp) => {
-  const code = globalThis.strudelMirror?.editor?.state.doc.toString() ?? ''
+const openCode = () => globalThis.strudelMirror?.editor?.state.doc.toString() ?? ''
+const placesOf = (what: RegExp, code = openCode()) => {
   return [...code.matchAll(what)].filter(
     ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf('\n', index) + 1, index)),
   )
 }
 export const isInCode = (what: RegExp) => placesOf(what).length > 0
+export const isEvaluated = (what: RegExp) => placesOf(what, repl()?.state?.activeCode ?? '').length > 0
 // one change for all of them, so that one undo of the editor brings them back. Returns whether there were any.
 export function replaceInCode(what: RegExp, insert: string) {
   const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }))
