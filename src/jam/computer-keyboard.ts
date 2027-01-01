@@ -31,6 +31,11 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
   }
   const releaseAll = () => down.forEach(release)
 
+  const turnOn = () => {
+    // what was written over plays on until the code is evaluated, but isn't there to play on anymore
+    if (!strudel.isInCode(JAM)) return say('no jam() in the code')
+    isOn = true
+  }
   const turnOff = () => {
     releaseAll()
     isOn = false
@@ -135,7 +140,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
             ['Z X', 'octave'],
             ['C V', 'velocity'],
           ],
-          run: () => (isOn ? turnOff() : (isOn = true)),
+          run: () => (isOn ? turnOff() : turnOn()),
           message: latest,
           hint,
         },

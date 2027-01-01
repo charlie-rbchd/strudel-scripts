@@ -8585,6 +8585,10 @@ try {
       recorder.release(key);
     };
     const releaseAll = () => down.forEach(release);
+    const turnOn = () => {
+      if (!isInCode(JAM)) return say("no jam() in the code");
+      isOn2 = true;
+    };
     const turnOff = () => {
       releaseAll();
       isOn2 = false;
@@ -8687,7 +8691,7 @@ try {
               ["Z X", "octave"],
               ["C V", "velocity"]
             ],
-            run: () => isOn2 ? turnOff() : isOn2 = true,
+            run: () => isOn2 ? turnOff() : turnOn(),
             message: latest,
             hint
           }

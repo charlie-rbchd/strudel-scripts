@@ -288,6 +288,10 @@
       recorder.release(key);
     };
     const releaseAll = () => down.forEach(release);
+    const turnOn = () => {
+      if (!isInCode(JAM)) return say("no jam() in the code");
+      isOn = true;
+    };
     const turnOff = () => {
       releaseAll();
       isOn = false;
@@ -390,7 +394,7 @@
               ["Z X", "octave"],
               ["C V", "velocity"]
             ],
-            run: () => isOn ? turnOff() : isOn = true,
+            run: () => isOn ? turnOff() : turnOn(),
             message: latest,
             hint
           }

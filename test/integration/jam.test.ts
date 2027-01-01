@@ -119,6 +119,9 @@ test('records by step, writes it into the code, and plays on', async ({ strudel 
   const written = 'note("<c4 ~ [e4,g4]@2>*16").velocity(.9)'
   expect(await strudel.code()).toBe(`// jam() as it was\n${LEAD.replace('jam()', written)}\n${BEAT}`)
   await expect(strudel.dock()).toContainText('written into the code')
+  await strudel.alt('KeyJ') // there is nothing to play on anymore
+  await expect(strudel.dock()).toContainText('no jam() in the code')
+  await expect(strudel.dock()).not.toContainText('keys c4')
   await strudel.expectAudible('lead')
   const before = await notes(strudel, 100, 102)
   expect(before).toHaveLength(24)
