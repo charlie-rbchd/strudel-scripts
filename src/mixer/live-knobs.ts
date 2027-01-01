@@ -236,7 +236,7 @@ export function createLiveKnobs({
   const unwatch: (() => void)[] = []
   const watch = (v: Controls) => {
     const name = String(v.s ?? 'triangle')
-    const undo = strudel.watchSound(v.bank ? v.bank + '_' + name : name, (value, handle) => {
+    const undo = strudel.watchSound(v.bank ? v.bank + '_' + name : name, 'live knobs', (value, handle) => {
       const { bmod } = value as Controls
       Object.values((bmod ?? {}) as Record<string, Modulator>).forEach((m) => m.see?.(handle))
     })

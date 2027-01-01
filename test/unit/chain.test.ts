@@ -450,6 +450,25 @@ describe('a chain of scenes', () => {
       [3, 4],
     ])
   })
+  it('selects and changes lengths for as long as you hold the key', () => {
+    chain(1, 2, 3)
+    const hold = (code: string, times: number) => {
+      for (let i = 0; i < times; i++) key('keydown', code, { repeat: i > 0 })
+      key('keyup', code)
+    }
+    key('keydown', 'KeyN')
+    press('Digit0') // the first one
+    hold('BracketRight', 2)
+    hold('Equal', 9)
+    key('keyup', 'KeyN')
+    expect(state().steps.map(({ cycles }) => cycles)).toEqual([4, 4, 64])
+    key('keydown', 'KeyW')
+    hold('Minus', 9)
+    expect(state().morphLen).toBe(0) // by hand
+    hold('Equal', 3)
+    expect(state().morphLen).toBe(4)
+    key('keyup', 'KeyW')
+  })
   it('changes the length of the one that is selected after you took one out', () => {
     chain(1, 2, 3)
     edit('Digit0', 'Equal', 'BracketRight', 'Delete', 'Equal')

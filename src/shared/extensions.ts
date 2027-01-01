@@ -7,7 +7,7 @@ import type { Hint, Message } from './hint'
 // This isn't a plugin system: something is only added to it when a second feature needs it.
 export interface Extension {
   status?(isSilent: (orbit: number) => boolean): Status[] // texts for the mode line, while there is something to tell
-  keys?: Record<string, { label: string; doc: string; run(): unknown }> // alt+key shortcuts, by the code of the key
+  keys?: Record<string, KeyBinding> // alt+key shortcuts, by the code of the key
   arms?: ArmBinding[] // keys that are held together with alt, and change what the others do
   undo?(): Undo | null // its last change that can be undone
   live?: Record<string, LiveControl> // controls of a pattern that can follow a knob while a note rings
@@ -50,6 +50,12 @@ export interface Binding {
   more?: [key: string, doc: string][] // what other keys do together with it
   queued?(): string | null // what it has queued, for the mode line
   message?(): Message | null // what just happened, in place of the hints until another key is pressed
+}
+
+// one that does something by itself
+export interface KeyBinding extends Binding {
+  run(): unknown
+  hint?(): Hint | null // for as long as it changes what the keys do, without alt
 }
 
 // a key held together with alt, that changes what the other keys do

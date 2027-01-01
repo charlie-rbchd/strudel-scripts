@@ -200,6 +200,7 @@
   // src/shared/strudel.ts
   var strudel_exports = {};
   __export(strudel_exports, {
+    SOON: () => SOON,
     activePatternId: () => activePatternId,
     audioController: () => audioController,
     codePane: () => codePane,
@@ -213,8 +214,11 @@
     helpers: () => helpers,
     hookRegister: () => hookRegister,
     hookScheduler: () => hookScheduler,
+    isEvaluated: () => isEvaluated,
+    isInCode: () => isInCode,
     keepCursorInView: () => keepCursorInView,
     nameWorkletParams: () => nameWorkletParams,
+    onLoad: () => onLoad,
     openPatternId: () => openPatternId,
     partName: () => partName,
     partOf: () => partOf,
@@ -222,10 +226,12 @@
     playMissed: () => playMissed,
     playing: () => playing,
     registerSound: () => registerSound,
+    replaceInCode: () => replaceInCode,
     scheduler: () => scheduler,
     soonest: () => soonest,
     soundData: () => soundData,
     startOf: () => startOf,
+    stoppedOrNot: () => stoppedOrNot,
     userPatternIds: () => userPatternIds,
     watchLfo: () => watchLfo,
     watchNotes: () => watchNotes,
@@ -271,22 +277,28 @@
   }
   var freeLfo = (param4) => lfos.get(param4)?.();
   var partOf = (name, param4) => ({ parameters: /* @__PURE__ */ new Map([[name, param4]]) });
-  var watched = /* @__PURE__ */ new WeakSet();
-  function watchSound(name, see) {
+  var watched = /* @__PURE__ */ new WeakMap();
+  function watchSound(name, by, see) {
     const sound = globalThis.getSound?.(name);
-    if (!sound?.onTrigger || watched.has(sound)) return;
+    if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return;
     const { onTrigger } = sound;
-    const done = (value, handle) => {
-      if (handle) see(value, handle);
-      return handle;
-    };
-    sound.onTrigger = (time, value, ...rest) => {
-      const handle = onTrigger(time, value, ...rest);
-      return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
-    };
-    watched.add(sound);
+    const all = watched.get(sound)?.all ?? /* @__PURE__ */ new Map();
+    if (!watched.has(sound)) {
+      const done = (value, handle) => {
+        if (handle) all.forEach((see2) => see2(value, handle));
+        return handle;
+      };
+      sound.onTrigger = (time, value, ...rest) => {
+        const handle = onTrigger(time, value, ...rest);
+        return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
+      };
+      watched.set(sound, { all, undo: () => sound.onTrigger = onTrigger });
+    }
+    all.set(by, see);
     return () => {
-      sound.onTrigger = onTrigger;
+      all.delete(by);
+      if (all.size) return;
+      watched.get(sound)?.undo();
       watched.delete(sound);
     };
   }
@@ -301,6 +313,7 @@
     const s = repl()?.scheduler;
     return s?.started ? s : void 0;
   };
+  var stoppedOrNot = () => repl()?.scheduler;
   var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
@@ -389,6 +402,30 @@
     const wasInView = isInView();
     resize();
     if (wasInView && !isInView()) editor?.dispatch({ scrollIntoView: true });
+  }
+  function onLoad(then) {
+    const mirror = globalThis.strudelMirror;
+    if (!mirror?.setCode) return () => {
+    };
+    const { setCode } = mirror;
+    mirror.setCode = (code) => {
+      setCode.call(mirror, code);
+      then();
+    };
+    return () => void Reflect.deleteProperty(mirror, "setCode");
+  }
+  var openCode = () => globalThis.strudelMirror?.editor?.state.doc.toString() ?? "";
+  var placesOf = (what, code = openCode()) => {
+    return [...code.matchAll(what)].filter(
+      ({ index }) => !/(^|\s)\/\//.test(code.slice(code.lastIndexOf("\n", index) + 1, index))
+    );
+  };
+  var isInCode = (what) => placesOf(what).length > 0;
+  var isEvaluated = (what) => placesOf(what, repl()?.state?.activeCode ?? "").length > 0;
+  function replaceInCode(what, insert) {
+    const changes = placesOf(what).map(({ index, 0: { length } }) => ({ from: index, to: index + length, insert }));
+    if (changes.length) globalThis.strudelMirror?.editor?.dispatch({ changes });
+    return changes.length > 0;
   }
   var dependencies = () => ({
     "Pattern/signal/stack": typeof Pattern === "function" && typeof signal === "function" && typeof stack === "function",

@@ -8,7 +8,7 @@ Each feature works on its own. The [README](README.md) tells how to install them
 | [Master effects](#master-effects) | `master.js` | Effects on the whole mix, such as a compressor, a limiter or one filter over everything |
 | [Effects](#effects) | `effects.js` | Worn tape, tape speed, repeats, layered loops, grains, drums that ring in tune, filters, echoes that wear out and a reverb that climbs |
 | [Synths](#synths) | `synths.js` | Two oscillators, strings and bells, and notes that slide |
-| [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, movement that never repeats, and tracks that move each other |
+| [Patterns](#patterns) | `patterns.js` | Strummed chords, melodies that change bit by bit, movement that never repeats, tracks that move each other, and notes that you play on your keyboard |
 | [Live input](#live-input) | `live-input.js` | Your microphone as a sound: pitch correction, harmonies, takes and a vocoder |
 | [Vim clipboard](#vim-clipboard) | `vim-clipboard.js` | The system clipboard in Strudel's Vim mode |
 | [Theme](#theme) | `theme.js` | A red cursor, and a clearer active line |
@@ -94,6 +94,7 @@ Hold Alt for all of them.
 | Z | as in Cmd+Z | Undo the last change to the scenes, the [chain](#chains), the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
 | C | capture | Start or stop [recording](#recording) |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
+| J | jam | Play [`jam()`](#jamming) with the letters, until you press it again |
 | M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
@@ -1241,6 +1242,50 @@ pong: n("7 5 9 4").scale("C:minor").trigBy('ping').late(1/8).s("sine").decay(.2)
 - **What comes after it** works as usual: `trigBy('beat').off(1/8, x => x.add(note(12)))` adds an echo to each note.
 - **When the hits are in the code already,** Strudel's `struct` is exactly on time: `const beat = "x ~ x x"`, and then `.struct(beat)` on both tracks. `trigBy` is for what only the sound knows, such as your voice, [grains](#grains), a [loop](#looper) or `degradeBy`.
 - **For a track, it needs the [mixer](#performance-mixer),** which knows the tracks by their name. For taps, it only needs the live input.
+
+### Jamming
+
+`jam()` is a track that you play on the letters of your keyboard. What you record becomes notes in the code. It needs the [mixer](#performance-mixer):
+
+```js
+lead: jam().scale("C:minor").s("complex").warp(.4).sustain(.8).release(.2)
+```
+
+Evaluate it, and press Alt+J. Until you press that again, the letters play notes and nothing is typed. The shortcuts with Alt still work. Loading another pattern turns it off too, and drops what you are recording.
+
+| Keys | What they do |
+| --- | --- |
+| A to ; | The white keys. W, E, T, Y, U, O and P are the black ones. |
+| Z and X | An octave lower or higher |
+| C and V | Less or more velocity |
+| R | Record [live](#recording-what-you-play), and again to write it into the code |
+| Shift+R | Record by step |
+
+- **A note lasts** for as long as you hold its key, and 30 seconds at most. When you let go, its volume and its filter go through their release.
+- **What comes after it** works as with any notes, also for what you record: a `scale` moves each note to the nearest one in it, and `.add(note("0,7"))` adds a fifth.
+- **What moves notes in time,** such as `fast`, `late`, `swingBy`, `off`, `ply` or `arp`, is for what you recorded. A note that you play starts right away, without the copies that come later, and with some of these it doesn't sound at all. For echoes as you play, use `delay`.
+- **Any sound** works. One that rings by itself, such as `string` or a sample, is cut short when you let go, so give it a longer `release`.
+- **The music can be stopped,** once you evaluated the code.
+- **Several tracks** with `jam()` all play the same notes.
+
+#### Recording what you play
+
+- **Live,** with R, it goes around over 4 cycles. You hear what you recorded, and each round adds to it. \- and = make it shorter or longer.
+- **By step,** with Shift+R, each note or chord goes on the next step, however long you take. Space is a rest, or makes the notes that you hold a step longer.
+
+| Keys | While you record |
+| --- | --- |
+| \[ and \] | Longer or shorter steps, from a whole cycle to 1/32 of one |
+| 1 | By step: fit all steps in one cycle, however many there are. So 5 of them are a quintuplet. |
+| 2 | Straight steps |
+| 3 | Triplets, three steps in the time of two. 1/8T is 12 steps in a cycle. |
+| Delete | Take out the last note or step. Hold it for more of them. |
+| Enter, or R | Write it into the code |
+| Esc | Drop it |
+
+The length of the steps only counts when you write, so you can still change it after playing.
+
+What you recorded is written in place of `jam()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that isn't 1. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `jam()`.
 
 ## Live input
 

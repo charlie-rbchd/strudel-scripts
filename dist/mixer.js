@@ -212,22 +212,28 @@
     lfos.set(offset, free);
   }
   var freeLfo = (param) => lfos.get(param)?.();
-  var watched = /* @__PURE__ */ new WeakSet();
-  function watchSound(name, see) {
+  var watched = /* @__PURE__ */ new WeakMap();
+  function watchSound(name, by, see) {
     const sound = globalThis.getSound?.(name);
-    if (!sound?.onTrigger || watched.has(sound)) return;
+    if (!sound?.onTrigger || watched.get(sound)?.all.has(by)) return;
     const { onTrigger } = sound;
-    const done = (value, handle) => {
-      if (handle) see(value, handle);
-      return handle;
-    };
-    sound.onTrigger = (time, value, ...rest) => {
-      const handle = onTrigger(time, value, ...rest);
-      return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
-    };
-    watched.add(sound);
+    const all3 = watched.get(sound)?.all ?? /* @__PURE__ */ new Map();
+    if (!watched.has(sound)) {
+      const done = (value, handle) => {
+        if (handle) all3.forEach((see2) => see2(value, handle));
+        return handle;
+      };
+      sound.onTrigger = (time, value, ...rest) => {
+        const handle = onTrigger(time, value, ...rest);
+        return handle instanceof Promise ? handle.then((h) => done(value, h)) : done(value, handle);
+      };
+      watched.set(sound, { all: all3, undo: () => sound.onTrigger = onTrigger });
+    }
+    all3.set(by, see);
     return () => {
-      sound.onTrigger = onTrigger;
+      all3.delete(by);
+      if (all3.size) return;
+      watched.get(sound)?.undo();
       watched.delete(sound);
     };
   }
@@ -2845,7 +2851,7 @@
     const unwatch = [];
     const watch = (v) => {
       const name = String(v.s ?? "triangle");
-      const undo = watchSound(v.bank ? v.bank + "_" + name : name, (value, handle) => {
+      const undo = watchSound(v.bank ? v.bank + "_" + name : name, "live knobs", (value, handle) => {
         const { bmod } = value;
         Object.values(bmod ?? {}).forEach((m) => m.see?.(handle));
       });
@@ -3715,6 +3721,29 @@
     };
   }
 
+  // src/shared/accents.ts
+  var isAccent = (e) => e.key === "Dead" || e.keyCode === 229;
+  function createFocusKeeper() {
+    let unfocused = null;
+    return {
+      unfocus(code) {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLElement) || el === document.body) return;
+        unfocused = { el, code };
+        el.blur();
+      },
+      refocus() {
+        if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
+        unfocused = null;
+      },
+      isFor: (code) => unfocused?.code === code,
+      // the key that took the focus away
+      moveTo(code) {
+        if (unfocused) unfocused.code = code;
+      }
+    };
+  }
+
   // src/mixer/keyboard.ts
   function createKeyboard({
     rt,
@@ -3769,17 +3798,7 @@
         () => mixer.clearKnobKeys()
       )
     };
-    let unfocused = null;
-    const unfocus = (code) => {
-      const el = document.activeElement;
-      if (!(el instanceof HTMLElement) || el === document.body) return;
-      unfocused = { el, code };
-      el.blur();
-    };
-    const refocus = () => {
-      if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
-      unfocused = null;
-    };
+    const focus = createFocusKeeper();
     const disarm = (code) => {
       if (down.delete(code))
         arms().find((a) => a.code === code)?.up?.();
@@ -3799,7 +3818,7 @@
       down.add(a.code);
       a.down?.();
       if (!stays()) return;
-      if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
+      if (tapped && focus.isFor(tapped)) focus.moveTo(a.code);
       if (tapped) disarm(tapped);
       tap = { code: a.code, at: performance.now() };
     };
@@ -3876,7 +3895,8 @@
           KeyR: (e) => e.shiftKey ? actions.morphRestore() : actions.morphBack(),
           Minus: () => mixer.setMorphLen(M.morphLen > 1 ? M.morphLen / 2 : 0),
           Equal: () => mixer.setMorphLen(M.morphLen * 2 || 1)
-        }
+        },
+        repeats: ["Minus", "Equal"]
       },
       {
         code: "KeyN",
@@ -3907,7 +3927,7 @@
           Backspace: chain.arm.takeOut,
           Delete: chain.arm.takeOut
         },
-        repeats: ["Backspace", "Delete"],
+        repeats: ["Minus", "Equal", "BracketLeft", "BracketRight", "Backspace", "Delete"],
         down: chain.arm.down,
         up: chain.arm.up,
         reset: chain.arm.reset,
@@ -4134,7 +4154,7 @@
       shiftNow = e.shiftKey;
       isShiftTap = e.key === "Shift";
       if (!e.altKey) {
-        refocus();
+        focus.refocus();
         if (M.preparing || isPicking()) actions.finish();
         disarmAll();
         return;
@@ -4145,7 +4165,7 @@
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Dead" || e.keyCode === 229) unfocus(e.code);
+      if (isAccent(e)) focus.unfocus(e.code);
       if (e.repeat && !hit.repeat) return;
       pressedAt = performance.now();
       if (!hit.picks) actions.settle();
@@ -4159,7 +4179,7 @@
       if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code;
       else disarm(e.code);
       tap = null;
-      if (e.key === "Alt" || e.code === unfocused?.code && !down.has(e.code)) refocus();
+      if (e.key === "Alt" || focus.isFor(e.code) && !down.has(e.code)) focus.refocus();
       actions.release(e.code);
       if (e.key === "Alt") {
         ;
@@ -4169,7 +4189,7 @@
       }
     };
     const onBlur = () => {
-      refocus();
+      focus.refocus();
       disarmAll();
       shiftNow = false;
       actions.abandon();
@@ -4206,7 +4226,8 @@
       const first2 = latest ?? armed;
       const waiting2 = state();
       if (!first2 && !waiting2.length && M.preparing) return [{ title: "PREPARE", text: "press what lands together" }];
-      return [...first2 ? [first2] : [], ...waiting2];
+      const lasting = extensions().flatMap((x) => Object.values(x.keys ?? {}).flatMap((k) => k.hint?.() ?? []));
+      return [...first2 ? [first2] : lasting, ...waiting2];
     };
     return { bindings, DIGIT, hints, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has("Slash") };
   }
@@ -4903,27 +4924,29 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createHelpPanel({ ui, keyboard }) {
     const { esc, mix } = ui;
     const el = ui.box(`
-    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:min(600px, 100% - 24px); box-sizing:border-box; text-align:left; padding:8px 12px;
+    display:none; box-sizing:border-box; text-align:left; padding:8px 12px;
     border-radius:8px; color:var(--mx-fg);
     background:${mix("var(--mx-fg)", 12)}; border:1px solid ${mix("var(--mx-fg)", 22)};
   `);
     const key = (label) => `<b style="font-weight:500">${esc(label)}</b>`;
     const more = ([label, doc]) => `<span>${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`;
     const row = (b) => `
-    ${key(b.label)}
-    <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
-      <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join("")}
+    <div style="display:grid; grid-template-columns:70px 1fr; gap:14px; padding:2px 0; break-inside:avoid">
+      ${key(b.label)}
+      <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
+        <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join("")}
+      </div>
     </div>`;
     const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
-    ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join("")}`;
+    <div style="color:var(--mx-dim); margin-bottom:4px">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
+    <div style="columns:2 340px; column-gap:28px">${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join("")}</div>`;
     let shown = false;
     const render = () => {
       const on = keyboard.helpShown();
       if (on === shown) return;
       shown = on;
       if (on) el.innerHTML = list();
-      el.style.display = on ? "grid" : "none";
+      el.style.display = on ? "block" : "none";
     };
     return { el, render };
   }
@@ -5388,7 +5411,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     dock.id = "mixer-dock";
     const panels = ui.box("position:relative; align-self:stretch; padding:8px 12px 0;");
-    Object.assign(components.help.el.style, { position: "absolute", right: "12px", bottom: "0" });
+    Object.assign(components.help.el.style, { position: "absolute", left: "12px", right: "12px", bottom: "0" });
     panels.append(components.knobs.el, components.help.el);
     const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;

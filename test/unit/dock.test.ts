@@ -326,7 +326,7 @@ describe('the rest of the dock', () => {
     expect(shown()).toEqual(['none', 'flex'])
     key('keydown', 'Slash')
     wait(500)
-    expect(shown()).toEqual(['grid', 'none'])
+    expect(shown()).toEqual(['block', 'none'])
     key('keyup', 'Slash')
     expect(shown()).toEqual(['none', 'flex'])
   })

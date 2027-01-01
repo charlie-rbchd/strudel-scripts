@@ -73,6 +73,10 @@ export const PATTERN_DOCS: Docs = {
     example:
       'drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3")\npad: note("<c3 ab2>").s("sawtooth").lpf(levelOf(\'drums\', 200, 4000, \'log\'))',
   },
+  jam: {
+    text: 'The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. It needs the mixer: Alt+J turns that on and off. R records, and writes the notes into the code.',
+    example: 'lead: jam().s("sawtooth").lpf(1200).release(.2)',
+  },
   pitchOf: {
     text: 'The note that you sing into the live input, or without a scale the exact pitch.',
     args: {

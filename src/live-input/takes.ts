@@ -266,6 +266,7 @@ export function createTakes({
       KeyE: exportAll,
       KeyI: () => void importFiles(),
     },
+    repeats: ['Minus', 'Equal'],
     up: keepAll,
     reset: keepAll,
     stray: keepAll, // any other key cancels a pending clear

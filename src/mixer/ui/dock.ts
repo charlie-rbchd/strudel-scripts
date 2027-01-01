@@ -75,7 +75,7 @@ export function createDock({
   // Everything starts at the left, like the code: a bar along the bottom with the scenes and the mode line, and on it the
   // tracks with their knobs
   const panels = ui.box('position:relative; align-self:stretch; padding:8px 12px 0;')
-  Object.assign(components.help.el.style, { position: 'absolute', right: '12px', bottom: '0' }) // where the code is shortest
+  Object.assign(components.help.el.style, { position: 'absolute', left: '12px', right: '12px', bottom: '0' }) // over the knobs
   panels.append(components.knobs.el, components.help.el)
   const bar = ui.box(`
     display:flex; gap:16px; align-items:center; align-self:stretch; padding:2px 12px;
