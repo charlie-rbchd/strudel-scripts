@@ -63,7 +63,7 @@ export function createDock({
     knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all, fills }),
     scenes: createSceneSlots({ ui, M, actions }),
     chain: createChainSteps({ ui, chain, keyboard }),
-    fader: createFaderSlot({ ui, M, actions, chain }),
+    fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
     mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
   }
   const dock = ui.box(`

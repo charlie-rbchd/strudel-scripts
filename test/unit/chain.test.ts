@@ -543,6 +543,37 @@ describe('a chain of scenes', () => {
     reach(6.75)
     expect([state().scene, x()]).toEqual([3, 300])
   })
+  it('gives way to the key or menu that you use next, and takes over again after that', () => {
+    wait(4001)
+    chain(1, 2)
+    reach(3)
+    const shows = () => {
+      wait(20)
+      const text = dock().mode.textContent!
+      const chainText = dock().chain.textContent!
+      return [
+        chainText.includes('_') && 'chain',
+        text.includes('RECALL') && 'recall',
+        text.includes('1/16') && 'grid',
+        /off.*1.*2.*4.*8/.test(text) && 'launch',
+        text.includes('NEXT') && 'next',
+      ].filter(Boolean)
+    }
+    key('keydown', 'KeyN')
+    expect(shows()).toEqual(['chain', 'next'])
+    key('keydown', 'KeyQ')
+    expect(shows()).toEqual(['recall'])
+    press('KeyB')
+    expect(shows()).toEqual(['launch'])
+    press('KeyG')
+    expect(shows()).toEqual(['grid'])
+    expect(state().launchQuant).toBe(1) // what was picked before applies
+    key('keyup', 'KeyQ')
+    press('Digit3') // N is still down
+    expect(shows()).toEqual(['chain', 'next'])
+    key('keyup', 'KeyN')
+    expect(scenes()).toEqual([1, 2, 3])
+  })
   it('shows an arrow where you add while Shift is down', () => {
     key('keydown', 'KeyN')
     key('keydown', 'ShiftLeft', { key: 'Shift', shiftKey: true })

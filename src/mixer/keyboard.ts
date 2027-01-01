@@ -110,8 +110,8 @@ export function createKeyboard({
     run: (n: number, e: KeyboardEvent) => (n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)),
   }
 
-  // Hold-to-arm keys. Order is priority: the first armed key with a `digit` handler gets
-  // the digits, and the first armed key supplies the mode-line hint.
+  // Hold-to-arm keys. Of those that are down, the last one that was pressed supplies the mode-line hint, and the last
+  // one with a `digit` handler gets the digits.
   const OWN_ARMS: ArmBinding[] = [
     {
       code: 'KeyQ',
@@ -369,7 +369,11 @@ export function createKeyboard({
     ...OWN,
     ...extensions().flatMap((x) => [...(x.arms ?? []), ...Object.values(x.keys ?? {})]),
   ]
-  const armedKeys = () => arms().filter((a) => down.has(a.code))
+  // the last one that was pressed comes first, and takes over from the others until it is let go
+  const armedKeys = () => [...down].reverse().flatMap((code) => arms().find((a) => a.code === code) ?? [])
+  const isPicking = () => Object.keys(M.picked).length > 0
+  // whether the digits are for this key, and no menu is open
+  const isActive = (code: string) => !isPicking() && armedKeys().find((a) => a.digit)?.code === code
 
   // find what a keydown should do: { fn, repeat, owner } or undefined
   const resolveKey = (
@@ -404,7 +408,7 @@ export function createKeyboard({
     isShiftTap = e.key === 'Shift'
     if (!e.altKey) {
       refocus()
-      if (M.preparing || Object.keys(M.picked).length) actions.finish() // the release of alt got lost
+      if (M.preparing || isPicking()) actions.finish() // the release of alt got lost
       down.clear() // alt is not held, so nothing can be armed
       arms().forEach((a) => a.reset?.())
       return
@@ -421,7 +425,10 @@ export function createKeyboard({
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey
-    if (e.key === 'Shift' && isShiftTap) armedKeys().forEach((a) => a.tapShift?.())
+    if (e.key === 'Shift' && isShiftTap)
+      armedKeys()
+        .find((a) => a.digit)
+        ?.tapShift?.()
     isShiftTap = false
     if (e.key === 'Alt' || e.code === unfocused?.code) refocus()
     const arm = arms().find((a) => a.code === e.code)
@@ -455,7 +462,7 @@ export function createKeyboard({
   // the text of the mode line: queued changes, then a toast, then the armed key's hint
   const hint = () => {
     const queued = OWN.map((b) => b.queued?.()).filter(Boolean)
-    const armed = armedKeys()[0]?.hint()
+    const armed = isPicking() ? '' : armedKeys()[0]?.hint()
     const wait = quantize.remaining()
     if (M.staged && wait === null) return ['<b>RELEASE to apply</b>', ...queued].join(' · ')
     const left = morph.remaining()
@@ -473,7 +480,7 @@ export function createKeyboard({
     return armed || ''
   }
 
-  return { bindings, DIGIT, hint, isShiftDown: () => shiftNow, helpShown: () => down.has('Slash') }
+  return { bindings, DIGIT, hint, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has('Slash') }
 }
 
 export type Keyboard = ReturnType<typeof createKeyboard>

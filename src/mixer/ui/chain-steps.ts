@@ -26,7 +26,7 @@ export function createChainSteps({ ui, chain, keyboard }: { ui: Ui; chain: Chain
     `<span>${isSelected ? '' : keyboard.isShiftDown() ? '↗_' : '_'}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`
 
   const render = () => {
-    const view = chain.view()
+    const view = chain.view(keyboard.isActive('KeyN'))
     el.style.display = view ? 'flex' : 'none'
     if (!view) return
     const { steps, now, target, selected, isEmpty, done, cursor, isOn: isPlaying } = view

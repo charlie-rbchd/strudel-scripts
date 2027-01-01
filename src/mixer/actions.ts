@@ -1,4 +1,4 @@
-import type { State } from './state'
+import type { Picked, State } from './state'
 import type { MixStore, MuteState } from './mix-store'
 import type { Mutes } from './mutes'
 import type { Buttons } from './buttons'
@@ -97,15 +97,23 @@ export function createActions({
     if (view !== M.view) mixer.setView(view)
   }
 
+  // one menu at a time: picking in another one applies what was picked before
+  const settleOthers = (menu: keyof Picked) => {
+    if (Object.keys(M.picked).some((other) => other !== menu)) settle()
+  }
+
   return {
     settle,
     pickLaunchQuant() {
+      settleOthers('launchQuant')
       M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant)
     },
     pickFillGrid() {
+      settleOthers('fillGrid')
       M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps])
     },
     pickView() {
+      settleOthers('view')
       M.picked.view = followingView(M.picked.view ?? M.view)
     },
 

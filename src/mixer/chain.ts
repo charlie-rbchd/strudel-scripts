@@ -309,19 +309,21 @@ export function createChain({
   } satisfies Partial<Mixer>)
 
   // what the dock shows, unless the fader is there
-  const view = () => {
-    if (!draft && (!M.steps.length || hasFader(M))) return null
-    const steps = draft ?? M.steps
+  // While another key took over, it is as if this one isn't down
+  const view = (isActive: boolean) => {
+    const shown = isActive ? draft : null
+    if (!shown && (!M.steps.length || hasFader(M))) return null
+    const steps = shown ?? M.steps
     const { now, left, to } = M.place
     return {
       steps,
-      now: draft ? draft.find(({ of }) => of && of === now) : now,
-      target: draft ? draft.find(({ of }) => of && of === to) : to,
-      selected: isSelected ? draft?.[cursor] : null,
+      now: shown ? shown.find(({ of }) => of && of === now) : now,
+      target: shown ? shown.find(({ of }) => of && of === to) : to,
+      selected: isSelected ? shown?.[cursor] : null,
       isEmpty,
       done: now ? 1 - left / now.cycles : 0,
-      cursor: draft && (isSelected || draft.length < MOST_STEPS) ? { after: cursor, cycles } : null,
-      isOn: !!M.chain || !!draft,
+      cursor: shown && (isSelected || shown.length < MOST_STEPS) ? { after: cursor, cycles } : null,
+      isOn: !!M.chain || !!shown,
     }
   }
   // a click on one of them

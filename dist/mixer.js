@@ -1495,19 +1495,20 @@
         if (M.chain) morph.stop();
       }
     });
-    const view = () => {
-      if (!draft && (!M.steps.length || hasFader(M))) return null;
-      const steps = draft ?? M.steps;
+    const view = (isActive) => {
+      const shown = isActive ? draft : null;
+      if (!shown && (!M.steps.length || hasFader(M))) return null;
+      const steps = shown ?? M.steps;
       const { now, left, to } = M.place;
       return {
         steps,
-        now: draft ? draft.find(({ of }) => of && of === now) : now,
-        target: draft ? draft.find(({ of }) => of && of === to) : to,
-        selected: isSelected ? draft?.[cursor] : null,
+        now: shown ? shown.find(({ of }) => of && of === now) : now,
+        target: shown ? shown.find(({ of }) => of && of === to) : to,
+        selected: isSelected ? shown?.[cursor] : null,
         isEmpty,
         done: now ? 1 - left / now.cycles : 0,
-        cursor: draft && (isSelected || draft.length < MOST_STEPS) ? { after: cursor, cycles } : null,
-        isOn: !!M.chain || !!draft
+        cursor: shown && (isSelected || shown.length < MOST_STEPS) ? { after: cursor, cycles } : null,
+        isOn: !!M.chain || !!shown
       };
     };
     const pick = (index) => {
@@ -3519,15 +3520,21 @@
       if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === "step" ? fillGrid[1] : void 0);
       if (view !== M.view) mixer.setView(view);
     };
+    const settleOthers = (menu) => {
+      if (Object.keys(M.picked).some((other) => other !== menu)) settle();
+    };
     return {
       settle,
       pickLaunchQuant() {
+        settleOthers("launchQuant");
         M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant);
       },
       pickFillGrid() {
+        settleOthers("fillGrid");
         M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps]);
       },
       pickView() {
+        settleOthers("view");
         M.picked.view = followingView(M.picked.view ?? M.view);
       },
       // mute or solo track n, 1 = first
@@ -3956,7 +3963,9 @@
       ...OWN2,
       ...extensions().flatMap((x) => [...x.arms ?? [], ...Object.values(x.keys ?? {})])
     ];
-    const armedKeys = () => arms().filter((a) => down.has(a.code));
+    const armedKeys = () => [...down].reverse().flatMap((code) => arms().find((a) => a.code === code) ?? []);
+    const isPicking = () => Object.keys(M.picked).length > 0;
+    const isActive = (code) => !isPicking() && armedKeys().find((a) => a.digit)?.code === code;
     const resolveKey = (e) => {
       const digit = /^Digit(\d)$/.exec(e.code);
       const armed = armedKeys();
@@ -3985,7 +3994,7 @@
       isShiftTap = e.key === "Shift";
       if (!e.altKey) {
         refocus();
-        if (M.preparing || Object.keys(M.picked).length) actions.finish();
+        if (M.preparing || isPicking()) actions.finish();
         down.clear();
         arms().forEach((a) => a.reset?.());
         return;
@@ -4002,7 +4011,8 @@
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
-      if (e.key === "Shift" && isShiftTap) armedKeys().forEach((a) => a.tapShift?.());
+      if (e.key === "Shift" && isShiftTap)
+        armedKeys().find((a) => a.digit)?.tapShift?.();
       isShiftTap = false;
       if (e.key === "Alt" || e.code === unfocused?.code) refocus();
       const arm = arms().find((a) => a.code === e.code);
@@ -4034,7 +4044,7 @@
     rt.listen("blur", onBlur, false);
     const hint = () => {
       const queued = OWN2.map((b) => b.queued?.()).filter(Boolean);
-      const armed = armedKeys()[0]?.hint();
+      const armed = isPicking() ? "" : armedKeys()[0]?.hint();
       const wait = quantize.remaining();
       if (M.staged && wait === null) return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
       const left = morph.remaining();
@@ -4050,7 +4060,7 @@
       }
       return armed || "";
     };
-    return { bindings, DIGIT, hint, isShiftDown: () => shiftNow, helpShown: () => down.has("Slash") };
+    return { bindings, DIGIT, hint, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has("Slash") };
   }
 
   // src/shared/capture.ts
@@ -4558,7 +4568,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     el.addEventListener("mousedown", (e) => e.preventDefault());
     const length = (cycles, isSelected) => `<span>${isSelected ? "" : keyboard.isShiftDown() ? "↗_" : "_"}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
     const render = () => {
-      const view = chain.view();
+      const view = chain.view(keyboard.isActive("KeyN"));
       el.style.display = view ? "flex" : "none";
       if (!view) return;
       const { steps, now, target, selected, isEmpty, done, cursor, isOn: isPlaying } = view;
@@ -4595,7 +4605,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     ui,
     M,
     actions,
-    chain
+    chain,
+    keyboard
   }) {
     const el = ui.box(`
     display:none; gap:8px; align-items:center; flex:none; padding:3px 6px; border-radius:4px;
@@ -4636,7 +4647,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     r.rail.addEventListener("pointercancel", end);
     r.rail.addEventListener("dblclick", () => actions.moveFader(0));
     const render = () => {
-      const view = chain.view() ? null : faderView(M);
+      const view = chain.view(keyboard.isActive("KeyN")) ? null : faderView(M);
       el.style.display = view ? "flex" : "none";
       if (!view) return;
       el.style.outline = isFaderSelected(M) ? "1px solid var(--mx-fg)" : "1px solid transparent";
@@ -5167,7 +5178,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all: all3, fills }),
       scenes: createSceneSlots({ ui, M, actions }),
       chain: createChainSteps({ ui, chain, keyboard }),
-      fader: createFaderSlot({ ui, M, actions, chain }),
+      fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
     };
     const dock = ui.box(`
