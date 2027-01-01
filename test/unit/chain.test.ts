@@ -263,6 +263,86 @@ describe('a chain of scenes', () => {
     reach(15)
     expect(state().scene).toBe(3)
   })
+  const click = (step: number) => {
+    wait(20)
+    dock()
+      .chain.querySelector(`[data-step="${step}"]`)!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+  }
+
+  it.each([
+    ['] twice', () => edit('BracketRight', 'BracketRight'), 3],
+    ['[, and around', () => edit('BracketLeft'), 3],
+    ['0', () => edit('BracketRight', 'Digit0'), 1],
+    ['a click', () => click(1), 2],
+    ['a click while you hold N', () => (key('keydown', 'KeyN'), click(1), key('keyup', 'KeyN')), 2],
+  ])('goes to another scene with %s, which gets its whole turn', (_, goTo, scene) => {
+    chain(1, -2, 3) // scene 1 is heard from 2 to 6
+    reach(3.5)
+    mixer.set('x', 700)
+    goTo()
+    expect([state().scene, x(), !!state().chain]).toEqual([1, 700, true])
+    reach(4.5)
+    expect([state().scene, x()]).toEqual([scene, scene * 100])
+    reach(7.5)
+    expect(state().scene).toBe(scene)
+    reach(8.5)
+    expect(state().scene).toBe((scene % 3) + 1)
+  })
+  it('goes to another scene on the boundary, and from there when you move again before that', () => {
+    chain(1, 2, 3)
+    reach(3)
+    mixer.setLaunchQuant(8)
+    edit('BracketRight')
+    edit('BracketRight')
+    wait(20)
+    expect(dock().chain.querySelector<HTMLElement>('[data-step="2"]')!.style.border).toContain('dashed')
+    reach(7.75)
+    expect(state().scene).toBe(1)
+    reach(8.5)
+    expect(state().scene).toBe(3)
+  })
+  it('turns back from a glide to go to another scene', () => {
+    chain(1, -3, 2)
+    reach(5.5)
+    edit('BracketLeft')
+    reach(6.5)
+    expect([state().scene, x()]).toEqual([2, 200])
+  })
+  it('stays paused when you go to another scene, and starts there', () => {
+    chain(1, 2, 3)
+    reach(3.5)
+    tap()
+    edit('BracketLeft')
+    reach(8.5)
+    expect([state().chain, state().scene]).toEqual([null, 1])
+    tap()
+    reach(9.5)
+    expect(state().scene).toBe(3)
+    reach(13.5)
+    expect(state().scene).toBe(1)
+  })
+  it('takes out any scene, and adds in its place', () => {
+    chain(1, 2, 3)
+    reach(3)
+    edit('BracketRight', 'Delete')
+    expect([scenes(), state().place.to]).toEqual([[1, 3], null])
+    edit('BracketRight', 'Delete', 'Digit2', 'Digit3')
+    expect(scenes()).toEqual([1, 2, 3])
+    edit('Digit0', 'Delete') // the one that plays, which finishes its turn
+    reach(5.5)
+    expect([scenes(), state().scene]).toEqual([[2, 3], 1])
+    reach(6.5)
+    expect(state().scene).toBe(2)
+  })
+  it('goes on from the same scene when you take out one before it', () => {
+    chain(1, 2, 3)
+    reach(7)
+    edit('Digit0', 'Delete')
+    expect([scenes(), state().place.index]).toEqual([[2, 3], 0])
+    reach(10.5)
+    expect(state().scene).toBe(3)
+  })
   it('takes all scenes back while you hold Delete', () => {
     chain(1, 2, 3)
     key('keydown', 'KeyN')

@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import type { ChainStep, State } from './state'
+import { atStart, type ChainStep, type State } from './state'
 import type { Snapshot } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -44,7 +44,7 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     const mix = M.bankId !== null && M.bankId !== NO_ID ? kept.get(M.bankId) : undefined
     last = '' // whatever is heard is new to this pattern
     M.steps = mix?.chain ?? []
-    M.place = { index: -1, now: null, left: 0 }
+    M.place = atStart()
     if (!mix) return false
     M.scene = mix.scene
     M.marks = { ...mix.marks }
@@ -56,7 +56,7 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
         M.scene = first.scene
         store.replace(fromSnap(snap), fromSnap(snap))
       }
-      M.place = { index: 0, now: first, left: first.cycles }
+      M.place = { index: 0, now: first, left: first.cycles, to: null }
       M.chain = { at: null, isResuming: false }
     }
     last = JSON.stringify(now())

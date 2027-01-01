@@ -74,7 +74,9 @@ export interface Place {
   index: number // the last step that had its turn, or -1 before the first
   now: ChainStep | null // the same, also after you took it out
   left: number // cycles
+  to: ChainStep | null // where it goes next, if you chose that
 }
+export const atStart = (): Place => ({ index: -1, now: null, left: 0, to: null })
 // A chain that goes on by itself
 export interface Playing {
   at: number | null // the cycle on which the next step starts, or null while nothing plays
@@ -149,7 +151,7 @@ export function createState({ mixes }: { mixes: Mixes }): State {
     morph: null,
     fader: null,
     steps: [],
-    place: { index: -1, now: null, left: 0 },
+    place: atStart(),
     chain: null,
     arrived: false,
     landings: [],

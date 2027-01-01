@@ -77,7 +77,7 @@ Hold Alt for all of them.
 | . | | Mute everything |
 | Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
-| N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. A tap plays or pauses it. With Shift, glide into the scene. - and = set how long the next one lasts. |
+| N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. A tap plays or pauses it, and \[ and \] go to another of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
 | R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
@@ -132,6 +132,7 @@ Only one thing at a time goes from scene to scene: a morph, the [fader](#crossfa
 
 A scene holds the mutes, solos and knobs of a pattern. There are nine for each pattern, in your browser.
 
+- **To go to a scene,** press Alt+Q and its digit, or click its number in the dock.
 - **The active scene** is what the dock compares with: dots mark tracks that differ, and an amber ring marks knobs. Alt+R goes back to it, and Alt+S saves into it.
 - **To move them** to another browser, or keep them safe, export them with Alt+Q then E. Importing replaces the scenes of the open pattern.
 
@@ -190,14 +191,15 @@ A chain plays scenes one after the other, so that both hands are free for the kn
 
 - **Length.** A scene lasts 8 cycles. - and = change that for the ones that you add next, from 1 to 64.
 - **To glide into a scene,** press it with Shift. The knobs start to move before its turn, and get there as it starts. That takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
-- **To change it,** hold Alt+N again, also while it plays. Digits add scenes at the end, and Delete takes the last one back, or all of them while you hold it. That counts when you let go, and the scene that plays finishes its turn. There can be 8 scenes, and an empty scene is left out. The same scene twice in a row only lasts longer.
+- **To change it,** hold Alt+N again, also while it plays. Digits add scenes at the end, and Delete takes the last one out, or all of them while you hold it. To do that elsewhere, first select a scene with \[ and \]: Delete takes it out, and digits add after it. That counts when you let go, and the scene that plays finishes its turn. There can be 8 scenes, and an empty scene is left out. The same scene twice in a row only lasts longer.
+- **To go to another of its scenes,** click it, or hold Alt+N and select it with \[ and \], or the first one with 0. When you let go, it is next: on the cycle or the boundary, without a glide, and for its whole turn. If the chain is paused, it goes on from there.
 - **You can go on playing.** What you change by hand stays until another scene starts.
 - **While it is paused,** you stay in its scene. A tap goes on with the cycles that were left, and leaves what you changed. Going to a scene or starting a morph pauses it as well, and then a tap brings you back to the scene that it was in. Esc doesn't pause it.
 - **In momentary mode,** a scene that you hold covers the chain, which goes on behind it.
 - **It is kept** with the pattern, until you take all of its scenes back. After a page reload, it starts with its first scene, along with the music if it wasn't paused.
 - **When the music stops,** it goes back to its first scene, also while it is paused.
 
-The dock shows the chain when there is no fader, dimmed while it is paused, with longer scenes wider. The scene that plays fills up, and ↗ is one that it glides into.
+The dock shows the chain when there is no fader, dimmed while it is paused, with longer scenes wider. The scene that plays fills up, ↗ is one that it glides into, and a dashed one is where you go next.
 
 #### Sounds for a scene
 

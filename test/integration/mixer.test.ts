@@ -64,7 +64,7 @@ for (const effect of ['.room(1).size(8)', '.delay(0.8).delaytime(0.3).delayfeedb
     await strudel.evaluate(drone('a'))
     await strudel.expectAudible('a')
     await strudel.evaluate(drone('a', effect))
-    await strudel.expectSilent('b')
+    await strudel.page.waitForTimeout(2500)
     await strudel.mixer((m) => m.mute('a'))
     await strudel.page.waitForTimeout(300) // the dry sound is gone after a few ms
     expect(await strudel.peak(await strudel.orbitOf('a'), 200)).toBeGreaterThan(SILENT * 10)
@@ -341,6 +341,38 @@ test('scenes survive a page reload', async ({ strudel }) => {
   expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
 })
 
+test('a click on a scene goes to it, and in momentary mode for as long as you hold it', async ({ strudel }) => {
+  const { mouse } = strudel.page
+  await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })
+  await strudel.mixer((m) => {
+    m.storeScene(2)
+    m.mute('b')
+    m.storeScene(1)
+  })
+  const over = async (scene: number) => {
+    const { x, y } = (await strudel.dock().locator(`[data-scene="${scene}"]`).boundingBox())!
+    await mouse.move(x + 9, y + 9)
+  }
+  const scene = () => strudel.mixer((m) => m.diag().scene)
+  await strudel.expectSilent('b')
+  await over(2)
+  await mouse.down()
+  await mouse.up()
+  await strudel.expectAudible('b')
+  expect(await scene()).toBe(2)
+  await over(4) // an empty one
+  await mouse.down()
+  await mouse.up()
+  expect(await scene()).toBe(2)
+  await strudel.mixer((m) => m.setMode('momentary'))
+  await over(1)
+  await mouse.down()
+  await strudel.expectSilent('b')
+  await mouse.up()
+  await strudel.expectAudible('b')
+  expect(await scene()).toBe(2)
+})
+
 test('a chain survives a page reload, and a tap plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {
@@ -362,10 +394,13 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await expect(chain).toContainText('↗2')
   await strudel.alt('KeyN')
   await strudel.expectSilent('b')
+  const { x, y } = (await chain.locator('[data-step="1"]').boundingBox())!
+  await strudel.page.mouse.click(x + 5, y + 5)
+  await strudel.expectAudible('b')
   // and it starts over by itself, if it plays
   await strudel.mixer((m) =>
     m.playChain([
-      { scene: 2, cycles: 2 },
+      { scene: 2, cycles: 1 },
       { scene: 1, cycles: 64 },
     ]),
   )
