@@ -234,28 +234,34 @@ twins: stack(
 
 ## Worn echoes
 
-After the Make Noise STO and Bruxa. A plain oscillator with a bit of shape, plucked by a low-pass gate, into a delay that never stands still. One slow voltage moves the time and the filter of the delay together:
+After the Make Noise STO and Bruxa. An oscillator with a lot of shape and sub, plucked by a low-pass gate, into a delay that never stands still. One slow voltage moves the time and the filter of the delay together:
 
 ```js
 setcps(1)
+// one slow rise and fall, which moves the filter and the time together
 const drift = tri.range(-1, 1).slow(10.7)
 const arpeggio = note("c3 e3 g3 b3 d4 g4").velocity("1 .7 .8 .75 .85 .7")
 // random notes of the same chord, higher: a loop of 4 cycles that changes bit by bit
-const melody = irand(6).segment(3).pickOut(['c4', 'e4', 'g4', 'b4', 'd5', 'g5']).note()
-  .degradeBy(knob('melody.rests', .45, 0, 1))
+const melody = irand(6).late(9.4).segment(3).pickOut(['c5', 'e5', 'g5', 'b5', 'd6', 'g6']).note()
+  .degradeBy(knob('melody.rests', .57, 0, 1))
   .fast(4).mutate(time.slow(8)).slow(4)
-  .velocity(.8)
+  .velocity(knob('melody.level', .8, 0, 1))
 
 plucks: stack(arpeggio, melody).s("complex")
-  .warp(knob('plucks.shape', .22, 0, 1)).foldbias(.25).selfmod(.12)
-  .complexsub(knob('plucks.sub', .15, 0, 1))
-  .lpg(knob('plucks.ring', .5, 0, 1))
+  .warp(knob('plucks.shape', .68, 0, 1)).foldbias(.25)
+  .selfmod(knob('plucks.edge', .36, 0, 1))
+  .complexsub(knob('plucks.sub', .79, 0, 1))
+  .lpg(knob('plucks.ring', .76, 0, 1))
   .haze(knob('delay.blend', .6, 0, 1))
-  .hazetime(drift.mul(knob('drift.time', .012, 0, .1)).add(knob('delay.time', .333, .01, 1)))
+  .hazetime(drift.mul(knob('drift.time', .01, 0, .1)).add(knob('delay.time', .19, .01, 1)))
+  .hazeself(knob('delay.self', .1, 0, 1))
   .hazefilter(drift.mul(knob('drift.filter', .07, 0, .3)).add(knob('delay.filter', .36, 0, 1)))
   .hazedecay(knob('delay.decay', .72, 0, 1))
-  .hazedegrade(.5).hazedensity(.22).hazeq(.3)
-  .wow(.7).flutter(.5)
+  .hazedegrade(knob('delay.degrade', .45, 0, 1))
+  .hazedensity(knob('delay.density', .22, 0, 1))
+  .hazeq(knob('delay.q', .3, 0, 1))
+  .hazewidth(knob('delay.width', .29, 0, 1))
+  .wow(knob('tape.wow', .5, 0, 1)).wowrate(knob('tape.wowrate', 1, .1, 10))
 ```
 
 - **`drift.time`** bends the pitch of the echoes. A little is a worn tape, and a lot is seasick.
