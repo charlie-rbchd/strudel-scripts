@@ -375,7 +375,7 @@ describe('a chain of scenes', () => {
     const selected = () => {
       wait(20)
       const steps = [...dock().chain.querySelectorAll<HTMLElement>('[data-step]')]
-      return steps.findIndex((el) => el.style.outline.includes('solid'))
+      return steps.findIndex((el) => el.style.color === 'var(--mx-bg)')
     }
     key('keydown', 'KeyN')
     expect(selected()).toBe(-1)
