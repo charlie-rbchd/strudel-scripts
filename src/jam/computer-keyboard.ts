@@ -1,4 +1,5 @@
 import type { FeatureContext } from '../feature'
+import { createFocusKeeper, isAccent } from '../shared/accents'
 import { extend } from '../shared/extensions'
 import { createMessages, DELETE, ENTER, type Hint, inCycles, SHIFT } from '../shared/hint'
 import * as strudel from '../shared/strudel'
@@ -13,7 +14,7 @@ const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK K
 const JAM = /\bjam\(\s*\)/g
 // those that step through something go on while you hold them
 const REPEATS = 'KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete'.split(' ')
-const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab', 'Dead'] // besides the keys with a character. Dead is an accent.
+const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab'] // besides the keys with a character
 
 export function installComputerKeyboard(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
   const { say, latest } = createMessages()
@@ -21,6 +22,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
   let octave = 4
   let velocity = 1
   const down = new Set<string>()
+  const focus = createFocusKeeper()
   const press = (key: string, note: number) => {
     down.add(key)
     player.press(key, note, velocity)
@@ -85,9 +87,10 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
     if (!isOn || e.altKey || e.ctrlKey || e.metaKey) return
     if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return
     const drops = e.code === 'Escape' && !!recorder.kind()
-    if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return
+    if (e.key.length !== 1 && !TYPES.includes(e.key) && !isAccent(e) && !drops) return
     e.preventDefault() // nothing is typed, also not by the keys that do nothing here
     e.stopPropagation()
+    if (isAccent(e)) focus.unfocus(e.code)
     if (e.repeat && !REPEATS.includes(e.code)) return
     if (drops) {
       recorder.cancel()
@@ -97,9 +100,17 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
     if (step >= 0) press(e.code, (octave + 1) * 12 + step)
     else CONTROLS[e.code]?.(e)
   }
+  const onKeyUp = (e: KeyboardEvent) => {
+    release(e.code)
+    if (focus.isFor(e.code)) focus.refocus()
+  }
+  const onBlur = () => {
+    releaseAll()
+    focus.refocus()
+  }
   rt.listen('keydown', onKeyDown, true)
-  rt.listen('keyup', (e) => release(e.code), true)
-  rt.listen('blur', releaseAll)
+  rt.listen('keyup', onKeyUp, true)
+  rt.listen('blur', onBlur)
 
   const hint = (): Hint | null => {
     if (!isOn) return null

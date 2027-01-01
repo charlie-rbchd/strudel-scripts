@@ -125,12 +125,22 @@ test('starts one note for each key, without the copies that come later', async (
   expect(await strudel.page.evaluate(() => (globalThis as any).started)).toBe(2)
 })
 
-test('has keys that are accents on other keyboards', async ({ strudel }) => {
-  await start(strudel, LEAD + '\n' + BEAT)
+// such as [ in Canadian French, as in the test of the mixer for alt+N
+test('has keys that start an accent on other keyboards, which stays out of the editor', async ({ strudel }) => {
+  const { page } = strudel
+  const code = LEAD + '\n' + BEAT
+  await start(strudel, code)
   await press(strudel, 'Shift+R')
   await expect(strudel.dock()).toContainText('1/16')
-  await strudel.page.locator('.cm-content').dispatchEvent('keydown', { key: 'Dead', code: 'BracketLeft' })
+  const keyboard = await page.context().newCDPSession(page)
+  const accent = { code: 'BracketLeft', key: 'Dead', windowsVirtualKeyCode: 229 }
+  await keyboard.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...accent })
+  await keyboard.send('Input.imeSetComposition', { text: '^', selectionStart: 1, selectionEnd: 1 })
+  await keyboard.send('Input.dispatchKeyEvent', { type: 'keyUp', ...accent })
   await expect(strudel.dock()).toContainText('1/8')
+  await expect(page.locator('.cm-content')).toBeFocused()
+  await press(strudel, 'a')
+  expect(await strudel.code()).toBe(code)
 })
 
 test('plays while the music is stopped, and not again when it starts', async ({ strudel }) => {

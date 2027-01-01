@@ -3721,6 +3721,29 @@
     };
   }
 
+  // src/shared/accents.ts
+  var isAccent = (e) => e.key === "Dead" || e.keyCode === 229;
+  function createFocusKeeper() {
+    let unfocused = null;
+    return {
+      unfocus(code) {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLElement) || el === document.body) return;
+        unfocused = { el, code };
+        el.blur();
+      },
+      refocus() {
+        if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
+        unfocused = null;
+      },
+      isFor: (code) => unfocused?.code === code,
+      // the key that took the focus away
+      moveTo(code) {
+        if (unfocused) unfocused.code = code;
+      }
+    };
+  }
+
   // src/mixer/keyboard.ts
   function createKeyboard({
     rt,
@@ -3775,17 +3798,7 @@
         () => mixer.clearKnobKeys()
       )
     };
-    let unfocused = null;
-    const unfocus = (code) => {
-      const el = document.activeElement;
-      if (!(el instanceof HTMLElement) || el === document.body) return;
-      unfocused = { el, code };
-      el.blur();
-    };
-    const refocus = () => {
-      if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
-      unfocused = null;
-    };
+    const focus = createFocusKeeper();
     const disarm = (code) => {
       if (down.delete(code))
         arms().find((a) => a.code === code)?.up?.();
@@ -3805,7 +3818,7 @@
       down.add(a.code);
       a.down?.();
       if (!stays()) return;
-      if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
+      if (tapped && focus.isFor(tapped)) focus.moveTo(a.code);
       if (tapped) disarm(tapped);
       tap = { code: a.code, at: performance.now() };
     };
@@ -4141,7 +4154,7 @@
       shiftNow = e.shiftKey;
       isShiftTap = e.key === "Shift";
       if (!e.altKey) {
-        refocus();
+        focus.refocus();
         if (M.preparing || isPicking()) actions.finish();
         disarmAll();
         return;
@@ -4152,7 +4165,7 @@
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Dead" || e.keyCode === 229) unfocus(e.code);
+      if (isAccent(e)) focus.unfocus(e.code);
       if (e.repeat && !hit.repeat) return;
       pressedAt = performance.now();
       if (!hit.picks) actions.settle();
@@ -4166,7 +4179,7 @@
       if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code;
       else disarm(e.code);
       tap = null;
-      if (e.key === "Alt" || e.code === unfocused?.code && !down.has(e.code)) refocus();
+      if (e.key === "Alt" || focus.isFor(e.code) && !down.has(e.code)) focus.refocus();
       actions.release(e.code);
       if (e.key === "Alt") {
         ;
@@ -4176,7 +4189,7 @@
       }
     };
     const onBlur = () => {
-      refocus();
+      focus.refocus();
       disarmAll();
       shiftNow = false;
       actions.abandon();

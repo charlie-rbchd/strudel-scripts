@@ -1,3 +1,4 @@
+import { createFocusKeeper, isAccent } from '../shared/accents'
 import type { FeatureContext } from '../feature'
 import { extensions, type ArmBinding, type Binding } from '../shared/extensions'
 import type { State } from './state'
@@ -91,17 +92,7 @@ export function createKeyboard({
 
   // On a Mac, alt with N, E or I starts an accent, and preventDefault doesn't keep that out of the editor. So for as long
   // as such a key is down, nothing has the focus.
-  let unfocused: { el: HTMLElement; code: string } | null = null
-  const unfocus = (code: string) => {
-    const el = document.activeElement
-    if (!(el instanceof HTMLElement) || el === document.body) return
-    unfocused = { el, code }
-    el.blur()
-  }
-  const refocus = () => {
-    if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true })
-    unfocused = null
-  }
+  const focus = createFocusKeeper()
 
   const disarm = (code: string) => {
     if (down.delete(code))
@@ -124,7 +115,7 @@ export function createKeyboard({
     down.add(a.code)
     a.down?.()
     if (!stays()) return
-    if (tapped && unfocused?.code === tapped) unfocused.code = a.code // its accent is still to come
+    if (tapped && focus.isFor(tapped)) focus.moveTo(a.code) // its accent is still to come
     if (tapped) disarm(tapped)
     tap = { code: a.code, at: performance.now() }
   }
@@ -483,7 +474,7 @@ export function createKeyboard({
     shiftNow = e.shiftKey // also runs for the shift key itself
     isShiftTap = e.key === 'Shift'
     if (!e.altKey) {
-      refocus()
+      focus.refocus()
       if (M.preparing || isPicking()) actions.finish() // the release of alt got lost
       disarmAll() // alt is not held
       return
@@ -494,7 +485,7 @@ export function createKeyboard({
     if (!hit) return
     e.preventDefault()
     e.stopPropagation()
-    if (e.key === 'Dead' || e.keyCode === 229) unfocus(e.code)
+    if (isAccent(e)) focus.unfocus(e.code)
     if (e.repeat && !hit.repeat) return
     pressedAt = performance.now()
     if (!hit.picks) actions.settle()
@@ -510,7 +501,7 @@ export function createKeyboard({
     if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code
     else disarm(e.code)
     tap = null
-    if (e.key === 'Alt' || (e.code === unfocused?.code && !down.has(e.code))) refocus()
+    if (e.key === 'Alt' || (focus.isFor(e.code) && !down.has(e.code))) focus.refocus()
     actions.release(e.code)
     if (e.key === 'Alt') {
       ;[...down].forEach(disarm) // finish whatever was armed
@@ -519,7 +510,7 @@ export function createKeyboard({
     }
   }
   const onBlur = () => {
-    refocus()
+    focus.refocus()
     disarmAll()
     shiftNow = false
     actions.abandon()

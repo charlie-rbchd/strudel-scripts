@@ -107,6 +107,29 @@
     });
   }
 
+  // src/shared/accents.ts
+  var isAccent = (e) => e.key === "Dead" || e.keyCode === 229;
+  function createFocusKeeper() {
+    let unfocused = null;
+    return {
+      unfocus(code) {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLElement) || el === document.body) return;
+        unfocused = { el, code };
+        el.blur();
+      },
+      refocus() {
+        if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
+        unfocused = null;
+      },
+      isFor: (code) => unfocused?.code === code,
+      // the key that took the focus away
+      moveTo(code) {
+        if (unfocused) unfocused.code = code;
+      }
+    };
+  }
+
   // src/shared/extensions.ts
   var all = () => globalThis.__extensions ??= /* @__PURE__ */ new Map();
   var extensions = () => [...all().values()];
@@ -271,13 +294,14 @@
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
   var REPEATS = "KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete".split(" ");
-  var TYPES = ["Enter", "Backspace", "Delete", "Tab", "Dead"];
+  var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
   function installComputerKeyboard(rt, player, recorder) {
     const { say, latest } = createMessages();
     let isOn = false;
     let octave = 4;
     let velocity = 1;
     const down = /* @__PURE__ */ new Set();
+    const focus = createFocusKeeper();
     const press = (key, note) => {
       down.add(key);
       player.press(key, note, velocity);
@@ -339,9 +363,10 @@
       if (!isOn || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const drops = e.code === "Escape" && !!recorder.kind();
-      if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return;
+      if (e.key.length !== 1 && !TYPES.includes(e.key) && !isAccent(e) && !drops) return;
       e.preventDefault();
       e.stopPropagation();
+      if (isAccent(e)) focus.unfocus(e.code);
       if (e.repeat && !REPEATS.includes(e.code)) return;
       if (drops) {
         recorder.cancel();
@@ -351,9 +376,17 @@
       if (step >= 0) press(e.code, (octave + 1) * 12 + step);
       else CONTROLS2[e.code]?.(e);
     };
+    const onKeyUp = (e) => {
+      release(e.code);
+      if (focus.isFor(e.code)) focus.refocus();
+    };
+    const onBlur = () => {
+      releaseAll();
+      focus.refocus();
+    };
     rt.listen("keydown", onKeyDown, true);
-    rt.listen("keyup", (e) => release(e.code), true);
-    rt.listen("blur", releaseAll);
+    rt.listen("keyup", onKeyUp, true);
+    rt.listen("blur", onBlur);
     const hint = () => {
       if (!isOn) return null;
       const { size, timing, cycles, notes, step, isOpen } = recorder.settings();

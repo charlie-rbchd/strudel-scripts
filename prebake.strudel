@@ -5526,6 +5526,29 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
   }
 
+  // src/shared/accents.ts
+  var isAccent = (e) => e.key === "Dead" || e.keyCode === 229;
+  function createFocusKeeper() {
+    let unfocused = null;
+    return {
+      unfocus(code) {
+        const el = document.activeElement;
+        if (!(el instanceof HTMLElement) || el === document.body) return;
+        unfocused = { el, code };
+        el.blur();
+      },
+      refocus() {
+        if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
+        unfocused = null;
+      },
+      isFor: (code) => unfocused?.code === code,
+      // the key that took the focus away
+      moveTo(code) {
+        if (unfocused) unfocused.code = code;
+      }
+    };
+  }
+
   // src/mixer/keyboard.ts
   function createKeyboard({
     rt,
@@ -5580,17 +5603,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         () => mixer.clearKnobKeys()
       )
     };
-    let unfocused = null;
-    const unfocus = (code) => {
-      const el = document.activeElement;
-      if (!(el instanceof HTMLElement) || el === document.body) return;
-      unfocused = { el, code };
-      el.blur();
-    };
-    const refocus = () => {
-      if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
-      unfocused = null;
-    };
+    const focus = createFocusKeeper();
     const disarm = (code) => {
       if (down.delete(code))
         arms().find((a) => a.code === code)?.up?.();
@@ -5610,7 +5623,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       down.add(a.code);
       a.down?.();
       if (!stays()) return;
-      if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
+      if (tapped && focus.isFor(tapped)) focus.moveTo(a.code);
       if (tapped) disarm(tapped);
       tap = { code: a.code, at: performance.now() };
     };
@@ -5946,7 +5959,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       shiftNow = e.shiftKey;
       isShiftTap = e.key === "Shift";
       if (!e.altKey) {
-        refocus();
+        focus.refocus();
         if (M.preparing || isPicking()) actions.finish();
         disarmAll();
         return;
@@ -5957,7 +5970,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.key === "Dead" || e.keyCode === 229) unfocus(e.code);
+      if (isAccent(e)) focus.unfocus(e.code);
       if (e.repeat && !hit.repeat) return;
       pressedAt = performance.now();
       if (!hit.picks) actions.settle();
@@ -5971,7 +5984,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code;
       else disarm(e.code);
       tap = null;
-      if (e.key === "Alt" || e.code === unfocused?.code && !down.has(e.code)) refocus();
+      if (e.key === "Alt" || focus.isFor(e.code) && !down.has(e.code)) focus.refocus();
       actions.release(e.code);
       if (e.key === "Alt") {
         ;
@@ -5981,7 +5994,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
     };
     const onBlur = () => {
-      refocus();
+      focus.refocus();
       disarmAll();
       shiftNow = false;
       actions.abandon();
@@ -8572,13 +8585,14 @@ try {
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
   var REPEATS = "KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete".split(" ");
-  var TYPES = ["Enter", "Backspace", "Delete", "Tab", "Dead"];
+  var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
   function installComputerKeyboard(rt, player, recorder) {
     const { say, latest } = createMessages();
     let isOn2 = false;
     let octave = 4;
     let velocity = 1;
     const down = /* @__PURE__ */ new Set();
+    const focus = createFocusKeeper();
     const press = (key, note) => {
       down.add(key);
       player.press(key, note, velocity);
@@ -8640,9 +8654,10 @@ try {
       if (!isOn2 || e.altKey || e.ctrlKey || e.metaKey) return;
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const drops = e.code === "Escape" && !!recorder.kind();
-      if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return;
+      if (e.key.length !== 1 && !TYPES.includes(e.key) && !isAccent(e) && !drops) return;
       e.preventDefault();
       e.stopPropagation();
+      if (isAccent(e)) focus.unfocus(e.code);
       if (e.repeat && !REPEATS.includes(e.code)) return;
       if (drops) {
         recorder.cancel();
@@ -8652,9 +8667,17 @@ try {
       if (step >= 0) press(e.code, (octave + 1) * 12 + step);
       else CONTROLS5[e.code]?.(e);
     };
+    const onKeyUp = (e) => {
+      release(e.code);
+      if (focus.isFor(e.code)) focus.refocus();
+    };
+    const onBlur = () => {
+      releaseAll();
+      focus.refocus();
+    };
     rt.listen("keydown", onKeyDown, true);
-    rt.listen("keyup", (e) => release(e.code), true);
-    rt.listen("blur", releaseAll);
+    rt.listen("keyup", onKeyUp, true);
+    rt.listen("blur", onBlur);
     const hint = () => {
       if (!isOn2) return null;
       const { size, timing, cycles, notes, step, isOpen } = recorder.settings();
