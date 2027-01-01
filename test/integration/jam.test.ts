@@ -251,6 +251,6 @@ test('records live, around a loop that you hear while you add to it', async ({ s
     .poll(() => strudel.page.evaluate(() => (globalThis as any).strudelMirror.repl.state.activeCode))
     .toBe(code)
   expect(await notes(strudel, 100, 101)).toEqual(before)
-  await strudel.page.keyboard.press('Meta+z')
+  await strudel.page.keyboard.press('ControlOrMeta+z')
   expect(await strudel.code()).toContain('jam()')
 })
