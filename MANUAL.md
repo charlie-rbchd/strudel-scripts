@@ -172,6 +172,15 @@ To move it by hand from the start, hold Alt+W and press - until it says "by hand
 - **It stays,** so you can go back and forth, until you go to a scene, start a morph or press Esc. Esc leaves the knobs where they are, and Alt+Shift+R goes back to before the fader.
 - **What you change by hand** is yours. A knob that you turn no longer follows the fader.
 - **In momentary mode,** it stays as well.
+- **All knobs that differ move.** To leave one out, give it the same value in both scenes.
+
+To try it, store this in scene 1. Then turn `kick.level` down and the others up, and store that in scene 2:
+
+```js
+kick: s("sbd*4").decay(.3).gain(.7).level(knob('kick.level', 1, 0, 1))
+hats: s("white*16").decay(.04).sustain(0).hpf(6000).gain(.4).grains(knob('hats.grains', 0, 0, 1)).grainsize(.2).grainpitch(-12)
+bass: note("c2 c2 [~ c3] eb2").s("sawtooth").lpf(knob('bass.lpf', 300, 100, 5000, 'log')).haze(knob('bass.haze', 0, 0, 1))
+```
 
 #### Chains
 

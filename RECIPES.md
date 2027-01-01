@@ -14,13 +14,12 @@ Patches to play with Strudel and these features together, most of them after a p
 
 - [Krell patch](#krell-patch): a synth that plays itself
 - [Twin oscillators](#twin-oscillators): two voices locked together, from a chorus to hard sync
-- [Seasick plucks](#seasick-plucks): plucks in a moving delay
-- [Struck drone](#struck-drone): a low voice that never stops, and its echoes
+- [Worn echoes](#worn-echoes): plucks in a moving delay
+- [Alchemical drone](#alchemical-drone): a low voice that never stops, and its echoes
 
 **Desks and tape**
 
 - [Dub mixing desk](#dub-mixing-desk): single hits thrown into an echo
-- [Scene crossfader](#scene-crossfader): a fader from one sound of everything to another
 - [Tape and microsound](#tape-and-microsound): layers on a tape, and clouds out of them
 
 All of them need the [mixer](MANUAL.md#performance-mixer) for their knobs. Hold Alt and press / to see the keys.
@@ -233,7 +232,7 @@ twins: stack(
 - **The second always follows the first.** For a line of its own, give it another pattern than `cv`.
 - **For chords,** make `cv` one: `note("<[c3,eb3,g3] [ab2,c3,eb3]>")`.
 
-## Seasick plucks
+## Worn echoes
 
 After the Make Noise STO and Bruxa. A plain oscillator with a bit of shape, plucked by a low-pass gate, into a delay that never stands still. One slow voltage moves the time and the filter of the delay together:
 
@@ -262,7 +261,7 @@ plucks: stack(arpeggio, melody).s("complex")
 - **`drift.time`** bends the pitch of the echoes. A little is a worn tape, and a lot is seasick.
 - **`delay.decay`** above .9 lets the chord pile up.
 
-## Struck drone
+## Alchemical drone
 
 After the Make Noise Strega. The other way to play the same kind of delay: one low voice that never stops. It is struck in an uneven rhythm, which only opens its folds, and those openings are what the delay repeats:
 
@@ -316,30 +315,6 @@ master(x => x.limit(-1))
 - **To throw a hit,** give the `send` buttons a [number](MANUAL.md#knobs), and hold one in momentary [mode](MANUAL.md#modes).
 - **The sends come before the faders.** So with its fader down, a track is only heard as echoes. A mute silences both.
 - **Turn `echo.feedback` up to 1** and the echo goes on by itself. Then play `echo.time` and `echo.filter`, and bring it back down before the next verse.
-
-## Scene crossfader
-
-The fader of the Elektron Octatrack goes from one scene to another, and moves any number of settings on all tracks at once. The mixer has [the same](MANUAL.md#crossfader), so all that the code needs is a knob on everything that should move:
-
-```js
-setcps(.5)
-kick: s("sbd*4").decay(.3).gain(.7).level(knob('kick.level', 1, 0, 1))
-hats: s("white*16").decay(.04).sustain(0).hpf(6000).velocity("[1 .4 .7 .4]*4").gain(.5)
-  .grains(knob('hats.grains', 0, 0, 1)).graindensity(24).grainsize(.2).grainpitch(-12).grainjitter(1)
-bass: note("c2 c2 [~ c3] eb2 c2 c2 [~ g2] bb1").s("sawtooth")
-  .peaks(1).peakstype("lp").peaksfreq(knob('bass.freq', 300, 100, 5000, 'log')).peaksspread(knob('bass.spread', 1, 0, 5))
-  .haze(knob('bass.haze', 0, 0, 1))
-pad: note("<[c4,eb4,g4] [bb3,d4,f4]>").s("dco").attack(.2).release(.4).lpf(1500)
-  .sway(.5).shimmer(knob('pad.shimmer', 0, 0, 1)).level(knob('pad.level', .3, 0, 1))
-master(x => x.djf(knob('master.djf', .5, 0, 1)).limit(-1))
-```
-
-1. **Store the groove as it is** in scene 1: Alt+Q, Shift and 1.
-2. **Turn it into something else,** such as a cloud without a kick: `kick.level` to 0, and `hats.grains`, `bass.freq`, `bass.haze`, `pad.shimmer` and `pad.level` up. Store that in scene 2, and go back to 1.
-3. **Put up the fader:** hold Alt+W, press - until it says "by hand", and then 2. Drag it, or use - and =.
-
-- **All knobs that differ move,** where the original only moves the ones that you locked in a scene. To leave one out, give it the same value in both.
-- **Mutes change at the ends.** That is why the kick has a `level`, to fade it.
 
 ## Tape and microsound
 

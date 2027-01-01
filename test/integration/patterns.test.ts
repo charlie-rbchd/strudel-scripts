@@ -149,7 +149,6 @@ test('the recipes play, each by itself', async ({ strudel }) => {
     ['plucks'],
     ['drone'],
     ['kick', 'snare', 'hats', 'bass', 'chords'], // the echo waits for a send
-    ['kick', 'hats', 'bass', 'pad'],
     ['tape'],
   ]
   expect(recipes).toHaveLength(tracks.length)
