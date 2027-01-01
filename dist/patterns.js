@@ -226,7 +226,8 @@
     const steps = words.reduce((sum, [, length]) => sum + length, 0);
     const by = words.map(([, length]) => length).reduce(divisor, divisor(steps, grid));
     const all2 = words.map(([word, length]) => length === by ? word : `${word}@${length / by}`).join(" ");
-    return steps === grid ? all2 : `<${all2}>*${grid / by}`;
+    if (steps === grid) return all2;
+    return grid === by ? `<${all2}>` : `<${all2}>*${grid / by}`;
   }
   var namesIn = (chord) => chord.length > 1 ? `[${chord.map(({ note }) => note).join(",")}]` : chord[0].note;
   var showVelocity = (velocity) => String(+velocity.toFixed(2)).replace(/^0\./, ".");

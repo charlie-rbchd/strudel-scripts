@@ -54,7 +54,8 @@ function write(words: Word[], grid: number) {
   const steps = words.reduce((sum, [, length]) => sum + length, 0)
   const by = words.map(([, length]) => length).reduce(divisor, divisor(steps, grid))
   const all = words.map(([word, length]) => (length === by ? word : `${word}@${length / by}`)).join(' ')
-  return steps === grid ? all : `<${all}>*${grid / by}`
+  if (steps === grid) return all
+  return grid === by ? `<${all}>` : `<${all}>*${grid / by}`
 }
 const namesIn = (chord: GridNote[]) =>
   chord.length > 1 ? `[${chord.map(({ note }) => note).join(',')}]` : chord[0].note

@@ -18,6 +18,9 @@ describe('the notation of what you played', () => {
     expect(code(5, 8, n('c4', 0), n('e4', 1, 3))).toBe('note("<c4 e4@3 ~>*8")')
     expect(code(32, 16, n('c4', 0, 8), n('g4', 16, 16))).toBe('note("<c4 ~ g4@2>*2")')
   })
+  it('has no speed for one step in a cycle', () => {
+    expect(code(64, 16, n('c4', 0, 32), n('g4', 32, 32))).toBe('note("<c4@2 g4@2>")')
+  })
   it('makes chords, and voices next to each other for what overlaps', () => {
     expect(code(4, 4, n('c4', 0), n('e4', 0), n('g4', 2, 2))).toBe('note("[c4,e4] ~ g4@2")')
     expect(code(4, 4, n('c3', 0, 4), n('e4', 1), n('g4', 2))).toBe('note("c3, ~ e4 g4 ~")')
