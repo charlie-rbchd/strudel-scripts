@@ -303,9 +303,12 @@ describe('a chain of scenes', () => {
     key('keydown', 'KeyN')
     press('Minus')
     press('Digit2')
+    press('Equal')
     press('Digit3', { shiftKey: true })
     wait(20)
-    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('24 ↗34_4')
+    const widths = [...dock().chain.querySelectorAll('span')].map((el) => parseInt(el.style.width)).filter((w) => w)
+    expect(widths).toEqual([34, 46]) // 4 and 8 cycles
+    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('2 ↗3_8')
     expect(dock().fader.style.display).toBe('none')
     expect(dock().mode.textContent).toContain('NEXT')
     key('keyup', 'KeyN')

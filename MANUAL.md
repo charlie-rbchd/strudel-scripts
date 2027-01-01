@@ -186,7 +186,7 @@ A chain plays scenes one after the other, so that both hands are free for the kn
 - **It is kept** with the pattern, also after a page reload, until you take all of its scenes back.
 - **When the music stops,** it starts over with it.
 
-The dock shows the chain when there is no fader, dimmed while it doesn't play, with how many cycles each scene lasts in small. The scene that plays fills up, and ↗ is one that it glides into.
+The dock shows the chain when there is no fader, dimmed while it doesn't play, with longer scenes wider. The scene that plays fills up, and ↗ is one that it glides into.
 
 #### Sounds for a scene
 
