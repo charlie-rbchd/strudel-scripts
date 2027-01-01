@@ -71,14 +71,14 @@ Hold Alt for all of them.
 
 | Keys | Think of | Action |
 | --- | --- | --- |
-| 1-9 | | Mute a track. With Shift, solo it. |
+| 1-9 | | Mute a track. With Shift, solo it. A click on its name does the same. |
 | X, then 1-9 | X is ten in Roman numbers | The same for tracks 10-18 |
 | 0 | | Clear all mutes. With Shift, all solos. |
 | . | | Mute everything |
-| Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
+| Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern and its chain to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
-| N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. A tap plays or pauses it, and \[ and \] go to another of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
-| R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
+| N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. Enter plays it and . pauses it, and \[ and \] select one of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
+| R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph, as with a click on ⟲. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
 | G | grid | Choose the fill grid |
@@ -91,15 +91,22 @@ Hold Alt for all of them.
 | B | beat | Choose the [launch quantization](#launch-quantization) |
 | Tab | | Switch between immediate and momentary [mode](#modes) |
 | Esc | | Cancel what is waiting, and stop a morph |
-| Z | as in Cmd+Z | Undo the last change to the scenes, the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
+| Z | as in Cmd+Z | Undo the last change to the scenes, the [chain](#chains), the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
 | C | capture | Start or stop [recording](#recording) |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
 | M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
-| / | | Show all shortcuts for as long as you hold it |
+| / | | Show all shortcuts |
 
-**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
+**Letters that change what the other keys do,** such as Q or N, work in two ways:
+
+- **Hold it** for as long as you need it.
+- **Tap it,** and it stays on while you hold Alt. Letting go of Alt ends it, and so does the same letter again. Another letter takes over from it. The mode line shows which one is on.
+
+F only works by holding, as a tap is a fill of its own. C stays on after the tap that stops a recording.
+
+**To clear a number,** tap or hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
 
 **Three of these do something else in Strudel.** There, Alt+. stops the music, and Alt+Q and Alt+W jump to the previous and next `$` in the code. With the mixer, use Ctrl+. to stop.
 
@@ -134,7 +141,7 @@ A scene holds the mutes, solos and knobs of a pattern. There are nine for each p
 
 - **To go to a scene,** press Alt+Q and its digit, or click its number in the dock.
 - **The active scene** is what the dock compares with: dots mark tracks that differ, and an amber ring marks knobs. Alt+R goes back to it, and Alt+S saves into it.
-- **To move them** to another browser, or keep them safe, export them with Alt+Q then E. Importing replaces the scenes of the open pattern.
+- **To move them** to another browser, or keep them safe, export them with Alt+Q then E. The file has the [chain](#chains) as well. Importing replaces the scenes and the chain of the open pattern.
 
 #### Picking up where you left off
 
@@ -157,7 +164,7 @@ Store a scene with `part` at 0 and another at 1. The last `1` makes the knob mov
 
 Alt+W then a digit goes to a scene over a number of cycles, for a build-up: the knobs glide, and the mutes and solos land at the end, as the drop.
 
-- **Length.** 4 cycles, until you change it with - and = while you hold W, from 1 to 64. Below 1, you move it [by hand](#crossfader).
+- **Length.** 4 cycles, until you change it with W and then - and =, from 1 to 64. Below 1, you move it [by hand](#crossfader).
 - **It ends on the beat,** and starts there too with launch quantization.
 - **You can go on playing.** What you change by hand stays, also after the end. Another morph takes over without stopping the knobs, and keeps the time of the drop.
 - **Ending it early.** Esc stops the knobs where they are, and Alt+Shift+R goes back to before the morph.
@@ -187,19 +194,30 @@ bass: note("c2 c2 [~ c3] eb2").s("sawtooth").lpf(knob('bass.lpf', 300, 100, 5000
 
 #### Chains
 
-A chain plays scenes one after the other, so that both hands are free for the knobs. Hold Alt+N and press the scenes in order, such as 1, 2, 2, 4. Then tap Alt+N to play it. It starts on the next cycle, or on the next boundary with [launch quantization](#launch-quantization), and goes around until you tap again to pause it.
+A chain plays scenes one after the other, and around, so that both hands are free for the knobs. To make one, hold Alt+N, press the scenes in order, such as 1, 2, 2, 4, and then Enter to play it.
 
-- **Length.** A scene lasts 8 cycles. - and = change that for the ones that you add next, from 1 to 64.
-- **To glide into a scene,** press it with Shift. The knobs start to move before its turn, and get there as it starts. That takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
-- **To change it,** hold Alt+N again, also while it plays. Digits add scenes at the end, and Delete takes the last one out, or all of them while you hold it. To do that elsewhere, first select a scene with \[ and \]: Delete takes it out, and digits add after it. That counts when you let go, and the scene that plays finishes its turn. There can be 8 scenes, and an empty scene is left out. The same scene twice in a row only lasts longer.
-- **To go to another of its scenes,** click it, or hold Alt+N and select it with \[ and \], or the first one with 0. When you let go, it is next: on the cycle or the boundary, without a glide, and for its whole turn. If the chain is paused, it goes on from there.
-- **You can go on playing.** What you change by hand stays until another scene starts.
-- **While it is paused,** you stay in its scene. A tap goes on with the cycles that were left, and leaves what you changed. Going to a scene or starting a morph pauses it as well, and then a tap brings you back to the scene that it was in. Esc doesn't pause it.
-- **In momentary mode,** a scene that you hold covers the chain, which goes on behind it.
-- **It is kept** with the pattern, until you take all of its scenes back. After a page reload, it starts with its first scene, along with the music if it wasn't paused.
-- **When the music stops,** it goes back to its first scene, also while it is paused.
+These keys work with Alt+N, held or tapped, also while it plays. A selected scene is inverted in the dock.
 
-The dock shows the chain when there is no fader, dimmed while it is paused, with longer scenes wider. The scene that plays fills up, ↗ is one that it glides into, and a dashed one is where you go next.
+| Key | At the end of the chain | With a scene selected |
+| --- | --- | --- |
+| 1-9 | Add that scene. With Shift, glide into it. | The same, after the selected one |
+| - and = | How long the next one lasts, from 1 to 64 cycles | How long this one lasts |
+| Shift, on its own | | Glide into this one, or not |
+| Delete | Take the last one out. Hold it for all of them. | Take this one out |
+| Enter | Play, from where it was paused | Play from this one |
+| . | Pause | Pause |
+| \[ and \], or 0 | Select the previous, the next or the first one | After the last one, \] is back at the end |
+
+What you change counts when N is off again, or with Enter and the dot. Alt+Z then undoes all of it at once.
+
+- **When scenes start.** The first one starts on the next cycle, or on the next boundary with [launch quantization](#launch-quantization). So does one that you go to with Enter or a click, and it always has its whole turn.
+- **A glide** starts before the turn of its scene, to be there as it begins. It takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
+- **You can go on playing.** What you change by hand stays until another scene starts. The same scene twice in a row only lasts longer.
+- **When you pause it,** also with a click on the word "chain", you stay in its scene, and it goes on later with the cycles that were left. Another scene or a morph pauses it too, but Esc doesn't. In momentary mode, a scene that you hold only covers it.
+- **When the music stops,** it goes back to its first scene. After a page reload too, and then it starts with the music, unless it was paused.
+- **It is kept** with the pattern, with 8 scenes at most. One that you clear has no turn for as long as it is empty.
+
+The dock shows the chain when there is no fader, and dims it while it is paused. Longer scenes are wider, the one that plays fills up, and a dashed one is where you go next. ↗ is one that it glides into.
 
 #### Sounds for a scene
 
@@ -215,7 +233,7 @@ It plays one cycle of the pattern, from where the scene lands. As with [`perFill
 
 - **What plays it:** everything that brings a whole mix at once. That is going to a scene, also when you are in it already, the end of a [morph](#morphing), each scene of a [chain](#chains), a revert and a restore.
 - **What doesn't:** mutes and knobs on their own, the [fader](#crossfader), as that gets there bit by bit, a scene that you hold in momentary mode, and one that a chain repeats, as that only makes it longer.
-- **When:** exactly where a morph, a chain or a change with [launch quantization](#launch-quantization) lands. Anything else lands at once, so the sound waits for the next slot of the [fill](#fills) grid.
+- **When:** exactly where a morph, a chain or a change with [launch quantization](#launch-quantization) lands. Anything else lands at once, and so does the sound, on the beat or not.
 - **It is a track like any other,** with its own mutes, knobs and effects. If the scene mutes it, it stays silent.
 - **Several scenes in a cycle:** the latest one cuts off what is still to come of the one before.
 
@@ -224,7 +242,7 @@ It plays one cycle of the pattern, from where the scene lands. As with [`perFill
 A fill plays on every track that has a `.fill`, `.fillAdd` or `.fillSet`, and on [`master`](#master-effects).
 
 - **Tap** Alt+F for one slot of the grid, or **hold** it for as long as you like. It starts and ends on the grid, which is a cycle, 1/4, 1/8 or 1/16.
-- **Tap a bit early:** a slot is decided about 0.1 seconds before you hear it.
+- **Tap a bit early:** a slot is decided 0.2 to 0.35 seconds before you hear it.
 - **Notes that ring** when a fill starts go on.
 
 #### Fills that take turns
@@ -254,6 +272,7 @@ Hold Alt+A to sweep all filters shut, and let go on the drop. With `bass.lpf` se
 
 - **Which ones:** those with the same name after the dot, also of muted tracks. A knob in [`master`](#master-effects) and [buttons](#buttons) turn alone.
 - **They move by the same share** of their range. One that gets to its end waits there, so turning back before you let go brings the differences back.
+- **\[ and \]** go to the next knob with another name, as those that turn together count as one.
 - **Backspace** puts all of them back to their saved values.
 - **When you let go,** they stay where they are. In momentary mode, they jump back to what they were, and with [launch quantization](#launch-quantization) that lands on the beat.
 
@@ -306,13 +325,13 @@ The dock is under the code, in the colors of your theme. Alt+H shows only the tr
 - **Tracks** are green when they play, red when they are muted, yellow when they are soloed, and grey when the solo of another one silences them. A dot marks a difference with the active scene, and a dashed outline a change that is waiting.
 - **Knobs** are under their track, and [buttons](#buttons) light up when they are on. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
 - **Scenes** are solid when they hold something, and the active one has an outline.
-- **The mode line** shows the mode, the fill grid, launch quantization, and what is going on.
+- **The mode line** tells what is going on after the scenes, and has the fill grid, launch quantization and the mode at the right. While a letter is on, it says what the other keys do with it, as far as there is room. When that gets tight, what is at the right makes room for it, from the left. Alt+/ shows all of it. ⇧ is Shift, ⌫ Delete and ↩ Enter.
 
 ### Recording
 
 Alt+C starts recording what you hear, and stops it. You get a WAV file, in 32-bit floating point, so nothing clips.
 
-- **To delete it instead,** hold Alt+C and press Delete. Alt+Z still saves it for the next 50 seconds.
+- **To delete it instead,** press Delete before you let go of Alt. Alt+Z still saves it for the next 50 seconds.
 - **For a single track,** solo it first.
 - **Length.** Almost 3 hours at most. An hour takes about 1.4 GB, on your disk until it is saved.
 - **After a crash,** the mode line says that a recording was cut short. Alt+C saves it, all but the last 2 seconds or so.
@@ -326,7 +345,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `nudgeAll(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)`, `clearKnobKey(number)`, `clearKnobKeys` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true, cycles: 16 }])`, `stopChain`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true, cycles: 16 }])`, `pauseChain`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)`, where 0 is off, `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`. `setFillQuant('step', 3)` sets any number of slots in a cycle. |
 | Dock | `setView('full')`, `'tracks'` or `'hidden'`, `cycleView` |

@@ -2,6 +2,7 @@ import type { Component, Ui } from './shared'
 import type { State } from '../state'
 import type { Actions } from '../actions'
 import type { Chain } from '../chain'
+import type { Keyboard } from '../keyboard'
 import { faderView, isFaderSelected, selectFader } from '../fader'
 import { clamp01 } from '../../shared/range'
 
@@ -13,11 +14,13 @@ export function createFaderSlot({
   M,
   actions,
   chain,
+  keyboard,
 }: {
   ui: Ui
   M: State
   actions: Actions
   chain: Chain
+  keyboard: Keyboard
 }): Component {
   const el = ui.box(`
     display:none; gap:8px; align-items:center; flex:none; padding:3px 6px; border-radius:4px;
@@ -60,7 +63,7 @@ export function createFaderSlot({
   r.rail.addEventListener('dblclick', () => actions.moveFader(0)) // snap back
 
   const render = () => {
-    const view = chain.view() ? null : faderView(M)
+    const view = chain.view(keyboard.isActive('KeyN')) ? null : faderView(M)
     el.style.display = view ? 'flex' : 'none'
     if (!view) return
     el.style.outline = isFaderSelected(M) ? '1px solid var(--mx-fg)' : '1px solid transparent'

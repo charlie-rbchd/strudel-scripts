@@ -130,6 +130,7 @@ describe('all', () => {
     all(() => {
       to(70)
       expect(now().slice(0, 3)).toEqual([0.7, 0.3, 9])
+      wait(500)
     })
     to(40)
     expect(now().slice(0, 3)).toEqual([0.7, 0.3, 9])
@@ -142,6 +143,19 @@ describe('all', () => {
     expect(outlined()).toEqual(['a.x', 'b.x', 'c.x'])
     expect(dock().mode.textContent).toContain('ALL')
     key('keyup', 'KeyA')
+  })
+  it('selects those that turn together as one', () => {
+    const go = (code: string) => {
+      press(code)
+      return state().selected
+    }
+    state().selected = 'b.x'
+    all(() => {
+      expect(['a.y', 'master.x', 'a.x'].map(() => go('BracketRight'))).toEqual(['a.y', 'master.x', 'a.x'])
+      expect(['master.x', 'a.y', 'a.x'].map(() => go('BracketLeft'))).toEqual(['master.x', 'a.y', 'a.x'])
+    })
+    press('BracketRight')
+    expect(go('BracketRight')).toBe('b.x') // one by one again
   })
   it('turns a knob with steps by at least one', () => {
     evaluate(() => {

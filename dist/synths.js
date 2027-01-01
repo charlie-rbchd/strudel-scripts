@@ -219,10 +219,11 @@
     partName: () => partName,
     partOf: () => partOf,
     pitchPartName: () => pitchPartName,
-    play: () => play,
+    playMissed: () => playMissed,
     playing: () => playing,
     registerSound: () => registerSound,
     scheduler: () => scheduler,
+    soonest: () => soonest,
     soundData: () => soundData,
     startOf: () => startOf,
     userPatternIds: () => userPatternIds,
@@ -305,6 +306,13 @@
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
   var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var SOON = 0.012;
+  var soonest = (s, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON));
+  function playMissed(s, cycle, isMissed) {
+    if (s.lastEnd === void 0 || cycle >= s.lastEnd) return;
+    for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }) ?? [])
+      if (hap.hasOnset() && isMissed(hap)) play(s, hap);
+  }
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;

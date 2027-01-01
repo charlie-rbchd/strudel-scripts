@@ -373,7 +373,95 @@ test('a click on a scene goes to it, and in momentary mode for as long as you ho
   expect(await scene()).toBe(2)
 })
 
-test('a chain survives a page reload, and a tap plays it', async ({ strudel }) => {
+test('clicks mute a track, restore what was before, and play a chain', async ({ strudel }) => {
+  await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })
+  const dock = strudel.dock()
+  const names = dock.locator('[data-r=track]')
+  await names.nth(1).click()
+  await strudel.expectSilent('b')
+  await strudel.mixer((m) => m.revert())
+  await strudel.expectAudible('b')
+  await dock.locator('[data-r=restore]').click()
+  await strudel.expectSilent('b')
+  await names.nth(1).click()
+  await strudel.expectAudible('b')
+  await names.nth(0).click({ modifiers: ['Shift'] })
+  await strudel.expectSilent('b')
+  await names.nth(0).click({ modifiers: ['Shift'] })
+  await strudel.mixer((m) => {
+    m.storeScene(1)
+    m.playChain([1])
+  })
+  const chain = dock.locator('[data-r=chain]')
+  await expect(chain).toHaveCSS('opacity', '1')
+  await chain.locator('[data-r=toggle]').click()
+  await expect(chain).toHaveCSS('opacity', '0.5')
+  await chain.locator('[data-r=toggle]').click()
+  await expect(chain).toHaveCSS('opacity', '1')
+})
+
+test('a tapped letter stays on until you let go of alt', async ({ strudel }) => {
+  const { keyboard } = strudel.page
+  await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })
+  await strudel.mixer((m) => {
+    m.storeScene(1)
+    m.mute('b')
+    m.storeScene(2)
+  })
+  const code = await strudel.code()
+  await strudel.page.locator('.cm-content').focus()
+  await keyboard.down('Alt')
+  await keyboard.press('KeyN')
+  for (const scene of ['Digit1', 'Digit2']) await keyboard.press(scene)
+  await keyboard.press('KeyQ')
+  await keyboard.press('Digit1')
+  await strudel.expectAudible('b')
+  await keyboard.press('Digit2')
+  await strudel.expectSilent('b')
+  await keyboard.press('KeyQ')
+  await keyboard.press('Digit2') // the track
+  await strudel.expectAudible('b')
+  await keyboard.up('Alt')
+  await expect(strudel.dock().locator('[data-step]')).toHaveText(['1', '2'])
+  expect(await strudel.code()).toBe(code)
+})
+
+test('hints take the place of the settings when there is no room for both, and are never cut', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate(drones('a'))
+  await strudel.mixer((m) => m.setLaunchQuant(4))
+  const mode = strudel.dock().locator('[data-r=mode]')
+  // the parts that are in sight, and whether all of each is
+  const shown = () =>
+    mode.evaluate((el) => {
+      const line = el.getBoundingClientRect()
+      const parts = [...el.querySelectorAll('span')].filter(
+        (part) => !part.querySelector('span span') && part.textContent,
+      )
+      return parts
+        .map((part) => ({ text: part.textContent!.trim(), box: part.getBoundingClientRect() }))
+        .filter(({ box }) => box.top >= line.top - 4 && box.bottom <= line.bottom + 4)
+        .map(({ text, box }) => text + (box.right > line.right + 1 ? ' (cut)' : ''))
+        .join(' | ')
+    })
+  await page.setViewportSize({ width: 1800, height: 800 })
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('KeyQ')
+  await expect.poll(shown).toMatch(/RECALL.*import.*IMMEDIATE.*launch 4/)
+  await page.setViewportSize({ width: 1150, height: 800 })
+  await expect.poll(shown).toMatch(/^RECALL/)
+  expect(await shown()).toContain('go')
+  expect(await shown()).not.toMatch(/IMMEDIATE|launch|cut/)
+  await page.keyboard.up('KeyQ')
+  await page.keyboard.up('Alt')
+  await expect.poll(shown).toMatch(/IMMEDIATE.*launch 4/)
+  // the settings are at the right
+  const right = (selector: string) => mode.locator(selector).evaluate((el) => el.getBoundingClientRect().right)
+  const end = await mode.evaluate((el) => el.getBoundingClientRect().right)
+  expect(await right('[data-r=settings]')).toBeCloseTo(end, 0)
+})
+
+test('a chain survives a page reload, and Enter plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {
     m.storeScene(2)
@@ -392,9 +480,26 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await strudel.expectAudible('b')
   await expect(chain).toContainText('1')
   await expect(chain).toContainText('↗2')
-  await strudel.alt('KeyN')
+  await strudel.alt('KeyN', 'Enter')
   await strudel.expectSilent('b')
-  const { x, y } = (await chain.locator('[data-step="1"]').boundingBox())!
+  // Enter goes to the selected scene, and not to the editor, which has the focus
+  const code = await strudel.code()
+  const isFocused = () => strudel.page.locator('.cm-content').evaluate((el) => el === document.activeElement)
+  expect(await isFocused()).toBe(true)
+  await strudel.page.keyboard.down('Alt')
+  for (const key of ['BracketRight', 'Enter', 'Digit0', 'Enter']) {
+    await strudel.page.keyboard.down('KeyN')
+    await strudel.page.keyboard.press(key)
+  }
+  await strudel.page.keyboard.up('KeyN')
+  await strudel.page.keyboard.up('Alt')
+  expect(await strudel.code()).toBe(code)
+  await strudel.expectSilent('b')
+  // in one go, as it is drawn again all the time
+  const { x, y } = await strudel.page.evaluate(() => {
+    const { x, y } = document.querySelector('#mixer-dock [data-step="1"]')!.getBoundingClientRect()
+    return { x, y }
+  })
   await strudel.page.mouse.click(x + 5, y + 5)
   await strudel.expectAudible('b')
   // and it starts over by itself, if it plays

@@ -208,6 +208,7 @@ export function createAudio({
 
   return {
     isSilent,
+    sync: () => syncOrbits(),
     gates,
     nativeConnect,
     links: { inputOf, inputsOf },

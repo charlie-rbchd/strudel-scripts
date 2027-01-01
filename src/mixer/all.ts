@@ -98,6 +98,7 @@ export function createAll({
     },
     release,
     sameAs,
+    select: (dir: number) => knobs.select(dir, (name) => sameAs(name)[0]), // those that turn together count as one
     turn,
     snap,
   }

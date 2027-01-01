@@ -266,7 +266,7 @@ describe('order and selection', () => {
     mixer.assignKnob(3)
     key('keydown', 'KeyK')
     press('Delete')
-    expect(dock().mode.textContent).toContain('CLEAR press 1-9 · delete again: ALL numbers')
+    expect(dock().mode.textContent).toContain('CLEAR 1-9 one ⌫ all numbers')
     press('Digit2')
     expect(labels()).toEqual(['1 x', 'x', '3 x', 'volume'])
     press('Digit1') // it only clears one

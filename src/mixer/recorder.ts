@@ -1,3 +1,4 @@
+import { createMessages } from '../shared/hint'
 import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
@@ -30,10 +31,7 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
   let unsaved: Unsaved | null = null // a recording that was cut short, by a crash or a reload
   let ended: Promise<Finished | null> | null = null // what alt+C stopped, until the key is up or Delete is pressed
   let deleted: { at: number; recording: Finished | null } | null = null // the last one, and its sound while that is there
-  let said = { text: '', until: 0 }
-  const say = (text: string, ms = 4000) => {
-    said = { text, until: performance.now() + ms }
-  }
+  const { say, latest } = createMessages()
 
   // Strudel makes a new output when it resets its audio, and the recording goes on with that one
   const listen = (r: Recording) => {
@@ -83,7 +81,7 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     const one: NonNullable<typeof deleted> = { at: performance.now(), recording }
     deleted = one
     setTimeout(() => (one.recording = null), KEEP - 10_000) // its parts go after that
-    say('recording deleted · alt+z to save it after all')
+    say('recording deleted', ['alt+z', 'save it after all'])
   }
   const undo = () => {
     if (deleted?.recording) save(deleted.recording)
@@ -149,11 +147,11 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     isEnding: () => !!ended,
     // for the mode line
     status() {
-      if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : ''
+      if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} cut short, alt+c saves it` : ''
       return 'rec ' + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start))
     },
     undo: () => deleted && { at: deleted.at, run: undo },
-    toast: () => (performance.now() < said.until ? said.text : ''),
+    message: latest,
   }
 }
 

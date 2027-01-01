@@ -52,7 +52,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |
-| `createPerScene` | Where the scenes land, and `perScene()`, which plays from there |
+| `createPerScene` | Where the scenes land, and `perScene()`, which plays from there. For one that lands at once, it sends what the scheduler is past to Strudel's `getScheduleFunc()`, as `trigBy` does. |
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
@@ -62,7 +62,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createThemeSync` | Makes the dock’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |
 | `trackStatus` | What the dock shows of a track: its state, the one that is queued, and whether it differs from the scene |
 | `createSceneSlots` | Scene slots |
-| `createModeLine` | The mode line |
+| `createModeLine` | The mode line. Hints and messages are of the type `Hint` in `src/shared/hint.ts`, with the most important key first, as those that don't fit are left out. |
 | `createHelpPanel` | The help panel |
 | `createDials` | Knob and follower dials, including dragging |
 | `createKnobGroup` | One group of dials, with the track as its header |

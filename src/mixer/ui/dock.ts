@@ -62,9 +62,9 @@ export function createDock({
     help: createHelpPanel({ ui, keyboard }),
     knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all, fills }),
     scenes: createSceneSlots({ ui, M, actions }),
-    chain: createChainSteps({ ui, chain }),
-    fader: createFaderSlot({ ui, M, actions, chain }),
-    mode: createModeLine({ ui, M, fills, keyboard, audio, recorder }),
+    chain: createChainSteps({ ui, chain, keyboard }),
+    fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
+    mode: createModeLine({ ui, M, fills, keyboard, audio, recorder, actions }),
   }
   const dock = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;

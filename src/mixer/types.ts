@@ -61,7 +61,7 @@ export interface Mixer {
   setMorphLen(cycles: number): void
   setFader(position: number): void // from 0 to 1
   playChain(steps?: (number | { scene: number; glide?: boolean; cycles?: number })[]): void // without steps: the one there is
-  stopChain(): void
+  pauseChain(): void
   storeScene(n: number): void
   prepareScene(n: number): void
   clearScene(n: number): void

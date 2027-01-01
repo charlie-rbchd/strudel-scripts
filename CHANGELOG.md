@@ -2,6 +2,28 @@
 
 What changed in each version, for those who use the features. To update, replace the number after `@` in the lines of your [prebake](README.md#install). Only when the first number goes up, such as from 1 to 2, do you have to change your code.
 
+## 5.2.0 (2027-01-01)
+
+Scenes that follow each other, a crossfader between them, and a mixer that you can also play with the mouse.
+
+**Scenes**
+
+- **Chains:** with Alt+N, scenes play one after the other, each for as long as you want, and glide into the next one if you like. A chain is kept with the pattern, and goes into the file when you export the scenes. See [Chains](MANUAL.md#chains).
+- **Crossfader:** the dock shows a morph as a fader, which you can take over by hand, or move by hand from the start. See [Crossfader](MANUAL.md#crossfader).
+- **Sounds for a scene:** `perScene()` plays a track when a scene lands, such as a crash on the drop. See [Sounds for a scene](MANUAL.md#sounds-for-a-scene).
+
+**Playing the mixer**
+
+- **All knobs at once:** Alt+A turns the same knob of every track, such as all filters. See [Turning a knob on every track](MANUAL.md#turning-a-knob-on-every-track).
+- **Tap instead of hold:** a letter such as Q or N stays on after a tap, for as long as you hold Alt. Holding it still works. See [Keyboard](MANUAL.md#keyboard).
+- **With the mouse:** click a track to mute it, with Shift to solo it, and click a scene to go there. "chain" plays or pauses the chain, and ⟲ restores.
+- **The mode line** tells what each key does in fewer words, always at the same place, and has the settings at the right. A message makes way for the next key that you press.
+- **Deleting a recording:** after the tap on Alt+C that stops it, press Delete before you let go of Alt.
+
+**Fixed**
+
+- On a Mac, exporting and importing with E and I no longer leaves an accent in the code.
+
 ## 5.1.0 (2026-12-31)
 
 Cables between tracks, movement for every effect, and notes that find their own rhythm.

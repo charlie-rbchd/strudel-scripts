@@ -36,6 +36,24 @@ export function createUi() {
   const refs = <Name extends string>(el: HTMLElement, ...names: Name[]) =>
     Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)])) as Record<Name, HTMLElement>
 
+  // a press with the mouse, which can hold something until it is let go
+  const onPress = (el: HTMLElement, press: (e: PointerEvent) => void, release: () => void) => {
+    let isDown = false
+    const end = () => {
+      if (isDown) release()
+      isDown = false
+    }
+    el.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0) return
+      el.setPointerCapture(e.pointerId)
+      isDown = true
+      press(e)
+    })
+    el.addEventListener('pointermove', (e) => !(e.buttons & 1) && end()) // the release can go elsewhere
+    el.addEventListener('pointerup', end)
+    el.addEventListener('pointercancel', end)
+  }
+
   const mix = (hue: string, pct: number) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`
   // the colors come from theme-sync.ts
   const CHANGED = 'var(--mx-changed)'
@@ -49,7 +67,7 @@ export function createUi() {
   // for text that is not in a panel, so that the code doesn't show through it
   const ON_CODE = 'background:var(--mx-bg); border-radius:4px;'
 
-  return { esc, box, setText, htmlSetter, refs, mix, CHANGED, STATUS, ON_CODE }
+  return { esc, box, setText, htmlSetter, refs, onPress, mix, CHANGED, STATUS, ON_CODE }
 }
 
 export type Ui = ReturnType<typeof createUi>

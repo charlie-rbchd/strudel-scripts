@@ -122,8 +122,20 @@ export const cycleAt = (s: Strudel.Scheduler, time: number) =>
   s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps
 
 // plays a note at its time, as the scheduler does
-export const play = (s: Strudel.Scheduler, hap: Strudel.Hap) =>
+const play = (s: Strudel.Scheduler, hap: Strudel.Hap) =>
   globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole!.begin.valueOf()), s.cps)
+
+const SOON = 0.012 // seconds that it takes to start a note
+// the first cycle on which a note can still start, from a time on
+export const soonest = (s: Strudel.Scheduler, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON))
+
+// What the scheduler already asked for from a cycle on is asked again, as it does, and the notes that weren't there
+// yet are played at once. It plans the rest itself.
+export function playMissed(s: Strudel.Scheduler, cycle: number, isMissed: (hap: Strudel.Hap) => boolean) {
+  if (s.lastEnd === undefined || cycle >= s.lastEnd) return
+  for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: 'cyclist' }) ?? [])
+    if (hap.hasOnset() && isMissed(hap)) play(s, hap)
+}
 
 // and the cycle that is heard now
 export const heardNow = (s: Strudel.Scheduler) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps

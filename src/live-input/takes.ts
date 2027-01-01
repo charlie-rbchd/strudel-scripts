@@ -1,3 +1,4 @@
+import { clearHint, createMessages, DELETE, inCycles, UNDO } from '../shared/hint'
 import type { FeatureContext } from '../feature'
 import type { Input } from '.'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
@@ -49,12 +50,8 @@ export function createTakes({
   let recording: Recording | null = null
   let last: { at: number; replaced: Changes } | null = null // the last change, until it is undone
   let clears = false // the next digit clears a take
-  let said = { text: '', until: 0 }
-  const say = (text: string) => {
-    said = { text, until: performance.now() + 4000 }
-  }
+  const { say, latest } = createMessages()
   const length = () => L.takeLen ?? 4 // cycles
-  const escape = (text: string) => text.replace(/[&<]/g, (c) => `&#${c.charCodeAt(0)};`)
   const soloed = () => extensions().find((x) => x.soloed)?.soloed!() ?? []
 
   // --- playing them
@@ -181,13 +178,13 @@ export function createTakes({
     const done = change(replaced)
     last = null
     await done
-    say(replaced.map(([n, file]) => `take ${n} is ${file ? 'back' : 'gone'}`).join(' · '))
+    say(replaced.map(([n, file]) => `take ${n} is ${file ? 'back' : 'gone'}`).join(', '))
   }
   const clear = async (...numbers: number[]) => {
     const there = numbers.filter((n) => takes.has(n))
     if (!there.length) return say('no take to clear')
     await change(there.map((n) => [n, undefined]))
-    say((there.length > 1 ? 'all takes cleared' : `take ${there[0]} cleared`) + ' · alt+z to undo')
+    say(there.length > 1 ? 'all takes cleared' : `take ${there[0]} cleared`, UNDO)
   }
   const clearAll = () => clear(...takes.keys())
   // a file for each, named as importing them expects
@@ -212,7 +209,7 @@ export function createTakes({
     say(
       [names.length && 'ready: ' + names.join(' '), left && `no room for ${left} of the files`]
         .filter(Boolean)
-        .join(' · '),
+        .join(', '),
     )
   }
   const setLength = (cycles: number) => {
@@ -245,8 +242,17 @@ export function createTakes({
     ],
     hint: () =>
       clears
-        ? '<b>CLEAR</b> press 1-9 · delete again: ALL takes'
-        : `<b>TAKE</b> press 1-9 · records ${escape(soloed().join(' + ')) || 'the input'} for ${length()} cycles, - = to change`,
+        ? clearHint('takes')
+        : {
+            title: 'TAKE',
+            keys: [
+              ['1-9', `record ${soloed().join(' + ') || 'the input'}`],
+              ['- =', inCycles(length())],
+              [DELETE, 'clear'],
+              ['E', 'export'],
+              ['I', 'import'],
+            ],
+          },
     digit(n) {
       const clearing = clears
       clears = false
@@ -263,7 +269,7 @@ export function createTakes({
     up: keepAll,
     reset: keepAll,
     stray: keepAll, // any other key cancels a pending clear
-    toast: () => (performance.now() < said.until ? said.text : null),
+    message: latest,
   }
 
   return {

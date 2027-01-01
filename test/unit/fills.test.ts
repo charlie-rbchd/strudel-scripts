@@ -344,7 +344,7 @@ describe('fills', () => {
     expect(state().fillQuant).toBe('cycle')
     releaseAlt()
     expect([state().fillQuant, state().fillSteps]).toEqual(['step', 8])
-    expect(dock().mode.textContent).toMatch(/fill 1\/8\s/)
+    expect(dock().mode.textContent).toMatch(/fill 1\/8(\s|$)/)
     press('KeyG')
     key('keydown', 'KeyF')
     expect(state().fillSteps).toBe(16)

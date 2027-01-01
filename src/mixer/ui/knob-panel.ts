@@ -54,7 +54,7 @@ export function createKnobPanel({
   fills: Fills
 }): Component {
   const dials = createDials({ ui, M, mixer, buttons, actions, knobs, all })
-  // the dock ignores the mouse, only the knobs take clicks
+  // the dock ignores the mouse but for what takes clicks
   const el = ui.box('display:flex; gap:4px; max-width:100%; pointer-events:auto; user-select:none;')
   const strip = ui.box(`
     position:relative; min-width:0;
@@ -207,7 +207,7 @@ export function createKnobPanel({
     prune(followerDials, keys)
     prune(knobGroups, new Set(layout.map((x) => x.group)))
     const drawn = layout.map(({ group, items }) => {
-      const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }))
+      const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, actions, group }))
       frame.render({ isFull })
       return { frame, els: items.map((it) => it.draw()) }
     })

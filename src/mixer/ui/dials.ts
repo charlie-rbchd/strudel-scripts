@@ -157,16 +157,12 @@ export function createDials({
       "></div>`,
     )
     const { button } = refs(el, 'button')
-    const end = () => actions.release(name)
-    button.addEventListener('pointerdown', (e) => {
-      if (e.button !== 0 || !M.knobs[name]) return
-      button.setPointerCapture(e.pointerId)
+    const press = () => {
+      if (!M.knobs[name]) return
       M.selected = name
       actions.press(name, name)
-    })
-    button.addEventListener('pointermove', (e) => !(e.buttons & 1) && end()) // see above
-    button.addEventListener('pointerup', end)
-    button.addEventListener('pointercancel', end)
+    }
+    ui.onPress(button, press, () => actions.release(name))
 
     const render = (props: KnobProps) => {
       const { min, max } = M.knobs[name]

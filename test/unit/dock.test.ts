@@ -1,6 +1,7 @@
 import { note } from '@strudel/core'
 import { describe, expect, it, vi } from 'vitest'
-import { evaluate, key, dock, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { extend } from '../../src/shared/extensions'
+import { evaluate, key, dock, press, releaseAlt, state, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -37,6 +38,64 @@ describe('tracks', () => {
       note('c').p('b')
     })
     expect(dock().cells.map((c) => c.textContent!.includes('fill'))).toEqual([true, false])
+  })
+})
+
+describe('the mouse', () => {
+  const send = (el: HTMLElement, type: string, options: MouseEventInit = {}) => {
+    el.setPointerCapture = () => {}
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, ...options }))
+  }
+  const click = (el: HTMLElement, options?: MouseEventInit) => {
+    send(el, 'pointerdown', options)
+    send(el, 'pointerup', options)
+  }
+  const restore = () => dock().mode.querySelector<HTMLElement>('[data-r=restore]')
+
+  it('mutes a track with a click on its name, and solos it with shift', () => {
+    evaluate(tracks('a', 'b'))
+    const [a, b] = dock().cells
+    click(a)
+    click(b, { shiftKey: true })
+    expect([[...state().live.muted], [...state().live.soloed]]).toEqual([['a'], ['b']])
+    click(a)
+    click(b, { shiftKey: true })
+    click(a, { button: 2 })
+    expect([state().live.muted.size, state().live.soloed.size]).toEqual([0, 0])
+  })
+  it('mutes it for as long as you hold it in momentary mode, and prepares it with alt+P', () => {
+    evaluate(tracks('a', 'b'))
+    const [a] = dock().cells
+    mixer.setMode('momentary')
+    send(a, 'pointerdown')
+    expect(state().hold).toEqual({ a: 'mute' })
+    send(a, 'pointermove') // the button was let go elsewhere
+    expect(state().hold).toEqual({})
+    press('KeyP')
+    click(a)
+    expect(state().live.muted.size).toBe(0)
+    releaseAlt()
+    expect([...state().live.muted]).toEqual(['a'])
+  })
+  it('does nothing on the name of knobs that are of no track', () => {
+    evaluate(() => {
+      knob('volume', 1)
+      tracks('a')()
+    })
+    const names = [...dock().knobs.querySelector('[data-r=groups]')!.children].map((g) => g.firstElementChild!)
+    click(names[1] as HTMLElement)
+    expect([state().live.muted.size, state().live.soloed.size]).toEqual([0, 0])
+  })
+  it('restores with a click on ⟲, and back', () => {
+    evaluate(tracks('a'))
+    expect(restore()).toBeNull()
+    mixer.mute('a')
+    mixer.revert()
+    expect(state().live.muted.size).toBe(0)
+    click(restore()!)
+    expect([...state().live.muted]).toEqual(['a'])
+    click(restore()!)
+    expect(state().live.muted.size).toBe(0)
   })
 })
 
@@ -165,6 +224,33 @@ describe('knob panel', () => {
 })
 
 describe('the rest of the dock', () => {
+  it('shows what you did last: a message, until you press another key', () => {
+    evaluate(tracks('a'))
+    const hints = () => dock().mode.querySelector('[data-r=hints]')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+    key('keydown', 'KeyQ')
+    wait(1)
+    press('Digit2', { shiftKey: true })
+    key('keydown', 'ShiftLeft', { key: 'Shift' }) // on its own, this does nothing
+    expect(hints()).toBe('scene 2 stored alt+z undo')
+    wait(1)
+    press('Delete')
+    expect(hints()).toBe('CLEAR 1-9 one ⌫ all scenes')
+    press('Digit2')
+    expect(hints()).toBe('scene 2 cleared alt+z undo')
+    wait(4000)
+    expect(hints()).toContain('RECALL 1-9 go')
+    key('keyup', 'KeyQ')
+    expect(hints()).toBe('')
+  })
+  it('escapes names in a message', () => {
+    extend('test', {
+      arms: [{ code: 'KeyY', label: 'Y', doc: '', hint: () => ({ title: '<img>', keys: [['<b>', '<i>']] }) }],
+    })
+    key('keydown', 'KeyY')
+    expect(dock().mode.querySelector('img, i')).toBeNull()
+    key('keyup', 'KeyY')
+    extend('test', {})()
+  })
   it('shows the mode and the hint of a held key', () => {
     press('Tab')
     expect(dock().mode.textContent).toContain('-- MOMENTARY --')
@@ -173,11 +259,12 @@ describe('the rest of the dock', () => {
     press('KeyP')
     expect(dock().mode.textContent).toContain('PREPARE')
     key('keydown', 'KeyQ')
-    expect(dock().mode.textContent).toContain('RECALL press 1-9')
+    expect(dock().mode.textContent).toContain('RECALL 1-9 go')
   })
 
   it('leaves no room on the mode line for what it does not show', () => {
-    const items = () => [...dock().mode.firstElementChild!.children].map((el) => el.textContent)
+    const items = () =>
+      [...dock().mode.querySelectorAll('[data-r=settings] > span')].map((el) => el.textContent).filter(Boolean)
     mixer.setLaunchQuant(0)
     evaluate(tracks('a'))
     expect(items()).toEqual(['-- IMMEDIATE --'])
@@ -195,6 +282,7 @@ describe('the rest of the dock', () => {
     const shown = () => [dock().help.style.display, dock().knobs.style.display]
     expect(shown()).toEqual(['none', 'flex'])
     key('keydown', 'Slash')
+    wait(500)
     expect(shown()).toEqual(['grid', 'none'])
     key('keyup', 'Slash')
     expect(shown()).toEqual(['none', 'flex'])

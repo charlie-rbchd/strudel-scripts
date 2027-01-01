@@ -3,6 +3,7 @@ import type { State } from '../state'
 import type { Mutes } from '../mutes'
 import type { Knobs } from '../knobs'
 import type { Fills } from '../fills'
+import type { Actions } from '../actions'
 import { trackLabel, trackStatus } from './track-status'
 import { DIAL_WIDTH } from './dials'
 
@@ -12,13 +13,15 @@ export interface KnobGroup extends Component<{ isFull: boolean }> {
 
 const ROWS = 2 // of dials, whatever their number, so that the code keeps the rest of the height
 
-// Knob group, a frame with dials. Its header is the track they belong to, which can also be there without dials.
+// Knob group, a frame with dials. Its header is the track they belong to, which can also be there without dials. A click
+// mutes it, and with shift solos it.
 export function createKnobGroup({
   ui,
   M,
   mutes,
   knobs,
   fills,
+  actions,
   group,
 }: {
   ui: Ui
@@ -26,6 +29,7 @@ export function createKnobGroup({
   mutes: Mutes
   knobs: Knobs
   fills: Fills
+  actions: Actions
   group: string | null
 }): KnobGroup {
   const { box, mix, esc, htmlSetter, STATUS } = ui
@@ -36,6 +40,13 @@ export function createKnobGroup({
     box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `)
   const setHead = htmlSetter(head)
+  // as its digit
+  const MOUSE = `track ${group}`
+  const press = ({ shiftKey }: PointerEvent) => {
+    const track = knobs.trackOf(group)
+    if (track !== null) actions.track(M.tracks.indexOf(track) + 1, shiftKey ? 'soloed' : 'muted', MOUSE)
+  }
+  ui.onPress(head, press, () => actions.release(MOUSE))
   const inner = box('gap:2px; margin-top:2px; justify-content:center;')
   el.append(head, inner)
 
@@ -54,6 +65,7 @@ export function createKnobGroup({
       <div style="${CLIP} font-size:10px">${line2 || '&nbsp;'}</div>`)
     head.dataset.r = track === null ? '' : 'track'
     head.title = group ?? ''
+    head.style.cursor = track === null ? '' : 'pointer'
     head.style.background = status ? STATUS[status.heard].bg : 'transparent'
     head.style.color = status ? STATUS[status.heard].fg : 'var(--mx-dim)'
     head.style.outline = status?.pending ? '2px dashed var(--mx-fg)' : 'none'

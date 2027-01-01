@@ -164,12 +164,11 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
   await strudel.page.keyboard.press('Minus')
   await strudel.page.keyboard.press('Digit1')
   await strudel.page.keyboard.press('Shift+Digit2')
+  await strudel.page.keyboard.press('Enter')
   await strudel.page.keyboard.up('KeyN')
-  await strudel.page.keyboard.press('KeyN')
   await strudel.page.keyboard.up('Alt')
   const step = strudel.dock().locator('[data-r=chain]')
-  await step.waitFor()
-  expect(await step.textContent()).toContain('↗2')
+  await expect(step).toContainText('↗2')
   await strudel.expectSilent('c')
   await strudel.expectAudible('c')
   const events: [number, number][] = await strudel.page.evaluate(() => (globalThis as any).events)
@@ -188,6 +187,41 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
   await strudel.page.keyboard.up('KeyN')
   await strudel.page.keyboard.up('Alt')
   await step.waitFor({ state: 'hidden' })
+})
+
+test('perScene plays right after a scene that lands at once, all of its notes', async ({ strudel }) => {
+  await strudel.evaluate(`setcps(.6)\na: s("sine*4").perScene()\n${drone('b')}`)
+  await strudel.mixer((m) => m.storeScene(1))
+  await strudel.expectAudible('b')
+  await strudel.page.evaluate(() => {
+    const g = globalThis as any
+    const { scheduler } = g.strudelMirror.repl
+    const { pattern } = scheduler
+    g.events = []
+    scheduler.pattern = {
+      queryArc(begin: number, end: number, controls?: { cyclist?: string }) {
+        const haps = pattern.queryArc(begin, end, controls)
+        if (controls?.cyclist)
+          for (const h of haps) if (h.hasOnset() && h.value.s === 'sine' && !h.value.note) g.events.push(+h.whole.begin)
+        return haps
+      },
+    }
+  })
+  for (let i = 0; i < 3; i++) {
+    await strudel.page.waitForTimeout(137 * i)
+    const at = await strudel.page.evaluate(() => {
+      const g = globalThis as any
+      g.events.length = 0
+      g.mixer.recallScene(1)
+      const { lastBegin, lastTick, latency, cps, getTime } = g.strudelMirror.repl.scheduler
+      return (lastBegin + (getTime() - lastTick - latency) * cps) as number // what you hear
+    })
+    await strudel.page.waitForTimeout(2200)
+    const events: number[] = await strudel.page.evaluate(() => (globalThis as any).events)
+    expect(events).toHaveLength(4)
+    expect(events[0] - at).toBeLessThan(0.03) // 50 ms
+    events.forEach((cycle, n) => expect(cycle - events[0]).toBeCloseTo(n / 4, 3))
+  }
 })
 
 test('perScene plays a sound where a scene lands, and only once', async ({ strudel }) => {

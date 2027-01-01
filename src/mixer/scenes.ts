@@ -1,4 +1,5 @@
-import type { State, Stored } from './state'
+import { createMessages, UNDO } from '../shared/hint'
+import { atStart, type ChainStep, type State, type Stored } from './state'
 import type { Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -29,36 +30,35 @@ export function createScenes({
   const banks = createPatternStore<State['scenes']>('mixer-scenes', 'scenes')
   const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes)
   // one level of undo for changes to the bank, kept per bank
-  const remember = (stored: Stored | null = null) => {
-    M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
+  const remember = (stored: Stored | null = null, steps: ChainStep[] | null = null) => {
+    const scenes = JSON.parse(JSON.stringify(M.scenes))
+    M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes, stored, steps }
   }
   const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId
 
   // what just happened, for the mode line
-  const NOTICE_MS = 4000
-  let said: { text: string; at: number; undo: boolean } | null = null
-  const say = (text: string, undo = false) => {
-    said = { text, undo, at: performance.now() }
-  }
-  const notice = () =>
-    said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo())
-      ? { text: said.text, canUndo: said.undo }
-      : null
+  const { say, latest } = createMessages()
+  const message = () => (latest()?.keys?.length && !canUndo() ? null : latest())
 
   const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
-  // replace the bank with the one in a file
+  const replaceChain = (steps: ChainStep[]) => {
+    mixer.pauseChain()
+    M.steps = steps
+    M.place = atStart()
+  }
+  // replace the bank and the chain with those in a file
   const load = (text: string) => {
-    const scenes = fromFile(text)
-    remember()
+    const { scenes, chain } = fromFile(text)
+    remember(null, M.steps)
     M.scenes = scenes
+    replaceChain(chain)
     if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]))
     persist()
     const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs))
     const names = [...unknown.tracks, ...unknown.knobs]
-    // names from a file are for the console only, since the mode line is HTML
     if (names.length) console.warn('mixer: the code does not have these tracks and knobs of the scenes:', unknown)
-    const rest = names.length ? ` · ${count(names.length, 'name')} not in the code, see the console` : ''
-    say(`${count(Object.keys(scenes).length, 'scene')} imported${rest}`, true)
+    const rest = names.length ? `, ${count(names.length, 'name')} not in the code, see the console` : ''
+    say(`${count(Object.keys(scenes).length, 'scene')}${chain.length ? ' and a chain' : ''} imported${rest}`, UNDO)
   }
 
   // Load the scenes of a pattern, and what was heard when it was last open (no-op if it is already loaded)
@@ -115,26 +115,27 @@ export function createScenes({
       remember({ scene: n, before })
       M.scenes[n] = snap
       persist()
-      say(`scene ${n} ${old ? 'replaced' : 'stored'}`, true)
+      say(`scene ${n} ${old ? 'replaced' : 'stored'}`, UNDO)
     },
     clearScene(n) {
       if (!M.scenes[n]) return // empty slot: nothing to clear
       remember()
       delete M.scenes[n]
-      say('scene ' + n + ' cleared', true)
+      say('scene ' + n + ' cleared', UNDO)
       persist()
     },
     clearScenes() {
       if (!Object.keys(M.scenes).length) return
       remember()
       M.scenes = {}
-      say('all scenes cleared', true)
+      say('all scenes cleared', UNDO)
       persist()
     },
     undoClear() {
       const u = M.sceneUndo
       if (!u || !canUndo()) return
       M.scenes = u.scenes
+      if (u.steps) replaceChain(u.steps)
       M.sceneUndo = null
       if (u.stored?.scene === M.scene) {
         M.scene = u.stored.before.scene
@@ -145,7 +146,7 @@ export function createScenes({
     },
     exportScenes() {
       if (!Object.keys(M.scenes).length) return say('no scenes to export')
-      download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: 'application/json' }))
+      download(`scenes-${today()}.json`, new Blob([toFile(M.scenes, M.steps)], { type: 'application/json' }))
       say('scenes exported')
     },
     async importScenes() {
@@ -160,7 +161,7 @@ export function createScenes({
   } satisfies Partial<Mixer>)
 
   const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null }
-  return { hold, release, releaseAll, notice, undo }
+  return { hold, release, releaseAll, message, undo }
 }
 
 export type Scenes = ReturnType<typeof createScenes>

@@ -12,17 +12,12 @@ export function createSceneSlots({ ui, M, actions }: { ui: Ui; M: State; actions
 
   // On all of them, as each is drawn again when it changes
   const MOUSE = 'scene slot'
-  const end = () => actions.release(MOUSE)
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus
-  el.addEventListener('pointerdown', (e) => {
-    const slot = e.target instanceof Element && e.target.closest<HTMLElement>('[data-scene]')
-    if (e.button !== 0 || !slot) return
-    el.setPointerCapture(e.pointerId)
-    actions.recallScene(Number(slot.dataset.scene), MOUSE)
-  })
-  el.addEventListener('pointermove', (e) => !(e.buttons & 1) && end()) // the release can go elsewhere
-  el.addEventListener('pointerup', end)
-  el.addEventListener('pointercancel', end)
+  const press = ({ target }: PointerEvent) => {
+    const slot = target instanceof Element && target.closest<HTMLElement>('[data-scene]')
+    if (slot) actions.recallScene(Number(slot.dataset.scene), MOUSE)
+  }
+  ui.onPress(el, press, () => actions.release(MOUSE))
 
   const slot = (i: number) => {
     const otherEnd = M.fader && (M.fader.at === 0 ? M.fader.scene : M.fader.active.scene)

@@ -267,6 +267,28 @@
     }
   }
 
+  // src/shared/hint.ts
+  var DELETE = "⌫";
+  var UNDO = ["alt+z", "undo"];
+  var inCycles = (n) => `${n} cycle${n === 1 ? "" : "s"}`;
+  var clearHint = (what) => ({
+    title: "CLEAR",
+    keys: [
+      ["1-9", "one"],
+      [DELETE, `all ${what}`]
+    ]
+  });
+  var LASTS = 4e3;
+  function createMessages() {
+    let last = null;
+    return {
+      say(text, ...keys) {
+        last = { text, keys, at: performance.now() };
+      },
+      latest: () => last && performance.now() - last.at < LASTS ? last : null
+    };
+  }
+
   // src/shared/capture.ts
   function createTape(channels, start, send) {
     const SIZE = 4096 * channels;
@@ -1065,7 +1087,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var NAME2 = "live-tuner-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
   var LEAD = 0.03;
   var IDLE = 10;
-  var LASTS = 80;
+  var LASTS2 = 80;
   var LINGER = 300;
   var NOTES = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
   var nameOf = (note) => NOTES[note % 12] + (Math.floor(note / 12) - 1);
@@ -1244,7 +1266,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         text = names.join(" → ");
       }
       if (text !== next.text) next = { text, since: now };
-      if (text && (text === shown.text || now - next.since >= LASTS)) shown = { text, at: now };
+      if (text && (text === shown.text || now - next.since >= LASTS2)) shown = { text, at: now };
       return { text: shown.text, isSung: now - shown.at < LINGER };
     };
     return {
@@ -1323,12 +1345,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     let recording = null;
     let last = null;
     let clears = false;
-    let said = { text: "", until: 0 };
-    const say = (text) => {
-      said = { text, until: performance.now() + 4e3 };
-    };
+    const { say, latest } = createMessages();
     const length = () => L.takeLen ?? 4;
-    const escape2 = (text) => text.replace(/[&<]/g, (c) => `&#${c.charCodeAt(0)};`);
     const soloed = () => extensions().find((x) => x.soloed)?.soloed() ?? [];
     const chords = /* @__PURE__ */ new Map();
     const triggerFor = (url) => async (time, value, onended = () => {
@@ -1437,13 +1455,13 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const done = change(replaced);
       last = null;
       await done;
-      say(replaced.map(([n, file]) => `take ${n} is ${file ? "back" : "gone"}`).join(" · "));
+      say(replaced.map(([n, file]) => `take ${n} is ${file ? "back" : "gone"}`).join(", "));
     };
     const clear = async (...numbers) => {
       const there = numbers.filter((n) => takes.has(n));
       if (!there.length) return say("no take to clear");
       await change(there.map((n) => [n, void 0]));
-      say((there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`) + " · alt+z to undo");
+      say(there.length > 1 ? "all takes cleared" : `take ${there[0]} cleared`, UNDO);
     };
     const clearAll = () => clear(...takes.keys());
     const exportAll = () => {
@@ -1464,7 +1482,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const left = files.length - added.size;
       const names = [...added.keys()].map((n) => `s("${nameOf2(n)}")`);
       say(
-        [names.length && "ready: " + names.join(" "), left && `no room for ${left} of the files`].filter(Boolean).join(" · ")
+        [names.length && "ready: " + names.join(" "), left && `no room for ${left} of the files`].filter(Boolean).join(", ")
       );
     };
     const setLength = (cycles) => {
@@ -1492,7 +1510,16 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         ["+E", "export"],
         ["+I", "import"]
       ],
-      hint: () => clears ? "<b>CLEAR</b> press 1-9 · delete again: ALL takes" : `<b>TAKE</b> press 1-9 · records ${escape2(soloed().join(" + ")) || "the input"} for ${length()} cycles, - = to change`,
+      hint: () => clears ? clearHint("takes") : {
+        title: "TAKE",
+        keys: [
+          ["1-9", `record ${soloed().join(" + ") || "the input"}`],
+          ["- =", inCycles(length())],
+          [DELETE, "clear"],
+          ["E", "export"],
+          ["I", "import"]
+        ]
+      },
       digit(n) {
         const clearing = clears;
         clears = false;
@@ -1510,7 +1537,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       reset: keepAll,
       stray: keepAll,
       // any other key cancels a pending clear
-      toast: () => performance.now() < said.until ? said.text : null
+      message: latest
     };
     return {
       arm,

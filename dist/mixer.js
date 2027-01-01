@@ -242,8 +242,18 @@
     const s = repl()?.scheduler;
     return s?.started ? s : void 0;
   };
+  var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var SOON = 0.012;
+  var soonest = (s, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON));
+  function playMissed(s, cycle, isMissed) {
+    if (s.lastEnd === void 0 || cycle >= s.lastEnd) return;
+    for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }) ?? [])
+      if (hap.hasOnset() && isMissed(hap)) play(s, hap);
+  }
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
@@ -422,15 +432,15 @@
     });
     const others = (names) => Object.keys(M.knobs).filter((n) => !names.has(n));
     const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
-    let playing = declared();
+    let playing2 = declared();
     evaluation.onSettled(() => {
       others(seen).forEach(drop);
-      playing = declared();
+      playing2 = declared();
     });
     evaluation.onFailed(() => {
-      others(new Set(Object.keys(playing.knobs))).forEach((n) => delete M.knobs[n]);
-      Object.assign(M.knobs, playing.knobs);
-      M.links.splice(0, Infinity, ...playing.links);
+      others(new Set(Object.keys(playing2.knobs))).forEach((n) => delete M.knobs[n]);
+      Object.assign(M.knobs, playing2.knobs);
+      M.links.splice(0, Infinity, ...playing2.links);
     });
     globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
       const step = typeof curve === "number" && curve > 0 ? curve : void 0;
@@ -471,6 +481,16 @@
         read
       );
     };
+    const select = (dir, first2 = (name) => name) => {
+      const names = [...order().filter((n) => first2(n) === n), ...hasFader(M) ? [FADER] : []];
+      if (!names.length) return;
+      const name = selected();
+      const i = Math.max(0, names.indexOf(isFaderSelected(M) || name === null ? FADER : first2(name)));
+      const next = names[(i + dir + names.length) % names.length];
+      if (next === names[i]) return;
+      if (next === FADER) selectFader(M);
+      else M.selected = next;
+    };
     Object.assign(mixer, {
       set: store.setParam,
       nudge(name, d) {
@@ -486,16 +506,9 @@
         const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next;
         mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
-      selectKnob(dir) {
-        const names = [...order(), ...hasFader(M) ? [FADER] : []];
-        if (!names.length) return;
-        const i = Math.max(0, names.indexOf(isFaderSelected(M) ? FADER : selected() ?? ""));
-        const next = names[(i + dir + names.length) % names.length];
-        if (next === FADER) selectFader(M);
-        else M.selected = next;
-      }
+      selectKnob: (dir) => select(dir)
     });
-    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected };
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected, select };
   }
 
   // src/mixer/morph.ts
@@ -660,7 +673,6 @@
       change(M.staged);
     };
     const queueMix = (mix, from = {}) => {
-      if (Object.values(from).some((x) => x !== null)) M.chain = null;
       queue((s) => Object.assign(s, clone(mix), { presses: {}, scene: null, restore: null, over: null }, from));
     };
     const queueRevert = (over = null) => queueMix(M.saved, { over });
@@ -683,6 +695,10 @@
     const cancel = () => {
       M.staged = null;
     };
+    const cancelMix = () => {
+      if (M.staged?.params) M.staged = null;
+    };
+    const isLeaving = () => !!M.staged && (M.staged.scene ?? M.staged.restore ?? M.staged.over) !== null;
     const settle = (scene, before) => {
       if (scene === M.scene && !M.scenes[scene]) return;
       M.scene = scene;
@@ -691,9 +707,11 @@
     const keepPrevious = (mix = M.live) => {
       M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } };
     };
+    const arriveFns = [];
     const apply = () => {
       const s = M.staged;
       if (!s) return;
+      if (isLeaving()) M.chain = null;
       M.staged = null;
       leave();
       if (s.params) {
@@ -705,6 +723,7 @@
       Object.entries(s.presses).forEach(([name, value]) => setParam(name, value));
       const scene = s.restore?.scene ?? s.scene;
       if (scene) settle(scene, s.restore);
+      if (s.params) arriveFns.forEach((fn) => fn());
     };
     const now = (queueIt) => {
       const before = M.staged;
@@ -720,13 +739,13 @@
     };
     const morph = (to) => {
       leave();
-      if (M.staged?.params) M.staged = null;
+      cancelMix();
       keepPrevious();
       M.fader = M.chain = null;
       M.morph = glideFrom(M.live, to);
     };
     const step = (to) => {
-      if (M.staged?.params) M.staged = null;
+      if (!isLeaving()) cancelMix();
       if (M.morph) glide(Infinity);
       keepPrevious(lasting());
       M.morph = glideFrom(lasting(), to);
@@ -752,7 +771,7 @@
     };
     const fade = (to) => {
       leave();
-      if (M.staged?.params) M.staged = null;
+      cancelMix();
       keepPrevious();
       M.morph = M.chain = null;
       const moves = Object.keys(glideFrom(M.live, { ...to, begin: 0, end: 0 }).from);
@@ -815,7 +834,11 @@
       queueChangesNothing,
       landOn,
       cancel,
+      cancelMix,
+      isLeaving,
       apply,
+      onArrive: (fn) => arriveFns.push(fn),
+      // after a whole mix is applied
       now,
       morph,
       step,
@@ -1229,8 +1252,33 @@
     };
   }
 
+  // src/shared/hint.ts
+  var SHIFT = "⇧";
+  var DELETE = "⌫";
+  var ENTER = "↩";
+  var UNDO = ["alt+z", "undo"];
+  var inCycles = (n) => `${n} cycle${n === 1 ? "" : "s"}`;
+  var clearHint = (what) => ({
+    title: "CLEAR",
+    keys: [
+      ["1-9", "one"],
+      [DELETE, `all ${what}`]
+    ]
+  });
+  var LASTS = 4e3;
+  function createMessages() {
+    let last = null;
+    return {
+      say(text, ...keys) {
+        last = { text, keys, at: performance.now() };
+      },
+      latest: () => last && performance.now() - last.at < LASTS ? last : null
+    };
+  }
+
   // src/mixer/chain.ts
   var MOST_STEPS = 8;
+  var LONGEST = 64;
   var EARLY = 0.5;
   var LENGTH = 8;
   var GLIDE = 4;
@@ -1250,14 +1298,22 @@
       M.place = atStart();
     };
     const isIn = ({ index, now }) => !!now && M.steps[index] === now;
-    const nextStep = () => M.place.to ?? (M.chain?.isResuming && isIn(M.place) ? M.place.now : M.steps[(M.place.index + 1) % M.steps.length]);
+    const isEmpty = ({ scene }) => !M.scenes[scene];
+    const nextStep = () => {
+      const { to, now, index } = M.place;
+      if (to && !isEmpty(to)) return to;
+      if (M.chain?.isResuming && isIn(M.place) && !isEmpty(now)) return now;
+      const inOrder = M.steps.map((_, i) => M.steps[(index + 1 + i) % M.steps.length]);
+      return inOrder.find((step) => !isEmpty(step)) ?? inOrder[0];
+    };
     const turnOf = (step) => M.chain?.isResuming && !M.place.to && step === M.place.now ? Math.max(1, Math.round(M.place.left)) : step.cycles;
     const take = (step) => {
       M.place = { index: M.steps.indexOf(step), now: step, left: turnOf(step), to: null };
     };
     const start = () => {
-      if (!M.steps.some(({ scene }) => M.scenes[scene])) return;
+      if (M.steps.every(isEmpty)) return;
       deselectFader(M);
+      store.cancelMix();
       morph.stop();
       M.chain = { at: null, isResuming: true };
       if (!scheduler()) return wait();
@@ -1266,8 +1322,10 @@
     };
     const go = (step) => {
       const { chain } = M;
+      if (isEmpty(step)) return;
       M.place.to = step;
       if (!chain) return;
+      store.cancelMix();
       if (chain.at === null) return wait();
       turnBack();
       Object.assign(chain, { at: boundary(), isResuming: false });
@@ -1285,22 +1343,31 @@
       M.chain = { at: null, isResuming: false };
       if (isNew) enter(step, 0, 0);
     };
-    const change = (steps) => {
-      if (!steps.length) {
-        mixer.stopChain();
-        M.steps = steps;
+    const change = (to) => {
+      if (!to.length) {
+        mixer.pauseChain();
+        M.steps = [];
         return rewind();
       }
       const before = M.steps.length ? nextStep() : null;
       const { place, steps: old } = M;
+      const wasGlide = before?.glide;
+      const length = place.now?.cycles ?? 0;
+      const steps = to.map(({ of, ...step }) => of ? Object.assign(of, step) : step);
       M.steps = steps;
-      const last = old.slice(0, place.index + 1).filter((step) => steps.includes(step)).at(-1);
-      place.index = last ? steps.indexOf(last) : -1;
+      const last2 = old.slice(0, place.index + 1).filter((step) => steps.includes(step)).at(-1);
+      place.index = steps.indexOf(place.now && steps.includes(place.now) ? place.now : last2);
       if (place.to && !steps.includes(place.to)) place.to = null;
+      const longer = place.to ? 0 : (place.now?.cycles ?? 0) - length;
+      if (longer) place.left = Math.max(1, place.left + longer);
       const { chain } = M;
       if (!chain) return;
       if (chain.at === null && !isIn(M.place)) return wait();
-      if (nextStep() !== before) turnBack();
+      if (chain.at !== null && !chain.isResuming && longer) {
+        const at = chain.at + longer;
+        chain.at = at > quantize.decided() ? at : boundary();
+      }
+      if (nextStep() !== before || before?.glide !== wasGlide || longer) turnBack();
     };
     let isRunning = false;
     const advance = () => {
@@ -1318,6 +1385,7 @@
       const { at, isResuming } = chain;
       const { now } = place;
       if (now && !isResuming) place.left = Math.min(now.cycles, Math.max(0, at - heardNow(s)));
+      if (store.isLeaving() && M.staged.at !== null && M.staged.at <= at) return;
       const step = nextStep();
       const decided = quantize.decided();
       const isNew = !!place.to || (isResuming && now ? M.scene : now?.scene) !== step.scene;
@@ -1332,71 +1400,130 @@
     };
     const timer = setInterval(advance, 15);
     rt.onCleanup(() => clearInterval(timer));
+    const toDraft = () => M.steps.map((step) => ({ ...step, of: step }));
+    let last = null;
+    const edit = (to) => {
+      last = { at: performance.now(), bank: M.bankId, steps: toDraft() };
+      change(to);
+    };
+    const undo = () => {
+      const before = draft && isChanged ? null : last;
+      if (!before && !(draft && isChanged)) return null;
+      const run = () => {
+        if (before) {
+          last = null;
+          change(before.steps);
+        }
+        if (!draft) return;
+        const left = (isSelected ? draft.slice(0, cursor + 1) : []).map(({ of }) => M.steps.indexOf(of));
+        const index = left.filter((i) => i >= 0).at(-1);
+        arm.down();
+        if (index !== void 0) arm.select(index);
+      };
+      return before ? { at: before.at, run: before.bank === M.bankId ? run : null } : { at: performance.now(), run };
+    };
     let draft = null;
     let cycles = LENGTH;
     let isChanged = false;
-    let isTap = false;
     let cursor = -1;
+    let isSelected = false;
     let isMoved = false;
-    const lengthOf = (cycles2) => Math.min(64, Math.max(1, Math.round(cycles2) || LENGTH));
+    const lengthOf = (cycles2) => Math.min(LONGEST, Math.max(1, Math.round(cycles2) || LENGTH));
     const reset = () => {
       draft = null;
-      isChanged = isTap = isMoved = false;
+      isChanged = isSelected = isMoved = false;
+    };
+    const apply = () => {
+      if (!draft || !isChanged) return;
+      edit(draft);
+      draft = toDraft();
+      isChanged = false;
     };
     const arm = {
       down() {
         reset();
-        draft = [...M.steps];
-        isTap = true;
+        draft = toDraft();
         cursor = draft.length - 1;
         cycles = draft.at(-1)?.cycles ?? LENGTH;
       },
       add(scene, glide) {
-        isTap = false;
         if (!draft || !M.scenes[scene] || draft.length >= MOST_STEPS) return;
         draft.splice(++cursor, 0, { scene, glide, cycles });
         isChanged = true;
+        isSelected = false;
       },
       takeOut() {
-        isTap = false;
         if (!draft || cursor < 0) return;
         draft.splice(cursor--, 1);
         isChanged = true;
+        if (cursor < 0) isSelected = false;
+        if (isSelected) cycles = draft[cursor].cycles;
       },
       select(index) {
         if (!draft?.length) return;
-        isTap = false;
-        isMoved = true;
+        isSelected = isMoved = true;
         cursor = index;
+        cycles = draft[index].cycles;
       },
-      // first from the one that plays, and around
+      // First from the one that plays, and around. After the last one comes the place for the next one, if there is room.
       move(by) {
         if (!draft?.length) return;
         const { to, now } = M.place;
-        const from = isMoved || isChanged ? cursor : draft.indexOf(to ?? now);
-        const last = draft.length - 1;
-        arm.select(from < 0 && by < 0 ? last : (from + by + draft.length) % draft.length);
+        const size = draft.length;
+        const from = isSelected ? cursor : isMoved || isChanged ? -1 : draft.findIndex(({ of }) => of === (to ?? now));
+        const index = from >= 0 ? from + by : by < 0 ? cursor : (cursor + 1) % size;
+        if (draft[index]) return arm.select(index);
+        if (size === MOST_STEPS) return arm.select(index < 0 ? size - 1 : 0);
+        isSelected = false;
+        isMoved = true;
+        cursor = size - 1;
+        cycles = draft[cursor].cycles;
       },
+      // of the one that is selected, or else of the next one
       changeLength(by) {
-        isTap = false;
         cycles = lengthOf(Math.max(1, cycles * by));
+        if (!draft || !isSelected || draft[cursor].cycles === cycles) return;
+        draft[cursor].cycles = cycles;
+        isChanged = true;
+      },
+      // whether the knobs move to it
+      toggleGlide() {
+        if (!draft || !isSelected) return;
+        draft[cursor].glide = !draft[cursor].glide;
+        isChanged = true;
+      },
+      // play from the one that is selected, or from where it was paused
+      play() {
+        apply();
+        const step = isSelected ? M.steps[cursor] : null;
+        if (M.chain && step) go(step);
+        if (M.chain) return;
+        if (step) go(step);
+        start();
+      },
+      pause() {
+        apply();
+        mixer.pauseChain();
       },
       up() {
-        if (draft && isChanged) change(draft);
-        else if (draft && isMoved) go(draft[cursor]);
-        else if (isTap && M.chain) mixer.stopChain();
-        else if (isTap) start();
+        apply();
         reset();
       },
       reset,
-      stray() {
-        isTap = false;
-      },
       hint() {
-        if (M.steps.length && !draft?.length) return "<b>RELEASE to clear the chain</b> · or press 1-9";
-        if (draft && isMoved && !isChanged) return `<b>RELEASE: go to ${draft[cursor].scene}</b> · delete: take it out`;
-        const tap = isTap && M.steps.length ? `release to ${M.chain ? "pause" : "play"} · ` : "";
-        return `<b>NEXT</b> ${tap}press 1-9 · shift to glide · - = how long the next one lasts`;
+        if (M.steps.length && !draft?.length) return { title: "RELEASE to clear the chain", keys: [["1-9", "add"]] };
+        const play2 = [ENTER, "play"];
+        const change2 = [
+          ["- =", inCycles(cycles)],
+          [SHIFT, "glide"]
+        ];
+        const takeOut = [DELETE, "take out"];
+        if (draft && isSelected) return { title: `SCENE ${draft[cursor].scene}`, keys: [play2, ...change2, takeOut] };
+        if (!draft?.length) return { title: "NEXT", keys: [["1-9", "add"], ...change2] };
+        return {
+          title: "NEXT",
+          keys: [["1-9", "add"], M.chain ? [".", "pause"] : play2, ...change2, ["[ ]", "select"], takeOut]
+        };
       }
     };
     Object.assign(mixer, {
@@ -1404,35 +1531,39 @@
         const all3 = steps?.map((step) => typeof step === "number" ? { scene: step } : step);
         const known = all3?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS);
         if (known?.length) {
-          mixer.stopChain();
+          mixer.pauseChain();
           rewind();
+          last = null;
           M.steps = known.map(({ scene, glide = false, cycles: cycles2 = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles2) }));
         }
         start();
       },
-      stopChain() {
+      pauseChain() {
         if (M.chain) morph.stop();
       }
     });
-    const view = () => {
-      if (!draft && (!M.steps.length || hasFader(M))) return null;
-      const steps = draft ?? M.steps;
+    const view = (isActive) => {
+      const shown = isActive ? draft : null;
+      if (!shown && (!M.steps.length || hasFader(M))) return null;
+      const steps = shown ?? M.steps;
       const { now, left, to } = M.place;
-      const target = !draft ? to : isMoved && !isChanged ? draft[cursor] : null;
       return {
         steps,
-        now,
-        target,
+        now: shown ? shown.find(({ of }) => of && of === now) : now,
+        target: shown ? shown.find(({ of }) => of && of === to) : to,
+        selected: isSelected ? shown?.[cursor] : null,
+        isEmpty,
         done: now ? 1 - left / now.cycles : 0,
-        add: draft && draft.length < MOST_STEPS ? { after: cursor, cycles } : null,
-        isOn: !!M.chain || !!draft
+        cursor: shown && (isSelected || shown.length < MOST_STEPS) ? { after: cursor, cycles } : null,
+        isOn: !!M.chain || !!shown
       };
     };
     const pick = (index) => {
       if (draft) arm.select(index);
       else if (M.steps[index]) go(M.steps[index]);
     };
-    return { arm, view, pick };
+    const toggle = () => M.chain ? arm.pause() : arm.play();
+    return { arm, view, pick, toggle, undo };
   }
 
   // src/mixer/all.ts
@@ -1504,6 +1635,8 @@
       },
       release,
       sameAs,
+      select: (dir) => knobs.select(dir, (name) => sameAs(name)[0]),
+      // those that turn together count as one
       turn,
       snap
     };
@@ -1519,9 +1652,15 @@
   }
 
   // src/mixer/per-scene.ts
-  var LASTS = 1;
+  var LASTS2 = 1;
   var HISTORY = 16;
-  function createPerScene({ rt, M, fills }) {
+  var SMALL = 1e-6;
+  function createPerScene({
+    rt,
+    M,
+    store,
+    audio
+  }) {
     const last = { begin: 0, t: -Infinity };
     let announced = null;
     const upcoming = (isInside) => {
@@ -1551,12 +1690,8 @@
         announced = null;
       }
       if (M.arrived) {
-        const steps = fills.steps();
-        const at = time(Math.ceil(from * steps - 1e-9)).div(steps);
-        if (isInside(at.valueOf())) {
-          land(at);
-          M.arrived = false;
-        }
+        land(begin);
+        M.arrived = false;
       }
       const next = upcoming(isInside);
       if (next === null || next === announced) return;
@@ -1567,40 +1702,50 @@
       if (state.controls?.cyclist) decideIn(state.span.begin, state.span.end);
       return pat.query(state);
     });
+    store.onArrive(() => {
+      const s = scheduler();
+      if (!s || announced !== null) return;
+      audio.sync();
+      const cycle = Math.ceil(soonest(s) / SMALL) * SMALL;
+      playMissed(s, cycle, (hap) => !!hap.context?.perScene && hap.context.perScene === M.landings.at(-1));
+    });
     const landingAt = (cycle) => {
       const landing = M.landings.filter(({ at }) => at.valueOf() <= cycle).at(-1);
-      return landing && cycle < landing.at.valueOf() + LASTS ? landing : null;
+      return landing && cycle < landing.at.add(LASTS2).valueOf() ? landing : null;
     };
     const split = (span) => {
       const { begin, end } = span;
-      const edges = M.landings.flatMap(({ at }) => [at, at.add(LASTS)]).filter((t) => t.valueOf() > begin.valueOf() && t.valueOf() < end.valueOf()).sort((a, b) => a.valueOf() - b.valueOf());
+      const edges = M.landings.flatMap(({ at }) => [at, at.add(LASTS2)]).filter((t) => t.valueOf() > begin.valueOf() && t.valueOf() < end.valueOf()).sort((a, b) => a.valueOf() - b.valueOf());
       return [begin, ...edges].map((from, i) => ({
         span: span.withTime((t) => t === begin ? from : edges[i] ?? end),
         landing: landingAt(from.valueOf())
       }));
     };
-    let playing = null;
+    let playing2 = null;
     const apply = (pat) => new Pattern((state) => {
       if (!state.controls?.cyclist) return pat.query(state);
       return split(state.span).flatMap(({ span, landing }) => {
-        playing = { landing };
+        playing2 = { landing };
         try {
           return pat.query(state.setSpan(span));
         } finally {
-          playing = null;
+          playing2 = null;
         }
       });
     });
     defineMethod(rt, "perScene", function() {
       return new Pattern(
-        (state) => (playing ? [{ span: state.span, ...playing }] : split(state.span)).flatMap(({ span, landing }) => {
+        (state) => (playing2 ? [{ span: state.span, ...playing2 }] : split(state.span)).flatMap(({ span, landing }) => {
           if (!landing) return [];
           const late = landing.at.sub(landing.at.sam());
           return span.withTime((t) => t.sub(late)).spanCycles.flatMap((cycle) => {
             const by = cycle.begin.sam().sub(landing.n);
             const there = cycle.withTime((t) => t.sub(by));
             return this.query(state.setSpan(there)).map(
-              (h) => h.withSpan((s) => s.withTime((t) => t.add(by).add(late)))
+              (h) => Object.assign(
+                h.withSpan((s) => s.withTime((t) => t.add(by).add(late))),
+                { context: { ...h.context, perScene: landing } }
+              )
             );
           });
         })
@@ -1746,10 +1891,20 @@
 
   // src/mixer/scene-file.ts
   var KIND = "strudel-scripts scenes";
-  var toFile = (scenes) => JSON.stringify({ kind: KIND, version: 1, scenes }, null, 2) + "\n";
+  var toFile = (scenes, chain) => JSON.stringify({ kind: KIND, version: 1, scenes, chain }, null, 2) + "\n";
   var isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
   var isNames = (x) => Array.isArray(x) && x.every((name) => typeof name === "string");
   var isParams = (x) => isObject(x) && Object.values(x).every(Number.isFinite);
+  var isWithin = (x, most) => Number.isInteger(x) && Number(x) >= 1 && Number(x) <= most;
+  function readChain(chain) {
+    if (!Array.isArray(chain) || chain.length > MOST_STEPS) throw new Error("damaged");
+    return chain.map((step) => {
+      if (!isObject(step)) throw new Error("damaged");
+      const { scene, glide, cycles } = step;
+      if (!isWithin(scene, 9) || !isWithin(cycles, LONGEST) || typeof glide !== "boolean") throw new Error("damaged");
+      return { scene, glide, cycles };
+    });
+  }
   function fromFile(text) {
     let file;
     try {
@@ -1765,7 +1920,7 @@
       return [slot, { muted, soloed, params }];
     });
     if (!scenes.length) throw new Error("empty");
-    return Object.fromEntries(scenes);
+    return { scenes: Object.fromEntries(scenes), chain: readChain(file.chain ?? []) };
   }
   function unknownNames(scenes, tracks, knobs) {
     const all3 = Object.values(scenes);
@@ -1857,28 +2012,31 @@
     const { toSnap, fromSnap } = mixes;
     const banks = createPatternStore("mixer-scenes", "scenes");
     const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes);
-    const remember = (stored = null) => {
-      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
+    const remember = (stored = null, steps = null) => {
+      const scenes = JSON.parse(JSON.stringify(M.scenes));
+      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes, stored, steps };
     };
     const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
-    const NOTICE_MS = 4e3;
-    let said = null;
-    const say = (text, undo2 = false) => {
-      said = { text, undo: undo2, at: performance.now() };
-    };
-    const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
+    const { say, latest } = createMessages();
+    const message = () => latest()?.keys?.length && !canUndo() ? null : latest();
     const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    const replaceChain = (steps) => {
+      mixer.pauseChain();
+      M.steps = steps;
+      M.place = atStart();
+    };
     const load = (text) => {
-      const scenes = fromFile(text);
-      remember();
+      const { scenes, chain } = fromFile(text);
+      remember(null, M.steps);
       M.scenes = scenes;
+      replaceChain(chain);
       if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]));
       persist();
       const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs));
       const names = [...unknown.tracks, ...unknown.knobs];
       if (names.length) console.warn("mixer: the code does not have these tracks and knobs of the scenes:", unknown);
-      const rest = names.length ? ` · ${count(names.length, "name")} not in the code, see the console` : "";
-      say(`${count(Object.keys(scenes).length, "scene")} imported${rest}`, true);
+      const rest = names.length ? `, ${count(names.length, "name")} not in the code, see the console` : "";
+      say(`${count(Object.keys(scenes).length, "scene")}${chain.length ? " and a chain" : ""} imported${rest}`, UNDO);
     };
     const open2 = (id, otherwise) => {
       id ||= NO_ID;
@@ -1927,26 +2085,27 @@
         remember({ scene: n, before });
         M.scenes[n] = snap;
         persist();
-        say(`scene ${n} ${old ? "replaced" : "stored"}`, true);
+        say(`scene ${n} ${old ? "replaced" : "stored"}`, UNDO);
       },
       clearScene(n) {
         if (!M.scenes[n]) return;
         remember();
         delete M.scenes[n];
-        say("scene " + n + " cleared", true);
+        say("scene " + n + " cleared", UNDO);
         persist();
       },
       clearScenes() {
         if (!Object.keys(M.scenes).length) return;
         remember();
         M.scenes = {};
-        say("all scenes cleared", true);
+        say("all scenes cleared", UNDO);
         persist();
       },
       undoClear() {
         const u = M.sceneUndo;
         if (!u || !canUndo()) return;
         M.scenes = u.scenes;
+        if (u.steps) replaceChain(u.steps);
         M.sceneUndo = null;
         if (u.stored?.scene === M.scene) {
           M.scene = u.stored.before.scene;
@@ -1957,7 +2116,7 @@
       },
       exportScenes() {
         if (!Object.keys(M.scenes).length) return say("no scenes to export");
-        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: "application/json" }));
+        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes, M.steps)], { type: "application/json" }));
         say("scenes exported");
       },
       async importScenes() {
@@ -1971,7 +2130,7 @@
       }
     });
     const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null };
-    return { hold, release, releaseAll, notice, undo };
+    return { hold, release, releaseAll, message, undo };
   }
 
   // src/mixer/knob-keys.ts
@@ -2470,7 +2629,7 @@
 
   // src/mixer/ask-again.ts
   function createAskAgain({ M, quantize }) {
-    let playing;
+    let playing2;
     const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
     const nameOf = ({ value, whole }) => {
       const { orbit, s, bank } = value;
@@ -2494,7 +2653,7 @@
       return { ...M.live, params };
     };
     const start = (pat) => {
-      playing = pat;
+      playing2 = pat;
     };
     const about = (pat, haps, { span, controls = {} }) => {
       if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
@@ -2523,7 +2682,7 @@
         const other = pick(moved);
         if (other === void 0 || other === last) return;
         return (mix) => {
-          if (pat === playing) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          if (pat === playing2) last = pick(notesAt(h.whole.begin, mix)) ?? last;
           return last;
         };
       };
@@ -3111,8 +3270,6 @@
       }
     });
     return {
-      steps: stepsNow,
-      // of the grid, in a cycle
       followingGrid,
       press,
       release,
@@ -3276,6 +3433,7 @@
     });
     return {
       isSilent,
+      sync: () => syncOrbits(),
       gates,
       nativeConnect,
       links: { inputOf, inputsOf },
@@ -3311,9 +3469,9 @@
       marks2 = [];
       M.tracks.length = 0;
     });
-    let playing = [...M.tracks];
-    evaluation.onSettled(() => playing = [...M.tracks]);
-    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
+    let playing2 = [...M.tracks];
+    evaluation.onSettled(() => playing2 = [...M.tracks]);
+    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing2));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
     const mute = (pat) => pat.withHaps((haps, { controls }) => {
       if (controls?.cyclist)
@@ -3425,15 +3583,21 @@
       if (fillGrid) mixer.setFillQuant(fillGrid[0], fillGrid[0] === "step" ? fillGrid[1] : void 0);
       if (view !== M.view) mixer.setView(view);
     };
+    const settleOthers = (menu) => {
+      if (Object.keys(M.picked).some((other) => other !== menu)) settle();
+    };
     return {
       settle,
       pickLaunchQuant() {
+        settleOthers("launchQuant");
         M.picked.launchQuant = quantize.following(M.picked.launchQuant ?? M.launchQuant);
       },
       pickFillGrid() {
+        settleOthers("fillGrid");
         M.picked.fillGrid = fills.followingGrid(M.picked.fillGrid ?? [M.fillQuant, M.fillSteps]);
       },
       pickView() {
+        settleOthers("view");
         M.picked.view = followingView(M.picked.view ?? M.view);
       },
       // mute or solo track n, 1 = first
@@ -3556,7 +3720,12 @@
     recorder
   }) {
     const down = /* @__PURE__ */ new Set();
+    const TAP_MS = 400;
+    let tap = null;
+    let tapped = null;
     let held = 0;
+    let isShiftTap = false;
+    let pressedAt = -Infinity;
     let shiftNow = false;
     const createClearing = (clear, clearAll) => {
       let isArmed = false;
@@ -3568,7 +3737,7 @@
         isArmed = !isArmed;
       };
       return {
-        hint: (all4) => isArmed && `<b>CLEAR</b> press 1-9 · delete again: ALL ${all4}`,
+        hint: (all4) => isArmed ? clearHint(all4) : null,
         // whether the digit was for this
         digit(n) {
           if (!isArmed) return false;
@@ -3602,7 +3771,31 @@
       if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
       unfocused = null;
     };
+    const disarm = (code) => {
+      if (down.delete(code))
+        arms().find((a) => a.code === code)?.up?.();
+      if (tapped === code) tapped = null;
+    };
+    const disarmAll = () => {
+      down.clear();
+      tap = tapped = null;
+      arms().forEach((a) => a.reset?.());
+    };
+    const arm = (a) => {
+      const stays = () => a.stays?.() ?? true;
+      if (tapped === a.code) {
+        tapped = null;
+        if (stays()) return;
+      }
+      down.add(a.code);
+      a.down?.();
+      if (!stays()) return;
+      if (tapped && unfocused?.code === tapped) unfocused.code = a.code;
+      if (tapped) disarm(tapped);
+      tap = { code: a.code, at: performance.now() };
+    };
     const holds = () => M.mode === "momentary" && !M.preparing;
+    const go = () => holds() ? "hold" : "go";
     const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
     const DIGIT = {
       label: "1-9",
@@ -3625,7 +3818,16 @@
           ["+E", "export"],
           ["+I", "import"]
         ],
-        hint: () => clearing.scenes.hint("scenes") || `<b>${shiftNow ? "STORE" : "RECALL"}</b> ${holds() && !shiftNow ? "hold" : "press"} 1-9`,
+        hint: () => clearing.scenes.hint("scenes") ?? (shiftNow ? { title: "STORE", keys: [["1-9", "store"]] } : {
+          title: "RECALL",
+          keys: [
+            ["1-9", go()],
+            [SHIFT, "store"],
+            [DELETE, "clear"],
+            ["E", "export"],
+            ["I", "import"]
+          ]
+        }),
         digit(n, e) {
           if (clearing.scenes.digit(n) || n === 0) return;
           if (e.shiftKey) mixer.storeScene(n);
@@ -3638,10 +3840,7 @@
         },
         queued: () => M.staged?.scene ? (M.staged.over !== null ? "morph to " : "") + "scene " + M.staged.scene : null,
         ...clearing.scenes.hooks,
-        toast() {
-          const n = scenes.notice();
-          return n && n.text + (n.canUndo ? " · alt+z to undo" : "");
-        }
+        message: scenes.message
       },
       {
         code: "KeyW",
@@ -3653,7 +3852,14 @@
           ["+Shift+R", "restore"],
           ["- =", "how many cycles, or by hand"]
         ],
-        hint: () => `<b>MORPH</b> ${holds() && M.morphLen ? "hold" : "press"} 1-9, or R to ${shiftNow ? "restore" : "go back"} · ${M.morphLen ? `over ${M.morphLen} cycles` : "by hand"}, - = to change`,
+        hint: () => ({
+          title: "MORPH",
+          keys: [
+            ["1-9", M.morphLen ? go() : "go"],
+            ["R", shiftNow ? "restore" : "back"],
+            ["- =", M.morphLen ? inCycles(M.morphLen) : "by hand"]
+          ]
+        }),
         digit(n, e) {
           if (n > 0) actions.morphScene(n, e.code);
         },
@@ -3666,14 +3872,16 @@
       {
         code: "KeyN",
         label: "N",
-        doc: "next: a chain of scenes, tap to play or pause it",
+        doc: "next: a chain of scenes",
         more: [
           ["+1-9", "its scenes, in order"],
           ["+Shift+1-9", "glide into it"],
-          ["- =", "how many cycles the next one lasts"],
+          ["- =", "how many cycles the next one lasts, or the selected one"],
           ["+Delete", "take the last one out (hold = all)"],
-          ["+[ ]", "go to another one, or select it to take it out"],
-          ["+0", "go to the first one"]
+          ["+[ ]", "select one, or 0 the first"],
+          ["+Enter", "play, from the selected one or where it was"],
+          ["+.", "pause"],
+          ["+Shift", "whether to glide into the selected one"]
         ],
         hint: chain.arm.hint,
         digit(n, e) {
@@ -3683,6 +3891,8 @@
         keys: {
           Minus: () => chain.arm.changeLength(1 / 2),
           Equal: () => chain.arm.changeLength(2),
+          Enter: chain.arm.play,
+          Period: chain.arm.pause,
           BracketLeft: () => chain.arm.move(-1),
           BracketRight: () => chain.arm.move(1),
           Backspace: chain.arm.takeOut,
@@ -3692,7 +3902,7 @@
         down: chain.arm.down,
         up: chain.arm.up,
         reset: chain.arm.reset,
-        stray: chain.arm.stray
+        tapShift: chain.arm.toggleGlide
       },
       {
         code: "KeyX",
@@ -3702,7 +3912,13 @@
           ["+1-9", "mute"],
           ["+Shift+1-9", "solo"]
         ],
-        hint: () => "<b>TRACKS 10-18</b> press 1-9",
+        hint: () => ({
+          title: "TRACKS 10-18",
+          keys: [
+            ["1-9", shiftNow ? "solo" : "mute"],
+            [SHIFT, "solo"]
+          ]
+        }),
         digit(n, e) {
           if (n > 0) actions.track(n + 9, kindOf(e), e.code);
         }
@@ -3711,7 +3927,14 @@
         code: "KeyF",
         label: "F",
         doc: "fill: tap = one-shot, hold = continuous",
-        hint: () => "<b>FILL</b> tap = one-shot · hold = continuous",
+        stays: () => false,
+        hint: () => ({
+          title: "FILL",
+          keys: [
+            ["tap", "once"],
+            ["hold", "go on"]
+          ]
+        }),
         down: actions.fill.press,
         up: actions.fill.release,
         reset: actions.fill.cancel
@@ -3725,7 +3948,14 @@
           ["+Shift+1-9", "give the selected one that number"],
           ["+Delete", "clear a number (twice = all)"]
         ],
-        hint: () => clearing.knobs.hint("numbers") || (shiftNow ? "<b>ASSIGN</b> press 1-9 for the selected knob" : "<b>KNOB</b> press 1-9 · shift to assign"),
+        hint: () => clearing.knobs.hint("numbers") ?? (shiftNow ? { title: "ASSIGN", keys: [["1-9", "to this knob"]] } : {
+          title: "KNOB",
+          keys: [
+            ["1-9", "select"],
+            [SHIFT, "assign"],
+            [DELETE, "clear"]
+          ]
+        }),
         digit(n, e) {
           if (clearing.knobs.digit(n)) return;
           if (e.shiftKey) mixer.assignKnob(n);
@@ -3740,9 +3970,22 @@
         doc: "all: turn the same knob of every track",
         more: [
           ["- =", "or drag one"],
+          ["+[ ]", "another knob"],
           ["+Backspace", "back to their saved values"]
         ],
-        hint: () => `<b>ALL</b> - = or drag, to turn this knob on every track${holds() ? " until you let go" : ""}`,
+        hint: () => ({
+          title: "ALL",
+          keys: [
+            ["- =", "or drag"],
+            ["[ ]", "other knob"],
+            [DELETE, "back to saved"]
+          ]
+        }),
+        keys: {
+          BracketLeft: () => all3.select(-1),
+          BracketRight: () => all3.select(1)
+        },
+        repeats: ["BracketLeft", "BracketRight"],
         down: all3.down,
         up: all3.up,
         reset: all3.up
@@ -3752,7 +3995,9 @@
         label: "C",
         doc: "capture: start or stop recording",
         more: [["+Delete", "stop without saving"]],
-        hint: () => recorder.isEnding() ? "<b>RELEASE to save</b> · delete: do not save" : "",
+        stays: recorder.isEnding,
+        // to delete it
+        hint: () => recorder.isEnding() ? { title: "RELEASE to save", keys: [[DELETE, "do not save"]] } : null,
         down: recorder.press,
         up: recorder.release,
         reset: recorder.release,
@@ -3761,9 +4006,9 @@
           Backspace: () => mixer.deleteRecording(),
           Delete: () => mixer.deleteRecording()
         },
-        toast: recorder.toast
+        message: recorder.message
       },
-      { code: "Slash", label: "/", doc: "hold to show this help", hint: () => "<b>HELP</b>" }
+      { code: "Slash", label: "/", doc: "show this help", hint: () => ({ title: "HELP" }) }
     ];
     const KEYS = {
       KeyR: {
@@ -3791,9 +4036,11 @@
       },
       KeyZ: {
         label: "Z",
-        doc: "undo the last change to scenes, takes or splices, or save a deleted recording",
+        doc: "undo the last change to scenes, the chain, takes or splices, or save a deleted recording",
         run() {
-          const all4 = [scenes.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter((u) => !!u);
+          const all4 = [scenes.undo(), chain.undo(), recorder.undo(), ...extensions().map((x) => x.undo?.())].filter(
+            (u) => !!u
+          );
           const last = all4.sort((a, b) => b.at - a.at)[0];
           if (!last?.run || last.at <= M.undoneAt) return;
           M.undoneAt = performance.now();
@@ -3855,24 +4102,19 @@
       ...OWN2,
       ...extensions().flatMap((x) => [...x.arms ?? [], ...Object.values(x.keys ?? {})])
     ];
-    const armedKeys = () => arms().filter((a) => down.has(a.code));
+    const armedKeys = () => [...down].reverse().flatMap((code) => arms().find((a) => a.code === code) ?? []);
+    const isPicking = () => Object.keys(M.picked).length > 0;
+    const isActive = (code) => !isPicking() && armedKeys().find((a) => a.digit)?.code === code;
     const resolveKey = (e) => {
       const digit = /^Digit(\d)$/.exec(e.code);
       const armed = armedKeys();
       if (digit) {
         const n = +digit[1];
-        const owner = armed.find((a) => a.digit);
-        return { owner, fn: () => owner ? owner.digit(n, e) : DIGIT.run(n, e) };
+        const owner2 = armed.find((a) => a.digit);
+        return { owner: owner2, fn: () => owner2 ? owner2.digit(n, e) : DIGIT.run(n, e) };
       }
-      const arm = arms().find((a) => a.code === e.code);
-      if (arm)
-        return {
-          owner: arm,
-          fn: () => {
-            down.add(arm.code);
-            arm.down?.();
-          }
-        };
+      const owner = arms().find((a) => a.code === e.code);
+      if (owner) return { owner, fn: () => arm(owner) };
       for (const a of armed)
         if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e), repeat: a.repeats?.includes(e.code) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
@@ -3881,13 +4123,14 @@
     const MODIFIERS = /* @__PURE__ */ new Set(["Alt", "Shift", "Control", "Meta"]);
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
+      isShiftTap = e.key === "Shift";
       if (!e.altKey) {
         refocus();
-        if (M.preparing || Object.keys(M.picked).length) actions.finish();
-        down.clear();
-        arms().forEach((a) => a.reset?.());
+        if (M.preparing || isPicking()) actions.finish();
+        disarmAll();
         return;
       }
+      if (e.code !== tap?.code) tap = null;
       const hit = resolveKey(e);
       if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.());
       if (!hit) return;
@@ -3895,27 +4138,31 @@
       e.stopPropagation();
       if (e.key === "Dead" || e.keyCode === 229) unfocus(e.code);
       if (e.repeat && !hit.repeat) return;
+      pressedAt = performance.now();
       if (!hit.picks) actions.settle();
       hit.fn();
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
-      if (e.key === "Alt" || e.code === unfocused?.code) refocus();
-      const arm = arms().find((a) => a.code === e.code);
-      if (arm && down.delete(e.code)) arm.up?.();
+      if (e.key === "Shift" && isShiftTap)
+        armedKeys().find((a) => a.digit)?.tapShift?.();
+      isShiftTap = false;
+      if (tap?.code === e.code && performance.now() - tap.at < TAP_MS) tapped = e.code;
+      else disarm(e.code);
+      tap = null;
+      if (e.key === "Alt" || e.code === unfocused?.code && !down.has(e.code)) refocus();
       actions.release(e.code);
       if (e.key === "Alt") {
-        armedKeys().forEach((a) => a.up?.());
-        down.clear();
-        arms().forEach((a) => a.reset?.());
+        ;
+        [...down].forEach(disarm);
+        disarmAll();
         actions.finish();
       }
     };
     const onBlur = () => {
       refocus();
-      down.clear();
+      disarmAll();
       shiftNow = false;
-      arms().forEach((a) => a.reset?.());
       actions.abandon();
     };
     const guard = (fn) => (e) => {
@@ -3927,26 +4174,28 @@
     };
     rt.listen("keydown", guard(onKeyDown), true);
     rt.listen("keyup", guard(onKeyUp), true);
+    rt.listen("pointerdown", () => tap = null, true);
     rt.listen("blur", onBlur, false);
-    const hint = () => {
-      const queued = OWN2.map((b) => b.queued?.()).filter(Boolean);
-      const armed = armedKeys()[0]?.hint();
+    const state = () => {
+      const text = OWN2.flatMap((b) => b.queued?.() ?? []).join(", ");
       const wait = quantize.remaining();
-      if (M.staged && wait === null) return ["<b>RELEASE to apply</b>", ...queued].join(" · ");
+      if (M.staged && wait === null) return [{ title: "RELEASE to apply", text }];
       const left = morph.remaining();
-      const waiting2 = [
-        ...wait === null ? [] : [`<b>LANDS in ${wait.toFixed(1)}</b>`, ...queued],
-        left !== null && `<b>${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}</b>`
-      ].filter(Boolean);
-      if (waiting2.length) return [armed, ...waiting2].filter(Boolean).join(" · ");
-      if (M.preparing) return armed || "<b>PREPARE</b> press what lands together, then release alt";
-      for (const b of bindings()) {
-        const t = b.toast?.();
-        if (t) return t;
-      }
-      return armed || "";
+      return [
+        ...wait === null ? [] : [{ title: `LANDS in ${wait.toFixed(1)}`, text }],
+        ...left ? [{ title: `${left.restore ? "RESTORED" : "SCENE " + left.scene} in ${left.cycles.toFixed(1)}` }] : []
+      ];
     };
-    return { bindings, DIGIT, hint, helpShown: () => down.has("Slash") };
+    const hints = () => {
+      const messages = bindings().flatMap((b) => b.message?.() ?? []);
+      const latest = messages.filter(({ at }) => at >= pressedAt).sort((a, b) => b.at - a.at)[0];
+      const armed = isPicking() ? null : armedKeys()[0]?.hint();
+      const first2 = latest ?? armed;
+      const waiting2 = state();
+      if (!first2 && !waiting2.length && M.preparing) return [{ title: "PREPARE", text: "press what lands together" }];
+      return [...first2 ? [first2] : [], ...waiting2];
+    };
+    return { bindings, DIGIT, hints, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has("Slash") };
   }
 
   // src/shared/capture.ts
@@ -4158,10 +4407,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     let unsaved = null;
     let ended = null;
     let deleted = null;
-    let said = { text: "", until: 0 };
-    const say = (text, ms = 4e3) => {
-      said = { text, until: performance.now() + ms };
-    };
+    const { say, latest } = createMessages();
     const listen = (r) => {
       const ctrl = audioController();
       const output = ctrl?.output?.destinationGain;
@@ -4207,7 +4453,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const one = { at: performance.now(), recording };
       deleted = one;
       setTimeout(() => one.recording = null, KEEP - 1e4);
-      say("recording deleted · alt+z to save it after all");
+      say("recording deleted", ["alt+z", "save it after all"]);
     };
     const undo = () => {
       if (deleted?.recording) save(deleted.recording);
@@ -4267,11 +4513,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       isEnding: () => !!ended,
       // for the mode line
       status() {
-        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} was cut short, alt+c saves it` : "";
+        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} cut short, alt+c saves it` : "";
         return "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
       },
       undo: () => deleted && { at: deleted.at, run: undo },
-      toast: () => performance.now() < said.until ? said.text : ""
+      message: latest
     };
   }
 
@@ -4297,6 +4543,22 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       };
     };
     const refs = (el, ...names) => Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)]));
+    const onPress = (el, press, release) => {
+      let isDown = false;
+      const end = () => {
+        if (isDown) release();
+        isDown = false;
+      };
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        el.setPointerCapture(e.pointerId);
+        isDown = true;
+        press(e);
+      });
+      el.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+    };
     const mix = (hue, pct) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`;
     const CHANGED2 = "var(--mx-changed)";
     const STATUS = {
@@ -4306,7 +4568,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       off: { bg: mix("var(--mx-fg)", 12), fg: "var(--mx-dim)" }
     };
     const ON_CODE = "background:var(--mx-bg); border-radius:4px;";
-    return { esc, box, setText, htmlSetter, refs, mix, CHANGED: CHANGED2, STATUS, ON_CODE };
+    return { esc, box, setText, htmlSetter, refs, onPress, mix, CHANGED: CHANGED2, STATUS, ON_CODE };
   }
 
   // src/mixer/ui/contrast.ts
@@ -4405,17 +4667,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     const setHtml = ui.htmlSetter(el);
     const MOUSE = "scene slot";
-    const end = () => actions.release(MOUSE);
     el.addEventListener("mousedown", (e) => e.preventDefault());
-    el.addEventListener("pointerdown", (e) => {
-      const slot2 = e.target instanceof Element && e.target.closest("[data-scene]");
-      if (e.button !== 0 || !slot2) return;
-      el.setPointerCapture(e.pointerId);
-      actions.recallScene(Number(slot2.dataset.scene), MOUSE);
-    });
-    el.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
+    const press = ({ target }) => {
+      const slot2 = target instanceof Element && target.closest("[data-scene]");
+      if (slot2) actions.recallScene(Number(slot2.dataset.scene), MOUSE);
+    };
+    ui.onPress(el, press, () => actions.release(MOUSE));
     const slot = (i) => {
       const otherEnd = M.fader && (M.fader.at === 0 ? M.fader.scene : M.fader.active.scene);
       const filled = !!M.scenes[i];
@@ -4438,44 +4695,51 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/chain-steps.ts
-  var NARROWEST = 22;
-  var PER_CYCLE = 3;
-  var WIDEST = 340;
-  function createChainSteps({ ui, chain }) {
+  var NARROWEST = 20;
+  var PER_CYCLE = 1.5;
+  var WIDEST = 280;
+  function createChainSteps({ ui, chain, keyboard }) {
     const el = ui.box(
       "display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto; user-select:none;"
     );
     el.dataset.r = "chain";
     const setHtml = ui.htmlSetter(el);
     el.addEventListener("pointerdown", (e) => {
-      const step = e.target instanceof Element && e.target.closest("[data-step]");
-      if (step && e.button === 0) chain.pick(Number(step.dataset.step));
+      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      const step = e.target.closest("[data-step]");
+      if (step) chain.pick(Number(step.dataset.step));
+      else if (e.target.closest("[data-r=toggle]")) chain.toggle();
     });
     el.addEventListener("mousedown", (e) => e.preventDefault());
-    const cursor = (cycles) => `<span>_<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
+    const length = (cycles, isSelected) => `<span>${isSelected ? "" : keyboard.isShiftDown() ? "↗_" : "_"}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
     const render = () => {
-      const view = chain.view();
+      const view = chain.view(keyboard.isActive("KeyN"));
       el.style.display = view ? "flex" : "none";
       if (!view) return;
-      const { steps, now, target, done, add, isOn: isPlaying } = view;
+      const { steps, now, target, selected, isEmpty, done, cursor, isOn: isPlaying } = view;
       const total = steps.reduce((sum, { cycles }) => sum + cycles, 0);
       const perCycle = Math.min(PER_CYCLE, (WIDEST - NARROWEST * steps.length) / total);
       const step = (it, i) => {
         const { scene, glide, cycles } = it;
         const isOn = it === now;
-        const color = isOn || it === target ? "var(--mx-fg)" : "var(--mx-dim)";
+        const isNext = it === target;
+        const isSelected = it === selected;
+        const line = isOn || isNext || isSelected ? "var(--mx-fg)" : "var(--mx-dim)";
+        const back = isSelected ? "var(--mx-fg)" : "transparent";
+        const fill = ui.mix("var(--mx-fg)", isSelected ? 65 : 35);
         const filled = `${isOn ? Math.round(done * 100) : 0}%`;
         return `
         <span data-step="${i}" style="
-          cursor:pointer; width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
-          border:1px ${it === target ? "dashed" : "solid"} ${color}; color:${color};
-          background:linear-gradient(to right, ${ui.mix("var(--mx-fg)", 35)} ${filled}, transparent ${filled});
-        ">${glide ? "↗" : ""}${scene}</span>${add?.after === i ? cursor(add.cycles) : ""}`;
+          ${isEmpty(it) ? "opacity:.4;" : "cursor:pointer;"} width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
+          border:1px ${isNext && !isSelected ? "dashed" : "solid"} ${line}; color:${isSelected ? "var(--mx-bg)" : line};
+          ${isNext && isSelected ? "outline:1px dashed var(--mx-fg); outline-offset:1px;" : ""}
+          background:linear-gradient(to right, ${fill} ${filled}, ${back} ${filled});
+        ">${glide ? "↗" : ""}${scene}</span>${cursor?.after === i ? length(cursor.cycles, !!selected) : ""}`;
       };
       el.style.opacity = isPlaying ? "1" : ".5";
       setHtml(`
-      <span style="margin-right:4px">chain</span>
-      ${add?.after === -1 ? cursor(add.cycles) : ""}${steps.map(step).join("")}`);
+      <span data-r="toggle" style="cursor:pointer; margin-right:1px; padding:3px 3px 3px 0">chain</span>
+      ${cursor?.after === -1 ? length(cursor.cycles, false) : ""}${steps.map(step).join("")}`);
     };
     return { el, render };
   }
@@ -4486,7 +4750,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     ui,
     M,
     actions,
-    chain
+    chain,
+    keyboard
   }) {
     const el = ui.box(`
     display:none; gap:8px; align-items:center; flex:none; padding:3px 6px; border-radius:4px;
@@ -4527,7 +4792,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     r.rail.addEventListener("pointercancel", end);
     r.rail.addEventListener("dblclick", () => actions.moveFader(0));
     const render = () => {
-      const view = chain.view() ? null : faderView(M);
+      const view = chain.view(keyboard.isActive("KeyN")) ? null : faderView(M);
       el.style.display = view ? "flex" : "none";
       if (!view) return;
       el.style.outline = isFaderSelected(M) ? "1px solid var(--mx-fg)" : "1px solid transparent";
@@ -4539,20 +4804,25 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/mode-line.ts
+  var ROW = "display:flex; flex-wrap:wrap; column-gap:12px; min-width:0; height:22px; line-height:22px; overflow:hidden;";
+  var FIRST = '<span style="height:22px; margin-left:-12px"></span>';
+  var CUT = "max-width:100%; overflow:hidden; text-overflow:ellipsis;";
   function createModeLine({
     ui,
     M,
     fills,
     keyboard,
     audio,
-    recorder
+    recorder,
+    actions
   }) {
-    const el = ui.box(`
-    display:flex; align-items:center; gap:12px;
-    flex:1; min-width:0; height:22px; white-space:nowrap; color:var(--mx-dim);
-  `);
+    const el = ui.box("display:flex; gap:12px; flex:1; min-width:0; white-space:nowrap; color:var(--mx-dim);");
     el.dataset.r = "mode";
     const setHtml = ui.htmlSetter(el);
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button === 0 && e.target instanceof Element && e.target.closest("[data-r=restore]")) actions.restore();
+    });
     const launchText = (cycles) => String(cycles || "off");
     const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
     const menu = (choices, picked) => choices.map((x) => {
@@ -4561,24 +4831,33 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     }).join(" ");
     const render = () => {
       const { launchQuant, fillGrid, view } = M.picked;
-      const fill = fillGrid ? `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` : fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
-      const launch = launchQuant !== void 0 ? `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}` : M.launchQuant && `launch ${launchText(M.launchQuant)}`;
+      const fill = fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
+      const launch = M.launchQuant && `launch ${launchText(M.launchQuant)}`;
+      const picking = view && `view ${menu([...VIEWS], view)}` || fillGrid && `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` || launchQuant !== void 0 && `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}`;
       const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
       const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`;
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
-      const hint = keyboard.hint();
       const item = (text, css = "", attributes = "") => text && `<span style="${css}" ${attributes}>${text}</span>`;
+      const key = ([key2, does]) => item(`${ui.esc(key2)} <span style="color:var(--mx-dim)">${ui.esc(does)}</span>`);
+      const hint = ({ title = "", text = "", keys = [] }) => item([title && `<b>${ui.esc(title)}</b>`, ui.esc(text)].filter(Boolean).join(" "), CUT) + " " + keys.map(key).join(" ");
+      const mode = item(`-- ${M.mode.toUpperCase()} --`, modeCss);
+      const settings = [
+        mode,
+        ...picking ? [item(picking, "color:var(--mx-fg)")] : [
+          item(
+            restore,
+            "pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px",
+            'data-r="restore" title="Alt+Shift+R restores"'
+          ),
+          item(launch || "", "color:var(--mx-fg)"),
+          item(fill || "")
+        ],
+        ...statuses.reverse().map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)"))
+      ].join("");
       setHtml(`
-      <span style="display:flex; gap:12px; align-items:center; flex:none">
-        ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
-        ${item(view ? `view ${menu([...VIEWS], view)}` : "", "color:var(--mx-fg);")}
-        ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
-        ${item(launch || "", "color:var(--mx-fg);")}
-        ${item(restore, "", 'title="Alt+Shift+R restores"')}
-        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
-      </span>
-      ${item(hint, "color:var(--mx-fg); min-width:0; overflow:hidden; text-overflow:ellipsis")}`);
+      <span data-r="hints" style="${ROW} color:var(--mx-fg)">${keyboard.hints().map(hint).join(" ")}</span>
+      <span data-r="settings" style="${ROW} flex-shrink:${picking ? 0 : 1e9}; flex-direction:row-reverse; max-width:100%; margin-left:auto">${FIRST}${settings}</span>`);
     };
     return { el, render };
   }
@@ -4599,7 +4878,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join("")}
     </div>`;
     const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · in momentary mode, hold the last key</div>
+    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
     ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join("")}`;
     let shown = false;
     const render = () => {
@@ -4748,16 +5027,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       "></div>`
       );
       const { button: button2 } = refs(el, "button");
-      const end = () => actions.release(name);
-      button2.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || !M.knobs[name]) return;
-        button2.setPointerCapture(e.pointerId);
+      const press = () => {
+        if (!M.knobs[name]) return;
         M.selected = name;
         actions.press(name, name);
-      });
-      button2.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
-      button2.addEventListener("pointerup", end);
-      button2.addEventListener("pointercancel", end);
+      };
+      ui.onPress(button2, press, () => actions.release(name));
       const render = (props) => {
         const { min, max } = M.knobs[name];
         renderCell(
@@ -4799,6 +5074,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     mutes,
     knobs,
     fills,
+    actions,
     group
   }) {
     const { box, mix, esc, htmlSetter, STATUS } = ui;
@@ -4809,6 +5085,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `);
     const setHead = htmlSetter(head);
+    const MOUSE = `track ${group}`;
+    const press = ({ shiftKey }) => {
+      const track = knobs.trackOf(group);
+      if (track !== null) actions.track(M.tracks.indexOf(track) + 1, shiftKey ? "soloed" : "muted", MOUSE);
+    };
+    ui.onPress(head, press, () => actions.release(MOUSE));
     const inner = box("gap:2px; margin-top:2px; justify-content:center;");
     el.append(head, inner);
     const render = ({ isFull }) => {
@@ -4821,6 +5103,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <div style="${CLIP} font-size:10px">${line2 || "&nbsp;"}</div>`);
       head.dataset.r = track === null ? "" : "track";
       head.title = group ?? "";
+      head.style.cursor = track === null ? "" : "pointer";
       head.style.background = status ? STATUS[status.heard].bg : "transparent";
       head.style.color = status ? STATUS[status.heard].fg : "var(--mx-dim)";
       head.style.outline = status?.pending ? "2px dashed var(--mx-fg)" : "none";
@@ -4994,7 +5277,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       prune(followerDials, keys);
       prune(knobGroups, new Set(layout.map((x) => x.group)));
       const drawn = layout.map(({ group, items }) => {
-        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }));
+        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, actions, group }));
         frame.render({ isFull });
         return { frame, els: items.map((it) => it.draw()) };
       });
@@ -5057,9 +5340,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       help: createHelpPanel({ ui, keyboard }),
       knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all: all3, fills }),
       scenes: createSceneSlots({ ui, M, actions }),
-      chain: createChainSteps({ ui, chain }),
-      fader: createFaderSlot({ ui, M, actions, chain }),
-      mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
+      chain: createChainSteps({ ui, chain, keyboard }),
+      fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
+      mode: createModeLine({ ui, M, fills, keyboard, audio, recorder, actions })
     };
     const dock = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;
@@ -5278,7 +5561,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
     );
-    const perScene = createPerScene({ rt, M, fills });
+    const perScene = createPerScene({ rt, M, store, audio });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, perScene, evaluation, quantize });
     evaluation.hookPlaying((pat) => perScene.decide(fills.decide(liveKnobs.apply(tracks.mute(pat)))));
     const actions = createActions({

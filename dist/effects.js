@@ -1395,6 +1395,20 @@ try {
     `createHaze(sampleRate, { createLimiter })`
   );
 
+  // src/shared/hint.ts
+  var SHIFT = "⇧";
+  var UNDO = ["alt+z", "undo"];
+  var LASTS = 4e3;
+  function createMessages() {
+    let last = null;
+    return {
+      say(text, ...keys) {
+        last = { text, keys, at: performance.now() };
+      },
+      latest: () => last && performance.now() - last.at < LASTS ? last : null
+    };
+  }
+
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
 
@@ -1889,10 +1903,7 @@ try {
     node.port.postMessage(message);
   });
   function installLoops(rt, nodeOn) {
-    let said = { text: "", until: 0 };
-    const say = (text) => {
-      said = { text, until: performance.now() + 4e3 };
-    };
+    const { say, latest } = createMessages();
     const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop();
     const find2 = (track) => {
       if (track === 0) return { name: "master", nodes: [mixLoop()].filter((node) => !!node) };
@@ -1913,7 +1924,7 @@ try {
       if (!before) return say(`${name}: no such reel`);
       last = { at: performance.now(), name, markers: before };
       const count2 = ((await reels.load(name))?.markers ?? []).length + 1;
-      say(`${name}: ${count2} splice${count2 > 1 ? "s" : ""} · alt+z to undo`);
+      say(`${name}: ${count2} splice${count2 > 1 ? "s" : ""}`, UNDO);
     };
     const undoMarkers = async () => {
       const { name, markers: markers2 } = last;
@@ -1938,7 +1949,7 @@ try {
     };
     const importReels = async () => {
       const names2 = await reels.importFiles();
-      if (names2.length) say("reels: " + names2.join(" · "));
+      if (names2.length) say("reels: " + names2.join(", "));
     };
     const arm = {
       code: "KeyL",
@@ -1951,10 +1962,19 @@ try {
         ["+E", "export the reels"],
         ["+I", "import"]
       ],
-      hint: () => "<b>LOOP</b> press 1-9 to undo the last layer of that track, 0 for master · shift to start a splice",
+      hint: () => ({
+        title: "LOOP",
+        keys: [
+          ["1-9", "undo layer"],
+          ["0", "of master"],
+          [SHIFT, "splice"],
+          ["E", "export"],
+          ["I", "import"]
+        ]
+      }),
       digit: (n, e) => void (e.shiftKey ? mark(n) : undo(n)),
       keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
-      toast: () => performance.now() < said.until ? said.text : null
+      message: latest
     };
     const layerOf = (node, name) => {
       if (!node?.isByHand || !node.layer) return [];

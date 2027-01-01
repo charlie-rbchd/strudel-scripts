@@ -73,7 +73,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
       inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)])),
     }),
   )
-  const perScene = createPerScene({ rt, M, fills })
+  const perScene = createPerScene({ rt, M, store, audio })
   const tracks = createTracks({ M, mixer, store, mutes, audio, fills, perScene, evaluation, quantize })
   evaluation.hookPlaying((pat) => perScene.decide(fills.decide(liveKnobs.apply(tracks.mute(pat)))))
   const actions = createActions({
