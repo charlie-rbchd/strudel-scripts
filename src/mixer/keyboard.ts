@@ -167,23 +167,22 @@ export function createKeyboard({
     {
       code: 'KeyN',
       label: 'N',
-      doc: 'next: a chain of scenes, or tap to play the last one',
+      doc: 'next: a chain of scenes',
       more: [
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
-        ['+Delete', 'take the last one back'],
-        ['- =', 'how many cycles each'],
+        ['- =', 'how many cycles the last one lasts'],
+        ['+Delete', 'take it back (twice = end the chain that plays)'],
       ],
-      hint: () =>
-        `<b>NEXT</b> press 1-9 in order · each lasts ${chain.length()} cycles, - = to change · shift to glide into it`,
+      hint: chain.arm.hint,
       digit(n, e) {
         if (n > 0) chain.arm.add(n, e.shiftKey)
       },
       keys: {
         Minus: () => chain.arm.changeLength(1 / 2),
         Equal: () => chain.arm.changeLength(2),
-        Backspace: chain.arm.takeBack,
-        Delete: chain.arm.takeBack,
+        Backspace: chain.arm.remove,
+        Delete: chain.arm.remove,
       },
       down: chain.arm.down,
       up: chain.arm.up,
@@ -301,7 +300,7 @@ export function createKeyboard({
     },
     Escape: {
       label: 'Esc',
-      doc: 'cancel queued changes, and stop a morph or a chain',
+      doc: 'cancel queued changes, and stop a morph',
       picks: true,
       run: actions.cancel,
     },

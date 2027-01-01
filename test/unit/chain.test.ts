@@ -1,6 +1,6 @@
 import { note } from '@strudel/core'
 import { beforeEach, describe, expect, it } from 'vitest'
-import { dock, evaluate, install, key, press, releaseAlt, state, SYNC, useMixer, values, wait } from './helpers'
+import { dock, evaluate, key, press, releaseAlt, state, SYNC, useMixer, values, wait } from './helpers'
 
 useMixer()
 
@@ -24,6 +24,7 @@ const reach = (cycle: number) => {
 const x = () => Math.round(state().live.params.x)
 const chain = (...scenes: number[]) => {
   key('keydown', 'KeyN')
+  press('Minus') // 4 cycles each
   scenes.forEach((n) => press('Digit' + Math.abs(n), { shiftKey: n < 0 })) // below 0: glide into it
   key('keyup', 'KeyN')
 }
@@ -48,7 +49,6 @@ beforeEach(() => {
   mixer.unmute('b')
   mixer.storeScene(1)
   mixer.setMorphLen(2)
-  mixer.setChainLen(4)
 })
 
 describe('a chain of scenes', () => {
@@ -112,7 +112,6 @@ describe('a chain of scenes', () => {
     ['a restore', () => mixer.restore()],
     ['the fader', () => mixer.morphScene(1, 0)],
     ['moving the fader', () => mixer.setFader(0.5)],
-    ['Esc', () => press('Escape')],
     ['stopChain', () => mixer.stopChain()],
   ])('ends with %s', (_, end) => {
     chain(2, -3)
@@ -161,30 +160,70 @@ describe('a chain of scenes', () => {
     expect(state().scene).toBe(3)
   })
 
-  it('changes its length while it plays', () => {
+  it('gives each scene its own length, which the next one starts with', () => {
+    key('keydown', 'KeyN')
+    for (const code of ['Digit2', 'Minus', 'Digit3', 'Minus', 'Digit1', 'Equal', 'Equal']) press(code)
+    key('keyup', 'KeyN')
+    expect(state().chain?.steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
+      [2, 4],
+      [3, 2],
+      [1, 8],
+    ])
+    const seen = []
+    for (const cycle of [2.25, 5.75, 6.25, 7.75, 8.25, 15.75, 16.25]) {
+      reach(cycle + 0.125)
+      seen.push(state().scene)
+    }
+    expect(seen).toEqual([2, 2, 3, 3, 1, 1, 2])
+  })
+  it('glides for no longer than the scene before it lasts', () => {
+    mixer.setMorphLen(8)
+    mixer.playChain([
+      { scene: 1, cycles: 2 },
+      { scene: 2, cycles: 4 },
+      { scene: 3, glide: true },
+    ])
+    reach(4.5)
+    expect(state().morph!.begin).toBeGreaterThanOrEqual(4)
+    expect(state().morph!.end).toBe(8)
+  })
+  it('has 8 scenes at most, and 8 cycles for each from code', () => {
+    mixer.playChain([1, 2, 3, 1, 2, 3, 1, 2, 3])
+    expect(state().chain?.steps.map(({ cycles }) => cycles)).toEqual(Array(8).fill(8))
+  })
+  it('goes on with Esc, and with a tap', () => {
+    chain(1, -3)
+    reach(5)
+    press('Escape')
+    key('keydown', 'KeyN')
+    key('keyup', 'KeyN')
+    reach(7)
+    expect([x(), state().scene, state().chain?.steps.length]).toEqual([300, 3, 2])
+  })
+  it('ends with Delete twice, where it is', () => {
+    wait(4001) // what was stored is said first
     chain(2, 3)
     reach(3)
     key('keydown', 'KeyN')
-    press('Equal')
+    press('Delete')
+    wait(20)
+    expect(dock().mode.textContent).toContain('delete again')
     key('keyup', 'KeyN')
-    reach(9.75)
-    expect(state().scene).toBe(2)
-    reach(10.25)
-    expect(state().scene).toBe(3)
-    mixer.setChainLen(1)
-    reach(11.5)
-    expect(state().scene).toBe(2)
-  })
-  it('is kept with the pattern, and a tap plays it', () => {
-    chain(2, -3)
-    press('Escape')
-    install()
+    key('keydown', 'KeyN')
+    press('Delete') // it starts over each time
+    expect(state().chain).not.toBe(null)
+    press('Delete')
+    key('keyup', 'KeyN')
     expect(state().chain).toBe(null)
-    chain()
-    expect(state().chain?.steps).toEqual([
-      { scene: 2, glide: false },
-      { scene: 3, glide: true },
-    ])
+    reach(20)
+    expect([x(), state().scene]).toEqual([200, 2])
+  })
+  it('only takes scenes back while there are some', () => {
+    chain(2, 3)
+    key('keydown', 'KeyN')
+    for (const code of ['Digit1', 'Delete', 'Delete']) press(code)
+    key('keyup', 'KeyN')
+    expect(state().chain?.steps.map((step) => step.scene)).toEqual([2, 3])
   })
   it('leaves out scenes that are empty, and those that you take back', () => {
     key('keydown', 'KeyN')
@@ -197,17 +236,18 @@ describe('a chain of scenes', () => {
     mixer.morphScene(3, 0)
     key('keydown', 'KeyN')
     press('Digit2')
+    press('Minus')
     press('Digit3', { shiftKey: true })
     wait(20)
-    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('2 ↗3_')
+    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('24 ↗34_4')
     expect(dock().fader.style.display).toBe('none')
-    expect(dock().mode.textContent).toContain('NEXT')
+    expect(dock().mode.textContent).toContain('how long 3 lasts')
     key('keyup', 'KeyN')
     releaseAlt()
     reach(3)
     wait(20)
     expect(dock().mode.textContent).toContain('SCENE 3 in 3.5')
-    press('Escape')
+    mixer.stopChain()
     wait(20)
     expect(dock().chain.style.display).toBe('none')
   })
