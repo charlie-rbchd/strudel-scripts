@@ -75,6 +75,17 @@ describe('recording what you play', () => {
     expect(recorder.settings().step).toBe(5)
     expect(toCode(recorder.finish()!)).toBe('note("<c4 ~ [e4,g4]@2>*16")')
   })
+  it('has steps of up to a cycle', () => {
+    recorder.start('steps')
+    for (let i = 0; i < 20; i++) recorder.changeGrid(-1)
+    expect(recorder.settings().grid).toBe(1)
+    play(60, 0, 0)
+    recorder.press('a', 63)
+    recorder.rest()
+    recorder.release('a')
+    expect(toCode(recorder.finish()!)).toBe('note("<c4 eb4@2>")')
+    expect(starts(3, 7).sort()).toEqual([3, 4, 6])
+  })
   it('goes around live, on the grid, and each round adds to it', () => {
     recorder.start('live')
     recorder.changeCycles(-1)

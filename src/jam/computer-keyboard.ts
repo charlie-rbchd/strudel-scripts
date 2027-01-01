@@ -106,7 +106,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
       ['Z X', `octave ${octave}`],
       ['C V', `velocity ${showVelocity(velocity)}`],
     ]
-    const fraction: [string, string] = ['[ ]', `1/${grid}`]
+    const fraction: [string, string] = ['[ ]', grid === 1 ? inCycles(1) : `1/${grid}`]
     if (recorder.kind() === 'live')
       return {
         title: `REC ${notes}`,

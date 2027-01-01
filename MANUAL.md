@@ -1274,7 +1274,7 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 
 | Keys | While you record |
 | --- | --- |
-| \[ and \] | The grid, from 1/4 to 1/32 of a cycle, also afterwards for what you already played |
+| \[ and \] | The grid, from a whole cycle to 1/32 of one, also afterwards for what you already played |
 | Delete | Take out the last note or step |
 | Enter, or R | Write it into the code |
 | Esc | Drop it |

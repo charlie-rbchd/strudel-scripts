@@ -4,7 +4,7 @@ import { type GridNote, nameOf, type Phrase, tidy } from './notation'
 // Records what you play, in one of two ways. Live, it goes around over some cycles, and each round adds to it. By step, each
 // note or chord is the next step, however long you take for it. Nothing in here knows what the notes are played on.
 
-export const GRIDS = [4, 6, 8, 12, 16, 24, 32] // steps in a cycle
+const GRIDS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32] // steps in a cycle
 const LONGEST = 16 // cycles
 
 interface LiveNote {

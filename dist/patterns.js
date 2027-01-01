@@ -360,7 +360,7 @@
         ["Z X", `octave ${octave}`],
         ["C V", `velocity ${showVelocity(velocity)}`]
       ];
-      const fraction = ["[ ]", `1/${grid}`];
+      const fraction = ["[ ]", grid === 1 ? inCycles(1) : `1/${grid}`];
       if (recorder.kind() === "live")
         return {
           title: `REC ${notes}`,
@@ -404,7 +404,7 @@
   }
 
   // src/jam/note-recorder.ts
-  var GRIDS = [4, 6, 8, 12, 16, 24, 32];
+  var GRIDS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
   var LONGEST = 16;
   function createNoteRecorder() {
     let kind = null;
