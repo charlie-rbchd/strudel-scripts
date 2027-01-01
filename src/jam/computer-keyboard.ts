@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import { extend } from '../shared/extensions'
 import { createMessages, DELETE, ENTER, type Hint, inCycles, SHIFT } from '../shared/hint'
 import * as strudel from '../shared/strudel'
-import type { NoteRecorder, Timing } from './note-recorder'
+import type { NoteRecorder } from './note-recorder'
 import { showVelocity, toCode } from './notation'
 import type { Player } from './player'
 
@@ -13,11 +13,6 @@ const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK K
 const JAM = /\bjam\(\s*\)/g
 // those that step through something go on while you hold them
 const REPEATS = 'KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete'.split(' ')
-const TIMINGS: [key: string, does: string, timing: Timing][] = [
-  ['1', 'all in 1 cycle', 'fit'],
-  ['2', 'straight', 'straight'],
-  ['3', 'triplets', 'triplets'],
-]
 const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab'] // besides the keys with a character
 
 export function installComputerKeyboard(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
@@ -117,19 +112,17 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
       ['C V', `velocity ${showVelocity(velocity)}`],
     ]
     const length = size === 1 ? inCycles(1) : `1/${size}`
-    const grid: [string, string] =
-      timing === 'fit' ? ['1', 'all in 1 cycle'] : ['[ ]', length + (timing === 'triplets' ? 'T' : '')]
-    const others = TIMINGS.filter(([, , x]) => x !== timing && (x !== 'fit' || recorder.kind() !== 'live'))
-    const more = [...others.map(([key, does]): [string, string] => [key, does]), ...plays.slice(1)]
+    const steps = timing === 'fit' ? 'all in 1 cycle' : length + (timing === 'triplets' ? 'T' : '')
+    const grid: [string, string] = ['[ ]', steps]
     if (recorder.kind() === 'live')
       return {
         title: `REC ${notes}`,
-        keys: [[ENTER, 'write'], ['- =', inCycles(cycles)], grid, ...ends, ...more],
+        keys: [[ENTER, 'write'], ['- =', inCycles(cycles)], grid, ...ends, ...plays.slice(1)],
       }
     if (recorder.kind() === 'steps')
       return {
         title: `STEP ${step}`,
-        keys: [[ENTER, 'write'], ['space', isOpen ? 'longer' : 'rest'], grid, ...ends, ...more],
+        keys: [[ENTER, 'write'], ['space', isOpen ? 'longer' : 'rest'], grid, ...ends, ...plays.slice(1)],
       }
     return {
       title: 'KEYS',
@@ -149,10 +142,13 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
           label: 'J',
           doc: 'jam: play jam() with the letters, until you press it again',
           more: [
-            ['R', 'record over some cycles, and again to write it into the code'],
-            ['Shift+R', 'record step by step'],
+            ['R', 'record live'],
+            ['Shift+R', 'by step'],
             ['Z X', 'octave'],
             ['C V', 'velocity'],
+            ['[ ]', 'step length'],
+            ['- =', 'cycles'],
+            ['1 2 3', 'all steps in 1 cycle, straight, triplets'],
           ],
           run: () => (isOn ? turnOff() : turnOn()),
           message: latest,
