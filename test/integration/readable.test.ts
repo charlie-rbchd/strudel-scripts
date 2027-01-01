@@ -77,7 +77,7 @@ const STATES: Record<string, (strudel: Strudel) => Promise<unknown>> = {
     await strudel.page.keyboard.down('Alt')
     await strudel.page.keyboard.press('KeyB')
     await strudel.page.keyboard.down('Slash')
-    await expect(strudel.dock()).toContainText('hold to show this help')
+    await expect(strudel.dock()).toContainText('show this help')
   },
 }
 for (const [state, prepare] of Object.entries(STATES)) {

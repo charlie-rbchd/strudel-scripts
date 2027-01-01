@@ -495,7 +495,11 @@ test('a chain survives a page reload, and Enter plays it', async ({ strudel }) =
   await strudel.page.keyboard.up('Alt')
   expect(await strudel.code()).toBe(code)
   await strudel.expectSilent('b')
-  const { x, y } = (await chain.locator('[data-step="1"]').boundingBox())!
+  // in one go, as it is drawn again all the time
+  const { x, y } = await strudel.page.evaluate(() => {
+    const { x, y } = document.querySelector('#mixer-dock [data-step="1"]')!.getBoundingClientRect()
+    return { x, y }
+  })
   await strudel.page.mouse.click(x + 5, y + 5)
   await strudel.expectAudible('b')
   // and it starts over by itself, if it plays
