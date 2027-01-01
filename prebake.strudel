@@ -1914,6 +1914,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         KeyE: exportAll,
         KeyI: () => void importFiles()
       },
+      repeats: ["Minus", "Equal"],
       up: keepAll,
       reset: keepAll,
       stray: keepAll,
@@ -5686,7 +5687,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           KeyR: (e) => e.shiftKey ? actions.morphRestore() : actions.morphBack(),
           Minus: () => mixer.setMorphLen(M.morphLen > 1 ? M.morphLen / 2 : 0),
           Equal: () => mixer.setMorphLen(M.morphLen * 2 || 1)
-        }
+        },
+        repeats: ["Minus", "Equal"]
       },
       {
         code: "KeyN",
@@ -5717,7 +5719,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
           Backspace: chain.arm.takeOut,
           Delete: chain.arm.takeOut
         },
-        repeats: ["Backspace", "Delete"],
+        repeats: ["Minus", "Equal", "BracketLeft", "BracketRight", "Backspace", "Delete"],
         down: chain.arm.down,
         up: chain.arm.up,
         reset: chain.arm.reset,

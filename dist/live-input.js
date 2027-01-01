@@ -1533,6 +1533,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         KeyE: exportAll,
         KeyI: () => void importFiles()
       },
+      repeats: ["Minus", "Equal"],
       up: keepAll,
       reset: keepAll,
       stray: keepAll,

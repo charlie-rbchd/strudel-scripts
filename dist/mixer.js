@@ -3882,7 +3882,8 @@
           KeyR: (e) => e.shiftKey ? actions.morphRestore() : actions.morphBack(),
           Minus: () => mixer.setMorphLen(M.morphLen > 1 ? M.morphLen / 2 : 0),
           Equal: () => mixer.setMorphLen(M.morphLen * 2 || 1)
-        }
+        },
+        repeats: ["Minus", "Equal"]
       },
       {
         code: "KeyN",
@@ -3913,7 +3914,7 @@
           Backspace: chain.arm.takeOut,
           Delete: chain.arm.takeOut
         },
-        repeats: ["Backspace", "Delete"],
+        repeats: ["Minus", "Equal", "BracketLeft", "BracketRight", "Backspace", "Delete"],
         down: chain.arm.down,
         up: chain.arm.up,
         reset: chain.arm.reset,
