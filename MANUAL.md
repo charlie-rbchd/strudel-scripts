@@ -18,7 +18,7 @@ Each feature works on its own. The [README](README.md) tells how to install them
 
 ## Performance mixer
 
-Mutes, solos, scenes, fills and knobs in the style of Elektron's grooveboxes, played from the keyboard and shown on screen.
+Mutes, solos, scenes, fills and knobs in the style of Elektron grooveboxes, played from the keyboard and shown on screen.
 
 ### Quick start
 
@@ -488,7 +488,7 @@ bell: note("c4 g4").s("sine").level(0).bmod({ b: 1, depthabs: 1 }) // ring modul
 
 ### Glow
 
-`glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after Rings by Mutable Instruments, and uses the same resonators as [these synths](#strings-and-bells):
+`glow` lets the sound of a track strike something that rings: a bar, a string or a chord. So drums play notes. It takes after the Mutable Instruments Rings, and uses the same resonators as [these synths](#strings-and-bells):
 
 ```js
 bells: s("bd*2, hh*8").glow(.6).glownote("<c3 eb3 g2 bb2>").glowdamping(.6)
@@ -516,7 +516,7 @@ chords: s("hh*8").glow(.9).glowmodel("sympathetic").glownote("<c3:eb3:g3 ab2:c3:
 
 ### Peaks
 
-`peaks` is a stereo filter with two peaks on each side, after the QPAS by Make Noise. The distance between them is a control of its own, so the filter can do more than open and close:
+`peaks` is a stereo filter with two peaks on each side, after the Make Noise QPAS. The distance between them is a control of its own, so the filter can do more than open and close:
 
 ```js
 acid: note("c2 c2 eb2 c3 c2 g2 bb1 c2").s("sawtooth").peaks(1).peakstype("lp")
@@ -542,7 +542,7 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 
 ### Diode
 
-`diode` is a dirty filter that sings by itself, after the Neptune by Winterbloom. It follows the circuit of that one, whose makers published it. A short click makes it ring, which is a kick:
+`diode` is a dirty filter that sings by itself, after the Winterbloom Neptune. It follows the circuit of that one, which its makers published. A short click makes it ring, which is a kick:
 
 ```js
 kick: s("square*4").freq(1).decay(.01).sustain(0) // only a click
@@ -593,7 +593,7 @@ lead: note("c4 eb4 g4 bb4").s("triangle").sway(1).swayrate(6).swaydepth(30).sway
 
 ### Low-pass gate
 
-`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla's synths:
+`lpg` turns any sound into a pluck: each note opens at once, and then its level and its brightness close together, as in the woody sounds of Buchla synths:
 
 ```js
 pluck: note("c3 eb3 g3 bb3").fast(2).s("sawtooth").lpg(.5)
@@ -628,7 +628,7 @@ A piece is a cycle long, unless you change that with `tapelength`: `tapespeed(-1
 
 ### Haze
 
-`haze` goes from a few echoes to a dense room, and gets darker and dirtier each time around, up to a drone. It takes after three of Make Noise's: Bruxa, Strega and Plexiphon.
+`haze` goes from a few echoes to a dense room, and gets darker and dirtier each time around, up to a drone. It takes after the Make Noise Bruxa, Strega and Plexiphon.
 
 ```js
 dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7) // echoes
@@ -677,7 +677,7 @@ As with `haze`, notes can send different amounts. It comes after `grains` and `h
 
 ### Grains
 
-`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It shares its tape with the [looper](#looper). It is inspired by [Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/) by Mutable Instruments, and its envelopes, panning and feedback come from there.
+`grains` records a sound all the time, and plays many short pieces of it at once: a cloud or a rhythm. It shares its tape with the [looper](#looper). It is inspired by the [Mutable Instruments Beads](https://pichenettes.github.io/mutable-instruments-documentation/modules/beads/), and its envelopes, panning and feedback come from there.
 
 ```js
 cloud: note("c3 eb3 g3 bb3").s("sawtooth").lpf(2000).grains(.5).grainpitch(12).grainjitter(1).shimmer(.3)
@@ -731,7 +731,7 @@ loop: s("bd*2, hh*8").grains(1).graindensity(8).grainsize(1/8).grainshape(0)
 
 ### Looper
 
-`looper` is for sound on sound. It turns the tape into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Morphagene by Make Noise.
+`looper` is for sound on sound. It turns the tape into a loop, and adds everything new to it. So a track builds up out of its own past, as with the Make Noise Morphagene.
 
 **The looper and the [grains](#grains) of a track share one tape.** So the grains can play from the loop, and be recorded in it, and what stops the recording or empties the tape does so for both. The looper also works without grains:
 
@@ -821,7 +821,7 @@ To go from one to the other, solo the track and record a take of the loop, or pu
 
 #### Reels
 
-A loop with a name is a reel: it is kept in your browser, as on the SD card of a Morphagene, and any pattern can go on with it:
+A loop with a name is a reel: it is kept in your browser, and any pattern can go on with it:
 
 ```js
 // one pattern records it
@@ -841,7 +841,7 @@ cloud: n(irand(8).segment(1)).scale("C:minor").s("sine").gain(.2).looper(1).loop
 
 ##### Splices
 
-Markers cut a reel into splices, as on the Morphagene, and each one is a sound with a number:
+Markers cut a reel into splices, and each one is a sound with a number:
 
 ```js
 s("pads")           // all of it
@@ -882,7 +882,7 @@ New sounds, which take Strudel's own controls too, such as `attack` to `release`
 
 ### DCO
 
-`dco` is a ramp, a pulse and a sub from one oscillator, so they stay locked together. The layout comes from Roland's Juno synths, and the hard sync from Winterbloom's [Castor & Pollux](https://gemini.wntr.dev/):
+`dco` is a ramp, a pulse and a sub from one oscillator, so they stay locked together. The layout comes from the Roland Juno synths, and the hard sync from the [Winterbloom Castor & Pollux](https://gemini.wntr.dev/):
 
 ```js
 bass: note("c2 c2 eb2 g1").s("dco").dcosub(.6).lpf(900)
@@ -903,7 +903,7 @@ lead: note("c3 eb3 g3 bb3").s("dco").warpenv(.8).warpdecay(.3)
 
 ### Complex oscillator
 
-`complex` starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. It takes after Buchla's 259 and Make Noise's DPO: one oscillator that is folded, and a second one that modulates it.
+`complex` starts as a sine and gets brighter as you turn it up, where `dco` starts bright and is filtered. It takes after the Buchla 259 and the Make Noise DPO: one oscillator that is folded, and a second one that modulates it.
 
 ```js
 pluck: note("c3 eb3 g3 bb3").s("complex").warp(.45).foldbias(.3).lpg(.5)
@@ -931,7 +931,7 @@ growl: note("c1*4").s("complex").cross(.5).crossback("<0 .3 .5 .7>").warp(.3)
 
 ### Strings and bells
 
-Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on Rings by Mutable Instruments:
+Three sounds that are struck or plucked. Each note is a short burst that rings in a tuned resonator, as on the Mutable Instruments Rings:
 
 ```js
 bells: note("c4 g4 eb5 bb4").s("modal").structure(.6).damping(.6)
@@ -1025,7 +1025,7 @@ back: n(irand(8).segment(8)).mutate(tri.slow(32).range(0, 2)).scale("C:minor").s
 
 ### Branch
 
-`branch` plays a melody that you wrote, and then variations of it, each made from the one before. So it wanders off and comes back, as with Bloom by Qu-Bit:
+`branch` plays a melody that you wrote, and then variations of it, each made from the one before. So it wanders off and comes back, as with the Qu-Bit Bloom:
 
 ```js
 // the melody, and three variations

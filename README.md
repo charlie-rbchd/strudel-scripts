@@ -110,12 +110,12 @@ master(x => x.compressor("-20:4").lpf(knob('master.lpf', 20000, 100, 20000, 'log
 For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 
 - **Tape:** `wow`, `flutter`, `wear`, `dropout` and `hiss` age it, and `tapespeed` and `tapestop` play with its speed.
-- **`haze`** goes from echoes to a drone that wears out, inspired by the delays of Make Noise.
-- **`looper`** builds a track up in layers, inspired by the Morphagene by Make Noise. Loops with a name are kept, as sounds that you can chop or play as an oscillator, and go to and from a real Morphagene as files.
-- **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
-- **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
-- **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
-- **`diode`** is a dirty filter that sings, for basses, and for a kick when a click strikes it. Inspired by the Neptune by Winterbloom.
+- **`haze`** goes from echoes to a drone that wears out, and the echoes can influence themselves.
+- **`looper`** builds a track up in layers, inspired by the Morphagene. Loops with a name are kept, as sounds that you can chop or play as an oscillator, and go to and from a real Morphagene as files.
+- **`grains`** turns a sound into a cloud of small pieces, inspired by Beads.
+- **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings.
+- **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS.
+- **`diode`** is a dirty filter that sings, for basses, and for a kick when a click strikes it. Inspired by the Neptune.
 - **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
@@ -139,9 +139,9 @@ dub: note("c3 ~ eb3 ~").s("sawtooth").lpf(1200).haze(.4).hazedecay(.7)
 
 ### Synths
 
-- **`complex`** starts as a sine and gets brighter as you fold it, inspired by Buchla and Make Noise.
+- **`complex`** starts as a sine and gets brighter as you fold it, in the tradition of West Coast synths.
 - **`dco`** has a ramp, a pulse and a sub from one oscillator, with hard sync.
-- **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings, inspired by Rings by Mutable Instruments.
+- **`modal`, `string` and `sympathetic`** are struck and plucked: bars, bells and strings, inspired by Rings.
 - **`glide`** slides from note to note.
 
 <!-- prettier-ignore -->
@@ -215,4 +215,6 @@ Parts of the grains and the shimmer come from [Beads](https://github.com/pichene
 Two others follow the circuits of open hardware by Winterbloom, without any of its files or code. The hardware is under the CERN-OHL-P v2 license:
 
 - `diode` follows [Neptune](https://github.com/wntrblm/Neptune), © 2024 Winterbloom LLC, Alethea Katherine Flowers and Carson Walls.
-- The hard sync and the sub of `dco` follow [Castor & Pollux](https://github.com/wntrblm/Castor_and_Pollux), © 2020 Winterbloom / Alethea Katherine Flowers. So does [its recipe](RECIPES.md#castor--pollux).
+- The hard sync and the sub of `dco` follow [Castor & Pollux](https://github.com/wntrblm/Castor_and_Pollux), © 2020 Winterbloom / Alethea Katherine Flowers. So does [its recipe](RECIPES.md#twin-oscillators).
+
+Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.

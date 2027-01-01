@@ -1,33 +1,35 @@
 # Recipes
 
-Hardware to rebuild with Strudel and these features together. Each recipe is a pattern to paste and play, with what its knobs do and where it differs from the real thing. The [manual](MANUAL.md) tells what each feature does by itself.
+Patches to play with Strudel and these features together, most of them after a piece of hardware. Each recipe is a pattern to paste, with what its knobs do and where it differs from the real thing. The [manual](MANUAL.md) tells what each feature does by itself.
 
 **Sequencers**
 
-- [René](#rené), by Make Noise: melodies that walk over a grid
-- [0-Ctrl](#0-ctrl), by Make Noise: eight steps, each with its own pitch, strength and time
-- [Grids](#grids), by Mutable Instruments: drums with a knob for how busy they are
-- [Trig conditions](#trig-conditions), by Elektron: steps that only play now and then
-- [Labyrinth](#labyrinth), by Moog: two random loops that change bit by bit
+- [Grid walk](#grid-walk): melodies that walk over a grid
+- [Touch plates](#touch-plates): eight steps, each with its own pitch, strength and time
+- [Drum map](#drum-map): drums with a knob for how busy they are
+- [Trig conditions](#trig-conditions): steps that only play now and then
+- [Maze](#maze): two random loops that change bit by bit
 
 **Voices**
 
-- [Krell patch](#krell-patch), from the world of Buchla: a synth that plays itself
-- [Castor & Pollux](#castor--pollux), by Winterbloom: twin oscillators
-- [STO into Bruxa](#sto-into-bruxa), by Make Noise: plucks in a moving delay
-- [Strega](#strega), by Make Noise: a drone that is struck
+- [Krell patch](#krell-patch): a synth that plays itself
+- [Twin oscillators](#twin-oscillators): two voices locked together, from a chorus to hard sync
+- [Seasick plucks](#seasick-plucks): plucks in a moving delay
+- [Struck drone](#struck-drone): a low voice that never stops, and its echoes
 
 **Desks and tape**
 
 - [Dub mixing desk](#dub-mixing-desk): single hits thrown into an echo
-- [Octatrack crossfader](#octatrack-crossfader), by Elektron: a fader from one sound of everything to another
-- [Tape & Microsound Music Machine](#tape--microsound-music-machine), by Make Noise: layers on a tape, and clouds out of them
+- [Scene crossfader](#scene-crossfader): a fader from one sound of everything to another
+- [Tape and clouds](#tape-and-clouds): layers on a tape, and clouds out of them
 
 All of them need the [mixer](MANUAL.md#performance-mixer) for their knobs. Hold Alt and press / to see the keys.
 
-## René
+Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.
 
-The notes are on a grid of 4 by 4, and a pattern of numbers says how to walk through it. Strudel's `pickOut` puts the two together:
+## Grid walk
+
+After the Make Noise René. The notes are on a grid of 4 by 4, and a pattern of numbers says how to walk through it. Strudel's `pickOut` puts the two together:
 
 ```js
 const cells = ["d3", "a3", "f3", "c4",
@@ -45,9 +47,9 @@ cross: "0 1 2 3".add.mix("0 4 8 12 8").pickOut(cells).note().s("triangle")
 
 A `~` in the path is a rest. A path can also walk through a scale: `n(snake.slow(2)).scale("D:dorian").open(5)`, with [`open`](MANUAL.md#open).
 
-## 0-Ctrl
+## Touch plates
 
-Three rows of eight knobs: the pitch of each step, its strength, and its time. The last row is what sets it apart, as each step lasts as long as you like, with [`lengths`](MANUAL.md#lengths). And under each step is a plate to touch, which is a [button](MANUAL.md#buttons) here:
+After the Make Noise 0-Ctrl. Three rows of eight knobs: the pitch of each step, its strength, and its time. The last row is what sets it apart, as each step lasts as long as you like, with [`lengths`](MANUAL.md#lengths). And under each step is a plate to touch, which is a [button](MANUAL.md#buttons) here:
 
 ```js
 setcps(.5)
@@ -62,28 +64,28 @@ const held = plates.reduce((held, plate, i) => held.fmap(h => on => on > .5 ? i 
 const step = "0 1 2 3 4 5 6 7".fmap(i => h => h < 0 ? i : h).appLeft(held)
 
 // from even steps, at 0, through the times as they are, at 1, to twice as uneven
-const uneven = knob('ctrl.time', 1, 0, 2)
+const uneven = knob('touch.time', 1, 0, 2)
 const lengths = step.pickOut(times).fmap(t => k => .2 * (t / .2) ** k).appLeft(uneven)
 
-ctrl: n(step.pickOut(pitches)).velocity(step.pickOut(strengths)).lengths(lengths)
+touch: n(step.pickOut(pitches)).velocity(step.pickOut(strengths)).lengths(lengths)
   .scale("C2:minor")
   .s("dco").dcosub(.5).warp(.2).lpf(2500)
-  .lpg(knob('ctrl.ring', .4, 0, 1))
+  .lpg(knob('touch.ring', .4, 0, 1))
 ```
 
 - **To play the plates,** give them [numbers](MANUAL.md#knobs) from 1 to 8 and switch to momentary [mode](MANUAL.md#modes). Then Alt+K and a digit holds the sequence on that step, with its pitch, its strength and its time.
-- **`ctrl.time`** isn't on the real one: it goes from even steps to very uneven ones. The rows are in the code, as 24 knobs would fill the dock.
+- **`touch.time`** isn't on the real one: it goes from even steps to very uneven ones. The rows are in the code, as 24 knobs would fill the dock.
 - **Strength** makes a step louder and brighter, and lets it ring longer, as the [low-pass gate](MANUAL.md#low-pass-gate) follows it.
 - **A plate waits for the note that plays,** and doesn't feel how hard you press. When you let go, the sequence is where it would have been without you.
 
-## Grids
+## Drum map
 
-Every drum has all of its steps, each with its own weight. A knob for each drum says how many you hear, the heaviest first, and another one moves all three from one groove to the other:
+After the Mutable Instruments Grids. Every drum has all of its steps, each with its own weight. A knob for each drum says how many you hear, the heaviest first, and another one moves all three from one groove to the other:
 
 ```js
 setcps(.5)
-const map = knob('grids.map', 0, 0, 1)
-const chaos = knob('grids.chaos', 0, 0, 1)
+const map = knob('drums.map', 0, 0, 1)
+const chaos = knob('drums.chaos', 0, 0, 1)
 
 // the weights of the steps on both ends of the map
 const drum = (name, density, from, to) => x => {
@@ -103,12 +105,12 @@ hats: s("white").decay(.04).sustain(0).hpf(7000).gain(.7).apply(drum('hats', .6,
 ```
 
 - **To play it,** turn the `density` knobs. At 0 a drum is silent, and at 1 it plays every step.
-- **`grids.chaos`** makes each cycle a bit busier or emptier than the one before.
-- **Another map:** Grids has 25 grooves, on a square. Here there are two, which are yours to write.
+- **`drums.chaos`** makes each cycle a bit busier or emptier than the one before.
+- **Another map:** The original has 25 grooves, on a square. Here there are two, which are yours to write.
 
 ## Trig conditions
 
-On an Elektron, a step can have a condition, so that a short pattern doesn't repeat itself. Strudel can say all of these too:
+On Elektron grooveboxes, a step can have a condition, so that a short pattern doesn't repeat itself. Strudel can say all of these too:
 
 ```js
 setcps(.5)
@@ -134,9 +136,9 @@ low: note("c2*8").s("complex").warp(.4).lpg(.3).gain(1).degradeBy(luck)
 - **`PRE`,** which looks at the step before, has no short form. Put the steps that belong together in one: `[x x]?`.
 - **For a track that listens to what another one really plays,** there is [`trigBy`](MANUAL.md#trigs-from-other-sounds).
 
-## Labyrinth
+## Maze
 
-Two loops of random notes, of different lengths. Corrupt changes them bit by bit, first the notes and then the rhythm too, and the second loop also folds the sound of the first:
+After the Moog Labyrinth. Two loops of random notes, of different lengths. Corrupt changes them bit by bit, first the notes and then the rhythm too, and the second loop also folds the sound of the first:
 
 ```js
 setcps(.5)
@@ -164,7 +166,7 @@ folds: n(two.mul(knob('folds.range', 7, 0, 21))).mask(gates(5, 200, corrupt2, kn
 
 - **Another loop** is another seed, the second number of `values` and `gates`. The first one is its length.
 - **Corrupt is how far a loop has changed,** and not how likely it is to change. So it stands still when you leave the knob alone, and turning it back brings the first loop back. To let it wander, use `const corrupt1 = time.slow(4)`.
-- **Bit Flip** is a [button](MANUAL.md#buttons) for each step here, so you choose which one. On Labyrinth, it is the one that plays.
+- **Bit Flip** is a [button](MANUAL.md#buttons) for each step here, so you choose which one. On the original, it is the one that plays.
 
 ## Krell patch
 
@@ -189,24 +191,24 @@ master(x => x.limit(-1))
 - **`krell.rise`** goes from plucks to notes that swell and stop.
 - **It isn't really chance.** The same cycle always plays the same, so it starts the same way each time. For another one, change the number in `late(9)`.
 
-## Castor & Pollux
+## Twin oscillators
 
-Two oscillators with the sound of a Juno, of which the second follows the first. One knob chooses what they do together: a chorus, an LFO on the width of their pulse or on their pitch, or hard sync.
+After the Winterbloom Castor & Pollux. Two oscillators with the sound of a Juno, of which the second follows the first. One knob chooses what they do together: a chorus, an LFO on the width of their pulse or on their pitch, or hard sync.
 
 ```js
 setcps(100/60/4)
 const cv = note("<[c2 c3 g2 eb3 c2 bb2 g2 c3] [ab1 ab2 eb2 c3 bb1 bb2 f2 d3]>")
 
 // 0: chorus, 1: LFO on the width, 2: LFO on the pitch, 3: hard sync
-const mode = knob('gemini.mode', 0, 0, 3, 1)
+const mode = knob('twins.mode', 0, 0, 3, 1)
 const byMode = (...values) => mode.fmap(m => reify(values[Math.round(m)])).innerJoin()
 
 // how deep the chorus is, or how fast the LFO is, up to 6 Hz
-const lfo = knob('gemini.lfo', .3, 0, 1)
+const lfo = knob('twins.lfo', .3, 0, 1)
 const fast = lfo.mul(6).add(.01)
 const rate = byMode(.2, fast, fast, .2)
-// from only Castor, through both, to only Pollux
-const crossfade = knob('gemini.crossfade', .5, 0, 1)
+// from only the first, through both, to only the second
+const crossfade = knob('twins.crossfade', .5, 0, 1)
 
 const twin = (name, chorus) => x => {
   const width = knob(name + '.width', .4, 0, 1) // of the pulse, or how far the LFO goes
@@ -218,26 +220,26 @@ const twin = (name, chorus) => x => {
     .dcopulse(knob(name + '.pulse', .4, 0, 1))
     .dcosub(knob(name + '.sub', .3, 0, 1))
 }
-const pitch = knob('pollux.pitch', .2, -12, 12) // in semitones. In hard sync, it only moves the color.
-gemini: stack(
-  cv.apply(twin('castor', 0)).postgain(crossfade.fmap(x => Math.cos(x * Math.PI / 2))),
-  cv.add(note(byMode(pitch, pitch, pitch, 0))).apply(twin('pollux', lfo.mul(.02)))
+const pitch = knob('second.pitch', .2, -12, 12) // in semitones. In hard sync, it only moves the color.
+twins: stack(
+  cv.apply(twin('first', 0)).postgain(crossfade.fmap(x => Math.cos(x * Math.PI / 2))),
+  cv.add(note(byMode(pitch, pitch, pitch, 0))).apply(twin('second', lfo.mul(.02)))
     .warp(byMode(0, 0, 0, pitch.fmap(p => (p + 12) / 24)))
     .postgain(crossfade.fmap(x => Math.sin(x * Math.PI / 2))),
-).lpf(knob('gemini.lpf', 3000, 100, 18000, 'log')).gain(.6)
+).lpf(knob('twins.lpf', 3000, 100, 18000, 'log')).gain(.6)
 ```
 
-- **The filter is an extra,** as the module has none.
-- **Pollux always follows Castor.** For a line of its own, give it another pattern than `cv`.
+- **The filter is an extra,** as the original has none.
+- **The second always follows the first.** For a line of its own, give it another pattern than `cv`.
 - **For chords,** make `cv` one: `note("<[c3,eb3,g3] [ab2,c3,eb3]>")`.
 
-## STO into Bruxa
+## Seasick plucks
 
-A plain oscillator with a bit of shape, plucked by a low-pass gate, into a delay that never stands still. One slow voltage of a Maths moves the time and the filter of the delay together:
+After the Make Noise STO and Bruxa. A plain oscillator with a bit of shape, plucked by a low-pass gate, into a delay that never stands still. One slow voltage moves the time and the filter of the delay together:
 
 ```js
 setcps(1)
-const maths = tri.range(-1, 1).slow(10.7)
+const drift = tri.range(-1, 1).slow(10.7)
 const arpeggio = note("c3 e3 g3 b3 d4 g4").velocity("1 .7 .8 .75 .85 .7")
 // random notes of the same chord, higher: a loop of 4 cycles that changes bit by bit
 const melody = irand(6).segment(3).pickOut(['c4', 'e4', 'g4', 'b4', 'd5', 'g5']).note()
@@ -245,30 +247,30 @@ const melody = irand(6).segment(3).pickOut(['c4', 'e4', 'g4', 'b4', 'd5', 'g5'])
   .fast(4).mutate(time.slow(8)).slow(4)
   .velocity(.8)
 
-bruxa: stack(arpeggio, melody).s("complex")
-  .warp(knob('sto.shape', .22, 0, 1)).foldbias(.25).selfmod(.12)
-  .complexsub(knob('sto.sub', .15, 0, 1))
-  .lpg(knob('sto.ring', .5, 0, 1))
-  .haze(knob('bruxa.blend', .6, 0, 1))
-  .hazetime(maths.mul(knob('maths.time', .012, 0, .1)).add(knob('bruxa.time', .333, .01, 1)))
-  .hazefilter(maths.mul(knob('maths.filter', .07, 0, .3)).add(knob('bruxa.filter', .36, 0, 1)))
-  .hazedecay(knob('bruxa.decay', .72, 0, 1))
+plucks: stack(arpeggio, melody).s("complex")
+  .warp(knob('plucks.shape', .22, 0, 1)).foldbias(.25).selfmod(.12)
+  .complexsub(knob('plucks.sub', .15, 0, 1))
+  .lpg(knob('plucks.ring', .5, 0, 1))
+  .haze(knob('delay.blend', .6, 0, 1))
+  .hazetime(drift.mul(knob('drift.time', .012, 0, .1)).add(knob('delay.time', .333, .01, 1)))
+  .hazefilter(drift.mul(knob('drift.filter', .07, 0, .3)).add(knob('delay.filter', .36, 0, 1)))
+  .hazedecay(knob('delay.decay', .72, 0, 1))
   .hazedegrade(.5).hazedensity(.22).hazeq(.3)
   .wow(.7).flutter(.5)
 ```
 
-- **`maths.time`** bends the pitch of the echoes. A little is a worn tape, and a lot is seasick.
-- **`bruxa.decay`** above .9 lets the chord pile up.
+- **`drift.time`** bends the pitch of the echoes. A little is a worn tape, and a lot is seasick.
+- **`delay.decay`** above .9 lets the chord pile up.
 
-## Strega
+## Struck drone
 
-The other way to play the same kind of delay: one low voice that never stops. It is struck in an uneven rhythm, which only opens its folds, and those openings are what the delay repeats:
+After the Make Noise Strega. The other way to play the same kind of delay: one low voice that never stops. It is struck in an uneven rhythm, which only opens its folds, and those openings are what the delay repeats:
 
 ```js
 setcps(.4)
 const drift = lorenz.x.range(-1, 1).slow(6)
 
-strega: note("<[c2@3 c2@5] [c2@6 c2@2] [g1@5 g1@3] [eb2@3 eb2@3 eb2@2]>").s("complex")
+drone: note("<[c2@3 c2@5] [c2@6 c2@2] [g1@5 g1@3] [eb2@3 eb2@3 eb2@2]>").s("complex")
   .attack(.2).release(.5).clip(1.05)
   .warp(knob('voice.fold', .1, 0, 1)).foldbias(.4)
   .warpattack(.02).warpenv(knob('strike.depth', .6, 0, 1)).warpdecay(knob('strike.length', .18, .02, 1))
@@ -284,7 +286,7 @@ strega: note("<[c2@3 c2@5] [c2@6 c2@2] [g1@5 g1@3] [eb2@3 eb2@3 eb2@2]>").s("com
 - **`strike.depth`** goes from a plain drone to a clear cascade.
 - **`strike.length`** is short for separate echoes, and long for swells that melt into each other.
 - **`haze.filter`** hides the cascade when it is low, as that is all in the highs.
-- **There is nothing to touch.** On a Strega, your fingers are part of the circuit. Here, `haze.self` makes it unruly.
+- **There is nothing to touch.** On the original, your fingers are part of the circuit. Here, `haze.self` makes it unruly.
 
 ## Dub mixing desk
 
@@ -315,9 +317,9 @@ master(x => x.limit(-1))
 - **The sends come before the faders.** So with its fader down, a track is only heard as echoes. A mute silences both.
 - **Turn `echo.feedback` up to 1** and the echo goes on by itself. Then play `echo.time` and `echo.filter`, and bring it back down before the next verse.
 
-## Octatrack crossfader
+## Scene crossfader
 
-The Octatrack's fader goes from one scene to another, and moves any number of settings on all tracks at once. The mixer has [the same](MANUAL.md#crossfader), so all that the code needs is a knob on everything that should move:
+The fader of the Elektron Octatrack goes from one scene to another, and moves any number of settings on all tracks at once. The mixer has [the same](MANUAL.md#crossfader), so all that the code needs is a knob on everything that should move:
 
 ```js
 setcps(.5)
@@ -336,37 +338,37 @@ master(x => x.djf(knob('master.djf', .5, 0, 1)).limit(-1))
 2. **Turn it into something else,** such as a cloud without a kick: `kick.level` to 0, and `hats.grains`, `bass.freq`, `bass.haze`, `pad.shimmer` and `pad.level` up. Store that in scene 2, and go back to 1.
 3. **Put up the fader:** hold Alt+W, press - until it says "by hand", and then 2. Drag it, or use - and =.
 
-- **All knobs that differ move,** where the Octatrack only moves the ones that you locked in a scene. To leave one out, give it the same value in both.
+- **All knobs that differ move,** where the original only moves the ones that you locked in a scene. To leave one out, give it the same value in both.
 - **Mutes change at the ends.** That is why the kick has a `level`, to fade it.
 
-## Tape & Microsound Music Machine
+## Tape and clouds
 
-A whole system around a tape: a Morphagene records in layers and plays small pieces of them, a QPAS filters that, and a Mimeophon repeats it. A Wogglebug moves things at random. It has no oscillator, so any sound will do:
+After the Make Noise Tape & Microsound Music Machine, a whole system around a tape. It records in layers and plays small pieces of them, a filter with two peaks colors that, and a delay repeats it. Something random moves the filter. It has no oscillator, so any sound will do:
 
 ```js
 setcps(.5)
 tape: n(irand(10).segment(4)).scale("D3:minor:pentatonic").degradeBy(.3)
   .s("complex").warp(rand.range(.1, .5)).lpg(.5).gain(.9)
-  // Morphagene: the layers, and the pieces out of them
+  // the tape: the layers, and the pieces out of them
   .looper(knob('tape.sos', .85, 0, 1)).looptime(4).looplevel(knob('tape.level', .4, 0, 1))
   .looprec(knob('tape.record', 1, 0, 1, 1)).loopwear(knob('tape.wear', .1, 0, 1))
-  .grains(knob('gene.blend', .6, 0, 1))
-  .graindensity(knob('gene.morph', 12, 1, 64, 'log'))
-  .grainsize(knob('gene.size', .4, -1.5, 1.5)) // to the left, they play backwards
-  .grainseek(rand.mul(knob('gene.scatter', .1, 0, 1)).add(knob('gene.slide', .2, 0, 1)).perGrain())
+  .grains(knob('cloud.blend', .6, 0, 1))
+  .graindensity(knob('cloud.morph', 12, 1, 64, 'log'))
+  .grainsize(knob('cloud.size', .4, -1.5, 1.5)) // to the left, they play backwards
+  .grainseek(rand.mul(knob('cloud.scatter', .1, 0, 1)).add(knob('cloud.slide', .2, 0, 1)).perGrain())
   .grainpitch("0 0 12 0 -12".perGrain())
-  // QPAS, moved by the Wogglebug
-  .peaks(knob('qpas.blend', .5, 0, 1)).peakswidth(.6)
-  .peaksfreq(knob('qpas.freq', 900, 100, 8000, 'log')).lfo({ shape: 'drift', rate: knob('woggle.rate', .5, .05, 8, 'log'), depth: .7 })
-  // Mimeophon
-  .haze(knob('mimeo.mix', .35, 0, 1)).hazetime(knob('mimeo.rate', .25, .01, 1))
-  .hazedecay(knob('mimeo.repeats', .6, 0, 1)).hazedensity(knob('mimeo.halo', .4, 0, 1)).hazewidth(.2)
+  // the filter, which moves at random
+  .peaks(knob('filter.blend', .5, 0, 1)).peakswidth(.6)
+  .peaksfreq(knob('filter.freq', 900, 100, 8000, 'log')).lfo({ shape: 'drift', rate: knob('filter.drift', .5, .05, 8, 'log'), depth: .7 })
+  // the delay
+  .haze(knob('delay.mix', .35, 0, 1)).hazetime(knob('delay.time', .25, .01, 1))
+  .hazedecay(knob('delay.repeats', .6, 0, 1)).hazedensity(knob('delay.halo', .4, 0, 1)).hazewidth(.2)
   // the motor of the tape, and the filter after it
   .tapespeed(knob('tape.speed', 1, -2, 2, .5)).fxorder("looper:tapespeed:peaks")
 master(x => x.limit(-1))
 ```
 
-- **Let it fill up first,** for a few times around the loop. Then turn `tape.record` off, and `gene.slide` moves through what is there.
+- **Let it fill up first,** for a few times around the loop. Then turn `tape.record` off, and `cloud.slide` moves through what is there.
 - **To use your voice,** begin the track with `s("liveinput")` instead, and record it in time as with [a looper pedal](MANUAL.md#recording-a-loop).
 - **To keep what is on the tape,** give it a name with [`loopreel`](MANUAL.md#reels). That also goes to a real Morphagene and back.
-- **`tape.speed`** plays all of the tape slower, faster or backwards, in [pieces of a cycle](MANUAL.md#tape-speed). On a Morphagene, it slides freely.
+- **`tape.speed`** plays all of the tape slower, faster or backwards, in [pieces of a cycle](MANUAL.md#tape-speed). On the original, it slides freely.

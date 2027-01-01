@@ -34,7 +34,7 @@ const number = (value: number): Field => [4, value]
 const tag = (text: string): Field => [4, [...text].reduce((sum, c, i) => sum + c.charCodeAt(0) * 2 ** (8 * i), 0)]
 
 // A WAV file of interleaved samples. In floating point, so nothing clips, however loud it is. `cues` are the markers in
-// it, in frames. With those, it is laid out as a reel of the Morphagene by Make Noise.
+// it, in frames. With those, it is laid out as a reel of the Make Noise Morphagene.
 export function wav(
   samples: BlobPart[],
   { channels, rate, cues }: { channels: number; rate: number; cues?: number[] },

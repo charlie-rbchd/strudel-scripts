@@ -16,7 +16,7 @@ What may come next for the mixer, and what won't. Nothing here is built yet.
 
 ## 1. Knob motion
 
-Record what you do with a knob, and have it go on by itself, as with the live recording of parameter locks on Elektron's boxes. So both hands are free for something else.
+Record what you do with a knob, and have it go on by itself, as with the live recording of parameter locks on Elektron grooveboxes. So both hands are free for something else.
 
 - Hold a key, turn a knob, by drag or by keys, and let go. The movement then loops over a number of cycles, in time with the music.
 - It works for any knob that the code declares, and nothing about it is in the code.
@@ -41,7 +41,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 
 ## 3. Recording every track
 
-A file for each track from one performance, to mix it afterwards, as Elektron's Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
+A file for each track from one performance, to mix it afterwards, as Elektron Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
 
 - Alt+Shift+C starts it, and Alt+C goes on recording only the mix. So it is chosen each time, and there is no setting to forget. The mode line tells which one is running.
 - Alt+C stops either one, and deleting and undoing work as they do now.
