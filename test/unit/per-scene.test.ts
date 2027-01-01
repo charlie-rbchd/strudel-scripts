@@ -64,15 +64,14 @@ describe('perScene', () => {
     recall(2)
     expect(play(16)).toEqual([[14, 'x']])
   })
-  it('waits for the fill grid when a scene lands at once', () => {
+  it('plays as soon as it can when a scene lands at once', () => {
     mixer.setLaunchQuant(0)
     play(1.125)
     recall(2)
-    expect(play(4)).toEqual([[2, 'x']])
-    mixer.setFillQuant('step', 4)
-    play(5.125)
+    expect(play(4)).toEqual([[1.125, 'x']])
+    play(5.625)
     recall(1)
-    expect(play(8)).toEqual([[5.25, 'y']])
+    expect(play(8)).toEqual([[5.625, 'y']])
   })
   it('plays at the end of a morph', () => {
     play(1)
@@ -116,7 +115,7 @@ describe('perScene', () => {
     mixer.setLaunchQuant(0)
     play(16.5)
     press('KeyR')
-    expect(play(19)).toEqual([[17, 'y']])
+    expect(play(19)).toEqual([[16.5, 'y']])
   })
   it('plays with a restore that changes the scene', () => {
     play(1)
@@ -157,19 +156,18 @@ describe('perScene', () => {
   })
   it('cuts off what is still to come of the one before', () => {
     mixer.setLaunchQuant(0)
-    mixer.setFillQuant('step', 4)
     evaluateWith(() => cat(s('x').fast(4), s('y').fast(4)).perScene())
     play(1.125)
     recall(2)
     const before = play(1.625)
     recall(3)
     expect([...before, ...play(4)]).toEqual([
-      [1.25, 'x'],
-      [1.5, 'x'],
-      [1.75, 'y'],
-      [2, 'y'],
-      [2.25, 'y'],
-      [2.5, 'y'],
+      [1.125, 'x'],
+      [1.375, 'x'],
+      [1.625, 'y'],
+      [1.875, 'y'],
+      [2.125, 'y'],
+      [2.375, 'y'],
     ])
   })
   it('works on a part of a track, whatever its speed', () => {

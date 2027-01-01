@@ -1603,7 +1603,7 @@
   // src/mixer/per-scene.ts
   var LASTS = 1;
   var HISTORY = 16;
-  function createPerScene({ rt, M, fills }) {
+  function createPerScene({ rt, M }) {
     const last = { begin: 0, t: -Infinity };
     let announced = null;
     const upcoming = (isInside) => {
@@ -1633,12 +1633,8 @@
         announced = null;
       }
       if (M.arrived) {
-        const steps = fills.steps();
-        const at = time(Math.ceil(from * steps - 1e-9)).div(steps);
-        if (isInside(at.valueOf())) {
-          land(at);
-          M.arrived = false;
-        }
+        land(begin);
+        M.arrived = false;
       }
       const next = upcoming(isInside);
       if (next === null || next === announced) return;
@@ -3211,8 +3207,6 @@
       }
     });
     return {
-      steps: stepsNow,
-      // of the grid, in a cycle
       followingGrid,
       press,
       release,
@@ -5393,7 +5387,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
     );
-    const perScene = createPerScene({ rt, M, fills });
+    const perScene = createPerScene({ rt, M });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, perScene, evaluation, quantize });
     evaluation.hookPlaying((pat) => perScene.decide(fills.decide(liveKnobs.apply(tracks.mute(pat)))));
     const actions = createActions({

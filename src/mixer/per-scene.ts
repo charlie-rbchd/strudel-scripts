@@ -1,6 +1,5 @@
 import type { FeatureContext } from '../feature'
 import type { Landing, State } from './state'
-import type { Fills } from './fills'
 import { defineMethod } from '../shared/define-method'
 
 const LASTS = 1 // cycles
@@ -9,8 +8,8 @@ const HISTORY = 16 // landings
 // perScene(): one cycle of a pattern for each scene, revert or restore that lands, from there on, and nothing after that
 // The first scene plays the first cycle, the next one the second. Where a scene lands is decided as the scheduler gets
 // there: it asks for events before they are heard, so a change that waits for its boundary is known in time. One that
-// applies at once is only known afterwards, and plays from the next slot of the fill grid.
-export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State; fills: Fills }) {
+// applies at once is only known afterwards, and plays as soon as it can.
+export function createPerScene({ rt, M }: { rt: FeatureContext; M: State }) {
   const last = { begin: 0, t: -Infinity } // when the scheduler asked
   let announced: number | null = null // the cycle on which one is about to land, which has its sound
 
@@ -44,12 +43,8 @@ export function createPerScene({ rt, M, fills }: { rt: FeatureContext; M: State;
       announced = null
     }
     if (M.arrived) {
-      const steps = fills.steps()
-      const at = time(Math.ceil(from * steps - 1e-9)).div(steps)
-      if (isInside(at.valueOf())) {
-        land(at)
-        M.arrived = false
-      }
+      land(begin)
+      M.arrived = false
     }
     const next = upcoming(isInside)
     if (next === null || next === announced) return

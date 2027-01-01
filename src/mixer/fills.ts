@@ -353,7 +353,6 @@ export function createFills({
   } satisfies Partial<Mixer>)
 
   return {
-    steps: stepsNow, // of the grid, in a cycle
     followingGrid,
     press,
     release,
