@@ -314,7 +314,7 @@ The dock is under the code, in the colors of your theme. Alt+H shows only the tr
 - **Tracks** are green when they play, red when they are muted, yellow when they are soloed, and grey when the solo of another one silences them. A dot marks a difference with the active scene, and a dashed outline a change that is waiting.
 - **Knobs** are under their track, and [buttons](#buttons) light up when they are on. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
 - **Scenes** are solid when they hold something, and the active one has an outline.
-- **The mode line** tells what is going on after the scenes, and has the fill grid, launch quantization and the mode at the right. While a letter is on, it says what the other keys do with it, as far as there is room. The settings are hidden when there is none left for them. Alt+/ shows all of it. ⇧ is Shift, ⌫ Delete and ↩ Enter.
+- **The mode line** tells what is going on after the scenes, and has the fill grid, launch quantization and the mode at the right. While a letter is on, it says what the other keys do with it, as far as there is room. When that gets tight, what is at the right makes room for it, from the left. Alt+/ shows all of it. ⇧ is Shift, ⌫ Delete and ↩ Enter.
 
 ### Recording
 

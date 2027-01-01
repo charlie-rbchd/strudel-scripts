@@ -6517,22 +6517,23 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const item = (text, css = "", attributes = "") => text && `<span style="${css}" ${attributes}>${text}</span>`;
       const key = ([key2, does]) => item(`${ui.esc(key2)} <span style="color:var(--mx-dim)">${ui.esc(does)}</span>`);
       const hint = ({ title = "", text = "", keys = [] }) => item([title && `<b>${ui.esc(title)}</b>`, ui.esc(text)].filter(Boolean).join(" "), CUT) + " " + keys.map(key).join(" ");
-      const always = statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`)).join("");
       const mode = item(`-- ${M.mode.toUpperCase()} --`, modeCss);
       const settings = [
         mode,
-        item(
-          restore,
-          "pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px",
-          'data-r="restore" title="Alt+Shift+R restores"'
-        ),
-        item(launch || "", "color:var(--mx-fg)"),
-        item(fill || "")
+        ...picking ? [item(picking, "color:var(--mx-fg)")] : [
+          item(
+            restore,
+            "pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px",
+            'data-r="restore" title="Alt+Shift+R restores"'
+          ),
+          item(launch || "", "color:var(--mx-fg)"),
+          item(fill || "")
+        ],
+        ...statuses.reverse().map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)"))
       ].join("");
       setHtml(`
       <span data-r="hints" style="${ROW} color:var(--mx-fg)">${keyboard.hints().map(hint).join(" ")}</span>
-      ${always && `<span style="${ROW} flex:none; margin-left:auto; color:var(--mx-fg)">${always}</span>`}
-      ${picking ? `<span style="${ROW} flex:none; margin-left:auto">${item(picking, "color:var(--mx-fg)")}${mode}</span>` : `<span data-r="settings" style="${ROW} flex-shrink:1e9; flex-direction:row-reverse; ${always ? "" : "margin-left:auto"}">${FIRST}${settings}</span>`}`);
+      <span data-r="settings" style="${ROW} flex-shrink:${picking ? 0 : 1e9}; flex-direction:row-reverse; max-width:100%; margin-left:auto">${FIRST}${settings}</span>`);
     };
     return { el, render };
   }

@@ -60,7 +60,6 @@ export function createModeLine({
     const { launchQuant, fillGrid, view } = M.picked
     const fill = fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`
     const launch = M.launchQuant && `launch ${launchText(M.launchQuant)}`
-    // what you pick takes the place of the others
     const picking =
       (view && `view ${menu([...VIEWS], view)}`) ||
       (fillGrid && `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}`) ||
@@ -81,27 +80,28 @@ export function createModeLine({
       item([title && `<b>${ui.esc(title)}</b>`, ui.esc(text)].filter(Boolean).join(' '), CUT) +
       ' ' +
       keys.map(key).join(' ')
-    const always = statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`)).join('')
     const mode = item(`-- ${M.mode.toUpperCase()} --`, modeCss)
-    // from right to left, so that the mode is the last one to go
+    // From right to left, so that those on the left go first and the mode last. What you pick takes the place of the others.
     const settings = [
       mode,
-      item(
-        restore,
-        'pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px',
-        'data-r="restore" title="Alt+Shift+R restores"',
-      ),
-      item(launch || '', 'color:var(--mx-fg)'),
-      item(fill || ''),
+      ...(picking
+        ? [item(picking, 'color:var(--mx-fg)')]
+        : [
+            item(
+              restore,
+              'pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px',
+              'data-r="restore" title="Alt+Shift+R restores"',
+            ),
+            item(launch || '', 'color:var(--mx-fg)'),
+            item(fill || ''),
+          ]),
+      ...statuses
+        .reverse()
+        .map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, 'color:var(--mx-fg)')),
     ].join('')
     setHtml(`
       <span data-r="hints" style="${ROW} color:var(--mx-fg)">${keyboard.hints().map(hint).join(' ')}</span>
-      ${always && `<span style="${ROW} flex:none; margin-left:auto; color:var(--mx-fg)">${always}</span>`}
-      ${
-        picking
-          ? `<span style="${ROW} flex:none; margin-left:auto">${item(picking, 'color:var(--mx-fg)')}${mode}</span>`
-          : `<span data-r="settings" style="${ROW} flex-shrink:1e9; flex-direction:row-reverse; ${always ? '' : 'margin-left:auto'}">${FIRST}${settings}</span>`
-      }`)
+      <span data-r="settings" style="${ROW} flex-shrink:${picking ? 0 : 1e9}; flex-direction:row-reverse; max-width:100%; margin-left:auto">${FIRST}${settings}</span>`)
   }
   return { el, render }
 }
