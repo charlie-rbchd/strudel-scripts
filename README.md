@@ -115,6 +115,7 @@ For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 - **`grains`** turns a sound into a cloud of small pieces, inspired by Beads by Mutable Instruments.
 - **`glow`** lets drums play notes, as they strike bars, strings or chords, inspired by Rings by Mutable Instruments.
 - **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels. Inspired by the QPAS by Make Noise.
+- **`diode`** is a dirty filter that sings, for basses, and for a kick when a click strikes it. Inspired by the Neptune by Winterbloom.
 - **`sway`** goes from a wide chorus, as in the Juno-106, to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.

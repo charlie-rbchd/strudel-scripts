@@ -614,6 +614,23 @@ test('peaks filters a track and the mix, and a knob moves its peaks at once', as
   await strudel.expectAudible('a')
 })
 
+test('a click makes the diode filter ring as a kick, which a knob makes longer', async ({ strudel }) => {
+  await strudel.evaluate(`a: s("square").freq(1).decay(.01).sustain(0).slow(4)
+    .diode(1).diodelp(2).diodefreq(50).diodeq(.5)
+    .env({ c: 'diodeq', a: .001, d: knob('a.length', .05, .05, 2), s: 0, depthabs: .4 })`)
+  // how much of the time it is heard
+  const share = async () => {
+    const orbit = await strudel.orbitOf('a')
+    let heard = 0
+    for (let i = 0; i < 20; i++) if ((await strudel.peak(orbit, 100)) > 0.05) heard++
+    return heard / 20
+  }
+  await strudel.expectAudible('a')
+  const short = await share()
+  await strudel.mixer((m) => m.set('a.length', 2))
+  await listen(share, { timeout: 15000 }).toBeGreaterThan(short + 0.15)
+})
+
 test('sway pulls the sides of a track and the mix apart, and a knob brings it in at once', async ({ strudel }) => {
   const apart = async () => {
     const orbit = await strudel.orbitOf('a')

@@ -6,6 +6,7 @@ import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
 import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
+import { diode, DIODE_CONTROLS, diodeDefault } from './diode'
 import { glow, GLOW_CONTROLS, glowDefault, resonatorOf } from './glow'
 import { level } from './level'
 import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
@@ -93,6 +94,23 @@ export const RUNNING: RunningEffect[] = [
     also: typeOf,
     make: (context) => peaks.create(context, STEREO),
     prepare: peaks.prepare,
+  },
+  {
+    on: 'diode',
+    controls: Object.fromEntries(
+      DIODE_CONTROLS.map((name) => [
+        name,
+        {
+          param: name,
+          def: diodeDefault(name),
+          jumps: true,
+          by: name === 'diodefreq' ? 'diodefreqby' : undefined,
+        },
+      ]),
+    ),
+    endless: ['diodeq'],
+    make: (context) => diode.create(context, STEREO),
+    prepare: diode.prepare,
   },
   {
     on: 'sway',
@@ -221,6 +239,7 @@ export const RUNNING_CONTROLS = [
 export const LISTS: Record<string, string[] | undefined> = {
   glow: ['glownote', 'glowmodel', 'glowstructure', 'glowbrightness', 'glowdamping', 'glowposition'],
   peaks: ['peaksfreq', 'peaksspread', 'peakswidth', 'peaksq', 'peakstype'],
+  diode: ['diodefreq', 'diodeq', 'diodesalt', 'diodelp', 'diodehp'],
   sway: ['swayrate', 'swaydepth', 'swaywidth'],
   grains: [
     ...['graindensity', 'grainjitter', 'graindelay', 'grainsize', 'grainpitch', 'grainshape', 'grainfeedback'],

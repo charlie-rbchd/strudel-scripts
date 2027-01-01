@@ -1,0 +1,191 @@
+import { byMod, defineWorklet, type Mod } from '../shared/worklet'
+
+// A filter made of diodes, after Winterbloom's Neptune. It follows the circuit of that one, whose makers published a
+// simulation of it: https://github.com/wntrblm/Neptune (the hardware is © Winterbloom, under CERN-OHL-P v2).
+//
+// Eight diodes are in a row, with a capacitor at each of the seven points between them. The sound goes in at both ends,
+// and comes out in the middle. Resonance is the output on the first and the last capacitor. Diodes let more through the
+// further they are pushed, so the filter bends with the level: when it sings loudly it is almost 2 semitones lower.
+//
+// It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
+const SETTINGS = {
+  diode: [0, 0, 1], // default, from, to
+  diodefreq: [800, 10, 18000], // Hz
+  diodeq: [0.5, 0, 1],
+  diodesalt: [0, 0, 1],
+  diodelp: [1, 0, 3], // what goes in
+  diodehp: [0, 0, 3],
+} as const
+export type DiodeControl = keyof typeof SETTINGS
+export const DIODE_CONTROLS = Object.keys(SETTINGS) as DiodeControl[]
+export const diodeDefault = (control: DiodeControl) => SETTINGS[control][0]
+export type DiodeParams = Record<DiodeControl, number> & { diodefreqby?: Mod } // that is added for each sample, in Hz
+
+export function createDiode(rate: number) {
+  const TIMES = 2 // as many steps as samples
+  const H = 1 / (rate * TIMES) // seconds
+  const VOLT = 0.0455 // what makes a diode let e times as much through. All in the filter is in this unit.
+  const INPUT = 0.0163 / 0.3 / VOLT // at the mark of its volume knobs, if 5 V is as loud as an oscillator of Strudel, 0.3
+  const GAIN = 1 + 68 / 3.9 // of the output
+  const SINGS = 7.598 // from how much resonance it goes on by itself
+  const MOST = 10 ** (-5.5 / 20) * GAIN
+  const MARK = 0.75 // where that is on the knob. What matters for how long it rings is right below it, so that gets more room.
+  const BEND = 2.08 // volts at the output where the amplifier of the resonance saturates
+  const PITCH = 0.317 // how much lower it resonates than each step alone would
+  const OUT = 0.8 // from volts
+  const CEILING = 0.8 // of its last amplifier
+  const SALT = { most: 4.1, clip: 0.6, octaves: 7.5, rate: 18500 }
+  const TOP = 40000 // Hz, where the salt can push it
+
+  const SMOOTH = 1 - Math.exp(-1 / (0.002 * rate))
+  const FADE = 1 - Math.exp(-1 / (0.01 * rate))
+  const blocker = 1 - Math.exp(-2 * Math.PI * 9 * H) // the capacitor in front of the salt
+  const soft = 1 - Math.exp(-2 * Math.PI * SALT.rate * H)
+  const resonance = (q: number) =>
+    q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + ((MOST - SINGS) * (q - MARK)) / (1 - MARK)
+  const limited = (x: number) => Math.min(30, Math.max(-30, x))
+
+  const createCore = () => {
+    const held = new Float64Array(7) // over each capacitor
+    const v = new Float64Array(7) // at each point
+    const flow = new Float64Array(7) // into each capacitor
+    const [diag, rhs, column, above] = [0, 0, 0, 0].map(() => new Float64Array(7))
+    const pass = new Float64Array(8)
+    let [fed, mean, smooth, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0]
+
+    const step = (low: number, high: number, w: number, k: number) => {
+      const half = w * (H / 2)
+      for (let i = 0; i < 7; i++) rhs[i] = 0
+      // where it is after this step depends on itself, so get closer to it a few times
+      for (let tries = 0; tries < 8; tries++) {
+        for (let i = 0; i < 8; i++) pass[i] = Math.exp(limited((i === 0 ? low : v[i - 1]) - (i === 7 ? low : v[i])))
+        for (let i = 0; i < 7; i++) {
+          const on = i === 0 || i === 6 ? k * v[3] : high
+          const off = v[i] - on - held[i] - half * (flow[i] + pass[i] - pass[i + 1])
+          rhs[i] = -off
+          diag[i] = 1 + half * (pass[i] + pass[i + 1])
+          column[i] = i === 0 || i === 6 ? k : 0
+        }
+        // three diagonals, and the resonance, which is a column of its own
+        for (let i = 0; i < 7; i++) {
+          const below = i ? -half * pass[i] : 0
+          const pivot = diag[i] - (i ? below * above[i - 1] : 0)
+          above[i] = (-half * pass[i + 1]) / pivot
+          rhs[i] = (rhs[i] - (i ? below * rhs[i - 1] : 0)) / pivot
+          column[i] = (column[i] - (i ? below * column[i - 1] : 0)) / pivot
+        }
+        for (let i = 5; i >= 0; i--) {
+          rhs[i] -= above[i] * rhs[i + 1]
+          column[i] -= above[i] * column[i + 1]
+        }
+        const middle = rhs[3] / (1 - column[3])
+        let most = 0
+        for (let i = 0; i < 7; i++) {
+          const by = rhs[i] + column[i] * middle
+          v[i] += Math.min(2, Math.max(-2, by))
+          most = Math.max(most, Math.abs(by))
+        }
+        if (most < 1e-5) break
+      }
+      for (let i = 0; i < 7; i++) {
+        held[i] = v[i] - (i === 0 || i === 6 ? k * v[3] : high)
+        flow[i] =
+          (i === 0 ? Math.exp(limited(low - v[0])) : Math.exp(limited(v[i - 1] - v[i]))) -
+          Math.exp(limited(v[i] - (i === 6 ? low : v[i + 1])))
+      }
+    }
+    return {
+      // returns volts
+      run(low: number, high: number, hz: number, k: number, salt: number) {
+        let sum = 0
+        for (let n = 1; n <= TIMES; n++) {
+          const part = n / TIMES
+          const now = Math.min(TOP, Math.max(5, hz * 2 ** (-SALT.octaves * salted)))
+          step(
+            lastLow + (low - lastLow) * part,
+            lastHigh + (high - lastHigh) * part,
+            (2 * Math.PI * now) / PITCH,
+            k * fed,
+          )
+          const out = GAIN * VOLT * v[3]
+          fed = Math.abs(out) < 1e-3 ? 1 : (Math.tanh(out / BEND) * BEND) / out
+          // salt is how far the output is from the middle, on either side, clipped by two diodes
+          smooth += (2 * Math.abs(out) - smooth) * soft
+          mean += (smooth - mean) * blocker
+          salted = salt > 0 ? Math.tanh((salt * SALT.most * (smooth - mean)) / SALT.clip) : 0
+          sum += out
+        }
+        ;[lastLow, lastHigh] = [low, high]
+        return sum / TIMES
+      },
+      copy: () => ({ held, v, flow, rest: [fed, mean, smooth, salted, lastLow, lastHigh] }),
+      become(other: { held: Float64Array; v: Float64Array; flow: Float64Array; rest: number[] }) {
+        held.set(other.held)
+        v.set(other.v)
+        flow.set(other.flow)
+        ;[fed, mean, smooth, salted, lastLow, lastHigh] = other.rest
+      },
+      clear() {
+        for (const list of [held, v, flow]) list.fill(0)
+        ;[fed, mean, smooth, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0]
+      },
+    }
+  }
+  const cores = [createCore(), createCore()]
+  const now = { freq: 0, q: 0, salt: 0, lp: 0, hp: 0 } // the frequency in octaves
+  let last: DiodeParams | undefined // what rings out keeps its settings, such as after a fill
+  let amount = 0
+  let isStereo = false // until then, one filter does for both sides
+  const NONE = [0]
+
+  return function play(input: Float32Array[], output: Float32Array[], p: DiodeParams) {
+    const { diodefreqby: by = NONE } = p
+    if (p.diode > 0) last = { ...p }
+    for (let i = 0; i < output[0].length; i++) {
+      const left = input[0]?.[i] ?? 0
+      const right = (input[1] ?? input[0])?.[i] ?? 0
+      const isNew = amount === 0
+      amount += (p.diode - amount) * FADE
+      if (p.diode === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
+      let [a, b] = [left, right]
+      if (last && amount > 0) {
+        const speed = isNew ? 1 : SMOOTH
+        now.freq += (Math.log2(last.diodefreq) - now.freq) * speed
+        now.q += (last.diodeq - now.q) * speed
+        now.salt += (last.diodesalt - now.salt) * speed
+        now.lp += (last.diodelp - now.lp) * speed
+        now.hp += (last.diodehp - now.hp) * speed
+        if (!isStereo && left !== right) {
+          isStereo = true
+          cores[1].become(cores[0].copy())
+        }
+        const hz = Math.min(18000, Math.max(10, 2 ** now.freq + by[by.length > 1 ? i : 0]))
+        const filter = (x: number, c: number) => {
+          const hiss = (Math.random() - 0.5) * 1e-5 // for it to start to sing by itself
+          const volts = cores[c].run(x * INPUT * now.lp + hiss, x * INPUT * now.hp, hz, resonance(now.q), now.salt ** 2)
+          return CEILING * Math.tanh((volts * OUT) / CEILING)
+        }
+        a = filter(left, 0)
+        b = isStereo ? filter(right, 1) : a
+      } else if (!isNew) {
+        cores.forEach((core) => core.clear())
+        isStereo = false
+      }
+      output[0][i] = left + (a - left) * amount
+      if (output[1]) output[1][i] = right + (b - right) * amount
+    }
+  }
+}
+
+export const diode = defineWorklet(
+  'diode',
+  [
+    ...DIODE_CONTROLS.map((name) => {
+      const [defaultValue, minValue, maxValue] = SETTINGS[name]
+      return { name, defaultValue, minValue, maxValue }
+    }),
+    byMod('diodefreqby'),
+  ],
+  { createDiode },
+  `createDiode(sampleRate)`,
+)

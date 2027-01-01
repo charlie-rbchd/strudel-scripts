@@ -68,6 +68,36 @@ const DOCS: Docs = {
     args: { type: ['"bp", "lp", "hp" or "smile"', 'bp', 'string | Pattern'] },
     example: 'note("c2*4").s("sawtooth").peaks(1).peakstype("<bp lp hp smile>")',
   },
+  diode: {
+    text: 'A dirty filter made of diodes, which sings by itself and can fall apart. A short click makes it ring, as a kick.',
+    args: { amount: ['from 0 (only the sound) to 1 (only the filter)'] },
+    example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.73)',
+  },
+  diodefreq: {
+    text: 'The frequency of `diode`, which is also the pitch that it rings at.',
+    args: { frequency: ['in Hz, from 10 to 18000', 800] },
+    example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.6).diodefreq(sine.rangex(100, 3000).slow(4))',
+  },
+  diodeq: {
+    text: 'The resonance of `diode`. It rings longer and longer up to about 0.75, and from there it sings by itself.',
+    args: { amount: ['from 0 to 1', 0.5] },
+    example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.6 .7 .73 .75>")',
+  },
+  diodesalt: {
+    text: 'Lets the sound of `diode` shake its own frequency: from grit to chaos, and more so with a high `diodeq`.',
+    args: { amount: ['from 0 to 1', 0] },
+    example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.7).diodesalt("<0 .1 .3 1>")',
+  },
+  diodelp: {
+    text: 'How loud the sound goes into `diode`, which takes away what is above its frequency. Softer is cleaner, and lets it ring more.',
+    args: { level: ['from 0 to 3', 1] },
+    example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.7).diodelp("<.3 1 3>")',
+  },
+  diodehp: {
+    text: 'The same for a second way in, which takes away what is below its frequency instead.',
+    args: { level: ['from 0 to 3', 0] },
+    example: 's("white*8").decay(.1).sustain(0).diode(1).diodelp(0).diodehp(1).diodefreq("<500 2000>")',
+  },
   sway: {
     text: 'From a chorus to a vibrato: a copy of the sound whose pitch goes up and down.',
     args: { amount: ['0 is only the sound, 0.5 the fullest chorus, and 1 only the copy, which is a vibrato'] },
