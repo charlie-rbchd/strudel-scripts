@@ -40,6 +40,64 @@ describe('tracks', () => {
   })
 })
 
+describe('the mouse', () => {
+  const send = (el: HTMLElement, type: string, options: MouseEventInit = {}) => {
+    el.setPointerCapture = () => {}
+    el.dispatchEvent(new MouseEvent(type, { bubbles: true, ...options }))
+  }
+  const click = (el: HTMLElement, options?: MouseEventInit) => {
+    send(el, 'pointerdown', options)
+    send(el, 'pointerup', options)
+  }
+  const restore = () => dock().mode.querySelector<HTMLElement>('[data-r=restore]')
+
+  it('mutes a track with a click on its name, and solos it with shift', () => {
+    evaluate(tracks('a', 'b'))
+    const [a, b] = dock().cells
+    click(a)
+    click(b, { shiftKey: true })
+    expect([[...state().live.muted], [...state().live.soloed]]).toEqual([['a'], ['b']])
+    click(a)
+    click(b, { shiftKey: true })
+    click(a, { button: 2 })
+    expect([state().live.muted.size, state().live.soloed.size]).toEqual([0, 0])
+  })
+  it('mutes it for as long as you hold it in momentary mode, and prepares it with alt+P', () => {
+    evaluate(tracks('a', 'b'))
+    const [a] = dock().cells
+    mixer.setMode('momentary')
+    send(a, 'pointerdown')
+    expect(state().hold).toEqual({ a: 'mute' })
+    send(a, 'pointermove') // the button was let go elsewhere
+    expect(state().hold).toEqual({})
+    press('KeyP')
+    click(a)
+    expect(state().live.muted.size).toBe(0)
+    releaseAlt()
+    expect([...state().live.muted]).toEqual(['a'])
+  })
+  it('does nothing on the name of knobs that are of no track', () => {
+    evaluate(() => {
+      knob('volume', 1)
+      tracks('a')()
+    })
+    const names = [...dock().knobs.querySelector('[data-r=groups]')!.children].map((g) => g.firstElementChild!)
+    click(names[1] as HTMLElement)
+    expect([state().live.muted.size, state().live.soloed.size]).toEqual([0, 0])
+  })
+  it('restores with a click on ⟲, and back', () => {
+    evaluate(tracks('a'))
+    expect(restore()).toBeNull()
+    mixer.mute('a')
+    mixer.revert()
+    expect(state().live.muted.size).toBe(0)
+    click(restore()!)
+    expect([...state().live.muted]).toEqual(['a'])
+    click(restore()!)
+    expect(state().live.muted.size).toBe(0)
+  })
+})
+
 describe('knob panel', () => {
   const dials = () => [...dock().knobs.querySelectorAll<HTMLElement>('[data-r=dial]')]
 

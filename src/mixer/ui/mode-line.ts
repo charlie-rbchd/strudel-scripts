@@ -7,6 +7,7 @@ import { CYCLES } from '../quantize'
 import type { Keyboard } from '../keyboard'
 import type { Gating } from '../audio'
 import type { Recorder } from '../recorder'
+import type { Actions } from '../actions'
 
 // Mode line, one fixed-height row like vim's
 export function createModeLine({
@@ -16,6 +17,7 @@ export function createModeLine({
   keyboard,
   audio,
   recorder,
+  actions,
 }: {
   ui: Ui
   M: State
@@ -23,6 +25,7 @@ export function createModeLine({
   keyboard: Keyboard
   audio: Gating
   recorder: Recorder
+  actions: Actions
 }): Component {
   const el = ui.box(`
     display:flex; align-items:center; gap:12px;
@@ -30,6 +33,11 @@ export function createModeLine({
   `)
   el.dataset.r = 'mode'
   const setHtml = ui.htmlSetter(el)
+  // The only part that takes clicks. On all of it, as it is drawn again all the time.
+  el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus
+  el.addEventListener('pointerdown', (e) => {
+    if (e.button === 0 && e.target instanceof Element && e.target.closest('[data-r=restore]')) actions.restore()
+  })
 
   const launchText = (cycles: number) => String(cycles || 'off')
   const gridText = ([quant, steps]: FillGrid) => (quant === 'step' ? `1/${steps}` : 'cycle')
@@ -68,7 +76,7 @@ export function createModeLine({
         ${item(view ? `view ${menu([...VIEWS], view)}` : '', 'color:var(--mx-fg);')}
         ${item(fill || '', fillGrid ? 'color:var(--mx-fg);' : '')}
         ${item(launch || '', 'color:var(--mx-fg);')}
-        ${item(restore, '', 'title="Alt+Shift+R restores"')}
+        ${item(restore, 'pointer-events:auto; cursor:pointer; user-select:none; padding:3px 4px; margin:0 -4px', 'data-r="restore" title="Alt+Shift+R restores"')}
         ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, 'color:var(--mx-fg)')).join('')}
       </span>
       ${item(hint, 'color:var(--mx-fg); min-width:0; overflow:hidden; text-overflow:ellipsis')}`)

@@ -69,14 +69,14 @@ Hold Alt for all of them.
 
 | Keys | Think of | Action |
 | --- | --- | --- |
-| 1-9 | | Mute a track. With Shift, solo it. |
+| 1-9 | | Mute a track. With Shift, solo it. A click on its name does the same. |
 | X, then 1-9 | X is ten in Roman numbers | The same for tracks 10-18 |
 | 0 | | Clear all mutes. With Shift, all solos. |
 | . | | Mute everything |
 | Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern and its chain to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
 | N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. Enter plays it and . pauses it, and \[ and \] select one of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
-| R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
+| R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph, as with a click on ⟲. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
 | G | grid | Choose the fill grid |
@@ -195,7 +195,7 @@ What you change counts when you let go, or with Enter and the dot. Alt+Z then un
 - **When scenes start.** The first one starts on the next cycle, or on the next boundary with [launch quantization](#launch-quantization). So does one that you go to with Enter or a click, and it always has its whole turn.
 - **A glide** starts before the turn of its scene, to be there as it begins. It takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
 - **You can go on playing.** What you change by hand stays until another scene starts. The same scene twice in a row only lasts longer.
-- **When you pause it,** you stay in its scene, and it goes on later with the cycles that were left. Another scene or a morph pauses it too, but Esc doesn't. In momentary mode, a scene that you hold only covers it.
+- **When you pause it,** also with a click on the word "chain", you stay in its scene, and it goes on later with the cycles that were left. Another scene or a morph pauses it too, but Esc doesn't. In momentary mode, a scene that you hold only covers it.
 - **When the music stops,** it goes back to its first scene. After a page reload too, and then it starts with the music, unless it was paused.
 - **It is kept** with the pattern, with 8 scenes at most. One that you clear has no turn for as long as it is empty.
 

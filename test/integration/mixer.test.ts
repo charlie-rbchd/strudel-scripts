@@ -373,6 +373,33 @@ test('a click on a scene goes to it, and in momentary mode for as long as you ho
   expect(await scene()).toBe(2)
 })
 
+test('clicks mute a track, restore what was before, and play a chain', async ({ strudel }) => {
+  await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })
+  const dock = strudel.dock()
+  const names = dock.locator('[data-r=track]')
+  await names.nth(1).click()
+  await strudel.expectSilent('b')
+  await strudel.mixer((m) => m.revert())
+  await strudel.expectAudible('b')
+  await dock.locator('[data-r=restore]').click()
+  await strudel.expectSilent('b')
+  await names.nth(1).click()
+  await strudel.expectAudible('b')
+  await names.nth(0).click({ modifiers: ['Shift'] })
+  await strudel.expectSilent('b')
+  await names.nth(0).click({ modifiers: ['Shift'] })
+  await strudel.mixer((m) => {
+    m.storeScene(1)
+    m.playChain([1])
+  })
+  const chain = dock.locator('[data-r=chain]')
+  await expect(chain).toHaveCSS('opacity', '1')
+  await chain.locator('[data-r=toggle]').click()
+  await expect(chain).toHaveCSS('opacity', '0.5')
+  await chain.locator('[data-r=toggle]').click()
+  await expect(chain).toHaveCSS('opacity', '1')
+})
+
 test('a chain survives a page reload, and Enter plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {

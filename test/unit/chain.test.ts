@@ -397,6 +397,22 @@ describe('a chain of scenes', () => {
     reach(6.5)
     expect([state().scene, x()]).toEqual([2, 200])
   })
+  it('pauses and plays with a click on its name', () => {
+    const clickName = () => {
+      wait(20)
+      const name = dock().chain.querySelector('[data-r=toggle]')!
+      name.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    }
+    chain(1, 2)
+    reach(3.5)
+    clickName()
+    reach(8.5)
+    expect([state().chain, state().scene]).toEqual([null, 1])
+    clickName()
+    expect(!!state().chain).toBe(true)
+    reach(13.5)
+    expect(state().scene).toBe(2)
+  })
   it('stays paused when you click another scene, and starts there', () => {
     chain(1, 2, 3)
     reach(3.5)

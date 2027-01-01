@@ -331,7 +331,8 @@ export function createChain({
     if (draft) arm.select(index)
     else if (M.steps[index]) go(M.steps[index])
   }
-  return { arm, view, pick, undo }
+  const toggle = () => (M.chain ? arm.pause() : arm.play())
+  return { arm, view, pick, toggle, undo }
 }
 
 export type Chain = ReturnType<typeof createChain>

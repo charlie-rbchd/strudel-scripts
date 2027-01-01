@@ -1532,7 +1532,8 @@
       if (draft) arm.select(index);
       else if (M.steps[index]) go(M.steps[index]);
     };
-    return { arm, view, pick, undo };
+    const toggle = () => M.chain ? arm.pause() : arm.play();
+    return { arm, view, pick, toggle, undo };
   }
 
   // src/mixer/all.ts
@@ -4453,6 +4454,22 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       };
     };
     const refs = (el, ...names) => Object.fromEntries(names.map((name) => [name, el.querySelector(`[data-r=${name}]`)]));
+    const onPress = (el, press, release) => {
+      let isDown = false;
+      const end = () => {
+        if (isDown) release();
+        isDown = false;
+      };
+      el.addEventListener("pointerdown", (e) => {
+        if (e.button !== 0) return;
+        el.setPointerCapture(e.pointerId);
+        isDown = true;
+        press(e);
+      });
+      el.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
+      el.addEventListener("pointerup", end);
+      el.addEventListener("pointercancel", end);
+    };
     const mix = (hue, pct) => `color-mix(in srgb, ${hue} ${pct}%, var(--mx-bg))`;
     const CHANGED2 = "var(--mx-changed)";
     const STATUS = {
@@ -4462,7 +4479,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       off: { bg: mix("var(--mx-fg)", 12), fg: "var(--mx-dim)" }
     };
     const ON_CODE = "background:var(--mx-bg); border-radius:4px;";
-    return { esc, box, setText, htmlSetter, refs, mix, CHANGED: CHANGED2, STATUS, ON_CODE };
+    return { esc, box, setText, htmlSetter, refs, onPress, mix, CHANGED: CHANGED2, STATUS, ON_CODE };
   }
 
   // src/mixer/ui/contrast.ts
@@ -4561,17 +4578,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     const setHtml = ui.htmlSetter(el);
     const MOUSE = "scene slot";
-    const end = () => actions.release(MOUSE);
     el.addEventListener("mousedown", (e) => e.preventDefault());
-    el.addEventListener("pointerdown", (e) => {
-      const slot2 = e.target instanceof Element && e.target.closest("[data-scene]");
-      if (e.button !== 0 || !slot2) return;
-      el.setPointerCapture(e.pointerId);
-      actions.recallScene(Number(slot2.dataset.scene), MOUSE);
-    });
-    el.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
-    el.addEventListener("pointerup", end);
-    el.addEventListener("pointercancel", end);
+    const press = ({ target }) => {
+      const slot2 = target instanceof Element && target.closest("[data-scene]");
+      if (slot2) actions.recallScene(Number(slot2.dataset.scene), MOUSE);
+    };
+    ui.onPress(el, press, () => actions.release(MOUSE));
     const slot = (i) => {
       const otherEnd = M.fader && (M.fader.at === 0 ? M.fader.scene : M.fader.active.scene);
       const filled = !!M.scenes[i];
@@ -4604,8 +4616,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     el.dataset.r = "chain";
     const setHtml = ui.htmlSetter(el);
     el.addEventListener("pointerdown", (e) => {
-      const step = e.target instanceof Element && e.target.closest("[data-step]");
-      if (step && e.button === 0) chain.pick(Number(step.dataset.step));
+      if (e.button !== 0 || !(e.target instanceof Element)) return;
+      const step = e.target.closest("[data-step]");
+      if (step) chain.pick(Number(step.dataset.step));
+      else if (e.target.closest("[data-r=toggle]")) chain.toggle();
     });
     el.addEventListener("mousedown", (e) => e.preventDefault());
     const length = (cycles, isSelected) => `<span>${isSelected ? "" : keyboard.isShiftDown() ? "↗_" : "_"}<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
@@ -4635,7 +4649,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       };
       el.style.opacity = isPlaying ? "1" : ".5";
       setHtml(`
-      <span style="margin-right:4px">chain</span>
+      <span data-r="toggle" style="cursor:pointer; margin-right:1px; padding:3px 3px 3px 0">chain</span>
       ${cursor?.after === -1 ? length(cursor.cycles, false) : ""}${steps.map(step).join("")}`);
     };
     return { el, render };
@@ -4707,7 +4721,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     fills,
     keyboard,
     audio,
-    recorder
+    recorder,
+    actions
   }) {
     const el = ui.box(`
     display:flex; align-items:center; gap:12px;
@@ -4715,6 +4730,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   `);
     el.dataset.r = "mode";
     const setHtml = ui.htmlSetter(el);
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    el.addEventListener("pointerdown", (e) => {
+      if (e.button === 0 && e.target instanceof Element && e.target.closest("[data-r=restore]")) actions.restore();
+    });
     const launchText = (cycles) => String(cycles || "off");
     const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
     const menu = (choices, picked) => choices.map((x) => {
@@ -4737,7 +4756,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         ${item(view ? `view ${menu([...VIEWS], view)}` : "", "color:var(--mx-fg);")}
         ${item(fill || "", fillGrid ? "color:var(--mx-fg);" : "")}
         ${item(launch || "", "color:var(--mx-fg);")}
-        ${item(restore, "", 'title="Alt+Shift+R restores"')}
+        ${item(restore, "pointer-events:auto; cursor:pointer; user-select:none; padding:3px 4px; margin:0 -4px", 'data-r="restore" title="Alt+Shift+R restores"')}
         ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)")).join("")}
       </span>
       ${item(hint, "color:var(--mx-fg); min-width:0; overflow:hidden; text-overflow:ellipsis")}`);
@@ -4910,16 +4929,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       "></div>`
       );
       const { button: button2 } = refs(el, "button");
-      const end = () => actions.release(name);
-      button2.addEventListener("pointerdown", (e) => {
-        if (e.button !== 0 || !M.knobs[name]) return;
-        button2.setPointerCapture(e.pointerId);
+      const press = () => {
+        if (!M.knobs[name]) return;
         M.selected = name;
         actions.press(name, name);
-      });
-      button2.addEventListener("pointermove", (e) => !(e.buttons & 1) && end());
-      button2.addEventListener("pointerup", end);
-      button2.addEventListener("pointercancel", end);
+      };
+      ui.onPress(button2, press, () => actions.release(name));
       const render = (props) => {
         const { min, max } = M.knobs[name];
         renderCell(
@@ -4961,6 +4976,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     mutes,
     knobs,
     fills,
+    actions,
     group
   }) {
     const { box, mix, esc, htmlSetter, STATUS } = ui;
@@ -4971,6 +4987,12 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     box-sizing:border-box; width:0; min-width:100%; /* a long name doesn't make the group wider */
   `);
     const setHead = htmlSetter(head);
+    const MOUSE = `track ${group}`;
+    const press = ({ shiftKey }) => {
+      const track = knobs.trackOf(group);
+      if (track !== null) actions.track(M.tracks.indexOf(track) + 1, shiftKey ? "soloed" : "muted", MOUSE);
+    };
+    ui.onPress(head, press, () => actions.release(MOUSE));
     const inner = box("gap:2px; margin-top:2px; justify-content:center;");
     el.append(head, inner);
     const render = ({ isFull }) => {
@@ -4983,6 +5005,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       <div style="${CLIP} font-size:10px">${line2 || "&nbsp;"}</div>`);
       head.dataset.r = track === null ? "" : "track";
       head.title = group ?? "";
+      head.style.cursor = track === null ? "" : "pointer";
       head.style.background = status ? STATUS[status.heard].bg : "transparent";
       head.style.color = status ? STATUS[status.heard].fg : "var(--mx-dim)";
       head.style.outline = status?.pending ? "2px dashed var(--mx-fg)" : "none";
@@ -5156,7 +5179,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       prune(followerDials, keys);
       prune(knobGroups, new Set(layout.map((x) => x.group)));
       const drawn = layout.map(({ group, items }) => {
-        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, group }));
+        const frame = ensure(knobGroups, group, () => createKnobGroup({ ui, M, mutes, knobs, fills, actions, group }));
         frame.render({ isFull });
         return { frame, els: items.map((it) => it.draw()) };
       });
@@ -5221,7 +5244,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       scenes: createSceneSlots({ ui, M, actions }),
       chain: createChainSteps({ ui, chain, keyboard }),
       fader: createFaderSlot({ ui, M, actions, chain, keyboard }),
-      mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })
+      mode: createModeLine({ ui, M, fills, keyboard, audio, recorder, actions })
     };
     const dock = ui.box(`
     position:absolute; z-index:11; left:0; right:0; bottom:0;

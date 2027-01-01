@@ -3,7 +3,8 @@ import type { Chain } from '../chain'
 import type { Keyboard } from '../keyboard'
 
 // The chain of scenes, which is dimmed while it is paused. Each step is as wide as its scene lasts, and
-// the one that plays fills up. The selected one is inverted, as what you pick in the mode line. A click goes to one.
+// the one that plays fills up. The selected one is inverted, as what you pick in the mode line. A click goes to one,
+// and on the word before them, it plays or pauses the chain.
 const NARROWEST = 20 // px, for its number
 const PER_CYCLE = 1.5 // px on top of that, or less to stay within the most
 const WIDEST = 280 // px, all of them together
@@ -16,8 +17,10 @@ export function createChainSteps({ ui, chain, keyboard }: { ui: Ui; chain: Chain
 
   // not a click, as the steps are drawn again all the time
   el.addEventListener('pointerdown', (e) => {
-    const step = e.target instanceof Element && e.target.closest<HTMLElement>('[data-step]')
-    if (step && e.button === 0) chain.pick(Number(step.dataset.step))
+    if (e.button !== 0 || !(e.target instanceof Element)) return
+    const step = e.target.closest<HTMLElement>('[data-step]')
+    if (step) chain.pick(Number(step.dataset.step))
+    else if (e.target.closest('[data-r=toggle]')) chain.toggle()
   })
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus
 
@@ -51,7 +54,7 @@ export function createChainSteps({ ui, chain, keyboard }: { ui: Ui; chain: Chain
     }
     el.style.opacity = isPlaying ? '1' : '.5'
     setHtml(`
-      <span style="margin-right:4px">chain</span>
+      <span data-r="toggle" style="cursor:pointer; margin-right:1px; padding:3px 3px 3px 0">chain</span>
       ${cursor?.after === -1 ? length(cursor.cycles, false) : ''}${steps.map(step).join('')}`)
   }
   return { el, render }
