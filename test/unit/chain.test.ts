@@ -272,7 +272,7 @@ describe('a chain of scenes', () => {
 
   it.each([
     ['] twice', () => edit('BracketRight', 'BracketRight', 'Enter'), 3],
-    ['[, and around', () => edit('BracketLeft', 'Enter'), 3],
+    ['[, and around', () => edit('BracketLeft', 'BracketLeft', 'Enter'), 3],
     ['0', () => edit('BracketRight', 'Digit0', 'Enter'), 1],
     ['a click', () => click(1), 2],
     ['a click while you hold N', () => (key('keydown', 'KeyN'), click(1), press('Enter'), key('keyup', 'KeyN')), 2],
@@ -305,7 +305,7 @@ describe('a chain of scenes', () => {
   it('turns back from a glide to go to another scene', () => {
     chain(1, -3, 2)
     reach(5.5)
-    edit('BracketLeft', 'Enter')
+    edit('BracketLeft', 'BracketLeft', 'Enter')
     reach(6.5)
     expect([state().scene, x()]).toEqual([2, 200])
   })
@@ -313,7 +313,7 @@ describe('a chain of scenes', () => {
     chain(1, 2, 3)
     reach(3.5)
     tap()
-    edit('BracketLeft', 'Enter')
+    edit('BracketLeft', 'BracketLeft', 'Enter')
     reach(8.5)
     expect([state().chain, state().scene]).toEqual([null, 1])
     tap()
@@ -385,6 +385,8 @@ describe('a chain of scenes', () => {
     press('BracketRight')
     expect(selected()).toBe(2)
     press('BracketRight')
+    expect(selected()).toBe(-1) // where the next one comes
+    press('BracketRight')
     expect(selected()).toBe(0)
     key('keyup', 'KeyN')
     expect([scenes(), state().place.to]).toEqual([[1, 2, 1], null])
@@ -404,7 +406,7 @@ describe('a chain of scenes', () => {
     chain(1, 2)
     reach(3)
     key('keydown', 'KeyN')
-    for (const code of ['BracketRight', 'Digit3', 'BracketLeft', 'BracketRight', 'Minus', 'Enter']) press(code)
+    for (const code of ['BracketRight', 'Digit3', 'BracketLeft', 'Minus', 'Enter']) press(code)
     expect([state().steps.map(({ scene, cycles }) => [scene, cycles]), state().place.to?.scene]).toEqual([
       [
         [1, 4],
@@ -481,6 +483,64 @@ describe('a chain of scenes', () => {
     expect(scenes()).toEqual([1, 2, 3])
     reach(10.5)
     expect(state().scene).toBe(3)
+  })
+  it('goes back to the place for the next one, after the last', () => {
+    chain(1, 2)
+    reach(3)
+    edit('BracketLeft', 'BracketLeft', 'BracketRight', 'Equal', 'Digit3')
+    expect(state().steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
+      [1, 4],
+      [2, 4],
+      [3, 8],
+    ])
+    edit('BracketLeft', 'Digit1', 'BracketLeft', 'Minus') // the one that you just added
+    expect(
+      state()
+        .steps.map(({ scene, cycles }) => [scene, cycles])
+        .at(-1),
+    ).toEqual([1, 4])
+  })
+  it('goes around without that place when the chain is full', () => {
+    mixer.playChain([1, 2, 3, 1, 2, 3, 1, 2])
+    edit('Digit0', 'BracketLeft', 'Minus', 'BracketRight', 'Equal')
+    expect(state().steps.map(({ cycles }) => cycles)).toEqual([16, 8, 8, 8, 8, 8, 8, 4])
+  })
+  it('undoes while you still hold N', () => {
+    chain(1, 2)
+    reach(3)
+    edit('Digit3')
+    key('keydown', 'KeyN')
+    for (const code of ['BracketLeft', 'BracketLeft', 'Delete', 'KeyZ']) press(code) // only since N was pressed
+    wait(20)
+    expect(dock().chain.textContent!.replace(/\s+/g, ' ')).toContain('1 24 3')
+    key('keyup', 'KeyN')
+    expect(scenes()).toEqual([1, 2, 3])
+  })
+  it.each([
+    ['is gone', 'BracketLeft', null],
+    ['is still there', 'Digit0', 1],
+  ])('undoes while a scene is selected that %s then', (_, code, to) => {
+    chain(1, 2)
+    reach(3)
+    edit('Digit3')
+    key('keydown', 'KeyN')
+    press(code)
+    if (code === 'BracketLeft') press(code) // scene 3
+    press('KeyZ')
+    press('Enter')
+    key('keyup', 'KeyN')
+    expect([scenes(), state().place.to?.scene ?? null, !!state().chain]).toEqual([[1, 2], to, true])
+  })
+  it('goes on as usual when you undo the scene that it was going to', () => {
+    chain(1, 2)
+    reach(3.5)
+    edit('Digit3')
+    edit('BracketLeft', 'BracketLeft', 'Enter')
+    expect(state().place.to?.scene).toBe(3)
+    press('KeyZ')
+    expect(state().place.to).toBe(null)
+    reach(6.5)
+    expect(state().scene).toBe(2)
   })
   it('brings back a chain that you cleared, paused', () => {
     chain(1, 2)

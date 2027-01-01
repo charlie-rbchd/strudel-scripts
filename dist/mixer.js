@@ -1348,13 +1348,20 @@
       change(to);
     };
     const undo = () => {
-      const before = last;
-      if (!before) return null;
+      const before = draft && isChanged ? null : last;
+      if (!before && !(draft && isChanged)) return null;
       const run = () => {
-        last = null;
-        change(before.steps);
+        if (before) {
+          last = null;
+          change(before.steps);
+        }
+        if (!draft) return;
+        const selected = isSelected ? draft[cursor].of : null;
+        arm.down();
+        isTap = false;
+        if (selected && M.steps.includes(selected)) arm.select(M.steps.indexOf(selected));
       };
-      return { at: before.at, run: before.bank === M.bankId ? run : null };
+      return before ? { at: before.at, run: before.bank === M.bankId ? run : null } : { at: performance.now(), run };
     };
     let draft = null;
     let cycles = LENGTH;
@@ -1362,10 +1369,11 @@
     let isTap = false;
     let cursor = -1;
     let isSelected = false;
+    let isMoved = false;
     const lengthOf = (cycles2) => Math.min(64, Math.max(1, Math.round(cycles2) || LENGTH));
     const reset = () => {
       draft = null;
-      isChanged = isTap = isSelected = false;
+      isChanged = isTap = isSelected = isMoved = false;
     };
     const arm = {
       down() {
@@ -1393,17 +1401,23 @@
       select(index) {
         if (!draft?.length) return;
         isTap = false;
-        isSelected = true;
+        isSelected = isMoved = true;
         cursor = index;
         cycles = draft[index].cycles;
       },
-      // first from the one that plays, and around
+      // First from the one that plays, and around. After the last one comes the place for the next one, if there is room.
       move(by) {
         if (!draft?.length) return;
         const { to, now } = M.place;
-        const from = isSelected || isChanged ? cursor : draft.findIndex(({ of }) => of === (to ?? now));
-        const last2 = draft.length - 1;
-        arm.select(from < 0 && by < 0 ? last2 : (from + by + draft.length) % draft.length);
+        const size = draft.length;
+        const from = isSelected ? cursor : isMoved || isChanged ? -1 : draft.findIndex(({ of }) => of === (to ?? now));
+        const index = from >= 0 ? from + by : by < 0 ? cursor : (cursor + 1) % size;
+        if (draft[index]) return arm.select(index);
+        if (size === MOST_STEPS) return arm.select(index < 0 ? size - 1 : 0);
+        isTap = isSelected = false;
+        isMoved = true;
+        cursor = size - 1;
+        cycles = draft[cursor].cycles;
       },
       // of the one that is selected, or else of the next one
       changeLength(by) {

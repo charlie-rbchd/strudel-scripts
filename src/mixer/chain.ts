@@ -159,14 +159,22 @@ export function createChain({
     last = { at: performance.now(), bank: M.bankId, steps: toDraft() }
     change(to)
   }
+  // While the key is still down, that is what you changed since then, if anything
   const undo = () => {
-    const before = last
-    if (!before) return null
+    const before = draft && isChanged ? null : last
+    if (!before && !(draft && isChanged)) return null
     const run = () => {
-      last = null
-      change(before.steps)
+      if (before) {
+        last = null
+        change(before.steps)
+      }
+      if (!draft) return
+      const selected = isSelected ? draft[cursor].of : null
+      arm.down()
+      isTap = false
+      if (selected && M.steps.includes(selected)) arm.select(M.steps.indexOf(selected))
     }
-    return { at: before.at, run: before.bank === M.bankId ? run : null }
+    return before ? { at: before.at, run: before.bank === M.bankId ? run : null } : { at: performance.now(), run }
   }
 
   // --- while its key is down
@@ -176,11 +184,12 @@ export function createChain({
   let isChanged = false
   let isTap = false // no other key since
   let cursor = -1 // the scene in the draft after which you add, and that you take out
-  let isSelected = false // or only what was added last, or the end
+  let isSelected = false // or the cursor is after it, for the next one
+  let isMoved = false
   const lengthOf = (cycles: number) => Math.min(64, Math.max(1, Math.round(cycles) || LENGTH))
   const reset = () => {
     draft = null
-    isChanged = isTap = isSelected = false
+    isChanged = isTap = isSelected = isMoved = false
   }
   const arm = {
     down() {
@@ -208,17 +217,23 @@ export function createChain({
     select(index: number) {
       if (!draft?.length) return
       isTap = false
-      isSelected = true
+      isSelected = isMoved = true
       cursor = index
       cycles = draft[index].cycles // also for what you add after it
     },
-    // first from the one that plays, and around
+    // First from the one that plays, and around. After the last one comes the place for the next one, if there is room.
     move(by: number) {
       if (!draft?.length) return
       const { to, now } = M.place
-      const from = isSelected || isChanged ? cursor : draft.findIndex(({ of }) => of === (to ?? now))
-      const last = draft.length - 1
-      arm.select(from < 0 && by < 0 ? last : (from + by + draft.length) % draft.length)
+      const size = draft.length
+      const from = isSelected ? cursor : isMoved || isChanged ? -1 : draft.findIndex(({ of }) => of === (to ?? now))
+      const index = from >= 0 ? from + by : by < 0 ? cursor : (cursor + 1) % size
+      if (draft[index]) return arm.select(index)
+      if (size === MOST_STEPS) return arm.select(index < 0 ? size - 1 : 0)
+      isTap = isSelected = false
+      isMoved = true
+      cursor = size - 1
+      cycles = draft[cursor].cycles
     },
     // of the one that is selected, or else of the next one
     changeLength(by: number) {
