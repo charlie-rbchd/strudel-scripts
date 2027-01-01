@@ -626,7 +626,7 @@ test('a click makes the diode filter ring as a kick, which a knob makes longer',
   }
   await strudel.expectAudible('a')
   const short = await share()
-  await strudel.mixer((m) => m.set('a.length', 0.8))
+  await strudel.mixer((m) => m.set('a.length', 0.95))
   await listen(share, { timeout: 15000 }).toBeGreaterThan(short + 0.3)
 })
 

@@ -47,22 +47,22 @@ describe('diode', () => {
 
   it('rings at its frequency when it is struck, and longer with more resonance', () => {
     for (const hz of [50, 400]) {
-      const [x] = run([ping(1)], { diodefreq: hz, diodeq: 0.7, diodelp: 0.3 })
+      const [x] = run([ping(1)], { diodefreq: hz, diodeq: 0.84, diodelp: 0.3 })
       expect(Math.abs(12 * Math.log2(pitch(x, 0.3, 0.6) / hz))).toBeLessThan(0.7)
     }
-    const left = [0.5, 0.6, 0.7].map((diodeq) =>
+    const left = [0.6, 0.72, 0.84].map((diodeq) =>
       peak(run([ping(0.5)], { diodefreq: 50, diodeq, diodelp: 0.3 })[0], 0.1, 0.13),
     )
     expect(left[1]).toBeGreaterThan(4 * left[0])
     expect(left[2]).toBeGreaterThan(4 * left[1])
-    const [x] = run([ping(2)], { diodefreq: 50, diodeq: 0.7, diodelp: 0.3 })
+    const [x] = run([ping(2)], { diodefreq: 50, diodeq: 0.84, diodelp: 0.3 })
     expect(peak(x, 1.8)).toBeLessThan(0.001)
   })
 
   it('sings by itself above the mark, and never gets too loud', () => {
     const silence = sound(3, () => 0)
-    expect(peak(run([silence], { diodefreq: 200, diodeq: 0.72 })[0])).toBeLessThan(0.001)
-    const [x] = run([silence], { diodefreq: 200, diodeq: 0.85 })
+    expect(peak(run([silence], { diodefreq: 200, diodeq: 0.86 })[0])).toBeLessThan(0.001)
+    const [x] = run([silence], { diodefreq: 200, diodeq: 0.95 })
     expect(peak(x, 2.5)).toBeGreaterThan(0.6)
     expect(Math.abs(12 * Math.log2(pitch(x, 2.5, 3) / 200))).toBeLessThan(1.8) // lower when it is loud
     for (const diodefreq of [10, 1000, 18000])
@@ -72,10 +72,18 @@ describe('diode', () => {
       }
   })
 
+  it('leaves a loud sound the loudest until it sings', () => {
+    // a note, and a partial of it at the frequency of the filter
+    const input = sound(1, (t) => 0.25 * Math.sin(2 * Math.PI * 65 * t) + 0.03 * Math.sin(2 * Math.PI * 520 * t))
+    const level = (diodeq: number) => Math.hypot(...run([input], { diodefreq: 520, diodeq })[0].subarray(RATE / 2))
+    expect(level(0.8) / level(0)).toBeLessThan(1.5)
+    expect(level(1) / level(0)).toBeGreaterThan(1.8)
+  })
+
   it('gets rougher with salt', () => {
     // what is not at a multiple of the note
     const rough = (diodesalt: number) => {
-      const [x] = run([sine(100, 0.3)], { diodefreq: 300, diodeq: 0.8, diodesalt })
+      const [x] = run([sine(100, 0.3)], { diodefreq: 300, diodeq: 0.92, diodesalt })
       const period = RATE / 100
       let [off, all] = [0, 0]
       for (let i = 0.3 * RATE; i < 0.45 * RATE; i++) {

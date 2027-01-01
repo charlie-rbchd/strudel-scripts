@@ -549,10 +549,10 @@ kick: s("square*4").freq(1).decay(.01).sustain(0) // only a click
   .diode(1).diodelp(3).diodesalt(knob('kick.salt', 0, 0, 1))
   .diodefreq(knob('kick.pitch', 50, 25, 200, 'log'))
   .env({ c: 'diodefreq', a: .001, d: knob('kick.drop', .05, .01, .3, 'log'), s: 0, depthabs: knob('kick.bend', 100, 0, 400) })
-  .diodeq(knob('kick.reso', .5, 0, 1))
-  .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .3 })
+  .diodeq(knob('kick.reso', .6, 0, 1))
+  .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .35 })
 bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").diode(1) // and as a filter like any other
-  .diodefreq(knob('bass.freq', 500, 50, 8000, 'log')).diodeq(knob('bass.reso', .6, 0, 1)).diodesalt(knob('bass.salt', 0, 0, 1))
+  .diodefreq(knob('bass.freq', 500, 50, 8000, 'log')).diodeq(knob('bass.reso', .7, 0, 1)).diodesalt(knob('bass.salt', 0, 0, 1))
   .diodelp(knob('bass.lows', 1, 0, 3)).diodehp(knob('bass.highs', 0, 0, 3))
 ```
 
@@ -560,15 +560,15 @@ bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").diode(1) // and as a filte
 | --- | --- | --- |
 | `diode` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
 | `diodefreq` | 800 | Its frequency in Hz, and the pitch that it rings at |
-| `diodeq` | .5 | The resonance, from 0 to 1. It rings longer and longer up to about .75, and sings by itself from there. |
+| `diodeq` | .5 | The resonance, from 0 to 1. It rings longer and longer up to .9, and sings by itself from there. A loud sound already makes it sing from about .86. |
 | `diodesalt` | 0 | Lets its sound shake its own frequency: from grit to chaos, up to 1 |
 | `diodelp` | 1 | How loud the sound goes in, up to 3, to lose what is above the frequency |
 | `diodehp` | 0 | The same, to lose what is below the frequency instead. With both, the sound keeps its lows and its highs. |
 
-- **The kick** sings for a moment with each click, as the `env` on `diodeq` lifts it above .75. So `kick.length` is how long it is, and with a `kick.reso` close to .75 it never ends. Without that `env`, it only rings, which is softer.
-- **Salt and resonance work together.** With a `diodeq` below .5, salt does little.
+- **The kick** sings for a moment with each click, as the `env` on `diodeq` lifts it above .9. So `kick.length` is how long it is, and with a `kick.reso` close to .9 it never ends. Without that `env`, it only rings, which is softer.
+- **Salt and resonance work together.** With a `diodeq` below .6, salt does little.
 - **A soft sound lets it ring more,** and a loud one covers it. That is what `diodelp` is for.
-- **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `diodeq` of .85. It gets to its pitch as it fades.
+- **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `diodeq` of .95. It gets to its pitch as it fades.
 - **It is on the whole track,** so it goes on ringing from one note to the next.
 
 ### Sway

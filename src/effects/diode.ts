@@ -27,7 +27,7 @@ export function createDiode(rate: number) {
   const GAIN = 1 + 68 / 3.9 // of the output
   const SINGS = 7.598 // from how much resonance it goes on by itself
   const MOST = 10 ** (-5.5 / 20) * GAIN
-  const MARK = 0.75 // where that is on the knob. What matters for how long it rings is right below it, so that gets more room.
+  const MARK = 0.9 // where that is on the knob. What matters most is right below it, so that gets more room.
   const CLIP = 0.56 // volts, where two diodes cut off the output, before the resonance and the salt get it
   const PITCH = 0.317 // how much lower it resonates than each step alone would
   const OUT = 1.3 // from volts
