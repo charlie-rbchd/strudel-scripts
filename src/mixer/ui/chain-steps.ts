@@ -1,7 +1,7 @@
 import type { Component, Ui } from './shared'
 import type { Chain } from '../chain'
 
-// The chain of scenes, while it plays or while you make it. Each step has its scene and how many cycles that
+// The chain of scenes, which is dimmed while it doesn't play. Each step has its scene and how many cycles that
 // lasts, and the one that plays fills up.
 export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Component {
   const el = ui.box('display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim);')
@@ -14,7 +14,7 @@ export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Compo
     const view = chain.view()
     el.style.display = view ? 'flex' : 'none'
     if (!view) return
-    const { steps, index, done, next } = view
+    const { steps, index, done, next, isOn: isPlaying } = view
     const step = ({ scene, glide, cycles }: (typeof steps)[number], i: number) => {
       const isOn = i === index
       const filled = `${isOn ? Math.round(done * 100) : 0}%`
@@ -25,6 +25,7 @@ export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Compo
           background:linear-gradient(to right, ${ui.mix('var(--mx-fg)', 35)} ${filled}, transparent ${filled});
         ">${glide ? '↗' : ''}${scene}${lasting(cycles)}</span>`
     }
+    el.style.opacity = isPlaying ? '1' : '.5'
     setHtml(`
       <span style="margin-right:4px">chain</span>
       ${steps.map(step).join('')}${next ? `<span>_${lasting(next)}</span>` : ''}`)

@@ -165,6 +165,7 @@ test('a chain goes from scene to scene on the cycle, glides, and goes around', a
   await strudel.page.keyboard.press('Digit1')
   await strudel.page.keyboard.press('Shift+Digit2')
   await strudel.page.keyboard.up('KeyN')
+  await strudel.page.keyboard.press('KeyN')
   await strudel.page.keyboard.up('Alt')
   const step = strudel.dock().locator('[data-r=chain]')
   await step.waitFor()
