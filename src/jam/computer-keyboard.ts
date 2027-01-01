@@ -11,6 +11,8 @@ import type { Player } from './player'
 
 const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon'.split(' ')
 const JAM = /\bjam\(\s*\)/g
+// those that step through a range go on while you hold them
+const REPEATS = 'KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal'.split(' ')
 const TIMINGS: [key: string, does: string, timing: Timing][] = [
   ['1', 'all in 1 cycle', 'fit'],
   ['2', 'straight', 'straight'],
@@ -90,7 +92,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
     if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return
     e.preventDefault() // nothing is typed, also not by the keys that do nothing here
     e.stopPropagation()
-    if (e.repeat) return
+    if (e.repeat && !REPEATS.includes(e.code)) return
     if (drops) {
       recorder.cancel()
       return say('recording dropped')

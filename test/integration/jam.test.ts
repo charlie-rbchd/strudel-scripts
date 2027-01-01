@@ -36,6 +36,9 @@ test('holds the notes that you play on the letters, and nothing is typed', async
   await strudel.expectSilent('lead')
   await press(strudel, 'x', 'q', 'Enter', 'Backspace')
   await expect(strudel.dock()).toContainText('keys c5')
+  for (let i = 0; i < 3; i++) await page.keyboard.down('z') // again while it is down: the key repeats
+  await page.keyboard.up('z')
+  await expect(strudel.dock()).toContainText('keys c2')
   expect(await strudel.code()).toBe(code)
   await strudel.alt('KeyJ')
   await press(strudel, 'a')

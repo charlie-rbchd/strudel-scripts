@@ -270,6 +270,7 @@
   // src/jam/computer-keyboard.ts
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
+  var REPEATS = "KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal".split(" ");
   var TIMINGS = [
     ["1", "all in 1 cycle", "fit"],
     ["2", "straight", "straight"],
@@ -345,7 +346,7 @@
       if (e.key.length !== 1 && !TYPES.includes(e.key) && !drops) return;
       e.preventDefault();
       e.stopPropagation();
-      if (e.repeat) return;
+      if (e.repeat && !REPEATS.includes(e.code)) return;
       if (drops) {
         recorder.cancel();
         return say("recording dropped");
