@@ -16,6 +16,8 @@ Each feature works on its own. The [README](README.md) tells how to install them
 
 **In Strudel:** all functions here are also in its reference panel, each with its range and an example. Search for one, or choose `strudel-scripts` above the list. If the panel is open while the page loads, they show up as soon as you search.
 
+Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.
+
 ## Performance mixer
 
 Mutes, solos, scenes, fills and knobs in the style of Elektron grooveboxes, played from the keyboard and shown on screen.
