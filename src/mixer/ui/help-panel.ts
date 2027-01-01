@@ -7,7 +7,7 @@ import { DELETE, ENTER, SHIFT } from '../../shared/hint'
 export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }): Component {
   const { esc, mix } = ui
   const el = ui.box(`
-    display:none; grid-template-columns:auto 1fr; gap:4px 14px; max-width:min(600px, 100% - 24px); box-sizing:border-box; text-align:left; padding:8px 12px;
+    display:none; box-sizing:border-box; text-align:left; padding:8px 12px;
     border-radius:8px; color:var(--mx-fg);
     background:${mix('var(--mx-fg)', 12)}; border:1px solid ${mix('var(--mx-fg)', 22)};
   `)
@@ -15,13 +15,15 @@ export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }
   const more = ([label, doc]: [string, string]) =>
     `<span>${key(label)} <span style="color:var(--mx-dim)">${esc(doc)}</span></span>`
   const row = (b: Binding) => `
-    ${key(b.label)}
-    <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
-      <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join('')}
+    <div style="display:grid; grid-template-columns:70px 1fr; gap:14px; padding:2px 0; break-inside:avoid">
+      ${key(b.label)}
+      <div style="display:flex; flex-wrap:wrap; gap:2px 14px">
+        <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join('')}
+      </div>
     </div>`
   const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
-    ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join('')}`
+    <div style="color:var(--mx-dim); margin-bottom:4px">every shortcut is alt + … · hold a letter, or tap it to keep it on · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
+    <div style="columns:2 340px; column-gap:28px">${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join('')}</div>`
 
   let shown = false
   const render = () => {
@@ -29,7 +31,7 @@ export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }
     if (on === shown) return
     shown = on
     if (on) el.innerHTML = list()
-    el.style.display = on ? 'grid' : 'none'
+    el.style.display = on ? 'block' : 'none'
   }
   return { el, render }
 }
