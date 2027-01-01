@@ -1278,7 +1278,7 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 | 1 | By step: fit all steps in one cycle, however many there are. So 5 of them are a quintuplet. |
 | 2 | Straight steps |
 | 3 | Triplets, three steps in the time of two. 1/8T is 12 steps in a cycle. |
-| Delete | Take out the last note or step |
+| Delete | Take out the last note or step. Hold it for more of them. |
 | Enter, or R | Write it into the code |
 | Esc | Drop it |
 

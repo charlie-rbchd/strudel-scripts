@@ -113,7 +113,12 @@ test('plays while the music is stopped, and not again when it starts', async ({ 
 test('records by step, writes it into the code, and plays on', async ({ strudel }) => {
   const { page } = strudel
   await start(strudel, `// jam() as it was\n${LEAD}\n${BEAT}`)
-  await press(strudel, 'c', 'Shift+R', 'a', 'Space')
+  await press(strudel, 'c', 'Shift+R', 'g', 'h', 'j')
+  await expect(strudel.dock()).toContainText('STEP 4')
+  for (let i = 0; i < 3; i++) await page.keyboard.down('Backspace') // held
+  await page.keyboard.up('Backspace')
+  await expect(strudel.dock()).toContainText('STEP 1')
+  await press(strudel, 'a', 'Space')
   await page.keyboard.down('d')
   await press(strudel, 'g', 'Space')
   await page.keyboard.up('d')

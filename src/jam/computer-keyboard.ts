@@ -11,8 +11,8 @@ import type { Player } from './player'
 
 const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon'.split(' ')
 const JAM = /\bjam\(\s*\)/g
-// those that step through a range go on while you hold them
-const REPEATS = 'KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal'.split(' ')
+// those that step through something go on while you hold them
+const REPEATS = 'KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete'.split(' ')
 const TIMINGS: [key: string, does: string, timing: Timing][] = [
   ['1', 'all in 1 cycle', 'fit'],
   ['2', 'straight', 'straight'],

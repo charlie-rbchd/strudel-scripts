@@ -270,7 +270,7 @@
   // src/jam/computer-keyboard.ts
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
-  var REPEATS = "KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal".split(" ");
+  var REPEATS = "KeyZ KeyX KeyC KeyV BracketLeft BracketRight Minus Equal Backspace Delete".split(" ");
   var TIMINGS = [
     ["1", "all in 1 cycle", "fit"],
     ["2", "straight", "straight"],
