@@ -326,7 +326,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 | Mute and solo | `mute`, `unmute`, `toggleMute`, `muteAll`, `unmuteAll`, `solo`, `unsolo`, `toggleSolo`, `unsoloAll` |
 | Knobs | `set(name, value)`, `nudge(name, delta)`, `nudgePos(name, deltaPosition)`, `nudgeAll(name, deltaPosition)`, `selectKnob(direction)`, `assignKnob(number)`, `clearKnobKey(number)`, `clearKnobKeys` |
 | Session | `commit`, `save`, `revert`, `restore`, `prepareRevert`, `prepareRestore` |
-| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true, cycles: 16 }])`, `stopChain`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
+| Scenes | `recallScene(n)`, `storeScene(n)`, `prepareScene(n)`, `morphScene(n, cycles)`, `morphBack(cycles)`, `morphRestore(cycles)`, `setMorphLen(cycles)`, `setFader(position)`, `playChain([1, 2, { scene: 4, glide: true, cycles: 16 }])`, `pauseChain`, `clearScene(n)`, `clearScenes`, `undoClear`, `exportScenes`, `importScenes` |
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)`, where 0 is off, `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`. `setFillQuant('step', 3)` sets any number of slots in a cycle. |
 | Dock | `setView('full')`, `'tracks'` or `'hidden'`, `cycleView` |

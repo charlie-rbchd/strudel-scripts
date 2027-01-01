@@ -289,7 +289,7 @@ describe('files', () => {
     mixer.set('a.x', 2)
     mixer.storeScene(3)
     mixer.playChain([{ scene: 3, glide: true, cycles: 16 }])
-    mixer.stopChain()
+    mixer.pauseChain()
     press('KeyE')
     expect(click).toHaveBeenCalledOnce()
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^scenes-\d{4}-\d\d-\d\d\.json$/)

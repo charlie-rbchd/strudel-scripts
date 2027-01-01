@@ -48,7 +48,7 @@ export function createScenes({
 
   const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
   const replaceChain = (steps: ChainStep[]) => {
-    mixer.stopChain()
+    mixer.pauseChain()
     M.steps = steps
     M.place = atStart()
   }

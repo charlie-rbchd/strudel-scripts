@@ -100,7 +100,7 @@ export function createChain({
   // While it plays, it goes on with the new steps. What you hear stays until its turn is over, also without a step for it.
   const change = (to: Draft) => {
     if (!to.length) {
-      mixer.stopChain()
+      mixer.pauseChain()
       M.steps = []
       return rewind()
     }
@@ -273,7 +273,7 @@ export function createChain({
     },
     pause() {
       apply()
-      mixer.stopChain()
+      mixer.pauseChain()
     },
     up() {
       apply()
@@ -296,14 +296,14 @@ export function createChain({
       const all = steps?.map((step) => (typeof step === 'number' ? { scene: step } : step))
       const known = all?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS)
       if (known?.length) {
-        mixer.stopChain()
+        mixer.pauseChain()
         rewind()
         last = null
         M.steps = known.map(({ scene, glide = false, cycles = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles) }))
       }
       start()
     },
-    stopChain() {
+    pauseChain() {
       if (M.chain) morph.stop()
     },
   } satisfies Partial<Mixer>)

@@ -1304,7 +1304,7 @@
     };
     const change = (to) => {
       if (!to.length) {
-        mixer.stopChain();
+        mixer.pauseChain();
         M.steps = [];
         return rewind();
       }
@@ -1462,7 +1462,7 @@
       },
       pause() {
         apply();
-        mixer.stopChain();
+        mixer.pauseChain();
       },
       up() {
         apply();
@@ -1484,14 +1484,14 @@
         const all3 = steps?.map((step) => typeof step === "number" ? { scene: step } : step);
         const known = all3?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS);
         if (known?.length) {
-          mixer.stopChain();
+          mixer.pauseChain();
           rewind();
           last = null;
           M.steps = known.map(({ scene, glide = false, cycles: cycles2 = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles2) }));
         }
         start();
       },
-      stopChain() {
+      pauseChain() {
         if (M.chain) morph.stop();
       }
     });
@@ -1962,7 +1962,7 @@
     const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
     const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
     const replaceChain = (steps) => {
-      mixer.stopChain();
+      mixer.pauseChain();
       M.steps = steps;
       M.place = atStart();
     };

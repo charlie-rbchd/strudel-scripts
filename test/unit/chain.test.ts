@@ -126,7 +126,7 @@ describe('a chain of scenes', () => {
     ['a restore', () => mixer.restore()],
     ['the fader', () => mixer.morphScene(1, 0)],
     ['moving the fader', () => mixer.setFader(0.5)],
-    ['stopChain', () => mixer.stopChain()],
+    ['pauseChain', () => mixer.pauseChain()],
   ])('ends with %s', (_, end) => {
     chain(2, -3)
     reach(5)
@@ -784,7 +784,7 @@ describe('a chain of scenes', () => {
     wait(20)
     expect([dock().chain.style.display, dock().chain.style.opacity]).toEqual(['flex', '1'])
     expect(dock().mode.textContent).not.toContain('SCENE')
-    mixer.stopChain()
+    mixer.pauseChain()
     wait(20)
     expect([dock().chain.style.display, dock().chain.style.opacity]).toEqual(['flex', '0.5'])
   })
