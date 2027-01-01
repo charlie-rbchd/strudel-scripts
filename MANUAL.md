@@ -194,7 +194,7 @@ A chain plays scenes one after the other, so that both hands are free for the kn
 - **You can go on playing.** What you change by hand stays until another scene starts.
 - **While it is paused,** you stay in its scene. A tap goes on with the cycles that were left, and leaves what you changed. Going to a scene or starting a morph pauses it as well, and then a tap brings you back to the scene that it was in. Esc doesn't pause it.
 - **In momentary mode,** a scene that you hold covers the chain, which goes on behind it.
-- **It is kept** with the pattern, until you take all of its scenes back. After a page reload, it is where it was, and goes on with the music if it wasn't paused.
+- **It is kept** with the pattern, until you take all of its scenes back. After a page reload, it starts with its first scene, along with the music if it wasn't paused.
 - **When the music stops,** it goes back to its first scene, also while it is paused.
 
 The dock shows the chain when there is no fader, dimmed while it is paused, with longer scenes wider. The scene that plays fills up, and ↗ is one that it glides into.

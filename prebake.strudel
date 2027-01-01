@@ -3504,7 +3504,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       saved: toSnap(M.saved),
       marks: { ...M.marks },
       chain: M.steps,
-      place: M.steps.length ? { index: M.place.index, left: Math.max(1, Math.round(M.place.left)), isPlaying: !!M.chain } : void 0
+      isPlaying: !!M.chain
     });
     let last = "";
     const save = () => {
@@ -3524,11 +3524,15 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       M.scene = mix.scene;
       M.marks = { ...mix.marks };
       store.replace(fromSnap(mix.live), fromSnap(mix.saved));
-      if (mix.place) {
-        const { index, left, isPlaying } = mix.place;
-        const now2 = M.steps[index] ?? null;
-        M.place = { index, now: now2, left };
-        if (isPlaying) M.chain = { at: null, isResuming: !now2 };
+      const [first2] = M.steps;
+      if (first2 && mix.isPlaying) {
+        const snap = M.scenes[first2.scene];
+        if (snap) {
+          M.scene = first2.scene;
+          store.replace(fromSnap(snap), fromSnap(snap));
+        }
+        M.place = { index: 0, now: first2, left: first2.cycles };
+        M.chain = { at: null, isResuming: false };
       }
       last = JSON.stringify(now());
       return true;
