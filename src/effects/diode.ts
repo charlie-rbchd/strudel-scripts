@@ -21,7 +21,10 @@ const SETTINGS = {
 export type DiodeControl = keyof typeof SETTINGS
 export const DIODE_CONTROLS = Object.keys(SETTINGS) as DiodeControl[]
 export const diodeDefault = (control: DiodeControl) => SETTINGS[control][0]
-export type DiodeParams = Record<DiodeControl, number> & { diodefreqby?: Mod } // that is added for each sample, in Hz
+export type DiodeParams = Record<DiodeControl, number> & {
+  diodefreqby?: Mod // that is added for each sample, in Hz
+  open?: number // 0 while the track is muted
+}
 
 export function createDiode(rate: number) {
   const VOLT = 0.0455 // what makes a diode let e times as much through. All in the filter is in this unit.
@@ -54,6 +57,7 @@ export function createDiode(rate: number) {
   const clip = (x: number) => x / (1 + Math.abs(x / CLIP) ** 5) ** 0.2
   const resonance = (q: number) =>
     q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + ((MOST - SINGS) * (q - MARK)) / (1 - MARK)
+  const QUIET = 0.5 // the most resonance while the track is muted, so that what rings fades out
   const limited = (x: number) => Math.min(30, Math.max(-30, x))
 
   const createCore = () => {
@@ -152,7 +156,7 @@ export function createDiode(rate: number) {
   const NONE = [0]
 
   return function play(input: Float32Array[], output: Float32Array[], p: DiodeParams) {
-    const { diodefreqby: by = NONE } = p
+    const { diodefreqby: by = NONE, open = 1 } = p
     if (p.diode > 0) last = { ...p }
     for (let i = 0; i < output[0].length; i++) {
       const left = input[0]?.[i] ?? 0
@@ -164,7 +168,7 @@ export function createDiode(rate: number) {
       if (last && amount > 0) {
         const speed = isNew ? 1 : SMOOTH
         now.freq += (Math.log2(last.diodefreq) - now.freq) * speed
-        now.q += (last.diodeq - now.q) * speed
+        now.q += ((open > 0.5 ? last.diodeq : Math.min(last.diodeq, QUIET)) - now.q) * speed
         now.salt += (last.diodesalt - now.salt) * speed
         now.lp += (last.diodelp - now.lp) * speed
         now.hp += (last.diodehp - now.hp) * speed
@@ -197,6 +201,7 @@ export const diode = defineWorklet(
       return { name, defaultValue, minValue, maxValue }
     }),
     byMod('diodefreqby'),
+    { name: 'open', defaultValue: 1, minValue: 0, maxValue: 1 },
   ],
   { createDiode },
   `createDiode(sampleRate)`,

@@ -72,6 +72,25 @@ describe('diode', () => {
       }
   })
 
+  it('fades out when the track is muted, however much it sang, and sings again after that', () => {
+    const play = createDiode(RATE)
+    const seconds = (length: number, settings: Settings) => {
+      const output = [0, 1].map(() => new Float32Array(Math.floor((length * RATE) / BLOCK) * BLOCK))
+      for (let i = 0; i < output[0].length; i += BLOCK)
+        play(
+          [new Float32Array(BLOCK)],
+          output.map((x) => x.subarray(i, i + BLOCK)),
+          { ...DEFAULTS, diode: 1, diodefreq: 50, diodeq: 1, ...settings },
+        )
+      return output[0]
+    }
+    expect(peak(seconds(3, {}), 2.5)).toBeGreaterThan(0.5)
+    const muted = seconds(1, { open: 0 })
+    expect(peak(muted, 0, 0.01)).toBeGreaterThan(0.1)
+    expect(peak(muted, 0.3)).toBeLessThan(0.001)
+    expect(peak(seconds(3, {}), 2.5)).toBeGreaterThan(0.5)
+  })
+
   it('leaves a loud sound the loudest until it sings', () => {
     // a note, and a partial of it at the frequency of the filter
     const input = sound(1, (t) => 0.25 * Math.sin(2 * Math.PI * 65 * t) + 0.03 * Math.sin(2 * Math.PI * 520 * t))

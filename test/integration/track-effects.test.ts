@@ -628,6 +628,13 @@ test('a click makes the diode filter ring as a kick, which a knob makes longer',
   const short = await share()
   await strudel.mixer((m) => m.set('a.length', 0.95))
   await listen(share, { timeout: 15000 }).toBeGreaterThan(short + 0.3)
+  // and a mute ends it, also where it goes on by itself
+  await strudel.mixer((m) => m.set('a.length', 1))
+  await listen(share, { timeout: 15000 }).toBe(1)
+  await strudel.mixer((m) => m.mute('a'))
+  await strudel.expectSilent('a')
+  await strudel.mixer((m) => m.unmute('a'))
+  await strudel.expectAudible('a')
 })
 
 test('sway pulls the sides of a track and the mix apart, and a knob brings it in at once', async ({ strudel }) => {

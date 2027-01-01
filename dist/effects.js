@@ -2154,6 +2154,7 @@ try {
     const [PLAIN, SALTED] = [pace(2), pace(4)];
     const clip = (x) => x / (1 + Math.abs(x / CLIP) ** 5) ** 0.2;
     const resonance = (q) => q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + (MOST3 - SINGS) * (q - MARK) / (1 - MARK);
+    const QUIET = 0.5;
     const limited = (x) => Math.min(30, Math.max(-30, x));
     const createCore = () => {
       const held = new Float64Array(7);
@@ -2245,7 +2246,7 @@ try {
     let isStereo = false;
     const NONE = [0];
     return function play(input, output, p) {
-      const { diodefreqby: by = NONE } = p;
+      const { diodefreqby: by = NONE, open: open2 = 1 } = p;
       if (p.diode > 0) last = { ...p };
       for (let i = 0; i < output[0].length; i++) {
         const left = input[0]?.[i] ?? 0;
@@ -2257,7 +2258,7 @@ try {
         if (last && amount > 0) {
           const speed = isNew ? 1 : SMOOTH2;
           now.freq += (Math.log2(last.diodefreq) - now.freq) * speed;
-          now.q += (last.diodeq - now.q) * speed;
+          now.q += ((open2 > 0.5 ? last.diodeq : Math.min(last.diodeq, QUIET)) - now.q) * speed;
           now.salt += (last.diodesalt - now.salt) * speed;
           now.lp += (last.diodelp - now.lp) * speed;
           now.hp += (last.diodehp - now.hp) * speed;
@@ -2288,7 +2289,8 @@ try {
         const [defaultValue, minValue, maxValue] = SETTINGS3[name];
         return { name, defaultValue, minValue, maxValue };
       }),
-      byMod("diodefreqby")
+      byMod("diodefreqby"),
+      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
     ],
     { createDiode },
     `createDiode(sampleRate)`

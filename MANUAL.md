@@ -602,7 +602,7 @@ bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").diode(1) // and as a filte
 - **Salt and resonance work together.** With a `diodeq` below .6, salt does little.
 - **A soft sound lets it ring more,** and a loud one covers it. That is what `diodelp` is for.
 - **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `diodeq` of .95. It gets to its pitch as it fades.
-- **It is on the whole track,** so it goes on ringing from one note to the next.
+- **It is on the whole track,** so it goes on ringing from one note to the next. When you mute or stop the track, it fades out.
 
 ### Sway
 
