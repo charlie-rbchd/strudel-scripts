@@ -6071,19 +6071,32 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   }
 
   // src/mixer/ui/scene-slots.ts
-  function createSceneSlots({ ui, M }) {
+  function createSceneSlots({ ui, M, actions }) {
     const el = ui.box(`
     display:flex; gap:4px; align-items:center; flex:none; color:var(--mx-dim); padding:4px 0;
+    pointer-events:auto; user-select:none;
   `);
     const setHtml = ui.htmlSetter(el);
+    const MOUSE = "scene slot";
+    const end2 = () => actions.release(MOUSE);
+    el.addEventListener("mousedown", (e) => e.preventDefault());
+    el.addEventListener("pointerdown", (e) => {
+      const slot2 = e.target instanceof Element && e.target.closest("[data-scene]");
+      if (e.button !== 0 || !slot2) return;
+      el.setPointerCapture(e.pointerId);
+      actions.recallScene(Number(slot2.dataset.scene), MOUSE);
+    });
+    el.addEventListener("pointermove", (e) => !(e.buttons & 1) && end2());
+    el.addEventListener("pointerup", end2);
+    el.addEventListener("pointercancel", end2);
     const slot = (i) => {
       const otherEnd = M.fader && (M.fader.at === 0 ? M.fader.scene : M.fader.active.scene);
       const filled = !!M.scenes[i];
       const outline = (M.staged?.restore?.scene ?? M.staged?.scene) === i || M.morph?.scene === i && !M.morph.landed || otherEnd === i ? "2px dashed var(--mx-fg)" : i === M.scene ? "2px solid var(--mx-fg)" : "2px solid transparent";
       const held = M.held?.scene === i;
       return `
-      <span style="
-        width:18px; padding:2px 0; border-radius:3px; text-align:center;
+      <span data-scene="${i}" style="
+        ${filled ? "cursor:pointer;" : ""} width:18px; padding:2px 0; border-radius:3px; text-align:center;
         background:${held ? "var(--mx-fg)" : filled ? "var(--mx-stored)" : "transparent"};
         color:${held ? "var(--mx-bg)" : filled ? "var(--mx-stored-text)" : "var(--mx-dim)"};
         outline:${outline}; ${i === 1 ? "margin-left:5px;" : ""}
@@ -6102,12 +6115,14 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   var PER_CYCLE = 3;
   var WIDEST = 340;
   function createChainSteps({ ui, chain }) {
-    const el = ui.box("display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto;");
+    const el = ui.box(
+      "display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto; user-select:none;"
+    );
     el.dataset.r = "chain";
     const setHtml = ui.htmlSetter(el);
     el.addEventListener("pointerdown", (e) => {
       const step = e.target instanceof Element && e.target.closest("[data-step]");
-      if (step) chain.pick(Number(step.dataset.step));
+      if (step && e.button === 0) chain.pick(Number(step.dataset.step));
     });
     el.addEventListener("mousedown", (e) => e.preventDefault());
     const cursor = (cycles) => `<span>_<span style="margin-left:3px; font-size:.8em; opacity:.75">${cycles}</span></span>`;
@@ -6714,7 +6729,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const components = {
       help: createHelpPanel({ ui, keyboard }),
       knobs: createKnobPanel({ ui, M, mixer, mutes, buttons, actions, knobs, knobKeys, all: all3, fills }),
-      scenes: createSceneSlots({ ui, M }),
+      scenes: createSceneSlots({ ui, M, actions }),
       chain: createChainSteps({ ui, chain }),
       fader: createFaderSlot({ ui, M, actions, chain }),
       mode: createModeLine({ ui, M, fills, keyboard, audio, recorder })

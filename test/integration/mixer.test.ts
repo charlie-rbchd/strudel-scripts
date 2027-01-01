@@ -341,6 +341,38 @@ test('scenes survive a page reload', async ({ strudel }) => {
   expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
 })
 
+test('a click on a scene goes to it, and in momentary mode for as long as you hold it', async ({ strudel }) => {
+  const { mouse } = strudel.page
+  await strudel.hold(drones('a', 'b'), { tracks: ['a', 'b'] })
+  await strudel.mixer((m) => {
+    m.storeScene(2)
+    m.mute('b')
+    m.storeScene(1)
+  })
+  const over = async (scene: number) => {
+    const { x, y } = (await strudel.dock().locator(`[data-scene="${scene}"]`).boundingBox())!
+    await mouse.move(x + 9, y + 9)
+  }
+  const scene = () => strudel.mixer((m) => m.diag().scene)
+  await strudel.expectSilent('b')
+  await over(2)
+  await mouse.down()
+  await mouse.up()
+  await strudel.expectAudible('b')
+  expect(await scene()).toBe(2)
+  await over(4) // an empty one
+  await mouse.down()
+  await mouse.up()
+  expect(await scene()).toBe(2)
+  await strudel.mixer((m) => m.setMode('momentary'))
+  await over(1)
+  await mouse.down()
+  await strudel.expectSilent('b')
+  await mouse.up()
+  await strudel.expectAudible('b')
+  expect(await scene()).toBe(2)
+})
+
 test('a chain survives a page reload, and a tap plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {

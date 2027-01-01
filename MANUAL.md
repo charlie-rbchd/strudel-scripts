@@ -130,6 +130,7 @@ Only one thing at a time goes from scene to scene: a morph, the [fader](#crossfa
 
 A scene holds the mutes, solos and knobs of a pattern. There are nine for each pattern, in your browser.
 
+- **To go to a scene,** press Alt+Q and its digit, or click its number in the dock.
 - **The active scene** is what the dock compares with: dots mark tracks that differ, and an amber ring marks knobs. Alt+R goes back to it, and Alt+S saves into it.
 - **To move them** to another browser, or keep them safe, export them with Alt+Q then E. Importing replaces the scenes of the open pattern.
 

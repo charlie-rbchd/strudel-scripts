@@ -7,14 +7,16 @@ const NARROWEST = 22 // px, for its number
 const PER_CYCLE = 3 // px on top of that, or less to stay within the most
 const WIDEST = 340 // px, all of them together
 export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Component {
-  const el = ui.box('display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto;')
+  const el = ui.box(
+    'display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto; user-select:none;',
+  )
   el.dataset.r = 'chain'
   const setHtml = ui.htmlSetter(el)
 
   // not a click, as the steps are drawn again all the time
   el.addEventListener('pointerdown', (e) => {
     const step = e.target instanceof Element && e.target.closest<HTMLElement>('[data-step]')
-    if (step) chain.pick(Number(step.dataset.step))
+    if (step && e.button === 0) chain.pick(Number(step.dataset.step))
   })
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus
 
