@@ -73,6 +73,7 @@ export interface ChainStep {
 export interface Playing {
   steps: ChainStep[]
   index: number // the one that plays, or -1 before the first
+  now: ChainStep | null // the same, also after you took it out
   at: number | null // the cycle on which the next one starts, or null while nothing plays
 }
 

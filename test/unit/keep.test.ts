@@ -44,6 +44,26 @@ describe('after a reload', () => {
     expect(state().scene).toBe(3)
   })
 
+  it('brings back a chain, which starts over with its first scene', () => {
+    mixer.set('a.x', 0.5)
+    mixer.storeScene(1)
+    mixer.set('a.x', 1.5)
+    mixer.mute('a')
+    mixer.storeScene(2)
+    mixer.playChain([1, { scene: 2, glide: true, cycles: 4 }])
+    mixer.set('a.x', 1.2)
+    wait(500)
+    const { steps } = state().chain!
+    crash()
+    expect(state().chain).toMatchObject({ steps, index: 0, at: null })
+    evaluate(code)
+    expect([state().scene, state().live.params, muted()]).toEqual([1, { 'a.x': 0.5 }, []])
+    mixer.stopChain()
+    wait(500)
+    crash()
+    expect(state().chain).toBe(null)
+  })
+
   it('still reverts to the scene, or to the code without one', () => {
     mixer.set('a.x', 1.5)
     wait(500)

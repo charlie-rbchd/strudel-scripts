@@ -167,12 +167,12 @@ export function createKeyboard({
     {
       code: 'KeyN',
       label: 'N',
-      doc: 'next: a chain of scenes',
+      doc: 'next: make a chain of scenes, or change the one that plays',
       more: [
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
-        ['- =', 'how many cycles the last one lasts'],
-        ['+Delete', 'take it back (twice = end the chain that plays)'],
+        ['- =', 'how many cycles the next one lasts'],
+        ['+Delete', 'take the last one back (none left = end it)'],
       ],
       hint: chain.arm.hint,
       digit(n, e) {
@@ -181,8 +181,8 @@ export function createKeyboard({
       keys: {
         Minus: () => chain.arm.changeLength(1 / 2),
         Equal: () => chain.arm.changeLength(2),
-        Backspace: chain.arm.remove,
-        Delete: chain.arm.remove,
+        Backspace: chain.arm.takeBack,
+        Delete: chain.arm.takeBack,
       },
       down: chain.arm.down,
       up: chain.arm.up,

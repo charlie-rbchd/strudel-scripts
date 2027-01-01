@@ -1,5 +1,5 @@
 import type { FeatureContext } from '../feature'
-import type { State } from './state'
+import type { ChainStep, State } from './state'
 import type { Snapshot } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -10,10 +10,12 @@ interface Kept {
   live: Snapshot
   saved: Snapshot
   marks: State['marks'] // or the markers in the code would count as new, and undo what you did by hand
+  chain?: ChainStep[]
 }
 
 // Keep: what you hear is stored for each pattern, so that it is there again after a page reload
 // Scenes stay as they are. In the middle of a morph, the knobs are kept where they are, as if it was stopped.
+// A chain starts over with its first scene, as it does when the music stops.
 export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: State; mixes: Mixes; store: MixStore }) {
   const EVERY_MS = 500
   const kept = createPatternStore<Kept>('mixer-kept', 'what you hear')
@@ -24,6 +26,7 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     live: toSnap(store.lasting()),
     saved: toSnap(M.saved),
     marks: { ...M.marks },
+    chain: M.chain?.steps,
   })
   let last = '' // what was stored, or what there was to start with
   const save = () => {
@@ -42,6 +45,13 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     M.scene = mix.scene
     M.marks = { ...mix.marks }
     store.replace(fromSnap(mix.live), fromSnap(mix.saved))
+    const steps = mix.chain?.filter(({ scene }) => M.scenes[scene])
+    if (steps?.length) {
+      const [now] = steps
+      M.scene = now.scene
+      store.replace(fromSnap(M.scenes[now.scene]), fromSnap(M.scenes[now.scene]))
+      M.chain = { steps, index: 0, now, at: null }
+    }
     last = JSON.stringify(now())
     return true
   }

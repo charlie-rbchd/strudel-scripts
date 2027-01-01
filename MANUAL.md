@@ -75,7 +75,7 @@ Hold Alt for all of them.
 | . | | Mute everything |
 | Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
-| N, then 1-9 | next | Make a [chain](#chains) of scenes, which starts when you let go. With Shift, glide into the scene. - and = set how long it lasts. |
+| N, then 1-9 | next | Make a [chain](#chains) of scenes, which starts when you let go, or change the one that plays. With Shift, glide into the scene. - and = set how long the next one lasts. |
 | R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
@@ -97,7 +97,7 @@ Hold Alt for all of them.
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
 | / | | Show all shortcuts for as long as you hold it |
 
-**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them, and with N it ends the chain.
+**To clear a number,** hold its letter, press Delete and then the digit: Q for scenes, K for knobs and T for takes. Delete twice clears all of them.
 
 **Three of these do something else in Strudel.** There, Alt+. stops the music, and Alt+Q and Alt+W jump to the previous and next `$` in the code. With the mixer, use Ctrl+. to stop.
 
@@ -177,13 +177,13 @@ To move it by hand from the start, hold Alt+W and press - until it says "by hand
 
 A chain plays scenes one after the other, so that both hands are free for the knobs. Hold Alt+N and press the scenes in order, such as 1, 2, 2, 4. It starts on the next cycle when you let go, or on the next boundary with [launch quantization](#launch-quantization), and goes around until you end it.
 
-- **Length.** - and = change how long the scene that you pressed last goes on, from 1 to 64 cycles. The next one starts with the same length, and the first with 8.
+- **Length.** A scene lasts 8 cycles. - and = change that for the ones that you add next, from 1 to 64.
 - **To glide into a scene,** press it with Shift. The knobs start to move before its turn, and get there as it starts. That takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
-- **While you make it,** Delete takes the last scene back. There can be 8, and an empty scene is left out. The same scene twice in a row only lasts longer.
+- **To change it while it plays,** hold Alt+N again. Digits add scenes at the end, and Delete takes the last one back. That counts when you let go, and the scene that plays finishes its turn. There can be 8 scenes, and an empty scene is left out. The same scene twice in a row only lasts longer.
 - **You can go on playing.** What you change by hand stays until another scene starts.
-- **Ending it.** Hold Alt+N and press Delete twice, and you stay where you are. Going to a scene or starting a morph ends it as well, and Esc doesn't.
+- **Ending it.** Take all of its scenes back, and you stay where you are. Going to a scene or starting a morph ends it as well, and Esc doesn't.
 - **In momentary mode,** a scene that you hold covers the chain, which goes on behind it.
-- **When the music stops,** it starts over with it. It isn't kept after it ends, or after a page reload.
+- **When the music stops,** it starts over with it. After a page reload, it is there again and starts with its first scene.
 
 The dock shows the chain in the place of the fader, with how many cycles each scene lasts in small. The scene that plays fills up, and ↗ is one that it glides into.
 
