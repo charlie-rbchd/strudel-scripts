@@ -541,7 +541,7 @@ describe('a chain of scenes', () => {
     expect(scenes()).toEqual([1, 2, 3])
   })
   it.each([
-    ['is gone', 'BracketLeft', null],
+    ['is gone, which selects the one before it', 'BracketLeft', 2],
     ['is still there', 'Digit0', 1],
   ])('undoes while a scene is selected that %s then', (_, code, to) => {
     chain(1, 2)
@@ -553,7 +553,7 @@ describe('a chain of scenes', () => {
     press('KeyZ')
     press('Enter')
     key('keyup', 'KeyN')
-    expect([scenes(), state().place.to?.scene ?? null, !!state().chain]).toEqual([[1, 2], to, true])
+    expect([scenes(), state().place.to?.scene, !!state().chain]).toEqual([[1, 2], to, true])
   })
   it('goes on as usual when you undo the scene that it was going to', () => {
     chain(1, 2)

@@ -169,9 +169,11 @@ export function createChain({
         change(before.steps)
       }
       if (!draft) return
-      const selected = isSelected ? draft[cursor].of : null
+      // stay on the one that is selected, or else the closest one before it
+      const left = (isSelected ? draft.slice(0, cursor + 1) : []).map(({ of }) => M.steps.indexOf(of!))
+      const index = left.filter((i) => i >= 0).at(-1)
       arm.down()
-      if (selected && M.steps.includes(selected)) arm.select(M.steps.indexOf(selected))
+      if (index !== undefined) arm.select(index)
     }
     return before ? { at: before.at, run: before.bank === M.bankId ? run : null } : { at: performance.now(), run }
   }
