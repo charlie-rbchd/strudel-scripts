@@ -362,6 +362,20 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await expect(chain).toContainText('↗2')
   await strudel.alt('KeyN')
   await strudel.expectSilent('b')
+  // and where it was, if it plays
+  await strudel.mixer((m) =>
+    m.playChain([
+      { scene: 1, cycles: 1 },
+      { scene: 2, cycles: 64 },
+    ]),
+  )
+  await strudel.expectAudible('b')
+  await strudel.page.waitForTimeout(2500)
+  await strudel.reload()
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.expectAudible('b')
+  await expect(chain).toHaveCSS('opacity', '1')
+  expect(await strudel.mixer((m) => m.diag().scene)).toBe(2)
 })
 
 test('the numbers of knobs survive a page reload', async ({ strudel }) => {

@@ -11,11 +11,12 @@ interface Kept {
   saved: Snapshot
   marks: State['marks'] // or the markers in the code would count as new, and undo what you did by hand
   chain?: ChainStep[]
+  place?: { index: number; left: number; isPlaying: boolean } // of the chain
 }
 
 // Keep: what you hear is stored for each pattern, so that it is there again after a page reload
 // Scenes stay as they are. In the middle of a morph, the knobs are kept where they are, as if it was stopped.
-// A chain is there again, but doesn't play, as nothing does.
+// A chain goes on from where it was, once the music plays. That is in whole cycles, to not store it all the time.
 export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: State; mixes: Mixes; store: MixStore }) {
   const EVERY_MS = 500
   const kept = createPatternStore<Kept>('mixer-kept', 'what you hear')
@@ -27,6 +28,9 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     saved: toSnap(M.saved),
     marks: { ...M.marks },
     chain: M.steps,
+    place: M.steps.length
+      ? { index: M.place.index, left: Math.max(1, Math.round(M.place.left)), isPlaying: !!M.chain }
+      : undefined,
   })
   let last = '' // what was stored, or what there was to start with
   const save = () => {
@@ -42,10 +46,17 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     const mix = M.bankId !== null && M.bankId !== NO_ID ? kept.get(M.bankId) : undefined
     last = '' // whatever is heard is new to this pattern
     M.steps = mix?.chain ?? []
+    M.place = { index: -1, now: null, left: 0 }
     if (!mix) return false
     M.scene = mix.scene
     M.marks = { ...mix.marks }
     store.replace(fromSnap(mix.live), fromSnap(mix.saved))
+    if (mix.place) {
+      const { index, left, isPlaying } = mix.place
+      const now = M.steps[index] ?? null
+      M.place = { index, now, left }
+      if (isPlaying) M.chain = { at: null, isResuming: !now }
+    }
     last = JSON.stringify(now())
     return true
   }

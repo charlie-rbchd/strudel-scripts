@@ -1,7 +1,7 @@
 import type { Component, Ui } from './shared'
 import type { Chain } from '../chain'
 
-// The chain of scenes, which is dimmed while it doesn't play. Each step is as wide as its scene lasts, and
+// The chain of scenes, which is dimmed while it is paused. Each step is as wide as its scene lasts, and
 // the one that plays fills up.
 const NARROWEST = 22 // px, for its number
 const PER_CYCLE = 3 // px on top of that, or less to stay within the most

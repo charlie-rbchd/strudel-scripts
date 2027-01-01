@@ -852,6 +852,7 @@
       morph: null,
       fader: null,
       steps: [],
+      place: { index: -1, now: null, left: 0 },
       chain: null,
       arrived: false,
       landings: [],
@@ -1244,53 +1245,75 @@
     const enter = ({ scene }, begin, end) => {
       if (M.scenes[scene]) store.step({ scene, restore: null, to: mixes.fromSnap(M.scenes[scene]), begin, end });
     };
+    const rewind = () => {
+      M.place = { index: -1, now: null, left: 0 };
+    };
+    const isIn = ({ index, now }) => !!now && M.steps[index] === now;
+    const nextStep = () => M.chain?.isResuming && isIn(M.place) ? M.place.now : M.steps[(M.place.index + 1) % M.steps.length];
+    const turnOf = (step) => M.chain?.isResuming && step === M.place.now ? Math.max(1, Math.round(M.place.left)) : step.cycles;
+    const take = (step) => {
+      M.place = { index: M.steps.indexOf(step), now: step, left: turnOf(step) };
+    };
     const start = () => {
       if (!M.steps.some(({ scene }) => M.scenes[scene])) return;
       deselectFader(M);
       morph.stop();
+      M.chain = { at: null, isResuming: true };
       if (!scheduler()) return wait();
-      const at = quantize.active() ? quantize.next() : Math.ceil(quantize.decided());
-      M.chain = { index: -1, now: null, at };
+      M.chain.at = quantize.active() ? quantize.next() : Math.ceil(quantize.decided());
       advance();
     };
     const wait = () => {
-      M.chain = { index: 0, now: M.steps[0], at: null };
-      enter(M.steps[0], 0, 0);
+      const step = nextStep();
+      const isNew = !isIn(M.place) || M.scene !== step.scene;
+      take(step);
+      M.chain = { at: null, isResuming: false };
+      if (isNew) enter(step, 0, 0);
     };
-    const nextOf = ({ index }) => M.steps[(index + 1) % M.steps.length];
     const change = (steps) => {
-      const { chain } = M;
-      if (!steps.length) mixer.stopChain();
-      const before = chain && nextOf(chain);
+      if (!steps.length) {
+        mixer.stopChain();
+        M.steps = steps;
+        return rewind();
+      }
+      const before = M.steps.length ? nextStep() : null;
+      const same2 = steps.findIndex((step, i) => step !== M.steps[i]);
       M.steps = steps;
-      if (!chain || !steps.length) return;
-      if (chain.at === null && steps[0] !== chain.now) return wait();
-      chain.index = Math.min(chain.index, steps.length - 1);
-      if (!M.morph || M.morph.landed || nextOf(chain) === before) return;
+      if (!isIn(M.place)) M.place.index = Math.min(M.place.index, (same2 < 0 ? steps.length : same2) - 1);
+      const { chain } = M;
+      if (!chain) return;
+      if (chain.at === null && !isIn(M.place)) return wait();
+      if (!M.morph || M.morph.landed || nextStep() === before) return;
       store.glide(quantize.decided());
       store.endMorph();
     };
+    let isRunning = false;
     const advance = () => {
-      const { chain } = M;
-      if (!chain) return;
-      const { now } = chain;
+      const { chain, place } = M;
       const s = scheduler();
       if (!s) {
-        if (chain.at !== null) wait();
+        if (isRunning) rewind();
+        if (isRunning && chain) wait();
+        isRunning = false;
         return;
       }
-      const length = now?.cycles ?? 0;
-      chain.at ??= Math.max(0, Math.floor(heardNow(s))) + length;
-      const step = nextOf(chain);
+      isRunning = true;
+      if (!chain) return;
+      chain.at ??= Math.max(0, Math.floor(heardNow(s))) + place.left;
+      const { at, isResuming } = chain;
+      const { now } = place;
+      if (now && !isResuming) place.left = Math.min(now.cycles, Math.max(0, at - heardNow(s)));
+      const step = nextStep();
       const decided = quantize.decided();
-      const isNew = now?.scene !== step.scene;
+      const isNew = (isResuming && now ? M.scene : now?.scene) !== step.scene;
       const isComing = !!M.morph && !M.morph.landed;
-      const glide = step.glide ? Math.min(length, M.morphLen || GLIDE) : 0;
-      if (decided > chain.at && !isComing) {
-        if (isNew && M.scene !== step.scene && M.scenes[step.scene]) enter(step, chain.at, chain.at);
-        else Object.assign(chain, { index: M.steps.indexOf(step), now: step, at: chain.at + step.cycles });
-      } else if (isNew && !isComing && decided > chain.at - glide - EARLY * s.cps)
-        enter(step, glide ? Math.max(chain.at - glide, decided) : chain.at, chain.at);
+      const glide = step.glide && !isResuming ? Math.min(now?.cycles ?? 0, M.morphLen || GLIDE) : 0;
+      if (decided > at && !isComing) {
+        if (isNew && M.scene !== step.scene && M.scenes[step.scene]) return enter(step, at, at);
+        take(step);
+        Object.assign(chain, { at: at + M.place.left, isResuming: false });
+      } else if (isNew && !isComing && decided > at - glide - EARLY * s.cps)
+        enter(step, glide ? Math.max(at - glide, decided) : at, at);
     };
     const timer = setInterval(advance, 15);
     rt.onCleanup(() => clearInterval(timer));
@@ -1336,7 +1359,7 @@
       },
       hint() {
         if (M.steps.length && !draft?.length) return "<b>RELEASE to clear the chain</b> · or press 1-9";
-        const tap = isTap && M.steps.length ? `release to ${M.chain ? "stop" : "play"} · ` : "";
+        const tap = isTap && M.steps.length ? `release to ${M.chain ? "pause" : "play"} · ` : "";
         return `<b>NEXT</b> ${tap}press 1-9 · shift to glide · - = how long the next one lasts`;
       }
     };
@@ -1346,6 +1369,7 @@
         const known = all3?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS);
         if (known?.length) {
           mixer.stopChain();
+          rewind();
           M.steps = known.map(({ scene, glide = false, cycles: cycles2 = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles2) }));
         }
         start();
@@ -1355,18 +1379,15 @@
       }
     });
     const view = () => {
-      const { chain } = M;
       if (!draft && (!M.steps.length || hasFader(M))) return null;
       const steps = draft ?? M.steps;
-      const s = scheduler();
-      const { now = null, at = null } = chain ?? {};
-      const done = s && now && at !== null ? 1 - (at - heardNow(s)) / now.cycles : 0;
+      const { index, now, left } = M.place;
       return {
         steps,
-        index: chain && steps[chain.index] === now ? chain.index : null,
-        done: Math.min(1, Math.max(0, done)),
+        index: now && steps[index] === now ? index : null,
+        done: now ? 1 - left / now.cycles : 0,
         next: draft && draft.length < MOST_STEPS ? cycles : null,
-        isOn: !!chain || !!draft
+        isOn: !!M.chain || !!draft
       };
     };
     return { arm, view };
@@ -1633,7 +1654,8 @@
       live: toSnap(store.lasting()),
       saved: toSnap(M.saved),
       marks: { ...M.marks },
-      chain: M.steps
+      chain: M.steps,
+      place: M.steps.length ? { index: M.place.index, left: Math.max(1, Math.round(M.place.left)), isPlaying: !!M.chain } : void 0
     });
     let last = "";
     const save = () => {
@@ -1648,10 +1670,17 @@
       const mix = M.bankId !== null && M.bankId !== NO_ID ? kept.get(M.bankId) : void 0;
       last = "";
       M.steps = mix?.chain ?? [];
+      M.place = { index: -1, now: null, left: 0 };
       if (!mix) return false;
       M.scene = mix.scene;
       M.marks = { ...mix.marks };
       store.replace(fromSnap(mix.live), fromSnap(mix.saved));
+      if (mix.place) {
+        const { index, left, isPlaying } = mix.place;
+        const now2 = M.steps[index] ?? null;
+        M.place = { index, now: now2, left };
+        if (isPlaying) M.chain = { at: null, isResuming: !now2 };
+      }
       last = JSON.stringify(now());
       return true;
     };
@@ -3591,12 +3620,12 @@
       {
         code: "KeyN",
         label: "N",
-        doc: "next: a chain of scenes, tap to play or stop it",
+        doc: "next: a chain of scenes, tap to play or pause it",
         more: [
           ["+1-9", "its scenes, in order"],
           ["+Shift+1-9", "glide into it"],
           ["- =", "how many cycles the next one lasts"],
-          ["+Delete", "take the last one back (none left = clear it)"]
+          ["+Delete", "take the last one back (hold = all)"]
         ],
         hint: chain.arm.hint,
         digit(n, e) {
@@ -3608,6 +3637,7 @@
           Backspace: chain.arm.takeBack,
           Delete: chain.arm.takeBack
         },
+        repeats: ["Backspace", "Delete"],
         down: chain.arm.down,
         up: chain.arm.up,
         reset: chain.arm.reset,
@@ -3792,7 +3822,8 @@
             arm.down?.();
           }
         };
-      for (const a of armed) if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e) };
+      for (const a of armed)
+        if (a.keys?.[e.code]) return { owner: a, fn: () => a.keys[e.code](e), repeat: a.repeats?.includes(e.code) };
       const k = KEYS[e.code] ?? extensions().find((x) => x.keys?.[e.code])?.keys?.[e.code];
       return k && { fn: () => k.run(e), repeat: k.repeat, picks: k.picks };
     };
