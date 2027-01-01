@@ -43,8 +43,15 @@ export function createChain({
     M.place = atStart()
   }
   const isIn = ({ index, now }: Place) => !!now && M.steps[index] === now
-  const nextStep = () =>
-    M.place.to ?? (M.chain?.isResuming && isIn(M.place) ? M.place.now! : M.steps[(M.place.index + 1) % M.steps.length])
+  const isEmpty = ({ scene }: ChainStep) => !M.scenes[scene]
+  // one whose scene was cleared has no turn, for as long as it is empty
+  const nextStep = () => {
+    const { to, now, index } = M.place
+    if (to && !isEmpty(to)) return to
+    if (M.chain?.isResuming && isIn(M.place) && !isEmpty(now!)) return now!
+    const inOrder = M.steps.map((_, i) => M.steps[(index + 1 + i) % M.steps.length])
+    return inOrder.find((step) => !isEmpty(step)) ?? inOrder[0]
+  }
   // a step that was paused only has what was left of it, in whole cycles to stay on the beat
   const turnOf = (step: ChainStep) =>
     M.chain?.isResuming && !M.place.to && step === M.place.now ? Math.max(1, Math.round(M.place.left)) : step.cycles
@@ -54,7 +61,7 @@ export function createChain({
 
   // from where it was paused
   const start = () => {
-    if (!M.steps.some(({ scene }) => M.scenes[scene])) return
+    if (M.steps.every(isEmpty)) return
     deselectFader(M)
     store.cancelMix()
     morph.stop()
@@ -66,6 +73,7 @@ export function createChain({
   // to a step of your choice, which gets its whole turn. While it is paused, that is for when it goes on.
   const go = (step: ChainStep) => {
     const { chain } = M
+    if (isEmpty(step)) return
     M.place.to = step
     if (!chain) return
     store.cancelMix()
@@ -259,7 +267,7 @@ export function createChain({
       const step = isSelected ? M.steps[cursor] : null
       if (M.chain && step) go(step)
       if (M.chain) return
-      if (step) M.place.to = step
+      if (step) go(step)
       start()
     },
     pause() {
@@ -309,6 +317,7 @@ export function createChain({
       now: draft ? draft.find(({ of }) => of && of === now) : now,
       target: draft ? draft.find(({ of }) => of && of === to) : to,
       selected: isSelected ? draft?.[cursor] : null,
+      isEmpty,
       done: now ? 1 - left / now.cycles : 0,
       cursor: draft && (isSelected || draft.length < MOST_STEPS) ? { after: cursor, cycles } : null,
       isOn: !!M.chain || !!draft,

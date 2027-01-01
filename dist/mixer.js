@@ -1256,13 +1256,20 @@
       M.place = atStart();
     };
     const isIn = ({ index, now }) => !!now && M.steps[index] === now;
-    const nextStep = () => M.place.to ?? (M.chain?.isResuming && isIn(M.place) ? M.place.now : M.steps[(M.place.index + 1) % M.steps.length]);
+    const isEmpty = ({ scene }) => !M.scenes[scene];
+    const nextStep = () => {
+      const { to, now, index } = M.place;
+      if (to && !isEmpty(to)) return to;
+      if (M.chain?.isResuming && isIn(M.place) && !isEmpty(now)) return now;
+      const inOrder = M.steps.map((_, i) => M.steps[(index + 1 + i) % M.steps.length]);
+      return inOrder.find((step) => !isEmpty(step)) ?? inOrder[0];
+    };
     const turnOf = (step) => M.chain?.isResuming && !M.place.to && step === M.place.now ? Math.max(1, Math.round(M.place.left)) : step.cycles;
     const take = (step) => {
       M.place = { index: M.steps.indexOf(step), now: step, left: turnOf(step), to: null };
     };
     const start = () => {
-      if (!M.steps.some(({ scene }) => M.scenes[scene])) return;
+      if (M.steps.every(isEmpty)) return;
       deselectFader(M);
       store.cancelMix();
       morph.stop();
@@ -1273,6 +1280,7 @@
     };
     const go = (step) => {
       const { chain } = M;
+      if (isEmpty(step)) return;
       M.place.to = step;
       if (!chain) return;
       store.cancelMix();
@@ -1448,7 +1456,7 @@
         const step = isSelected ? M.steps[cursor] : null;
         if (M.chain && step) go(step);
         if (M.chain) return;
-        if (step) M.place.to = step;
+        if (step) go(step);
         start();
       },
       pause() {
@@ -1495,6 +1503,7 @@
         now: draft ? draft.find(({ of }) => of && of === now) : now,
         target: draft ? draft.find(({ of }) => of && of === to) : to,
         selected: isSelected ? draft?.[cursor] : null,
+        isEmpty,
         done: now ? 1 - left / now.cycles : 0,
         cursor: draft && (isSelected || draft.length < MOST_STEPS) ? { after: cursor, cycles } : null,
         isOn: !!M.chain || !!draft
@@ -4539,7 +4548,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const view = chain.view();
       el.style.display = view ? "flex" : "none";
       if (!view) return;
-      const { steps, now, target, selected, done, cursor, isOn: isPlaying } = view;
+      const { steps, now, target, selected, isEmpty, done, cursor, isOn: isPlaying } = view;
       const total = steps.reduce((sum, { cycles }) => sum + cycles, 0);
       const perCycle = Math.min(PER_CYCLE, (WIDEST - NARROWEST * steps.length) / total);
       const step = (it, i) => {
@@ -4553,7 +4562,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         const filled = `${isOn ? Math.round(done * 100) : 0}%`;
         return `
         <span data-step="${i}" style="
-          cursor:pointer; width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
+          ${isEmpty(it) ? "opacity:.4;" : "cursor:pointer;"} width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
           border:1px ${isNext && !isSelected ? "dashed" : "solid"} ${line}; color:${isSelected ? "var(--mx-bg)" : line};
           ${isNext && isSelected ? "outline:1px dashed var(--mx-fg); outline-offset:1px;" : ""}
           background:linear-gradient(to right, ${fill} ${filled}, ${back} ${filled});

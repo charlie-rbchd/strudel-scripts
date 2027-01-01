@@ -59,6 +59,13 @@ beforeEach(() => {
 })
 
 describe('a chain of scenes', () => {
+  const click = (step: number) => {
+    wait(20)
+    dock()
+      .chain.querySelector(`[data-step="${step}"]`)!
+      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+  }
+
   it('goes from scene to scene, and around', () => {
     chain(2, 3, 3, 1)
     const seen = []
@@ -150,6 +157,43 @@ describe('a chain of scenes', () => {
     key('keyup', 'Digit3')
     key('keyup', 'KeyQ')
     expect(x()).toBe(200)
+  })
+
+  it('leaves out a scene while it is empty', () => {
+    chain(1, 2, 3)
+    const opacity = () => {
+      wait(20)
+      return dock().chain.querySelector<HTMLElement>('[data-step="1"]')!.style.opacity
+    }
+    reach(3)
+    mixer.clearScene(2)
+    expect(opacity()).toBe('0.4')
+    click(1)
+    expect(state().place.to).toBe(null)
+    reach(6.75)
+    expect(state().scene).toBe(3)
+    mixer.undoClear()
+    expect(opacity()).toBe('')
+    reach(10.75)
+    expect(state().scene).toBe(1)
+    reach(14.75)
+    expect(state().scene).toBe(2)
+  })
+  it('stays where it is when all scenes are empty', () => {
+    chain(1, 2)
+    reach(3)
+    mixer.clearScenes()
+    reach(11)
+    expect([state().scene, x()]).toEqual([1, 100])
+  })
+  it('plays on from the next scene when the one that it was paused in is empty', () => {
+    chain(1, 2)
+    reach(3)
+    toggle()
+    mixer.clearScene(1)
+    toggle()
+    reach(4.5)
+    expect(state().scene).toBe(2)
   })
 
   describe('with a scene that waits for the boundary', () => {
@@ -314,13 +358,6 @@ describe('a chain of scenes', () => {
     reach(15)
     expect(state().scene).toBe(3)
   })
-  const click = (step: number) => {
-    wait(20)
-    dock()
-      .chain.querySelector(`[data-step="${step}"]`)!
-      .dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
-  }
-
   it.each([
     ['] twice', () => edit('BracketRight', 'BracketRight', 'Enter'), 3],
     ['[, and around', () => edit('BracketLeft', 'BracketLeft', 'Enter'), 3],

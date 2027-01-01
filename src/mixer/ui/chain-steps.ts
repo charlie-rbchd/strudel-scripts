@@ -29,7 +29,7 @@ export function createChainSteps({ ui, chain, keyboard }: { ui: Ui; chain: Chain
     const view = chain.view()
     el.style.display = view ? 'flex' : 'none'
     if (!view) return
-    const { steps, now, target, selected, done, cursor, isOn: isPlaying } = view
+    const { steps, now, target, selected, isEmpty, done, cursor, isOn: isPlaying } = view
     const total = steps.reduce((sum, { cycles }) => sum + cycles, 0)
     const perCycle = Math.min(PER_CYCLE, (WIDEST - NARROWEST * steps.length) / total)
     const step = (it: (typeof steps)[number], i: number) => {
@@ -43,7 +43,7 @@ export function createChainSteps({ ui, chain, keyboard }: { ui: Ui; chain: Chain
       const filled = `${isOn ? Math.round(done * 100) : 0}%`
       return `
         <span data-step="${i}" style="
-          cursor:pointer; width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
+          ${isEmpty(it) ? 'opacity:.4;' : 'cursor:pointer;'} width:${Math.round(NARROWEST + cycles * perCycle)}px; padding:1px 0; white-space:nowrap; border-radius:3px; text-align:center; box-sizing:border-box;
           border:1px ${isNext && !isSelected ? 'dashed' : 'solid'} ${line}; color:${isSelected ? 'var(--mx-bg)' : line};
           ${isNext && isSelected ? 'outline:1px dashed var(--mx-fg); outline-offset:1px;' : ''}
           background:linear-gradient(to right, ${fill} ${filled}, ${back} ${filled});
