@@ -10,7 +10,8 @@ import { extname, join, normalize } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 const REPO = 'https://codeberg.org/uzu/strudel.git'
-const COMMIT = '23e2663873b34a554453d562d0e5c685e52e040f' // 2026-12-24. To update, change it and run the tests.
+// 2026-12-24. To update, change it and run the tests.
+const COMMIT = process.env.STRUDEL_COMMIT || '23e2663873b34a554453d562d0e5c685e52e040f'
 const PORT = 4329
 
 const dir = fileURLToPath(new URL('../.strudel/', import.meta.url))

@@ -1,0 +1,32 @@
+name: Latest Strudel
+
+# Tells when a change in Strudel breaks something here, maybe before it is on strudel.cc. GitHub sends an email when it fails.
+on:
+  schedule:
+    - cron: '17 9 * * 1' # Mondays
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  find:
+    name: Find its latest commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      commit: ${{ steps.find.outputs.commit }}
+    steps:
+      - id: find
+        run: |
+          commit=$(git ls-remote https://codeberg.org/uzu/strudel.git HEAD | cut -f1)
+          test -n "$commit"
+          echo "commit=$commit" >> "$GITHUB_OUTPUT"
+          echo "Strudel $commit" >> "$GITHUB_STEP_SUMMARY"
+
+  integration:
+    name: Integration tests
+    needs: find
+    uses: ./.github/workflows/integration.yml
+    with:
+      strudel: ${{ needs.find.outputs.commit }}
