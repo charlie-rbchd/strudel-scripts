@@ -341,6 +341,26 @@ test('scenes survive a page reload', async ({ strudel }) => {
   expect(await strudel.peak(await strudel.orbitOf('a'))).toBeGreaterThan(AUDIBLE)
 })
 
+test('a chain survives a page reload, with what you added while it played', async ({ strudel }) => {
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.mixer((m) => {
+    m.storeScene(2)
+    m.mute('b')
+    m.storeScene(1)
+  })
+  const chain = strudel.dock().locator('[data-r=chain]')
+  await strudel.alt('KeyN', 'Digit1')
+  await expect(chain).toContainText('18')
+  await strudel.alt('KeyN', 'Shift', 'Digit2')
+  await expect(chain).toContainText('↗28')
+  await strudel.reload()
+  await strudel.evaluate(drones('a', 'b'))
+  await expect(chain).toContainText('18')
+  await expect(chain).toContainText('↗28')
+  await strudel.expectAudible('a')
+  await strudel.expectSilent('b')
+})
+
 test('the numbers of knobs survive a page reload', async ({ strudel }) => {
   const code = drone('a', ".gain(knob('a.x', 1)).lpf(knob('a.y', 500))")
   const labels = strudel.dock().locator('[data-r=label]')
