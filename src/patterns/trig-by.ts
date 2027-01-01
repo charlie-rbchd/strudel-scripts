@@ -10,7 +10,6 @@ import { startOf, stepAfter } from './steps'
 // played. What Strudel already asked for since then is asked again, and its notes are played at once. The rest, such as
 // an echo by off(), or a step that waits for the grid, is planned as usual.
 
-const SOON = 0.012 // seconds that it takes to start a note
 const REMEMBERS = 32 // cycles
 const SMALL = 1e-6 // cycles
 
@@ -84,12 +83,9 @@ export function installTrigBy(rt: FeatureContext, ears: Ears) {
     settle()
     const s = strudel.scheduler()
     if (!s || !trigs.playing || s.lastEnd === undefined) return
-    const cycle = strudel.cycleAt(s, Math.max(time, s.getTime() + SOON))
+    const cycle = strudel.soonest(s, time)
     const marks = trigs.active.filter((trig) => trig.key === key).flatMap((trig) => trig.hit(cycle) ?? [])
-    if (!marks.length || cycle >= s.lastEnd) return
-    // as Strudel asks for them
-    for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: 'cyclist' }))
-      if (hap.hasOnset() && marks.includes(hap.context?.trig as object)) strudel.play(s, hap)
+    if (marks.length) strudel.playMissed(s, cycle, (hap) => marks.includes(hap.context?.trig as object))
   })
 
   rt.onCleanup(() => {

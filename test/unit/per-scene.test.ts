@@ -1,5 +1,5 @@
 import * as core from '@strudel/core'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { afterAll, beforeEach, describe, expect, it } from 'vitest'
 import { drawnValues, evaluate, key, playing, press, state, SYNC, useMixer, wait } from './helpers'
 
 useMixer()
@@ -15,9 +15,11 @@ const scheduler: any = {
   getTime: () => 0,
 }
 const STEP = 0.125
+const round = (cycle: number) => Math.round(cycle * 1000) / 1000
+let sent: [number, string][] = [] // played at once, as the scheduler is past them. You hear what is 0.5 cycles before that.
 // plays up to a cycle, as the scheduler does, and returns the sounds of the first track: [cycle, sound]
 const play = (to: number) => {
-  const sounds: [number, string][] = []
+  const sounds = sent.splice(0)
   while (scheduler.lastEnd < to) {
     const begin = scheduler.lastEnd
     scheduler.lastEnd += STEP
@@ -25,14 +27,16 @@ const play = (to: number) => {
     for (const h of haps as any[]) if (h.hasOnset()) sounds.push([h.whole.begin.valueOf(), h.value.s])
     wait(SYNC)
   }
-  return sounds
+  return sounds.map(([at, sound]): [number, string] => [round(at), sound])
 }
-const evaluateWith = (make: () => any) =>
+const evaluateWith = (make: () => any) => {
   evaluate(() => {
     make().p('a')
     note('c3').p('b')
     knob('x', 0, 0, 1)
   })
+  scheduler.pattern = playing()[0]
+}
 const recall = (n: number) => {
   key('keydown', 'KeyQ')
   press('Digit' + n)
@@ -41,6 +45,8 @@ const recall = (n: number) => {
 
 beforeEach(() => {
   scheduler.lastEnd = 0
+  sent = []
+  ;(globalThis as any).getScheduleFunc = () => (hap: any) => sent.push([hap.whole.begin.valueOf(), hap.value.s])
   delete scheduler.pattern
   globalThis.strudelMirror = { repl: { state: { pending: false }, scheduler } } as any
   evaluateWith(() => cat(s('x'), s('y'), s('z')).perScene())
@@ -50,6 +56,8 @@ beforeEach(() => {
   }
   mixer.setLaunchQuant(2)
 })
+
+afterAll(() => void Reflect.deleteProperty(globalThis, 'getScheduleFunc'))
 
 describe('perScene', () => {
   it('plays a cycle for each scene, where it lands', () => {
@@ -64,14 +72,26 @@ describe('perScene', () => {
     recall(2)
     expect(play(16)).toEqual([[14, 'x']])
   })
-  it('plays as soon as it can when a scene lands at once', () => {
+  it('plays at once when a scene does', () => {
     mixer.setLaunchQuant(0)
     play(1.125)
     recall(2)
-    expect(play(4)).toEqual([[1.125, 'x']])
+    expect(play(4)).toEqual([[0.637, 'x']])
     play(5.625)
     recall(1)
-    expect(play(8)).toEqual([[5.625, 'y']])
+    expect(play(8)).toEqual([[5.137, 'y']])
+  })
+  it('sends only what Strudel is past by then, and nothing that it knows in time', () => {
+    evaluateWith(() => cat(s('x').fast(8), s('y').fast(8)).perScene())
+    play(2)
+    recall(2)
+    play(4)
+    expect(sent).toEqual([])
+    mixer.setLaunchQuant(0)
+    recall(3)
+    expect(sent.map(([at, sound]) => [round(at), sound])).toEqual([3.512, 3.637, 3.762, 3.887].map((at) => [at, 'y']))
+    sent = []
+    expect(play(6).map(([at]) => at)).toEqual([4.012, 4.137, 4.262, 4.387])
   })
   it('plays at the end of a morph', () => {
     play(1)
@@ -115,7 +135,7 @@ describe('perScene', () => {
     mixer.setLaunchQuant(0)
     play(16.5)
     press('KeyR')
-    expect(play(19)).toEqual([[16.5, 'y']])
+    expect(play(19)).toEqual([[16.012, 'y']])
   })
   it('plays with a restore that changes the scene', () => {
     play(1)
@@ -162,12 +182,14 @@ describe('perScene', () => {
     const before = play(1.625)
     recall(3)
     expect([...before, ...play(4)]).toEqual([
-      [1.125, 'x'],
-      [1.375, 'x'],
-      [1.625, 'y'],
-      [1.875, 'y'],
-      [2.125, 'y'],
-      [2.375, 'y'],
+      [0.637, 'x'],
+      [0.887, 'x'],
+      [1.137, 'x'], // already on its way, as is the next one
+      [1.387, 'x'],
+      [1.137, 'y'],
+      [1.387, 'y'],
+      [1.637, 'y'],
+      [1.887, 'y'],
     ])
   })
   it('works on a part of a track, whatever its speed', () => {

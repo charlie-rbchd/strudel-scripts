@@ -242,8 +242,18 @@
     const s = repl()?.scheduler;
     return s?.started ? s : void 0;
   };
+  var playing = () => repl()?.scheduler?.pattern;
   var cps = () => repl()?.scheduler?.cps ?? 0.5;
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
+  var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
+  var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var SOON = 0.012;
+  var soonest = (s, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON));
+  function playMissed(s, cycle, isMissed) {
+    if (s.lastEnd === void 0 || cycle >= s.lastEnd) return;
+    for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }) ?? [])
+      if (hap.hasOnset() && isMissed(hap)) play(s, hap);
+  }
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
   function hookRegister(wrap, onAssign) {
     let raw = Object.getOwnPropertyDescriptor(Pattern.prototype, "p")?.value;
@@ -422,15 +432,15 @@
     });
     const others = (names) => Object.keys(M.knobs).filter((n) => !names.has(n));
     const declared = () => ({ knobs: { ...M.knobs }, links: [...M.links] });
-    let playing = declared();
+    let playing2 = declared();
     evaluation.onSettled(() => {
       others(seen).forEach(drop);
-      playing = declared();
+      playing2 = declared();
     });
     evaluation.onFailed(() => {
-      others(new Set(Object.keys(playing.knobs))).forEach((n) => delete M.knobs[n]);
-      Object.assign(M.knobs, playing.knobs);
-      M.links.splice(0, Infinity, ...playing.links);
+      others(new Set(Object.keys(playing2.knobs))).forEach((n) => delete M.knobs[n]);
+      Object.assign(M.knobs, playing2.knobs);
+      M.links.splice(0, Infinity, ...playing2.links);
     });
     globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
       const step = typeof curve === "number" && curve > 0 ? curve : void 0;
@@ -697,6 +707,7 @@
     const keepPrevious = (mix = M.live) => {
       M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } };
     };
+    const arriveFns = [];
     const apply = () => {
       const s = M.staged;
       if (!s) return;
@@ -712,6 +723,7 @@
       Object.entries(s.presses).forEach(([name, value]) => setParam(name, value));
       const scene = s.restore?.scene ?? s.scene;
       if (scene) settle(scene, s.restore);
+      if (s.params) arriveFns.forEach((fn) => fn());
     };
     const now = (queueIt) => {
       const before = M.staged;
@@ -825,6 +837,8 @@
       cancelMix,
       isLeaving,
       apply,
+      onArrive: (fn) => arriveFns.push(fn),
+      // after a whole mix is applied
       now,
       morph,
       step,
@@ -1478,8 +1492,8 @@
           const { scene } = draft[cursor];
           return `<b>SCENE ${scene}</b> enter: play · - = how long · tap shift: glide · delete: take it out`;
         }
-        const play = !draft?.length ? "" : M.chain ? ".: pause · " : "enter: play · ";
-        return `<b>NEXT</b> ${play}press 1-9 · shift to glide · - = how long the next one lasts`;
+        const play2 = !draft?.length ? "" : M.chain ? ".: pause · " : "enter: play · ";
+        return `<b>NEXT</b> ${play2}press 1-9 · shift to glide · - = how long the next one lasts`;
       }
     };
     Object.assign(mixer, {
@@ -1609,7 +1623,13 @@
   // src/mixer/per-scene.ts
   var LASTS = 1;
   var HISTORY = 16;
-  function createPerScene({ rt, M }) {
+  var SMALL = 1e-6;
+  function createPerScene({
+    rt,
+    M,
+    store,
+    audio
+  }) {
     const last = { begin: 0, t: -Infinity };
     let announced = null;
     const upcoming = (isInside) => {
@@ -1651,9 +1671,16 @@
       if (state.controls?.cyclist) decideIn(state.span.begin, state.span.end);
       return pat.query(state);
     });
+    store.onArrive(() => {
+      const s = scheduler();
+      if (!s || announced !== null) return;
+      audio.sync();
+      const cycle = Math.ceil(soonest(s) / SMALL) * SMALL;
+      playMissed(s, cycle, (hap) => !!hap.context?.perScene && hap.context.perScene === M.landings.at(-1));
+    });
     const landingAt = (cycle) => {
       const landing = M.landings.filter(({ at }) => at.valueOf() <= cycle).at(-1);
-      return landing && cycle < landing.at.valueOf() + LASTS ? landing : null;
+      return landing && cycle < landing.at.add(LASTS).valueOf() ? landing : null;
     };
     const split = (span) => {
       const { begin, end } = span;
@@ -1663,28 +1690,31 @@
         landing: landingAt(from.valueOf())
       }));
     };
-    let playing = null;
+    let playing2 = null;
     const apply = (pat) => new Pattern((state) => {
       if (!state.controls?.cyclist) return pat.query(state);
       return split(state.span).flatMap(({ span, landing }) => {
-        playing = { landing };
+        playing2 = { landing };
         try {
           return pat.query(state.setSpan(span));
         } finally {
-          playing = null;
+          playing2 = null;
         }
       });
     });
     defineMethod(rt, "perScene", function() {
       return new Pattern(
-        (state) => (playing ? [{ span: state.span, ...playing }] : split(state.span)).flatMap(({ span, landing }) => {
+        (state) => (playing2 ? [{ span: state.span, ...playing2 }] : split(state.span)).flatMap(({ span, landing }) => {
           if (!landing) return [];
           const late = landing.at.sub(landing.at.sam());
           return span.withTime((t) => t.sub(late)).spanCycles.flatMap((cycle) => {
             const by = cycle.begin.sam().sub(landing.n);
             const there = cycle.withTime((t) => t.sub(by));
             return this.query(state.setSpan(there)).map(
-              (h) => h.withSpan((s) => s.withTime((t) => t.add(by).add(late)))
+              (h) => Object.assign(
+                h.withSpan((s) => s.withTime((t) => t.add(by).add(late))),
+                { context: { ...h.context, perScene: landing } }
+              )
             );
           });
         })
@@ -2572,7 +2602,7 @@
 
   // src/mixer/ask-again.ts
   function createAskAgain({ M, quantize }) {
-    let playing;
+    let playing2;
     const ask = (pat, begin, end, controls, mix) => quantize.read(mix, () => pat.queryArc(begin, end, { ...controls, cyclist: void 0 }));
     const nameOf = ({ value, whole }) => {
       const { orbit, s, bank } = value;
@@ -2596,7 +2626,7 @@
       return { ...M.live, params };
     };
     const start = (pat) => {
-      playing = pat;
+      playing2 = pat;
     };
     const about = (pat, haps, { span, controls = {} }) => {
       if (!Object.keys(M.knobs).length || !haps.some(starts)) return () => void 0;
@@ -2625,7 +2655,7 @@
         const other = pick(moved);
         if (other === void 0 || other === last) return;
         return (mix) => {
-          if (pat === playing) last = pick(notesAt(h.whole.begin, mix)) ?? last;
+          if (pat === playing2) last = pick(notesAt(h.whole.begin, mix)) ?? last;
           return last;
         };
       };
@@ -3376,6 +3406,7 @@
     });
     return {
       isSilent,
+      sync: () => syncOrbits(),
       gates,
       nativeConnect,
       links: { inputOf, inputsOf },
@@ -3411,9 +3442,9 @@
       marks2 = [];
       M.tracks.length = 0;
     });
-    let playing = [...M.tracks];
-    evaluation.onSettled(() => playing = [...M.tracks]);
-    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing));
+    let playing2 = [...M.tracks];
+    evaluation.onSettled(() => playing2 = [...M.tracks]);
+    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing2));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
     const mute = (pat) => pat.withHaps((haps, { controls }) => {
       if (controls?.cyclist)
@@ -5409,7 +5440,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         inFills: (orbit) => new Set(audio.tracksOn(orbit).flatMap((key) => [...fills.controlsOf(key)]))
       })
     );
-    const perScene = createPerScene({ rt, M });
+    const perScene = createPerScene({ rt, M, store, audio });
     const tracks = createTracks({ M, mixer, store, mutes, audio, fills, perScene, evaluation, quantize });
     evaluation.hookPlaying((pat) => perScene.decide(fills.decide(liveKnobs.apply(tracks.mute(pat)))));
     const actions = createActions({

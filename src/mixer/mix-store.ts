@@ -122,6 +122,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
   const keepPrevious = (mix = M.live) => {
     M.prev = { ...clone(mix), active: { scene: M.scene, saved: clone(M.saved) } }
   }
+  const arriveFns: (() => void)[] = []
   const apply = () => {
     const s = M.staged
     if (!s) return
@@ -137,6 +138,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     Object.entries(s.presses).forEach(([name, value]) => setParam(name, value))
     const scene = s.restore?.scene ?? s.scene
     if (scene) settle(scene, s.restore)
+    if (s.params) arriveFns.forEach((fn) => fn())
   }
   // queue something and apply it at once, instead of what was queued before
   const now = (queueIt: () => void) => {
@@ -269,6 +271,7 @@ export function createMixStore({ M, mixes }: { M: State; mixes: Mixes }) {
     cancelMix,
     isLeaving,
     apply,
+    onArrive: (fn: () => void) => arriveFns.push(fn), // after a whole mix is applied
     now,
     morph,
     step,

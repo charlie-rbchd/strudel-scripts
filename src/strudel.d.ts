@@ -32,6 +32,7 @@ declare namespace Strudel {
       processParts?: boolean // set for outputs that play every part of a note
       scale?: unknown // the name of the last one that was applied
       trig?: unknown // what trigBy() plays it for
+      perScene?: unknown // the landing that a note is for
     }
     withValue(fn: (value: unknown) => unknown): Hap
     withSpan(fn: (span: TimeSpan) => TimeSpan): Hap

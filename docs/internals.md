@@ -52,7 +52,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createLiveKnobs` | Lets ringing notes follow their knobs. `live-targets.ts` lists the controls that can, and how each is scaled. |
 | `createAskAgain` | Finds the notes whose values are calculated from knobs, and what they would be now |
 | `createFills` | Fill methods, the slot grid, one-shots |
-| `createPerScene` | Where the scenes land, and `perScene()`, which plays from there |
+| `createPerScene` | Where the scenes land, and `perScene()`, which plays from there. For one that lands at once, it sends what the scheduler is past to Strudel's `getScheduleFunc()`, as `trigBy` does. |
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |

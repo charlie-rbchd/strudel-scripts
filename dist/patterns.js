@@ -335,6 +335,13 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var heardAt = (s, cycle) => s.getTime() + (cycle - s.now()) / s.cps + s.latency - (s.clock?.duration ?? 0);
   var cycleAt = (s, time) => s.now() + (time - s.getTime() - s.latency + (s.clock?.duration ?? 0)) * s.cps;
   var play = (s, hap) => globalThis.getScheduleFunc?.()?.(hap, heardAt(s, hap.whole.begin.valueOf()), s.cps);
+  var SOON = 0.012;
+  var soonest = (s, time = 0) => cycleAt(s, Math.max(time, s.getTime() + SOON));
+  function playMissed(s, cycle, isMissed) {
+    if (s.lastEnd === void 0 || cycle >= s.lastEnd) return;
+    for (const hap of playing()?.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }) ?? [])
+      if (hap.hasOnset() && isMissed(hap)) play(s, hap);
+  }
   var heardNow = (s) => s.now() - (s.latency - (s.clock?.duration ?? 0)) * s.cps;
 
   // src/shared/worklet.ts
@@ -1067,7 +1074,6 @@ try {
   }
 
   // src/patterns/trig-by.ts
-  var SOON = 0.012;
   var REMEMBERS = 32;
   var SMALL4 = 1e-6;
   function installTrigBy(rt, ears) {
@@ -1121,11 +1127,9 @@ try {
       settle();
       const s = scheduler();
       if (!s || !trigs.playing || s.lastEnd === void 0) return;
-      const cycle = cycleAt(s, Math.max(time, s.getTime() + SOON));
+      const cycle = soonest(s, time);
       const marks = trigs.active.filter((trig) => trig.key === key).flatMap((trig) => trig.hit(cycle) ?? []);
-      if (!marks.length || cycle >= s.lastEnd) return;
-      for (const hap of trigs.playing.queryArc(cycle, s.lastEnd, { _cps: s.cps, cyclist: "cyclist" }))
-        if (hap.hasOnset() && marks.includes(hap.context?.trig)) play(s, hap);
+      if (marks.length) playMissed(s, cycle, (hap) => marks.includes(hap.context?.trig));
     });
     rt.onCleanup(() => {
       Reflect.deleteProperty(Pattern.prototype, "trigBy");
