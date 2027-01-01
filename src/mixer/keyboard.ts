@@ -83,6 +83,20 @@ export function createKeyboard({
     ),
   }
 
+  // On a Mac, alt with N, E or I starts an accent, and preventDefault doesn't keep that out of the editor. So for as long
+  // as such a key is down, nothing has the focus.
+  let unfocused: { el: HTMLElement; code: string } | null = null
+  const unfocus = (code: string) => {
+    const el = document.activeElement
+    if (!(el instanceof HTMLElement) || el === document.body) return
+    unfocused = { el, code }
+    el.blur()
+  }
+  const refocus = () => {
+    if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true })
+    unfocused = null
+  }
+
   const holds = () => M.mode === 'momentary' && !M.preparing // a key only lasts while it is down
   const kindOf = (e: KeyboardEvent) => (e.shiftKey ? 'soloed' : 'muted')
   const DIGIT: Binding & { run(n: number, e: KeyboardEvent): unknown } = {
@@ -374,6 +388,7 @@ export function createKeyboard({
   const onKeyDown = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey // also runs for the shift key itself
     if (!e.altKey) {
+      refocus()
       if (M.preparing || Object.keys(M.picked).length) actions.finish() // the release of alt got lost
       down.clear() // alt is not held, so nothing can be armed
       arms().forEach((a) => a.reset?.())
@@ -384,12 +399,14 @@ export function createKeyboard({
     if (!hit) return
     e.preventDefault()
     e.stopPropagation()
+    if (e.key === 'Dead' || e.keyCode === 229) unfocus(e.code)
     if (e.repeat && !hit.repeat) return
     if (!hit.picks) actions.settle()
     hit.fn()
   }
   const onKeyUp = (e: KeyboardEvent) => {
     shiftNow = e.shiftKey
+    if (e.key === 'Alt' || e.code === unfocused?.code) refocus()
     const arm = arms().find((a) => a.code === e.code)
     if (arm && down.delete(e.code)) arm.up?.() // only if it was armed, so a bare F can't fire a one-shot
     actions.release(e.code)
@@ -401,6 +418,7 @@ export function createKeyboard({
     }
   }
   const onBlur = () => {
+    refocus()
     down.clear()
     shiftNow = false
     arms().forEach((a) => a.reset?.())

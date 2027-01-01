@@ -33,6 +33,25 @@ test('mutes and solos what you hear, from the keyboard', async ({ strudel }) => 
   expect(await strudel.code()).toBe(code) // the editor had focus, but got none of the keys
 })
 
+// On a Mac, alt+N starts a ~ that waits for its letter. A test has no such keyboard, so this sends what one does.
+test('a key that starts an accent leaves the editor alone', async ({ strudel }) => {
+  const { page } = strudel
+  const code = drones('a', 'b')
+  await strudel.evaluate(code)
+  const editor = page.locator('.cm-content')
+  await editor.focus()
+  const keyboard = await page.context().newCDPSession(page)
+  const accent = { code: 'KeyN', key: 'Dead', windowsVirtualKeyCode: 229, modifiers: 1 }
+  await page.keyboard.down('Alt')
+  await keyboard.send('Input.dispatchKeyEvent', { type: 'rawKeyDown', ...accent })
+  await keyboard.send('Input.imeSetComposition', { text: '˜', selectionStart: 1, selectionEnd: 1 })
+  await expect(strudel.dock()).toContainText('NEXT')
+  await keyboard.send('Input.dispatchKeyEvent', { type: 'keyUp', ...accent })
+  await page.keyboard.up('Alt')
+  await expect(editor).toBeFocused()
+  expect(await strudel.code()).toBe(code)
+})
+
 test('a track can be muted during its very first note', async ({ strudel }) => {
   await strudel.hold(drone('a', '.slow(8)'))
   await strudel.mixer((m) => m.mute('a'))

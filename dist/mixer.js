@@ -3517,6 +3517,17 @@
         () => mixer.clearKnobKeys()
       )
     };
+    let unfocused = null;
+    const unfocus = (code) => {
+      const el = document.activeElement;
+      if (!(el instanceof HTMLElement) || el === document.body) return;
+      unfocused = { el, code };
+      el.blur();
+    };
+    const refocus = () => {
+      if (unfocused && document.activeElement === document.body) unfocused.el.focus({ preventScroll: true });
+      unfocused = null;
+    };
     const holds = () => M.mode === "momentary" && !M.preparing;
     const kindOf = (e) => e.shiftKey ? "soloed" : "muted";
     const DIGIT = {
@@ -3789,6 +3800,7 @@
     const onKeyDown = (e) => {
       shiftNow = e.shiftKey;
       if (!e.altKey) {
+        refocus();
         if (M.preparing || Object.keys(M.picked).length) actions.finish();
         down.clear();
         arms().forEach((a) => a.reset?.());
@@ -3799,12 +3811,14 @@
       if (!hit) return;
       e.preventDefault();
       e.stopPropagation();
+      if (e.key === "Dead" || e.keyCode === 229) unfocus(e.code);
       if (e.repeat && !hit.repeat) return;
       if (!hit.picks) actions.settle();
       hit.fn();
     };
     const onKeyUp = (e) => {
       shiftNow = e.shiftKey;
+      if (e.key === "Alt" || e.code === unfocused?.code) refocus();
       const arm = arms().find((a) => a.code === e.code);
       if (arm && down.delete(e.code)) arm.up?.();
       actions.release(e.code);
@@ -3816,6 +3830,7 @@
       }
     };
     const onBlur = () => {
+      refocus();
       down.clear();
       shiftNow = false;
       arms().forEach((a) => a.reset?.());
