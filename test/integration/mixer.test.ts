@@ -362,6 +362,8 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await expect(chain).toContainText('↗2')
   await strudel.alt('KeyN')
   await strudel.expectSilent('b')
+  await chain.locator('[data-step="1"]').click()
+  await strudel.expectAudible('b')
   // and it starts over by itself, if it plays
   await strudel.mixer((m) =>
     m.playChain([

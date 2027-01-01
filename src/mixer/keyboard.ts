@@ -172,17 +172,22 @@ export function createKeyboard({
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
         ['- =', 'how many cycles the next one lasts'],
-        ['+Delete', 'take the last one back (hold = all)'],
+        ['+Delete', 'take the last one out (hold = all)'],
+        ['+[ ]', 'go to another one, or select it to take it out'],
+        ['+0', 'go to the first one'],
       ],
       hint: chain.arm.hint,
       digit(n, e) {
         if (n > 0) chain.arm.add(n, e.shiftKey)
+        else chain.arm.select(0)
       },
       keys: {
         Minus: () => chain.arm.changeLength(1 / 2),
         Equal: () => chain.arm.changeLength(2),
-        Backspace: chain.arm.takeBack,
-        Delete: chain.arm.takeBack,
+        BracketLeft: () => chain.arm.move(-1),
+        BracketRight: () => chain.arm.move(1),
+        Backspace: chain.arm.takeOut,
+        Delete: chain.arm.takeOut,
       },
       repeats: ['Backspace', 'Delete'],
       down: chain.arm.down,
