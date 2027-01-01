@@ -211,3 +211,8 @@ Much of the code, tests and documentation here was written with Claude, Anthropi
 [AGPL-3.0-or-later](LICENSE), like Strudel itself. You can use, change and share this, also in your own prebake. If you publish a changed version, publish its source under the same license.
 
 Parts of the grains and the shimmer come from [Beads](https://github.com/pichenettes/eurorack/tree/master/beads) by Emilie Gillet, under the MIT license. The resonators come from [Rings](https://github.com/pichenettes/eurorack/tree/master/rings), by the same author and under the same license. The notices are in the source of the [grains](src/effects/grain-parts.ts) and the [resonators](src/synths/resonator.ts), and in the built files.
+
+Two others follow the circuits of open hardware by Winterbloom, without any of its files or code. The hardware is under the CERN-OHL-P v2 license:
+
+- `diode` follows [Neptune](https://github.com/wntrblm/Neptune), © 2024 Winterbloom LLC, Alethea Katherine Flowers and Carson Walls.
+- The hard sync and the sub of `dco` follow [Castor & Pollux](https://github.com/wntrblm/Castor_and_Pollux), © 2020 Winterbloom / Alethea Katherine Flowers. So does [its recipe](RECIPES.md#castor--pollux).

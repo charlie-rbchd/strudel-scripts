@@ -1,7 +1,9 @@
 import { byMod, defineWorklet, type Mod } from '../shared/worklet'
 
 // A filter made of diodes, after Winterbloom's Neptune. It follows the circuit of that one, whose makers published a
-// simulation of it: https://github.com/wntrblm/Neptune (the hardware is © Winterbloom, under CERN-OHL-P v2).
+// simulation of it: https://github.com/wntrblm/Neptune
+// Neptune is © 2024 Winterbloom LLC, Alethea Katherine Flowers and Carson Walls, and its hardware is under CERN-OHL-P v2.
+// This is code of our own.
 //
 // Eight diodes are in a row, with a capacitor at each of the seven points between them. The sound goes in at both ends,
 // and comes out in the middle. Two more diodes clip it there. Resonance is that output on the first and the last
