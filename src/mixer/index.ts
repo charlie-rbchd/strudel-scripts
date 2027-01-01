@@ -91,7 +91,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
     fills,
     quantize,
   })
-  const recorder = createRecorder({ rt, mixer })
+  const recorder = createRecorder({ rt, mixer, audio })
   const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, chain, all, recorder })
   createDock({
     rt,

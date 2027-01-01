@@ -8,11 +8,10 @@ What may come next for the mixer, and what won't. Nothing here is built yet.
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                           | Size   | Builds on |
-| --- | ------------------------------------------------- | ------ | --------- |
-| 1   | [Knob motion](#1-knob-motion)                     | Medium | Knobs     |
-| 2   | [MIDI controllers](#2-midi-controllers)           | Large  |           |
-| 3   | [Recording every track](#3-recording-every-track) | Medium | Recording |
+| #   | Feature                                 | Size   | Builds on |
+| --- | --------------------------------------- | ------ | --------- |
+| 1   | [Knob motion](#1-knob-motion)           | Medium | Knobs     |
+| 2   | [MIDI controllers](#2-midi-controllers) | Large  |           |
 
 ## 1. Knob motion
 
@@ -39,19 +38,6 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the dock. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
-
-## 3. Recording every track
-
-A file for each track from one performance, to mix it afterwards, as Elektron Overbridge does. For now, a [recording](MANUAL.md#recording) is of the whole mix, and a single track has to be soloed first.
-
-- Alt+Shift+C starts it, and Alt+C goes on recording only the mix. So it is chosen each time, and there is no setting to forget. The mode line tells which one is running.
-- Alt+C stops either one, and deleting and undoing work as they do now.
-- Each track is recorded as you hear it, with its mutes, knobs, reverb and delay. The mix is always there too, as the effects in `master` are only in that one.
-- All files are as long as the mix, so they line up. A track that is added halfway starts with silence, and one that never played gets no file.
-
-**In the way:** every file takes as much room as the mix, about 1.4 GB an hour. Each track is also captured on its own, so what that costs has to be measured first: dropouts would be worse than no separate tracks.
-
-**To decide:** how to save them. Several downloads at once may need a permission, and a zip has to be unpacked. Asking for a folder to write them to looks best, where the browser can do that.
 
 ## Decided against
 

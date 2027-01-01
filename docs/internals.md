@@ -56,7 +56,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createAudio` | Orbits and the gates |
 | `createTracks` | Turns each block into a gated track |
 | `createActions` | What a key does under the current mode and launch quantization. A new kind of control, such as MIDI, would call these too. |
-| `createRecorder` | Records the output. `src/shared/capture.ts` has the audio worklet that listens, `files.ts` makes the WAV file, and `recording-store.ts` keeps it on disk until then. |
+| `createRecorder` | Records the output, and with Shift also that of each orbit, on a tape for each track. `src/shared/capture.ts` has the audio worklet that listens, `files.ts` makes the WAV file, and `recording-store.ts` keeps it on disk until then. |
 | `createKeyboard` | The keymap tables, handlers and hints. It turns keys into actions. |
 | `createUi` | Helpers, colors and styling shared by the UI components |
 | `createThemeSync` | Makes the dock’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |

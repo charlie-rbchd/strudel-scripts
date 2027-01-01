@@ -4023,11 +4023,14 @@
         code: "KeyC",
         label: "C",
         doc: "capture: start or stop recording",
-        more: [["+Delete", "stop without saving"]],
+        more: [
+          ["+Shift", "a file for each track too"],
+          ["+Delete", "stop without saving"]
+        ],
         stays: recorder.isEnding,
         // to delete it
         hint: () => recorder.isEnding() ? { title: "RELEASE to save", keys: [[DELETE, "do not save"]] } : null,
-        down: recorder.press,
+        down: () => recorder.press(shiftNow),
         up: recorder.release,
         reset: recorder.release,
         // it is never lost
@@ -4352,6 +4355,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const request = store.getAll(all2(id));
     return () => request.result;
   });
+  var silence = (bytes) => {
+    const block = new Blob([new ArrayBuffer(Math.min(bytes, 2 ** 20))]);
+    const count = Math.floor(bytes / 2 ** 20);
+    return bytes ? [...Array(count).fill(block), block.slice(0, bytes - count * 2 ** 20)] : [];
+  };
   var SAVED2 = -1;
   var removeAll = (id) => use("readwrite", (store) => {
     store.delete(IDBKeyRange.bound([id, SAVED2], [id, Infinity]));
@@ -4380,36 +4388,57 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   function createSafe(rate, channels) {
     const id = Date.now();
     const day = today();
-    let held = [];
-    let frames = 0;
-    const written = [];
+    const frame = 4 * channels;
+    const tapes = [];
     let unlock = () => {
     };
     void navigator.locks?.request(lockOf(id), () => new Promise((resolve) => unlock = resolve));
-    const write = () => {
-      if (!held.length) return;
-      const samples = new Blob(held);
-      const key = [id, written.length];
-      held = [];
-      frames = 0;
-      const done = use("readwrite", (store) => {
-        store.put({ rate, day, samples }, key);
-        return () => null;
-      });
-      written.push(done.catch(() => samples));
-    };
     return {
-      add(samples) {
-        held.push(samples);
-        frames += samples.length / channels;
-        if (frames >= SECONDS * rate) write();
+      // `late` is how many frames after the others it starts
+      tape(tracks, late = 0) {
+        const tape = tapes.length;
+        let from = late;
+        let held = [];
+        let frames = 0;
+        const written = [];
+        const about = () => ({ tracks: tracks && [...tracks], from });
+        const write = () => {
+          if (!held.length) return;
+          const samples = new Blob(held);
+          const key = [id, written.length, ...tape ? [tape] : []];
+          const part = { rate, day, samples, ...tape ? { tape } : {}, ...about() };
+          held = [];
+          frames = 0;
+          const done = use("readwrite", (store) => {
+            store.put(part, key);
+            return () => null;
+          });
+          written.push(done.catch(() => samples));
+        };
+        const sound = async (onDisk) => {
+          if (tracks && !written.length) return null;
+          const kept = await Promise.all(written);
+          const saved = kept.includes(null) ? (await onDisk()).filter((part) => (part.tape ?? 0) === tape) : [];
+          const parts = kept.map((part) => part ?? saved.shift().samples);
+          return { tracks: about().tracks, parts: [...silence(from * frame), ...parts] };
+        };
+        tapes.push({ written, write, sound });
+        return (samples) => {
+          if (!held.length && !written.length && samples.every((x) => x === 0)) from += samples.length / channels;
+          else {
+            held.push(samples);
+            frames += samples.length / channels;
+            if (frames >= SECONDS * rate) write();
+          }
+        };
       },
-      // the whole of it, in order
-      async parts() {
-        write();
-        const kept = await Promise.all(written);
-        const onDisk = kept.includes(null) ? await partsOf(id) : [];
-        return kept.map((part) => part ?? onDisk.shift().samples);
+      async sounds() {
+        const sounds = [];
+        let parts;
+        tapes.forEach(({ write }) => write());
+        await Promise.all(tapes.flatMap(({ written }) => written));
+        for (const { sound } of tapes) sounds.push(await sound(() => parts ??= partsOf(id)));
+        return sounds.filter((x) => !!x);
       },
       remove: () => removeLater(id, unlock)
     };
@@ -4428,42 +4457,76 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     if (id === -Infinity) return;
     const found = await partsOf(id);
     const { rate, day } = found[0];
-    const parts = found.map(({ samples }) => samples);
-    const seconds = parts.reduce((sum, { size }) => sum + size, 0) / 4 / channels / rate;
-    return { rate, day, seconds, parts, remove: () => removeLater(id) };
+    const frame = 4 * channels;
+    const tapes = /* @__PURE__ */ new Map();
+    found.forEach((part) => tapes.set(part.tape ?? 0, [...tapes.get(part.tape ?? 0) ?? [], part]));
+    const sounds = [...tapes].sort(([a], [b]) => a - b).map(([, parts]) => {
+      const { tracks, from = 0 } = parts.at(-1);
+      return { tracks, parts: [...silence(from * frame), ...parts.map(({ samples }) => samples)] };
+    });
+    const seconds = sounds[0].parts.reduce((sum, { size }) => sum + size, 0) / frame / rate;
+    return { rate, day, seconds, sounds, remove: () => removeLater(id) };
   }
 
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
-  function createRecorder({ rt, mixer }) {
+  var BETWEEN = 200;
+  function createRecorder({ rt, mixer, audio }) {
     let now = null;
     let unsaved = null;
     let ended = null;
     let deleted = null;
     const { say, latest } = createMessages();
+    const createTap = (context) => new GainNode(context, { channelCount: CHANNELS, channelCountMode: "explicit" });
+    const createTape2 = ({ context, start: start2, safe }) => {
+      const tracks = /* @__PURE__ */ new Set();
+      const tap = createTap(context);
+      const [first2, from] = [start2, Math.max(start2, context.currentTime)].map((x) => Math.round(x * context.sampleRate));
+      const onSamples = safe.tape(tracks, from - first2);
+      return { tracks, tap, capture: capture(tap, { channels: CHANNELS, start: from / context.sampleRate, onSamples }) };
+    };
+    const listenToTracks = (r, tapes) => {
+      for (const [orbit, { output }] of Object.entries(audioController()?.nodes ?? {})) {
+        const names = audio.tracksOn(+orbit);
+        if (!output || !names.length) continue;
+        const before = r.heard.get(output);
+        const isOn = ({ tracks }) => names.some((name) => tracks.has(name));
+        let tape = before && isOn(before) ? before : tapes.find(isOn);
+        if (!tape) tapes.push(tape = createTape2(r));
+        names.forEach((name) => tape.tracks.add(name));
+        if (tape === before) continue;
+        if (before) output.disconnect(before.tap);
+        output.connect(tape.tap);
+        r.heard.set(output, tape);
+      }
+    };
     const listen = (r) => {
       const ctrl = audioController();
       const output = ctrl?.output?.destinationGain;
-      if (ctrl?.audioContext !== r.context || !output || output === r.output) return;
+      if (ctrl?.audioContext !== r.context || !output) return;
+      if (r.tapes && r.safe && r.end === Infinity) listenToTracks(r, r.tapes);
+      if (output === r.output) return;
       output.connect(r.tap);
       r.output = output;
     };
     const timer = setInterval(() => now && listen(now), 15);
-    const start = async () => {
+    const start = async (withTracks) => {
       const context = audioController()?.audioContext;
       if (!context) return;
-      const tap = new GainNode(context, { channelCount: CHANNELS, channelCountMode: "explicit" });
-      const recording = { context, start: Infinity, end: Infinity, size: 0, tap };
+      const tap = createTap(context);
+      const recording = { context, start: Infinity, end: Infinity, size: 0, tap, heard: /* @__PURE__ */ new Map() };
+      if (withTracks) recording.tapes = [];
       now = recording;
       try {
         listen(recording);
         await prepareCapture(context);
         if (now !== recording || recording.end < Infinity) return;
         recording.start = context.currentTime;
-        const safe = recording.safe = createSafe(context.sampleRate, CHANNELS);
+        recording.safe = createSafe(context.sampleRate, CHANNELS);
+        const keep = recording.safe.tape();
         const onSamples = (samples) => {
-          safe.add(samples);
+          keep(samples);
           recording.size += samples.byteLength;
           if (recording.size > LARGEST && recording.end === Infinity) {
             void end().then((full) => full && save(full));
@@ -4471,15 +4534,22 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           }
         };
         recording.capture = capture(tap, { channels: CHANNELS, start: recording.start, onSamples });
+        listen(recording);
       } catch (err) {
         now = null;
         console.warn("mixer: could not record:", err);
         say("could not record, see the console");
       }
     };
-    const save = ({ rate, parts, day, remove: remove2 }) => {
-      download(`recording-${day}.wav`, wav(parts, { channels: CHANNELS, rate }));
-      say("recording saved");
+    const save = ({ rate, sounds, day, remove: remove2 }) => {
+      sounds.forEach(({ tracks, parts }, i) => {
+        const name = ["recording-" + day, ...tracks ? [tracks.join(" + ").replace(/[\\/:*?"<>|]/g, "-")] : []].join(" ");
+        const file = wav(parts, { channels: CHANNELS, rate });
+        if (i) setTimeout(() => download(name + ".wav", file), i * BETWEEN);
+        else download(name + ".wav", file);
+      });
+      const count = sounds.length - 1;
+      say("recording saved" + (count ? `, and ${count} track${count > 1 ? "s" : ""}` : ""));
       remove2();
     };
     const remove = (recording) => {
@@ -4497,16 +4567,18 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const end = async () => {
       const recording = now;
       if (!recording || recording.end < Infinity) return null;
-      const { safe, context, tap } = recording;
+      const { safe, context, tap, tapes = [], heard } = recording;
       const at = recording.end = context.currentTime;
-      await recording.capture?.stopAt(at);
-      try {
-        recording.output?.disconnect(tap);
-      } catch (_) {
-      }
+      await Promise.all([recording.capture, ...tapes.map(({ capture: capture2 }) => capture2)].map((one) => one?.stopAt(at)));
+      const ways = [...heard].map(([output, tape]) => [output, tape.tap]);
+      for (const [output, to] of [[recording.output, tap], ...ways])
+        try {
+          output?.disconnect(to);
+        } catch (_) {
+        }
       if (now === recording) now = null;
       if (!safe) return null;
-      return { rate: context.sampleRate, parts: await safe.parts(), day: today(), remove: safe.remove };
+      return { rate: context.sampleRate, sounds: await safe.sounds(), day: today(), remove: safe.remove };
     };
     findUnsaved(CHANNELS).then((found) => unsaved = found ?? null).catch(() => {
     });
@@ -4521,14 +4593,14 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const recording = await ending;
       if (recording) then(recording);
     };
-    const press = () => now || unsaved ? stop() : void start();
+    const press = (withTracks = false) => now || unsaved ? stop() : void start(withTracks);
     const release = () => void finish(save);
     const stopAndSave = () => {
       stop();
       release();
     };
-    mixer.toggleRecording = () => {
-      press();
+    mixer.toggleRecording = (withTracks) => {
+      press(withTracks);
       release();
     };
     mixer.deleteRecording = () => {
@@ -4552,7 +4624,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       // for the mode line
       status() {
         if (!now && !unsaved) return [];
-        const text = now ? "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start)) : `rec ${clock(unsaved.seconds)} cut short, alt+c saves it`;
+        const rec = (now ? now.tapes : unsaved.sounds.length > 1) ? "rec tracks " : "rec ";
+        const text = now ? rec + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start)) : `${rec}${clock(unsaved.seconds)} cut short, alt+c saves it`;
         return [{ text, stop: stopAndSave }];
       },
       undo: () => deleted && { at: deleted.at, run: undo },
@@ -5639,7 +5712,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       fills,
       quantize
     });
-    const recorder = createRecorder({ rt, mixer });
+    const recorder = createRecorder({ rt, mixer, audio });
     const keyboard = createKeyboard({ rt, M, mixer, actions, quantize, morph, scenes, chain, all: all3, recorder });
     createDock({
       rt,

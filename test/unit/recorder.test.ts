@@ -5,11 +5,13 @@ import { breakStorage, downloads, files, settled, stored, useStorage } from './s
 
 const RATE = 100
 let hear: (samples: Float32Array) => void // what the output plays
+let heard: { start: number; hear: (samples: Float32Array) => void }[] // that, and then each track
 let prepare: () => Promise<void>
 vi.mock('../../src/shared/capture', () => ({
   prepareCapture: () => prepare(),
-  capture: (_: unknown, { onSamples }: any) => {
-    hear = onSamples
+  capture: (_: unknown, { start, onSamples }: any) => {
+    heard.push({ start, hear: onSamples })
+    hear = heard[0].hear
     return { stopAt: async () => {} }
   },
 }))
@@ -21,11 +23,13 @@ let output: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof v
 let recorder: Recorder
 let mixer: any
 let cleanups: (() => void)[]
+let orbits: Record<number, { output: typeof output }>
+let tracks: Record<number, string[]> // on each orbit
 const install = async () => {
   cleanups = []
   mixer = {}
   const rt = { reinstalling: false, onCleanup: (fn: () => void) => cleanups.push(fn), listen: () => {} }
-  recorder = createRecorder({ rt, mixer })
+  recorder = createRecorder({ rt, mixer, audio: { tracksOn: (orbit: number) => tracks[orbit] ?? [] } as any })
   await settled()
 }
 const uninstall = async () => {
@@ -35,10 +39,12 @@ const uninstall = async () => {
 beforeEach(async () => {
   vi.useFakeTimers()
   prepare = async () => {}
+  orbits = {}
+  tracks = {}
   context = { currentTime: 0, sampleRate: RATE }
   output = { connect: vi.fn(), disconnect: vi.fn() }
   g.GainNode = class {}
-  g.getSuperdoughAudioController = () => ({ audioContext: context, output: { destinationGain: output } })
+  g.getSuperdoughAudioController = () => ({ audioContext: context, nodes: orbits, output: { destinationGain: output } })
   await install()
 })
 afterEach(async () => {
@@ -48,6 +54,7 @@ afterEach(async () => {
 })
 const seconds = (n: number) => new Float32Array(2 * RATE * n).fill(0.5)
 const record = async (...parts: number[]) => {
+  heard = []
   mixer.toggleRecording()
   await settled()
   for (const n of parts) {
@@ -114,6 +121,92 @@ describe('a recording', () => {
   })
 })
 
+describe('a recording with its tracks', () => {
+  const orbit = (n: number, ...names: string[]) => {
+    orbits[n] = { output: { connect: vi.fn(), disconnect: vi.fn() } }
+    tracks[n] = names
+    vi.advanceTimersByTime(15)
+  }
+  const start = async () => {
+    heard = []
+    mixer.toggleRecording(true)
+    await settled()
+  }
+  const pass = async (n: number, ...playing: number[]) => {
+    for (const [i, one] of heard.entries()) one.hear(playing.includes(i) ? seconds(n) : new Float32Array(2 * RATE * n))
+    context.currentTime += n
+    await settled()
+  }
+  const stop = async () => {
+    mixer.toggleRecording()
+    await settled()
+    vi.advanceTimersByTime(1000)
+    const sizes = [...files.values()].slice(-downloads.length).map((file) => file.size)
+    return downloads.map((name, i) => [name.replace(/^recording-[\d-]+|\.wav$/g, '').trim(), sizes[i]])
+  }
+
+  it('has a file for each that played, all as long as the mix', async () => {
+    orbit(1, 'bass')
+    orbit(2, 'silent')
+    await start()
+    await pass(3, 0, 1)
+    orbit(3, 'a/b')
+    expect(heard[3].start).toBe(3)
+    await pass(1, 0)
+    await pass(2, 0, 3)
+    expect(text()).toBe('rec tracks 0:06')
+    expect(await stop()).toEqual([
+      ['', bytes(6)],
+      ['bass', bytes(6)],
+      ['a-b', bytes(6)],
+    ])
+    expect(said()).toBe('recording saved, and 2 tracks')
+    vi.advanceTimersByTime(KEEP)
+    await settled()
+    expect(stored('mixer-recording')).toEqual([])
+  })
+  it('follows a track to another orbit, and gives its orbit to the next one', async () => {
+    orbit(1, 'a')
+    await start()
+    const [first, tap] = [orbits[1].output, orbits[1].output.connect.mock.calls[0][0]]
+    tracks[1] = []
+    vi.advanceTimersByTime(15) // it is gone, but may still ring
+    expect(first.disconnect).not.toHaveBeenCalled()
+    tracks[1] = ['b']
+    orbit(2, 'a')
+    expect(first.disconnect).toHaveBeenCalledWith(tap)
+    expect(orbits[2].output.connect).toHaveBeenCalledWith(tap)
+    await pass(3, 0, 1, 2)
+    expect((await stop()).map(([name]) => name)).toEqual(['', 'a', 'b'])
+  })
+  it('has one file for tracks that share an orbit', async () => {
+    orbit(1, 'a', 'b')
+    await start()
+    await pass(3, 0, 1)
+    expect((await stop()).map(([name]) => name)).toEqual(['', 'a + b'])
+  })
+  it('only has the mix without shift', async () => {
+    orbit(1, 'a')
+    await record(3)
+    expect(heard).toHaveLength(1)
+    expect(text()).toBe('rec 0:03')
+  })
+  it('is all there after a crash, and can be deleted and brought back', async () => {
+    const safe = createSafe(RATE, 2)
+    const [mix, bass] = [safe.tape(), safe.tape(new Set(['bass']), RATE)]
+    for (const keep of [mix, bass]) keep(seconds(3)) // and then the page is gone
+    await settled()
+    await install()
+    expect(text()).toBe('rec tracks 0:03 cut short, alt+c saves it')
+    mixer.deleteRecording()
+    await settled()
+    recorder.undo()!.run()
+    vi.advanceTimersByTime(5000)
+    expect(downloads).toHaveLength(2)
+    expect(size()).toBe(bytes(4)) // with the second before it was there
+  })
+})
+
 describe('deleting a recording', () => {
   it('saves nothing, until you undo that', async () => {
     await record(3)
@@ -140,7 +233,7 @@ describe('deleting a recording', () => {
 
 describe('a recording that was cut short', () => {
   const crash = async (n: number) => {
-    createSafe(RATE, 2).add(seconds(n)) // never finished
+    createSafe(RATE, 2).tape()(seconds(n)) // never finished
     await settled()
     vi.advanceTimersByTime(1) // the next one has another number
   }

@@ -332,10 +332,13 @@ export function createKeyboard({
       code: 'KeyC',
       label: 'C',
       doc: 'capture: start or stop recording',
-      more: [['+Delete', 'stop without saving']],
+      more: [
+        ['+Shift', 'a file for each track too'],
+        ['+Delete', 'stop without saving'],
+      ],
       stays: recorder.isEnding, // to delete it
       hint: () => (recorder.isEnding() ? { title: 'RELEASE to save', keys: [[DELETE, 'do not save']] } : null),
-      down: recorder.press,
+      down: () => recorder.press(shiftNow),
       up: recorder.release,
       reset: recorder.release, // it is never lost
       keys: {

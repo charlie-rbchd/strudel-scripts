@@ -10,7 +10,7 @@ interface Range {
 }
 const compare = (a: Key, b: Key): number => {
   if (!Array.isArray(a) || !Array.isArray(b)) return a < b ? -1 : a > b ? 1 : 0
-  return a.map((x, i) => x - b[i]).find((x) => x) ?? 0
+  return a.slice(0, b.length).map((x, i) => x - b[i]).find((x) => x) ?? a.length - b.length // prettier-ignore
 }
 const isIn = (key: Key, range: Key | Range) =>
   typeof range === 'object' && 'from' in range

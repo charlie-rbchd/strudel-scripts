@@ -84,7 +84,7 @@ export interface Mixer {
 
   setView(view: View): void
   cycleView(): void
-  toggleRecording(): void
+  toggleRecording(withTracks?: boolean): void // with a file for each track as well
   deleteRecording(): void
 
   diag(): Record<string, unknown>

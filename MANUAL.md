@@ -92,7 +92,7 @@ Hold Alt for all of them.
 | Tab | | Switch between immediate and momentary [mode](#modes) |
 | Esc | | Cancel what is waiting, and stop a morph |
 | Z | as in Cmd+Z | Undo the last change to the scenes, the [chain](#chains), the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
-| C | capture | Start or stop [recording](#recording) |
+| C | capture | Start or stop [recording](#recording). With Shift, each track gets a file too. |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
 | J | jam | Play [`jam()`](#jamming) with the letters, until you press it again |
 | M | microphone | Turn the [live input](#live-input) on or off |
@@ -336,9 +336,20 @@ The dock is under the code, in the colors of your theme. Alt+H shows only the tr
 Alt+C starts recording what you hear, and stops it. You get a WAV file, in 32-bit floating point, so nothing clips.
 
 - **To delete it instead,** press Delete before you let go of Alt. Alt+Z still saves it for the next 50 seconds.
+- **For a file of each track too,** start it with Alt+Shift+C. See [Recording every track](#recording-every-track).
 - **For a single track,** solo it first.
 - **Length.** Almost 3 hours at most. An hour takes about 1.4 GB, on your disk until it is saved.
 - **After a crash,** the mode line says that a recording was cut short. Alt+C or a click on that saves it, all but the last 2 seconds or so.
+
+#### Recording every track
+
+Alt+Shift+C records the mix and each track, to mix them again in another program. The mode line says `rec tracks`, and Alt+C stops and saves it. You get `recording-2027-01-01.wav` with the mix, and files such as `recording-2027-01-01 bass.wav` next to it.
+
+- **Each track is as you hear it,** with its mutes, knobs, reverb and delay. What [`master`](#master-effects) does is only in the mix. Without it, the tracks add up to exactly the mix.
+- **They line up,** as all files start and end together. A track that you add later starts with silence, and one that never played has no file.
+- **Tracks that share an orbit** share a file, such as `kick + snare`.
+- **The browser may ask** whether the page can download several files. Allow it, or you only get the mix.
+- **Each file is as large as the mix,** about 1.4 GB an hour. So an hour of 8 tracks takes about 13 GB, on your disk until it is saved and once more in the files.
 
 ### Console
 
@@ -353,7 +364,7 @@ In the browser's console, `mixer` can do all that the keyboard can. Tracks go by
 | Modes | `setMode(mode)`, `cycleMode`, `setLaunchQuant(cycles)`, where 0 is off, `cycleLaunchQuant` |
 | Fills | `setFillQuant(mode, steps)`, `cycleFillGrid`. `setFillQuant('step', 3)` sets any number of slots in a cycle. |
 | Dock | `setView('full')`, `'tracks'` or `'hidden'`, `cycleView` |
-| Recording | `toggleRecording`, `deleteRecording` |
+| Recording | `toggleRecording`, or `toggleRecording(true)` for each track too, `deleteRecording` |
 | Diagnostics | `diag()`, `check()`, `hardReset()`, and the list `tracks` |
 
 ### Troubleshooting

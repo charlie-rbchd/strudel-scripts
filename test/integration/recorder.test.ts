@@ -1,3 +1,4 @@
+import type { Download } from '@playwright/test'
 import { readWav } from './files'
 import { expect, type Strudel, test } from './strudel'
 
@@ -42,6 +43,52 @@ test('records what you hear, as one file', async ({ strudel }) => {
   )
   expect(tenths.join('')).toMatch(/x-{8,}x/)
   expect(loud(seconds - 0.5, seconds)).toBeGreaterThan(0.01)
+})
+
+test('records each track as well, which add up to the mix', async ({ strudel }) => {
+  const { page } = strudel
+  const saved: Download[] = []
+  page.on('download', (download) => saved.push(download))
+  const b = 'b: s("sawtooth*8").room(.3).delay(.3).lpf(knob("b.lpf", 900, 100, 5000))'
+  await strudel.evaluate(
+    `a: s("sine*8")\n${b}\nc: s("sine*8").gain(0)\nd: s("sine*4").orbit(9)\ne: s("sine*3").orbit(9)`,
+  )
+  await strudel.expectAudible('b')
+  await strudel.alt('Shift', 'KeyC')
+  await expect(mode(strudel)).toContainText('rec tracks 0:0')
+  await page.waitForTimeout(1000)
+  await strudel.alt('Digit1')
+  await strudel.expectSilent('a')
+  await page.waitForTimeout(700)
+  await strudel.evaluate(`a: s("sine*8")\n${b}\nlate: s("triangle*8")`)
+  await strudel.expectAudible('late')
+  await page.waitForTimeout(700)
+  await strudel.alt('KeyC')
+  await expect(mode(strudel)).toContainText('recording saved, and 4 tracks')
+  await expect.poll(() => saved.length).toBe(5)
+  await page.waitForTimeout(500)
+
+  const names = saved.map((download) =>
+    download
+      .suggestedFilename()
+      .replace(/^recording-[\d-]+|\.wav$/g, '')
+      .trim(),
+  )
+  expect(names.slice().sort()).toEqual(['', 'a', 'b', 'd + e', 'late']) // c was silent
+  const files = Object.fromEntries(await Promise.all(saved.map(async (x, i) => [names[i], await readWav(x)] as const)))
+  const { '': mix, a, late, ...others } = files
+  const end = mix.seconds
+  for (const one of Object.values(files)) expect(one.samples.length).toBe(mix.samples.length)
+  expect(a.loud(0, 0.8)).toBeGreaterThan(0.01)
+  expect(a.loud(end - 0.5, end)).toBeLessThan(0.001) // muted
+  expect(late.loud(0, 1)).toBe(0)
+  expect(late.loud(end - 0.5, end)).toBeGreaterThan(0.01)
+  const tracks = [a, late, ...Object.values(others)]
+  const off = mix.samples.reduce(
+    (most, x, i) => Math.max(most, Math.abs(x - tracks.reduce((sum, { samples }) => sum + samples[i], 0))),
+    0,
+  )
+  expect(off).toBeLessThan(1e-4)
 })
 
 test('keeps a recording that was cut short by a reload', async ({ strudel }) => {
