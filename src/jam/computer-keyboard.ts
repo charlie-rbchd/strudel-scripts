@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import { extend } from '../shared/extensions'
 import { createMessages, DELETE, ENTER, type Hint, inCycles, SHIFT } from '../shared/hint'
 import * as strudel from '../shared/strudel'
-import type { NoteRecorder } from './note-recorder'
+import type { NoteRecorder, Timing } from './note-recorder'
 import { showVelocity, toCode } from './notation'
 import type { Player } from './player'
 
@@ -11,6 +11,11 @@ import type { Player } from './player'
 
 const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon'.split(' ')
 const JAM = /\bjam\(\s*\)/g
+const TIMINGS: [key: string, does: string, timing: Timing][] = [
+  ['1', 'all in 1 cycle', 'fit'],
+  ['2', 'straight', 'straight'],
+  ['3', 'triplets', 'triplets'],
+]
 const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab'] // besides the keys with a character
 
 export function installComputerKeyboard(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
@@ -70,6 +75,9 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
     Space: recorder.rest,
     Backspace: recorder.undo,
     Delete: recorder.undo,
+    Digit1: () => recorder.setTiming('fit'),
+    Digit2: () => recorder.setTiming('straight'),
+    Digit3: () => recorder.setTiming('triplets'),
     BracketLeft: () => recorder.changeGrid(-1),
     BracketRight: () => recorder.changeGrid(1),
     Minus: () => recorder.changeCycles(-1),
@@ -97,7 +105,7 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
 
   const hint = (): Hint | null => {
     if (!isOn) return null
-    const { grid, cycles, notes, step, isOpen } = recorder.settings()
+    const { size, timing, cycles, notes, step, isOpen } = recorder.settings()
     const ends: [string, string][] = [
       [DELETE, 'undo'],
       ['esc', 'drop'],
@@ -106,16 +114,20 @@ export function installComputerKeyboard(rt: FeatureContext, player: Player, reco
       ['Z X', `octave ${octave}`],
       ['C V', `velocity ${showVelocity(velocity)}`],
     ]
-    const fraction: [string, string] = ['[ ]', grid === 1 ? inCycles(1) : `1/${grid}`]
+    const length = size === 1 ? inCycles(1) : `1/${size}`
+    const grid: [string, string] =
+      timing === 'fit' ? ['1', 'all in 1 cycle'] : ['[ ]', length + (timing === 'triplets' ? 'T' : '')]
+    const others = TIMINGS.filter(([, , x]) => x !== timing && (x !== 'fit' || recorder.kind() !== 'live'))
+    const more = [...others.map(([key, does]): [string, string] => [key, does]), ...plays.slice(1)]
     if (recorder.kind() === 'live')
       return {
         title: `REC ${notes}`,
-        keys: [[ENTER, 'write'], ['- =', inCycles(cycles)], fraction, ...plays.slice(1), ...ends],
+        keys: [[ENTER, 'write'], ['- =', inCycles(cycles)], grid, ...ends, ...more],
       }
     if (recorder.kind() === 'steps')
       return {
         title: `STEP ${step}`,
-        keys: [[ENTER, 'write'], ['space', isOpen ? 'longer' : 'rest'], fraction, ...plays.slice(1), ...ends],
+        keys: [[ENTER, 'write'], ['space', isOpen ? 'longer' : 'rest'], grid, ...ends, ...more],
       }
     return {
       title: 'KEYS',

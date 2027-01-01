@@ -270,6 +270,11 @@
   // src/jam/computer-keyboard.ts
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
   var JAM = /\bjam\(\s*\)/g;
+  var TIMINGS = [
+    ["1", "all in 1 cycle", "fit"],
+    ["2", "straight", "straight"],
+    ["3", "triplets", "triplets"]
+  ];
   var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
   function installComputerKeyboard(rt, player, recorder) {
     const { say, latest } = createMessages();
@@ -325,6 +330,9 @@
       Space: recorder.rest,
       Backspace: recorder.undo,
       Delete: recorder.undo,
+      Digit1: () => recorder.setTiming("fit"),
+      Digit2: () => recorder.setTiming("straight"),
+      Digit3: () => recorder.setTiming("triplets"),
       BracketLeft: () => recorder.changeGrid(-1),
       BracketRight: () => recorder.changeGrid(1),
       Minus: () => recorder.changeCycles(-1),
@@ -351,7 +359,7 @@
     rt.listen("blur", releaseAll);
     const hint = () => {
       if (!isOn) return null;
-      const { grid, cycles, notes, step, isOpen } = recorder.settings();
+      const { size, timing, cycles, notes, step, isOpen } = recorder.settings();
       const ends = [
         [DELETE, "undo"],
         ["esc", "drop"]
@@ -360,16 +368,19 @@
         ["Z X", `octave ${octave}`],
         ["C V", `velocity ${showVelocity(velocity)}`]
       ];
-      const fraction = ["[ ]", grid === 1 ? inCycles(1) : `1/${grid}`];
+      const length = size === 1 ? inCycles(1) : `1/${size}`;
+      const grid = timing === "fit" ? ["1", "all in 1 cycle"] : ["[ ]", length + (timing === "triplets" ? "T" : "")];
+      const others = TIMINGS.filter(([, , x]) => x !== timing && (x !== "fit" || recorder.kind() !== "live"));
+      const more = [...others.map(([key, does]) => [key, does]), ...plays.slice(1)];
       if (recorder.kind() === "live")
         return {
           title: `REC ${notes}`,
-          keys: [[ENTER, "write"], ["- =", inCycles(cycles)], fraction, ...plays.slice(1), ...ends]
+          keys: [[ENTER, "write"], ["- =", inCycles(cycles)], grid, ...ends, ...more]
         };
       if (recorder.kind() === "steps")
         return {
           title: `STEP ${step}`,
-          keys: [[ENTER, "write"], ["space", isOpen ? "longer" : "rest"], fraction, ...plays.slice(1), ...ends]
+          keys: [[ENTER, "write"], ["space", isOpen ? "longer" : "rest"], grid, ...ends, ...more]
         };
       return {
         title: "KEYS",
@@ -404,11 +415,13 @@
   }
 
   // src/jam/note-recorder.ts
-  var GRIDS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32];
+  var FINEST = 32;
   var LONGEST = 16;
   function createNoteRecorder() {
     let kind = null;
-    let grid = 16;
+    let size = 16;
+    let isTriplets = false;
+    let fits = false;
     let cycles = 4;
     let live = [];
     let steps = [];
@@ -419,7 +432,12 @@
       const s = scheduler();
       return s ? cycleAt(s, s.getTime() - (audioController()?.audioContext.outputLatency || 0)) : null;
     };
+    const coarsest = () => isTriplets ? 2 : 1;
+    const sizeNow = () => Math.max(size, coarsest());
+    const gridNow = () => (isTriplets ? 1.5 : 1) * sizeNow();
+    const isFit = () => fits && kind !== "live";
     const ofLive = () => {
+      const grid = gridNow();
       const total = cycles * grid;
       const notes = live.map(({ at, cycles: lasts, note, velocity }) => {
         const step = Math.round(at * grid);
@@ -436,7 +454,7 @@
         at += length;
         return notes2.map(({ note, velocity }) => ({ step, length, note: nameOf(note), velocity, after: -Infinity }));
       });
-      return { notes, steps: at, grid };
+      return { notes, steps: at, grid: isFit() ? at : gridNow() };
     };
     const phrase = () => kind === "live" ? ofLive() : ofSteps();
     const clear = () => {
@@ -478,15 +496,23 @@
         else steps.pop();
         open = null;
       },
+      setTiming(timing) {
+        if (timing === "fit" && kind === "live") return;
+        fits = timing === "fit";
+        if (!fits) isTriplets = timing === "triplets";
+      },
+      // the steps get longer or shorter, and have a length of their own again
       changeGrid(by) {
-        grid = GRIDS[GRIDS.indexOf(grid) + by] ?? grid;
+        size = Math.min(FINEST, Math.max(coarsest(), sizeNow() * 2 ** by));
+        fits = false;
       },
       changeCycles(by) {
         cycles = Math.min(LONGEST, Math.max(1, cycles * 2 ** by));
       },
       settings: () => {
         const taken = steps.reduce((sum, { length }) => sum + length, 0);
-        return { grid, cycles, notes: live.length, step: taken + (open ? 0 : 1), isOpen: !!open };
+        const timing = isFit() ? "fit" : isTriplets ? "triplets" : "straight";
+        return { size: sizeNow(), timing, cycles, notes: live.length, step: taken + (open ? 0 : 1), isOpen: !!open };
       },
       // ends it. What it returns is null without notes, and repeats until forget().
       finish() {
@@ -504,15 +530,15 @@
       repeated(begin, end) {
         const loop = kind === "live" ? ofLive() : kept;
         if (!loop) return [];
-        const { notes, steps: steps2, grid: grid2 } = loop;
+        const { notes, steps: steps2, grid } = loop;
         const after = new Map(notes.map((x) => [`${x.step} ${x.note}`, x.after]));
-        return tidy({ notes, steps: steps2, grid: grid2 }).notes.flatMap((x) => {
+        return tidy({ notes, steps: steps2, grid }).notes.flatMap((x) => {
           const starts = after.get(`${x.step} ${x.note}`) ?? -Infinity;
-          const from = Math.ceil((begin * grid2 - x.step) / steps2 - 1e-9);
+          const from = Math.ceil((begin * grid - x.step) / steps2 - 1e-9);
           const found = [];
-          for (let n = from; (x.step + n * steps2) / grid2 < end; n++) {
+          for (let n = from; (x.step + n * steps2) / grid < end; n++) {
             const step = x.step + n * steps2;
-            if (step / grid2 > starts) found.push({ ...x, step, grid: grid2 });
+            if (step / grid > starts) found.push({ ...x, step, grid });
           }
           return found;
         });

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { type GridNote, nameOf, toCode } from '../../src/jam/notation'
-import { createNoteRecorder } from '../../src/jam/note-recorder'
+import { createNoteRecorder, type Timing } from '../../src/jam/note-recorder'
 
 const n = (note: string, step: number, length = 1, velocity = 1): GridNote => ({ note, step, length, velocity })
 
@@ -78,13 +78,33 @@ describe('recording what you play', () => {
   it('has steps of up to a cycle', () => {
     recorder.start('steps')
     for (let i = 0; i < 20; i++) recorder.changeGrid(-1)
-    expect(recorder.settings().grid).toBe(1)
+    expect(recorder.settings().size).toBe(1)
     play(60, 0, 0)
     recorder.press('a', 63)
     recorder.rest()
     recorder.release('a')
     expect(toCode(recorder.finish()!)).toBe('note("<c4 eb4@2>")')
     expect(starts(3, 7).sort()).toEqual([3, 4, 6])
+  })
+  it('fits all steps in one cycle, or has them straight or in triplets', () => {
+    const fiveSteps = (...change: (() => void)[]) => {
+      recorder = createNoteRecorder()
+      recorder.start('steps')
+      for (const note of [60, 62, 64, 65]) play(note, 0, 0)
+      recorder.rest()
+      change.forEach((fn) => fn())
+      return [recorder.settings().size, recorder.settings().timing, toCode(recorder.finish()!)]
+    }
+    const to = (timing: Timing) => () => recorder.setTiming(timing)
+    const longer = () => recorder.changeGrid(-1)
+    const steps = 'c4 d4 e4 f4 ~'
+    expect(fiveSteps(to('fit'))).toEqual([16, 'fit', `note("${steps}")`])
+    expect(fiveSteps(to('triplets'))).toEqual([16, 'triplets', `note("<${steps}>*24")`])
+    expect(fiveSteps(to('triplets'), to('fit'), longer)).toEqual([8, 'triplets', `note("<${steps}>*12")`])
+    expect(fiveSteps(to('fit'), to('straight'))).toEqual([16, 'straight', `note("<${steps}>*16")`])
+    // three steps are the fewest for triplets
+    expect(fiveSteps(...Array(9).fill(longer), to('triplets'), longer)).toEqual([2, 'triplets', `note("<${steps}>*3")`])
+    expect(fiveSteps(...Array(9).fill(longer), to('triplets'), to('straight'))[0]).toBe(1)
   })
   it('goes around live, on the grid, and each round adds to it', () => {
     recorder.start('live')
@@ -105,7 +125,9 @@ describe('recording what you play', () => {
     recorder.changeCycles(-1)
     recorder.changeCycles(-1)
     play(60, 0.32, 0.65)
-    recorder.changeGrid(-1) // 12
+    recorder.changeGrid(-1)
+    recorder.setTiming('fit') // not for what you play live
+    recorder.setTiming('triplets') // 12
     expect(toCode(recorder.finish()!)).toBe('note("~ c4 ~")')
   })
   it('has nothing to write without notes, or when it is dropped', () => {

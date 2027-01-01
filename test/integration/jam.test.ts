@@ -115,8 +115,12 @@ test('records by step, writes it into the code, and plays on', async ({ strudel 
   await press(strudel, 'g', 'Space')
   await page.keyboard.up('d')
   await expect(strudel.dock()).toContainText('STEP 5')
+  await press(strudel, '3')
+  await expect(strudel.dock()).toContainText('1/16T')
+  await press(strudel, '1')
+  await expect(strudel.dock()).toContainText('all in 1 cycle')
   await press(strudel, 'Enter')
-  const written = 'note("<c4 ~ [e4,g4]@2>*16").velocity(.9)'
+  const written = 'note("c4 ~ [e4,g4]@2").velocity(.9)'
   expect(await strudel.code()).toBe(`// jam() as it was\n${LEAD.replace('jam()', written)}\n${BEAT}`)
   await expect(strudel.dock()).toContainText('written into the code')
   await strudel.alt('KeyJ') // there is nothing to play on anymore
@@ -124,7 +128,7 @@ test('records by step, writes it into the code, and plays on', async ({ strudel 
   await expect(strudel.dock()).not.toContainText('keys c4')
   await strudel.expectAudible('lead')
   const before = await notes(strudel, 100, 102)
-  expect(before).toHaveLength(24)
+  expect(before).toHaveLength(6)
   await page.keyboard.press('Control+Enter')
   await expect
     .poll(() => page.evaluate(() => (globalThis as any).strudelMirror.repl.state.activeCode))

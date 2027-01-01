@@ -4,7 +4,7 @@ import { type GridNote, nameOf, type Phrase, tidy } from './notation'
 // Records what you play, in one of two ways. Live, it goes around over some cycles, and each round adds to it. By step, each
 // note or chord is the next step, however long you take for it. Nothing in here knows what the notes are played on.
 
-const GRIDS = [1, 2, 3, 4, 6, 8, 12, 16, 24, 32] // steps in a cycle
+const FINEST = 32 // straight steps in a cycle
 const LONGEST = 16 // cycles
 
 interface LiveNote {
@@ -21,9 +21,14 @@ interface Step {
 // a note that repeats, and the cycle from which it does
 type Repeated = GridNote & { after: number }
 
+// how long a step is: as chosen, two thirds of that, or whatever makes all of them fit in a cycle
+export type Timing = 'fit' | 'straight' | 'triplets'
+
 export function createNoteRecorder() {
   let kind: 'live' | 'steps' | null = null
-  let grid = 16
+  let size = 16 // straight steps in a cycle
+  let isTriplets = false
+  let fits = false // only by step, as live notes are where you play them
   let cycles = 4
   let live: LiveNote[] = []
   let steps: Step[] = []
@@ -37,8 +42,14 @@ export function createNoteRecorder() {
     return s ? strudel.cycleAt(s, s.getTime() - (strudel.audioController()?.audioContext.outputLatency || 0)) : null
   }
 
+  const coarsest = () => (isTriplets ? 2 : 1) // as three steps have to fit in a cycle
+  const sizeNow = () => Math.max(size, coarsest())
+  const gridNow = () => (isTriplets ? 1.5 : 1) * sizeNow() // steps in a cycle
+  const isFit = () => fits && kind !== 'live'
+
   // it is rounded here and not as you play, so the grid and the length can still change
   const ofLive = () => {
+    const grid = gridNow()
     const total = cycles * grid
     const notes = live.map(({ at, cycles: lasts, note, velocity }): Repeated => {
       const step = Math.round(at * grid)
@@ -55,7 +66,7 @@ export function createNoteRecorder() {
       at += length
       return notes.map(({ note, velocity }) => ({ step, length, note: nameOf(note), velocity, after: -Infinity }))
     })
-    return { notes, steps: at, grid }
+    return { notes, steps: at, grid: isFit() ? at : gridNow() }
   }
   const phrase = () => (kind === 'live' ? ofLive() : ofSteps())
   const clear = () => {
@@ -98,15 +109,23 @@ export function createNoteRecorder() {
       else steps.pop()
       open = null
     },
+    setTiming(timing: Timing) {
+      if (timing === 'fit' && kind === 'live') return
+      fits = timing === 'fit'
+      if (!fits) isTriplets = timing === 'triplets'
+    },
+    // the steps get longer or shorter, and have a length of their own again
     changeGrid(by: 1 | -1) {
-      grid = GRIDS[GRIDS.indexOf(grid) + by] ?? grid
+      size = Math.min(FINEST, Math.max(coarsest(), sizeNow() * 2 ** by))
+      fits = false
     },
     changeCycles(by: 1 | -1) {
       cycles = Math.min(LONGEST, Math.max(1, cycles * 2 ** by))
     },
     settings: () => {
       const taken = steps.reduce((sum, { length }) => sum + length, 0)
-      return { grid, cycles, notes: live.length, step: taken + (open ? 0 : 1), isOpen: !!open }
+      const timing: Timing = isFit() ? 'fit' : isTriplets ? 'triplets' : 'straight'
+      return { size: sizeNow(), timing, cycles, notes: live.length, step: taken + (open ? 0 : 1), isOpen: !!open }
     },
     // ends it. What it returns is null without notes, and repeats until forget().
     finish(): Phrase | null {

@@ -1274,12 +1274,17 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 
 | Keys | While you record |
 | --- | --- |
-| \[ and \] | The grid, from a whole cycle to 1/32 of one, also afterwards for what you already played |
+| \[ and \] | Longer or shorter steps, from a whole cycle to 1/32 of one |
+| 1 | By step: fit all steps in one cycle, however many there are. So 5 of them are a quintuplet. |
+| 2 | Straight steps |
+| 3 | Triplets, three steps in the time of two. 1/8T is 12 steps in a cycle. |
 | Delete | Take out the last note or step |
 | Enter, or R | Write it into the code |
 | Esc | Drop it |
 
-It is written in place of `jam()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that isn't 1. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `jam()`.
+The length of the steps only counts when you write, so you can still change it after playing.
+
+What you recorded is written in place of `jam()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that isn't 1. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `jam()`.
 
 ## Live input
 
