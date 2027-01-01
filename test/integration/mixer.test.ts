@@ -447,7 +447,7 @@ test('hints take the place of the settings when there is no room for both, and a
   await page.setViewportSize({ width: 1800, height: 800 })
   await page.keyboard.down('Alt')
   await page.keyboard.down('KeyQ')
-  await expect.poll(shown).toMatch(/IMMEDIATE.*launch 4.*RECALL.*import/)
+  await expect.poll(shown).toMatch(/RECALL.*import.*IMMEDIATE.*launch 4/)
   await page.setViewportSize({ width: 1150, height: 800 })
   await expect.poll(shown).toMatch(/^RECALL/)
   expect(await shown()).toContain('go')
@@ -455,6 +455,10 @@ test('hints take the place of the settings when there is no room for both, and a
   await page.keyboard.up('KeyQ')
   await page.keyboard.up('Alt')
   await expect.poll(shown).toMatch(/IMMEDIATE.*launch 4/)
+  // the settings are at the right
+  const right = (selector: string) => mode.locator(selector).evaluate((el) => el.getBoundingClientRect().right)
+  const end = await mode.evaluate((el) => el.getBoundingClientRect().right)
+  expect(await right('[data-r=settings]')).toBeCloseTo(end, 0)
 })
 
 test('a chain survives a page reload, and Enter plays it', async ({ strudel }) => {

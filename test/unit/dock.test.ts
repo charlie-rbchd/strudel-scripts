@@ -263,7 +263,8 @@ describe('the rest of the dock', () => {
   })
 
   it('leaves no room on the mode line for what it does not show', () => {
-    const items = () => [...dock().mode.firstElementChild!.children].map((el) => el.textContent)
+    const items = () =>
+      [...dock().mode.querySelectorAll('[data-r=settings] > span')].map((el) => el.textContent).filter(Boolean)
     mixer.setLaunchQuant(0)
     evaluate(tracks('a'))
     expect(items()).toEqual(['-- IMMEDIATE --'])
