@@ -1,4 +1,4 @@
-import type { State, Stored } from './state'
+import { atStart, type ChainStep, type State, type Stored } from './state'
 import type { Mixer } from './types'
 import type { Mixes } from './mixes'
 import type { MixStore } from './mix-store'
@@ -29,8 +29,9 @@ export function createScenes({
   const banks = createPatternStore<State['scenes']>('mixer-scenes', 'scenes')
   const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes)
   // one level of undo for changes to the bank, kept per bank
-  const remember = (stored: Stored | null = null) => {
-    M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored }
+  const remember = (stored: Stored | null = null, steps: ChainStep[] | null = null) => {
+    const scenes = JSON.parse(JSON.stringify(M.scenes))
+    M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes, stored, steps }
   }
   const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId
 
@@ -46,11 +47,17 @@ export function createScenes({
       : null
 
   const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
-  // replace the bank with the one in a file
+  const replaceChain = (steps: ChainStep[]) => {
+    mixer.stopChain()
+    M.steps = steps
+    M.place = atStart()
+  }
+  // replace the bank and the chain with those in a file
   const load = (text: string) => {
-    const scenes = fromFile(text)
-    remember()
+    const { scenes, chain } = fromFile(text)
+    remember(null, M.steps)
     M.scenes = scenes
+    replaceChain(chain)
     if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]))
     persist()
     const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs))
@@ -58,7 +65,7 @@ export function createScenes({
     // names from a file are for the console only, since the mode line is HTML
     if (names.length) console.warn('mixer: the code does not have these tracks and knobs of the scenes:', unknown)
     const rest = names.length ? ` · ${count(names.length, 'name')} not in the code, see the console` : ''
-    say(`${count(Object.keys(scenes).length, 'scene')} imported${rest}`, true)
+    say(`${count(Object.keys(scenes).length, 'scene')}${chain.length ? ' and a chain' : ''} imported${rest}`, true)
   }
 
   // Load the scenes of a pattern, and what was heard when it was last open (no-op if it is already loaded)
@@ -135,6 +142,7 @@ export function createScenes({
       const u = M.sceneUndo
       if (!u || !canUndo()) return
       M.scenes = u.scenes
+      if (u.steps) replaceChain(u.steps)
       M.sceneUndo = null
       if (u.stored?.scene === M.scene) {
         M.scene = u.stored.before.scene
@@ -145,7 +153,7 @@ export function createScenes({
     },
     exportScenes() {
       if (!Object.keys(M.scenes).length) return say('no scenes to export')
-      download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: 'application/json' }))
+      download(`scenes-${today()}.json`, new Blob([toFile(M.scenes, M.steps)], { type: 'application/json' }))
       say('scenes exported')
     },
     async importScenes() {

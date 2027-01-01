@@ -116,7 +116,14 @@ export interface State {
   scenes: Record<number, Snapshot> // by slot: the current bank (mirrored in localStorage)
   scene: number // active slot
   bankId: string | null // pattern id the loaded bank belongs to
-  sceneUndo: { at: number; bank: string | null; scenes: Record<number, Snapshot>; stored: Stored | null } | null // one level of undo for changes to the bank
+  // one level of undo for changes to the bank, and to the chain if that came from a file as well
+  sceneUndo: {
+    at: number
+    bank: string | null
+    scenes: Record<number, Snapshot>
+    stored: Stored | null
+    steps: ChainStep[] | null
+  } | null
   undoneAt: number // when alt+Z was last used, by performance.now(). It doesn't go back to changes from before.
   mode: Mode
   picked: Picked // with alt+B, alt+G and alt+H, until alt is released

@@ -73,7 +73,7 @@ Hold Alt for all of them.
 | X, then 1-9 | X is ten in Roman numbers | The same for tracks 10-18 |
 | 0 | | Clear all mutes. With Shift, all solos. |
 | . | | Mute everything |
-| Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
+| Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern and its chain to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
 | N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. Enter plays it and . pauses it, and \[ and \] select one of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
 | R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
@@ -132,7 +132,7 @@ A scene holds the mutes, solos and knobs of a pattern. There are nine for each p
 
 - **To go to a scene,** press Alt+Q and its digit, or click its number in the dock.
 - **The active scene** is what the dock compares with: dots mark tracks that differ, and an amber ring marks knobs. Alt+R goes back to it, and Alt+S saves into it.
-- **To move them** to another browser, or keep them safe, export them with Alt+Q then E. Importing replaces the scenes of the open pattern.
+- **To move them** to another browser, or keep them safe, export them with Alt+Q then E. The file has the [chain](#chains) as well. Importing replaces the scenes and the chain of the open pattern.
 
 #### Picking up where you left off
 

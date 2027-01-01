@@ -8,7 +8,8 @@ import type { Quantize } from './quantize'
 import { deselectFader, hasFader } from './fader'
 import { heardNow, scheduler } from '../shared/strudel'
 
-const MOST_STEPS = 8 // what fits in the dock
+export const MOST_STEPS = 8 // what fits in the dock
+export const LONGEST = 64 // cycles
 const EARLY = 0.5 // seconds before a step that the next scene is known, which is more than Strudel plans ahead
 const LENGTH = 8 // cycles that a scene lasts, until you change it
 const GLIDE = 4 // cycles, when morphs are by hand
@@ -197,7 +198,7 @@ export function createChain({
   let cursor = -1 // the scene in the draft after which you add, and that you take out
   let isSelected = false // or the cursor is after it, for the next one
   let isMoved = false
-  const lengthOf = (cycles: number) => Math.min(64, Math.max(1, Math.round(cycles) || LENGTH))
+  const lengthOf = (cycles: number) => Math.min(LONGEST, Math.max(1, Math.round(cycles) || LENGTH))
   const reset = () => {
     draft = null
     isChanged = isSelected = isMoved = false

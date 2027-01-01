@@ -1237,6 +1237,7 @@
 
   // src/mixer/chain.ts
   var MOST_STEPS = 8;
+  var LONGEST = 64;
   var EARLY = 0.5;
   var LENGTH = 8;
   var GLIDE = 4;
@@ -1386,7 +1387,7 @@
     let cursor = -1;
     let isSelected = false;
     let isMoved = false;
-    const lengthOf = (cycles2) => Math.min(64, Math.max(1, Math.round(cycles2) || LENGTH));
+    const lengthOf = (cycles2) => Math.min(LONGEST, Math.max(1, Math.round(cycles2) || LENGTH));
     const reset = () => {
       draft = null;
       isChanged = isSelected = isMoved = false;
@@ -1827,10 +1828,20 @@
 
   // src/mixer/scene-file.ts
   var KIND = "strudel-scripts scenes";
-  var toFile = (scenes) => JSON.stringify({ kind: KIND, version: 1, scenes }, null, 2) + "\n";
+  var toFile = (scenes, chain) => JSON.stringify({ kind: KIND, version: 1, scenes, chain }, null, 2) + "\n";
   var isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
   var isNames = (x) => Array.isArray(x) && x.every((name) => typeof name === "string");
   var isParams = (x) => isObject(x) && Object.values(x).every(Number.isFinite);
+  var isWithin = (x, most) => Number.isInteger(x) && Number(x) >= 1 && Number(x) <= most;
+  function readChain(chain) {
+    if (!Array.isArray(chain) || chain.length > MOST_STEPS) throw new Error("damaged");
+    return chain.map((step) => {
+      if (!isObject(step)) throw new Error("damaged");
+      const { scene, glide, cycles } = step;
+      if (!isWithin(scene, 9) || !isWithin(cycles, LONGEST) || typeof glide !== "boolean") throw new Error("damaged");
+      return { scene, glide, cycles };
+    });
+  }
   function fromFile(text) {
     let file;
     try {
@@ -1846,7 +1857,7 @@
       return [slot, { muted, soloed, params }];
     });
     if (!scenes.length) throw new Error("empty");
-    return Object.fromEntries(scenes);
+    return { scenes: Object.fromEntries(scenes), chain: readChain(file.chain ?? []) };
   }
   function unknownNames(scenes, tracks, knobs) {
     const all3 = Object.values(scenes);
@@ -1938,8 +1949,9 @@
     const { toSnap, fromSnap } = mixes;
     const banks = createPatternStore("mixer-scenes", "scenes");
     const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes);
-    const remember = (stored = null) => {
-      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
+    const remember = (stored = null, steps = null) => {
+      const scenes = JSON.parse(JSON.stringify(M.scenes));
+      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes, stored, steps };
     };
     const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
     const NOTICE_MS = 4e3;
@@ -1949,17 +1961,23 @@
     };
     const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
     const count = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    const replaceChain = (steps) => {
+      mixer.stopChain();
+      M.steps = steps;
+      M.place = atStart();
+    };
     const load = (text) => {
-      const scenes = fromFile(text);
-      remember();
+      const { scenes, chain } = fromFile(text);
+      remember(null, M.steps);
       M.scenes = scenes;
+      replaceChain(chain);
       if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]));
       persist();
       const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs));
       const names = [...unknown.tracks, ...unknown.knobs];
       if (names.length) console.warn("mixer: the code does not have these tracks and knobs of the scenes:", unknown);
       const rest = names.length ? ` · ${count(names.length, "name")} not in the code, see the console` : "";
-      say(`${count(Object.keys(scenes).length, "scene")} imported${rest}`, true);
+      say(`${count(Object.keys(scenes).length, "scene")}${chain.length ? " and a chain" : ""} imported${rest}`, true);
     };
     const open2 = (id, otherwise) => {
       id ||= NO_ID;
@@ -2028,6 +2046,7 @@
         const u = M.sceneUndo;
         if (!u || !canUndo()) return;
         M.scenes = u.scenes;
+        if (u.steps) replaceChain(u.steps);
         M.sceneUndo = null;
         if (u.stored?.scene === M.scene) {
           M.scene = u.stored.before.scene;
@@ -2038,7 +2057,7 @@
       },
       exportScenes() {
         if (!Object.keys(M.scenes).length) return say("no scenes to export");
-        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: "application/json" }));
+        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes, M.steps)], { type: "application/json" }));
         say("scenes exported");
       },
       async importScenes() {

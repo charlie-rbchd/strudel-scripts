@@ -3086,6 +3086,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/mixer/chain.ts
   var MOST_STEPS = 8;
+  var LONGEST = 64;
   var EARLY = 0.5;
   var LENGTH = 8;
   var GLIDE = 4;
@@ -3235,7 +3236,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     let cursor = -1;
     let isSelected = false;
     let isMoved = false;
-    const lengthOf2 = (cycles2) => Math.min(64, Math.max(1, Math.round(cycles2) || LENGTH));
+    const lengthOf2 = (cycles2) => Math.min(LONGEST, Math.max(1, Math.round(cycles2) || LENGTH));
     const reset = () => {
       draft = null;
       isChanged = isSelected = isMoved = false;
@@ -3676,10 +3677,20 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
 
   // src/mixer/scene-file.ts
   var KIND = "strudel-scripts scenes";
-  var toFile = (scenes) => JSON.stringify({ kind: KIND, version: 1, scenes }, null, 2) + "\n";
+  var toFile = (scenes, chain) => JSON.stringify({ kind: KIND, version: 1, scenes, chain }, null, 2) + "\n";
   var isObject = (x) => typeof x === "object" && x !== null && !Array.isArray(x);
   var isNames = (x) => Array.isArray(x) && x.every((name) => typeof name === "string");
   var isParams = (x) => isObject(x) && Object.values(x).every(Number.isFinite);
+  var isWithin = (x, most) => Number.isInteger(x) && Number(x) >= 1 && Number(x) <= most;
+  function readChain(chain) {
+    if (!Array.isArray(chain) || chain.length > MOST_STEPS) throw new Error("damaged");
+    return chain.map((step) => {
+      if (!isObject(step)) throw new Error("damaged");
+      const { scene, glide, cycles } = step;
+      if (!isWithin(scene, 9) || !isWithin(cycles, LONGEST) || typeof glide !== "boolean") throw new Error("damaged");
+      return { scene, glide, cycles };
+    });
+  }
   function fromFile(text) {
     let file;
     try {
@@ -3695,7 +3706,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       return [slot, { muted, soloed, params }];
     });
     if (!scenes.length) throw new Error("empty");
-    return Object.fromEntries(scenes);
+    return { scenes: Object.fromEntries(scenes), chain: readChain(file.chain ?? []) };
   }
   function unknownNames(scenes, tracks, knobs) {
     const all3 = Object.values(scenes);
@@ -3724,8 +3735,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const { toSnap, fromSnap } = mixes;
     const banks = createPatternStore("mixer-scenes", "scenes");
     const persist = () => banks.set(M.bankId ?? NO_ID, M.scenes);
-    const remember = (stored = null) => {
-      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes: JSON.parse(JSON.stringify(M.scenes)), stored };
+    const remember = (stored = null, steps = null) => {
+      const scenes = JSON.parse(JSON.stringify(M.scenes));
+      M.sceneUndo = { at: performance.now(), bank: M.bankId, scenes, stored, steps };
     };
     const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId;
     const NOTICE_MS = 4e3;
@@ -3735,17 +3747,23 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const notice = () => said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo()) ? { text: said.text, canUndo: said.undo } : null;
     const count2 = (n, what) => `${n} ${what}${n === 1 ? "" : "s"}`;
+    const replaceChain = (steps) => {
+      mixer.stopChain();
+      M.steps = steps;
+      M.place = atStart();
+    };
     const load = (text) => {
-      const scenes = fromFile(text);
-      remember();
+      const { scenes, chain } = fromFile(text);
+      remember(null, M.steps);
       M.scenes = scenes;
+      replaceChain(chain);
       if (scenes[M.scene]) store.setSaved(fromSnap(scenes[M.scene]));
       persist();
       const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs));
       const names2 = [...unknown.tracks, ...unknown.knobs];
       if (names2.length) console.warn("mixer: the code does not have these tracks and knobs of the scenes:", unknown);
       const rest = names2.length ? ` · ${count2(names2.length, "name")} not in the code, see the console` : "";
-      say(`${count2(Object.keys(scenes).length, "scene")} imported${rest}`, true);
+      say(`${count2(Object.keys(scenes).length, "scene")}${chain.length ? " and a chain" : ""} imported${rest}`, true);
     };
     const open2 = (id, otherwise) => {
       id ||= NO_ID;
@@ -3814,6 +3832,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         const u = M.sceneUndo;
         if (!u || !canUndo()) return;
         M.scenes = u.scenes;
+        if (u.steps) replaceChain(u.steps);
         M.sceneUndo = null;
         if (u.stored?.scene === M.scene) {
           M.scene = u.stored.before.scene;
@@ -3824,7 +3843,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       },
       exportScenes() {
         if (!Object.keys(M.scenes).length) return say("no scenes to export");
-        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes)], { type: "application/json" }));
+        download(`scenes-${today()}.json`, new Blob([toFile(M.scenes, M.steps)], { type: "application/json" }));
         say("scenes exported");
       },
       async importScenes() {
@@ -8142,7 +8161,7 @@ try {
   // src/synths/resonators.ts
   var CONTROLS3 = ["structure", "brightness", "damping", "position"];
   var RINGING = { modal: 16, string: 16, sympathetic: 4 };
-  var LONGEST = 30;
+  var LONGEST2 = 30;
   var FADE2 = 0.01;
   function installResonators(rt, glide) {
     const ringing = /* @__PURE__ */ new Map();
@@ -8159,7 +8178,7 @@ try {
         [1e-3, 1e-3, 1, 0.01]
       );
       const isHeld2 = v.clip !== void 0 || v.release !== void 0;
-      const held = time + (isHeld2 ? v.duration : LONGEST);
+      const held = time + (isHeld2 ? v.duration : LONGEST2);
       const hz = getFrequencyFromValue(v);
       const source = resonator.create(context, {
         numberOfInputs: 0,
@@ -8396,7 +8415,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   };
   var STEPS = 64;
   var SETTLE = 20;
-  var [SHORTEST, LONGEST2] = [500, 600];
+  var [SHORTEST, LONGEST3] = [500, 600];
   function pathOf({ flow, start, period }) {
     const d = period / STEPS;
     const along = (p2, v, by) => p2.map((x, i) => x + v[i] * by);
@@ -8410,7 +8429,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let p = start;
     for (let i = 0; i < SETTLE * STEPS; i++) p = next(p);
     const path = [p];
-    while (path.length <= LONGEST2 * STEPS) path.push(p = next(p));
+    while (path.length <= LONGEST3 * STEPS) path.push(p = next(p));
     const ranges = [0, 1, 2].map((i) => {
       const values = path.map((p2) => p2[i]);
       const min = values.reduce((a, b) => Math.min(a, b));
@@ -9588,7 +9607,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   function createGrains(rate, parts, ask3 = (_) => {
   }) {
     const MOST6 = 30;
-    const LONGEST3 = 4 * rate;
+    const LONGEST4 = 4 * rate;
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const EDGE2 = 256;
     const FARTHEST = SIZE - EDGE2;
@@ -9734,7 +9753,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const count2 = Math.min(MOST6, playing3.length + 1);
       const speed = 2 ** (p.grainpitch / 12) * (p.grainsize < 0 ? -1 : 1);
       const closer = speed - (recording > 0 ? 1 : 0);
-      let length = Math.min(LONGEST3, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
+      let length = Math.min(LONGEST4, Math.max(5e-3 * rate, Math.abs(p.grainsize) * cycle));
       if (closer) length = Math.min(length, (FARTHEST - EDGE2) / Math.abs(closer));
       let delay = EDGE2 + p.graindelay * cycle;
       if (p.grainseek >= 0) {
@@ -9818,7 +9837,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const cycle = p.cycle * rate;
       const [shortest, longest] = range(p, "grainsize");
       const time = range(p, "graindelay")[1] * cycle;
-      const size = Math.min(LONGEST3, Math.max(-shortest, longest) * cycle);
+      const size = Math.min(LONGEST4, Math.max(-shortest, longest) * cycle);
       const covers = size * 2 ** (range(p, "grainpitch")[1] / 12);
       const played = EDGE2 + (shortest < 0 ? time + covers : Math.max(time, covers));
       const isSeeking = range(p, "grainseek")[1] >= 0;
@@ -10121,8 +10140,8 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var HAZE_CONTROLS = Object.keys(SETTINGS2);
   var hazeDefault = (control) => SETTINGS2[control][0];
   function createHaze(rate, parts) {
-    const LONGEST3 = 5;
-    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST3 * rate + 8));
+    const LONGEST4 = 5;
+    const SIZE = 2 ** Math.ceil(Math.log2(LONGEST4 * rate + 8));
     const SMOOTH3 = 1 - Math.exp(-1 / (0.03 * rate));
     const MOVE = 1 - Math.exp(-1 / (0.25 * rate));
     const FASTEST = 0.8;
@@ -10193,7 +10212,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       if (!last || p.haze > 0) last = { ...p };
       const { hazedensity, hazetime, hazedegrade, hazeself } = last;
       let seconds = Math.max(4e-3, hazetime * p.cycle);
-      while (seconds * 1.03 > LONGEST3) seconds /= 2;
+      while (seconds * 1.03 > LONGEST4) seconds /= 2;
       const faster = 1 - last.hazewidth / 2;
       const size = output[0].length;
       const follow = (seconds2) => 1 - Math.exp(-size / (seconds2 * rate));
@@ -11253,10 +11272,10 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/effects/stutter.ts
   function createStutter(rate, start) {
-    const LONGEST3 = Math.ceil(4 * rate);
+    const LONGEST4 = Math.ceil(4 * rate);
     const EARLY2 = Math.round(5e-3 * rate);
     const FADE7 = Math.round(3e-3 * rate);
-    const SIZE = LONGEST3 + 2 * (EARLY2 + FADE7);
+    const SIZE = LONGEST4 + 2 * (EARLY2 + FADE7);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let now = 0;
     let begin = -1;
@@ -11264,7 +11283,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let before = 0;
     let fading = 0;
     return function play2(input, output, seconds, frame) {
-      const length = Math.min(LONGEST3, Math.max(FADE7, seconds * rate));
+      const length = Math.min(LONGEST4, Math.max(FADE7, seconds * rate));
       for (let i = 0; i < output[0].length; i++, now++) {
         const on = seconds > 0 && frame + i >= start;
         if (!on) begin = -1;
@@ -11342,7 +11361,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var swayDefault = (control) => SETTINGS5[control][0];
   function createSway(rate, line) {
     const SHORTEST3 = 12e-4 * rate;
-    const LONGEST3 = 8e-3 * rate;
+    const LONGEST4 = 8e-3 * rate;
     const STEP3 = 8;
     const FADE7 = 1 - Math.exp(-1 / (0.01 * rate));
     const settle = 1 - Math.exp(-STEP3 / (0.3 * rate));
@@ -11359,7 +11378,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       };
     };
     const sides = [0, 1].map(() => ({
-      line: line(Math.ceil(SHORTEST3 + 2 * LONGEST3) + 4),
+      line: line(Math.ceil(SHORTEST3 + 2 * LONGEST4) + 4),
       filters: [createFilter2(), createFilter2()],
       delay: 0,
       slope: 0
@@ -11373,7 +11392,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       return triangle + (-(2 / Math.PI) * Math.cos(2 * Math.PI * at) - triangle) * round;
     };
     const look = ({ swayrate, swaydepth, swaywidth }, side) => {
-      const reach = Math.min(LONGEST3, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
+      const reach = Math.min(LONGEST4, (2 ** (swaydepth / 1200) - 1) / (4 * swayrate) * rate);
       return SHORTEST3 + reach * (1 + shape(turns + side * swaywidth / 2, swayrate));
     };
     return function play2(input, output, wanted, frame) {
@@ -11577,7 +11596,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var tapeDefault = (control) => SETTINGS7[control][0];
   function createTape2(rate, line) {
     const [WOW, FLUTTER] = [70, 35];
-    const LONGEST3 = 0.015;
+    const LONGEST4 = 0.015;
     const MIDDLE = 2;
     const LEAST = 2;
     const STEP3 = 8;
@@ -11612,9 +11631,9 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       const shape = Math.sin(angle) + 0.25 * Math.sin(2 * angle + 2) + 0.12 * Math.sin(3 * angle + 4);
       return shape * (0.8 + 0.4 * strength(turns2 * 0.11)) + 0.35 * shiver(turns2 * 1.3);
     };
-    const reach = (cents2, hz) => Math.min(LONGEST3, Math.LN2 / 1200 * cents2 / (2 * Math.PI * hz)) * rate;
+    const reach = (cents2, hz) => Math.min(LONGEST4, Math.LN2 / 1200 * cents2 / (2 * Math.PI * hz)) * rate;
     const curve = (amount) => amount * (0.4 + 0.6 * amount * amount);
-    const lines = [line(Math.ceil(4 * MIDDLE * LONGEST3 * rate)), line(Math.ceil(4 * MIDDLE * LONGEST3 * rate))];
+    const lines = [line(Math.ceil(4 * MIDDLE * LONGEST4 * rate)), line(Math.ceil(4 * MIDDLE * LONGEST4 * rate))];
     let now;
     const turns = { wow: 0, flutter: 0 };
     const look = ({ wow, wowrate, flutter, flutterrate }) => LEAST + (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) + (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0);
@@ -11759,15 +11778,15 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
 
   // src/effects/tape-stop.ts
   function createTapeStop(rate, start) {
-    const LONGEST3 = Math.ceil(16 * rate);
-    const SIZE = LONGEST3 / 2 + 4;
+    const LONGEST4 = Math.ceil(16 * rate);
+    const SIZE = LONGEST4 / 2 + 4;
     const FADE7 = Math.round(5e-3 * rate);
     const tape2 = [new Float32Array(SIZE), new Float32Array(SIZE)];
     let since = -1;
     let at = 0;
     let mix = 0;
     return function play2(input, output, seconds, frame) {
-      const length = Math.min(LONGEST3, seconds * rate);
+      const length = Math.min(LONGEST4, seconds * rate);
       for (let i = 0; i < output[0].length; i++) {
         const on = seconds > 0 && frame + i >= start;
         if (on && since < 0) {
