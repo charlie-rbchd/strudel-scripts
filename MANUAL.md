@@ -551,7 +551,9 @@ kick: s("square*4").freq(1).decay(.01).sustain(0) // only a click
   .env({ c: 'diodefreq', a: .001, d: knob('kick.drop', .05, .01, .3, 'log'), s: 0, depthabs: knob('kick.bend', 100, 0, 400) })
   .diodeq(knob('kick.reso', .5, 0, 1))
   .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .3 })
-bass: note("c2 eb2 g1 bb1").s("sawtooth").diode(1).diodefreq(sine.rangex(150, 2000).slow(4)).diodeq(.68).diodesalt("0 .2 .4 .7")
+bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").diode(1) // and as a filter like any other
+  .diodefreq(knob('bass.freq', 500, 50, 8000, 'log')).diodeq(knob('bass.reso', .6, 0, 1)).diodesalt(knob('bass.salt', 0, 0, 1))
+  .diodelp(knob('bass.lows', 1, 0, 3)).diodehp(knob('bass.highs', 0, 0, 3))
 ```
 
 | Control | Default | What it does |
