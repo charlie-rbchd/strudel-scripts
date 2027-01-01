@@ -26,11 +26,13 @@ const chain = (...scenes: number[]) => {
   key('keydown', 'KeyN')
   press('Minus') // 4 cycles each
   scenes.forEach((n) => press('Digit' + Math.abs(n), { shiftKey: n < 0 })) // below 0: glide into it
+  press('Enter')
   key('keyup', 'KeyN')
-  tap()
 }
-const tap = () => {
+// play or pause
+const toggle = () => {
   key('keydown', 'KeyN')
+  press(state().chain ? 'Period' : 'Enter')
   key('keyup', 'KeyN')
 }
 const lpf = (cycle: number) => values('a', cycle)[0].lpf
@@ -169,7 +171,7 @@ describe('a chain of scenes', () => {
     key('keydown', 'KeyN')
     for (const code of ['Minus', 'Digit2', 'Minus', 'Digit3', 'Equal', 'Equal', 'Digit1', 'Equal']) press(code)
     key('keyup', 'KeyN')
-    tap()
+    toggle()
     expect(state().steps.map(({ scene, cycles }) => [scene, cycles])).toEqual([
       [2, 4],
       [3, 2],
@@ -204,17 +206,17 @@ describe('a chain of scenes', () => {
     reach(7)
     expect([x(), state().scene]).toEqual([300, 3])
   })
-  it('pauses with a tap, and goes on with the cycles that were left', () => {
+  it('pauses with . and plays with Enter, and goes on with the cycles that were left', () => {
     chain(2, 3)
     reach(8.5) // 2 of the 4 cycles of scene 3 are heard
     mixer.set('x', 700)
-    tap()
+    toggle()
     wait(20)
     expect([state().chain, scenes(), state().scene]).toEqual([null, [2, 3], 3])
     expect(dock().chain.innerHTML).toContain('50%')
     reach(20.5)
     expect(state().scene).toBe(3)
-    tap() // from 21 to 23
+    toggle() // from 21 to 23
     reach(22.75)
     expect([state().scene, x()]).toEqual([3, 700])
     reach(23.25)
@@ -230,7 +232,7 @@ describe('a chain of scenes', () => {
     mixer.recallScene(1)
     expect([state().chain, scenes()]).toEqual([null, [2, 3]])
     reach(12.5)
-    tap()
+    toggle()
     reach(13.75)
     expect([state().scene, x()]).toEqual([3, 300])
     reach(15.25)
@@ -239,27 +241,27 @@ describe('a chain of scenes', () => {
   it('starts over when the music stopped while it was paused', () => {
     chain(2, 3)
     reach(8.5)
-    tap()
+    toggle()
     scheduler.started = false
     wait(SYNC * 2)
     Object.assign(scheduler, { started: true, lastEnd: 0.5 })
     wait(SYNC)
-    tap()
+    toggle()
     reach(1.5)
     expect(state().scene).toBe(2)
   })
   it('goes on with what you put in the place of the scene that it was in', () => {
     chain(1, 2, 3)
     reach(11)
-    tap()
+    toggle()
     edit('Delete', 'Digit2')
     expect(scenes()).toEqual([1, 2, 2])
-    tap()
+    toggle()
     reach(13)
     expect([state().scene, state().place.index]).toEqual([2, 2])
-    tap()
+    toggle()
     edit('Delete', 'Delete', 'Delete', 'Digit3', 'Digit1') // another chain starts with its first scene
-    tap()
+    toggle()
     reach(15)
     expect(state().scene).toBe(3)
   })
@@ -309,14 +311,14 @@ describe('a chain of scenes', () => {
     reach(6.5)
     expect([state().scene, x()]).toEqual([2, 200])
   })
-  it('stays paused when you go to another scene, and starts there', () => {
+  it('stays paused when you click another scene, and starts there', () => {
     chain(1, 2, 3)
     reach(3.5)
-    tap()
-    edit('BracketLeft', 'BracketLeft', 'Enter')
+    toggle()
+    click(2)
     reach(8.5)
     expect([state().chain, state().scene]).toEqual([null, 1])
-    tap()
+    toggle()
     reach(9.5)
     expect(state().scene).toBe(3)
     reach(13.5)
@@ -484,6 +486,28 @@ describe('a chain of scenes', () => {
     reach(10.5)
     expect(state().scene).toBe(3)
   })
+  it('plays from the selected scene while it is paused, and waits with a click', () => {
+    chain(1, 2, 3)
+    reach(3.5)
+    toggle()
+    click(2)
+    expect([state().chain, state().place.to?.scene]).toEqual([null, 3])
+    edit('BracketLeft', 'Enter') // scene 2
+    reach(4.5)
+    expect([state().scene, !!state().chain]).toEqual([2, true])
+  })
+  it('applies what you changed before it pauses, and only plays once', () => {
+    chain(1, 2)
+    reach(3.5)
+    edit('Digit3', 'Period')
+    expect([scenes(), state().chain]).toEqual([[1, 2, 3], null])
+    toggle()
+    reach(4.5)
+    const { at } = state().chain!
+    edit('Enter')
+    expect(state().chain!.at).toBe(at)
+    expect([...state().live.muted]).toEqual([]) // . alone mutes everything
+  })
   it('goes back to the place for the next one, after the last', () => {
     chain(1, 2)
     reach(3)
@@ -569,15 +593,16 @@ describe('a chain of scenes', () => {
   })
   it('does not play or stop when you press another key, or only change it', () => {
     chain(2, 3)
-    tap()
+    toggle()
     edit('Digit1')
     edit('Equal')
     edit('KeyG')
+    edit() // only looking
     edit('Digit7') // an empty scene
     expect([state().chain, scenes()]).toEqual([null, [2, 3, 1]])
     edit('Delete', 'Delete', 'Delete')
     expect(scenes()).toEqual([])
-    tap()
+    toggle()
     expect(state().chain).toBe(null)
   })
   const edit = (...codes: string[]) => {
@@ -667,7 +692,7 @@ describe('a chain of scenes', () => {
     wait(20)
     expect(dock().chain.style.display).toBe('none')
     expect(dock().fader.style.display).toBe('flex')
-    tap()
+    toggle()
     releaseAlt()
     reach(3)
     wait(20)

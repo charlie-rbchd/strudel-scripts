@@ -168,14 +168,15 @@ export function createKeyboard({
     {
       code: 'KeyN',
       label: 'N',
-      doc: 'next: a chain of scenes, tap to play or pause it',
+      doc: 'next: a chain of scenes',
       more: [
         ['+1-9', 'its scenes, in order'],
         ['+Shift+1-9', 'glide into it'],
         ['- =', 'how many cycles the next one lasts, or the selected one'],
         ['+Delete', 'take the last one out (hold = all)'],
         ['+[ ]', 'select one, or 0 the first'],
-        ['+Enter', 'go to the selected one'],
+        ['+Enter', 'play, from the selected one or where it was'],
+        ['+.', 'pause'],
         ['+Shift', 'whether to glide into the selected one'],
       ],
       hint: chain.arm.hint,
@@ -186,7 +187,8 @@ export function createKeyboard({
       keys: {
         Minus: () => chain.arm.changeLength(1 / 2),
         Equal: () => chain.arm.changeLength(2),
-        Enter: chain.arm.confirm,
+        Enter: chain.arm.play,
+        Period: chain.arm.pause,
         BracketLeft: () => chain.arm.move(-1),
         BracketRight: () => chain.arm.move(1),
         Backspace: chain.arm.takeOut,
@@ -196,7 +198,6 @@ export function createKeyboard({
       down: chain.arm.down,
       up: chain.arm.up,
       reset: chain.arm.reset,
-      stray: chain.arm.stray,
       tapShift: chain.arm.toggleGlide,
     },
     {

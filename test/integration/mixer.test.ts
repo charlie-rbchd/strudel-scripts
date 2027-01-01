@@ -373,7 +373,7 @@ test('a click on a scene goes to it, and in momentary mode for as long as you ho
   expect(await scene()).toBe(2)
 })
 
-test('a chain survives a page reload, and a tap plays it', async ({ strudel }) => {
+test('a chain survives a page reload, and Enter plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {
     m.storeScene(2)
@@ -392,7 +392,7 @@ test('a chain survives a page reload, and a tap plays it', async ({ strudel }) =
   await strudel.expectAudible('b')
   await expect(chain).toContainText('1')
   await expect(chain).toContainText('↗2')
-  await strudel.alt('KeyN')
+  await strudel.alt('KeyN', 'Enter')
   await strudel.expectSilent('b')
   // Enter goes to the selected scene, and not to the editor, which has the focus
   const code = await strudel.code()

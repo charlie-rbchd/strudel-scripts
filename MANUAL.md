@@ -75,7 +75,7 @@ Hold Alt for all of them.
 | . | | Mute everything |
 | Q, then 1-9 | | Go to a [scene](#scenes). With Shift, store it. E exports the scenes of the pattern to a file, and I imports them. |
 | W, then 1-9 | | [Morph](#morphing) to a scene. R morphs back to the active one. - and = set how long it takes, or that you move it [by hand](#crossfader). |
-| N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. A tap plays or pauses it, and \[ and \] select one of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
+| N, then 1-9 | next | Make a [chain](#chains) of scenes, or change it. Enter plays it and . pauses it, and \[ and \] select one of its scenes. With Shift, glide into the scene. - and = set how long the next one lasts. |
 | R | revert | Revert to the active scene. With Shift, go back to what you had before the last scene, revert or morph. |
 | S | save | Save what you hear into the active scene |
 | F | fill | Tap for one [fill](#fills), hold for as long as you hold it |
@@ -176,14 +176,14 @@ To move it by hand from the start, hold Alt+W and press - until it says "by hand
 
 #### Chains
 
-A chain plays scenes one after the other, so that both hands are free for the knobs. Hold Alt+N and press the scenes in order, such as 1, 2, 2, 4. Then tap Alt+N to play it. It starts on the next cycle, or on the next boundary with [launch quantization](#launch-quantization), and goes around until you tap again to pause it.
+A chain plays scenes one after the other, so that both hands are free for the knobs. Hold Alt+N and press the scenes in order, such as 1, 2, 2, 4. Then press Enter, still with Alt+N, to play it. It starts on the next cycle, or on the next boundary with [launch quantization](#launch-quantization), and goes around until you pause it with Alt+N and a dot.
 
 - **Length.** A scene lasts 8 cycles. - and = change that for the ones that you add next, from 1 to 64.
 - **To glide into a scene,** press it with Shift. The knobs start to move before its turn, and get there as it starts. That takes as long as a [morph](#morphing), or 4 cycles when those are by hand, and never longer than the scene before it lasts.
-- **To change it,** hold Alt+N again, also while it plays. Digits add scenes at the end, and Delete takes the last one out, or all of them while you hold it. To do that elsewhere, first select a scene with \[ and \]: Delete takes it out, - and = change how long it lasts, a tap on Shift whether the knobs glide into it, and digits add after it. After the last scene, \] goes back to the end, for the next one. That counts when you let go, and the scene that plays finishes its turn. There can be 8 scenes, and an empty scene is left out. The same scene twice in a row only lasts longer. Alt+Z undoes all that you changed while you held N.
-- **To go to another of its scenes,** click it, or hold Alt+N, select it with \[ and \], or the first one with 0, and press Enter. Then it is next: on the cycle or the boundary, without a glide, and for its whole turn. If the chain is paused, it goes on from there.
+- **To change it,** hold Alt+N again, also while it plays. Digits add scenes at the end, and Delete takes the last one out, or all of them while you hold it. To do that elsewhere, first select a scene with \[ and \]: Delete takes it out, - and = change how long it lasts, a tap on Shift whether the knobs glide into it, and digits add after it. After the last scene, \] goes back to the end, for the next one. That counts when you let go, or press Enter or the dot, and the scene that plays finishes its turn. There can be 8 scenes, and an empty scene is left out. The same scene twice in a row only lasts longer. Alt+Z undoes all that you changed while you held N.
+- **To go to another of its scenes,** click it, or hold Alt+N, select it with \[ and \], or the first one with 0, and press Enter. Then it is next: on the cycle or the boundary, without a glide, and for its whole turn. If the chain is paused, Enter plays it from there, and a click only chooses where it goes on.
 - **You can go on playing.** What you change by hand stays until another scene starts.
-- **While it is paused,** you stay in its scene. A tap goes on with the cycles that were left, and leaves what you changed. Going to a scene or starting a morph pauses it as well, and then a tap brings you back to the scene that it was in. Esc doesn't pause it.
+- **While it is paused,** you stay in its scene. Enter goes on with the cycles that were left, and leaves what you changed. Going to a scene or starting a morph pauses it as well, and then Enter brings you back to the scene that it was in. Esc doesn't pause it.
 - **In momentary mode,** a scene that you hold covers the chain, which goes on behind it.
 - **It is kept** with the pattern, until you take all of its scenes back. After a page reload, it starts with its first scene, along with the music if it wasn't paused.
 - **When the music stops,** it goes back to its first scene, also while it is paused.

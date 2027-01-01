@@ -1358,7 +1358,6 @@
         if (!draft) return;
         const selected = isSelected ? draft[cursor].of : null;
         arm.down();
-        isTap = false;
         if (selected && M.steps.includes(selected)) arm.select(M.steps.indexOf(selected));
       };
       return before ? { at: before.at, run: before.bank === M.bankId ? run : null } : { at: performance.now(), run };
@@ -1366,32 +1365,34 @@
     let draft = null;
     let cycles = LENGTH;
     let isChanged = false;
-    let isTap = false;
     let cursor = -1;
     let isSelected = false;
     let isMoved = false;
     const lengthOf = (cycles2) => Math.min(64, Math.max(1, Math.round(cycles2) || LENGTH));
     const reset = () => {
       draft = null;
-      isChanged = isTap = isSelected = isMoved = false;
+      isChanged = isSelected = isMoved = false;
+    };
+    const apply = () => {
+      if (!draft || !isChanged) return;
+      edit(draft);
+      draft = toDraft();
+      isChanged = false;
     };
     const arm = {
       down() {
         reset();
         draft = toDraft();
-        isTap = true;
         cursor = draft.length - 1;
         cycles = draft.at(-1)?.cycles ?? LENGTH;
       },
       add(scene, glide) {
-        isTap = false;
         if (!draft || !M.scenes[scene] || draft.length >= MOST_STEPS) return;
         draft.splice(++cursor, 0, { scene, glide, cycles });
         isChanged = true;
         isSelected = false;
       },
       takeOut() {
-        isTap = false;
         if (!draft || cursor < 0) return;
         draft.splice(cursor--, 1);
         isChanged = true;
@@ -1400,7 +1401,6 @@
       },
       select(index) {
         if (!draft?.length) return;
-        isTap = false;
         isSelected = isMoved = true;
         cursor = index;
         cycles = draft[index].cycles;
@@ -1414,14 +1414,13 @@
         const index = from >= 0 ? from + by : by < 0 ? cursor : (cursor + 1) % size;
         if (draft[index]) return arm.select(index);
         if (size === MOST_STEPS) return arm.select(index < 0 ? size - 1 : 0);
-        isTap = isSelected = false;
+        isSelected = false;
         isMoved = true;
         cursor = size - 1;
         cycles = draft[cursor].cycles;
       },
       // of the one that is selected, or else of the next one
       changeLength(by) {
-        isTap = false;
         cycles = lengthOf(Math.max(1, cycles * by));
         if (!draft || !isSelected || draft[cursor].cycles === cycles) return;
         draft[cursor].cycles = cycles;
@@ -1429,38 +1428,36 @@
       },
       // whether the knobs move to it
       toggleGlide() {
-        isTap = false;
         if (!draft || !isSelected) return;
         draft[cursor].glide = !draft[cursor].glide;
         isChanged = true;
       },
-      // go to the one that is selected
-      confirm() {
-        isTap = false;
-        if (!draft || !isSelected) return;
-        if (isChanged) edit(draft);
-        go(M.steps[cursor]);
-        draft = toDraft();
-        isChanged = false;
+      // play from the one that is selected, or from where it was paused
+      play() {
+        apply();
+        const step = isSelected ? M.steps[cursor] : null;
+        if (M.chain && step) go(step);
+        if (M.chain) return;
+        if (step) M.place.to = step;
+        start();
+      },
+      pause() {
+        apply();
+        mixer.stopChain();
       },
       up() {
-        if (draft && isChanged) edit(draft);
-        else if (isTap && M.chain) mixer.stopChain();
-        else if (isTap) start();
+        apply();
         reset();
       },
       reset,
-      stray() {
-        isTap = false;
-      },
       hint() {
         if (M.steps.length && !draft?.length) return "<b>RELEASE to clear the chain</b> · or press 1-9";
         if (draft && isSelected) {
           const { scene } = draft[cursor];
-          return `<b>SCENE ${scene}</b> enter: go · - = how long · tap shift: glide · delete: take it out`;
+          return `<b>SCENE ${scene}</b> enter: play · - = how long · tap shift: glide · delete: take it out`;
         }
-        const tap = isTap && M.steps.length ? `release to ${M.chain ? "pause" : "play"} · ` : "";
-        return `<b>NEXT</b> ${tap}press 1-9 · shift to glide · - = how long the next one lasts`;
+        const play = !draft?.length ? "" : M.chain ? ".: pause · " : "enter: play · ";
+        return `<b>NEXT</b> ${play}press 1-9 · shift to glide · - = how long the next one lasts`;
       }
     };
     Object.assign(mixer, {
@@ -3732,14 +3729,15 @@
       {
         code: "KeyN",
         label: "N",
-        doc: "next: a chain of scenes, tap to play or pause it",
+        doc: "next: a chain of scenes",
         more: [
           ["+1-9", "its scenes, in order"],
           ["+Shift+1-9", "glide into it"],
           ["- =", "how many cycles the next one lasts, or the selected one"],
           ["+Delete", "take the last one out (hold = all)"],
           ["+[ ]", "select one, or 0 the first"],
-          ["+Enter", "go to the selected one"],
+          ["+Enter", "play, from the selected one or where it was"],
+          ["+.", "pause"],
           ["+Shift", "whether to glide into the selected one"]
         ],
         hint: chain.arm.hint,
@@ -3750,7 +3748,8 @@
         keys: {
           Minus: () => chain.arm.changeLength(1 / 2),
           Equal: () => chain.arm.changeLength(2),
-          Enter: chain.arm.confirm,
+          Enter: chain.arm.play,
+          Period: chain.arm.pause,
           BracketLeft: () => chain.arm.move(-1),
           BracketRight: () => chain.arm.move(1),
           Backspace: chain.arm.takeOut,
@@ -3760,7 +3759,6 @@
         down: chain.arm.down,
         up: chain.arm.up,
         reset: chain.arm.reset,
-        stray: chain.arm.stray,
         tapShift: chain.arm.toggleGlide
       },
       {
