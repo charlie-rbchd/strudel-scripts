@@ -7,7 +7,7 @@ const NARROWEST = 22 // px, for its number
 const PER_CYCLE = 3 // px on top of that, or less to stay within the most
 const WIDEST = 340 // px, all of them together
 export function createChainSteps({ ui, chain }: { ui: Ui; chain: Chain }): Component {
-  const el = ui.box('display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim);')
+  const el = ui.box('display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto;')
   el.dataset.r = 'chain'
   const setHtml = ui.htmlSetter(el)
 

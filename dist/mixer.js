@@ -1394,8 +1394,7 @@
       },
       hint() {
         if (M.steps.length && !draft?.length) return "<b>RELEASE to clear the chain</b> · or press 1-9";
-        if (draft && isMoved && !isChanged)
-          return `<b>RELEASE to go to scene ${draft[cursor].scene}</b> · or delete to take it out`;
+        if (draft && isMoved && !isChanged) return `<b>RELEASE: go to ${draft[cursor].scene}</b> · delete: take it out`;
         const tap = isTap && M.steps.length ? `release to ${M.chain ? "pause" : "play"} · ` : "";
         return `<b>NEXT</b> ${tap}press 1-9 · shift to glide · - = how long the next one lasts`;
       }
@@ -4430,7 +4429,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   var PER_CYCLE = 3;
   var WIDEST = 340;
   function createChainSteps({ ui, chain }) {
-    const el = ui.box("display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim);");
+    const el = ui.box("display:none; gap:3px; align-items:center; flex:none; color:var(--mx-dim); pointer-events:auto;");
     el.dataset.r = "chain";
     const setHtml = ui.htmlSetter(el);
     el.addEventListener("pointerdown", (e) => {
