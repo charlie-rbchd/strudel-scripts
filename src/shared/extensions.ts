@@ -1,4 +1,5 @@
 import type { Controls } from './controls'
+import type { Hint, Message } from './hint'
 
 // What features add to each other, mostly to the mixer. Each works without the mixer, and the mixer without them. The list is on
 // globalThis, since every feature is a file of its own, and is only read when needed, so they can load in any order.
@@ -48,13 +49,13 @@ export interface Binding {
   doc: string
   more?: [key: string, doc: string][] // what other keys do together with it
   queued?(): string | null // what it has queued, for the mode line
-  toast?(): string | null // a message that overrides the hints for a while
+  message?(): Message | null // what just happened, in place of the hints until another key is pressed
 }
 
 // a key held together with alt, that changes what the other keys do
 export interface ArmBinding extends Binding {
   code: string
-  hint(): string
+  hint(): Hint | null
   digit?(n: number, e: KeyboardEvent): unknown
   keys?: Record<string, (e: KeyboardEvent) => void>
   repeats?: string[] // those of its keys that go on while you hold them

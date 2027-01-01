@@ -73,7 +73,7 @@ describe('scenes', () => {
     mixer.storeScene(1)
     mixer.mute('b')
     mixer.storeScene(2) // that should have been 3
-    expect(dock().mode.textContent).toContain('scene 2 replaced · alt+z to undo')
+    expect(dock().mode.textContent).toContain('scene 2 replaced alt+z undo')
     press('KeyZ')
     expect(state().scenes[2].muted).toEqual(['a'])
     expect(stored().default[2].muted).toEqual(['a'])
@@ -308,7 +308,7 @@ describe('files', () => {
     expect(steps).toHaveLength(1)
     expect(stored().default).toEqual(JSON.parse(JSON.stringify(scenes)))
     expect(state().mode).toBe('immediate')
-    expect(line()).toContain('1 scene and a chain imported · alt+z to undo')
+    expect(line()).toContain('1 scene and a chain imported alt+z undo')
   })
 
   it('replace the scenes there are, and can be undone', async () => {

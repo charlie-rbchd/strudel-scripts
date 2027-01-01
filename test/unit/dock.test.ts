@@ -1,6 +1,7 @@
 import { note } from '@strudel/core'
 import { describe, expect, it, vi } from 'vitest'
-import { evaluate, key, dock, press, releaseAlt, state, tracks, useMixer } from './helpers'
+import { extend } from '../../src/shared/extensions'
+import { evaluate, key, dock, press, releaseAlt, state, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -223,6 +224,33 @@ describe('knob panel', () => {
 })
 
 describe('the rest of the dock', () => {
+  it('shows what you did last: a message, until you press another key', () => {
+    evaluate(tracks('a'))
+    const hints = () => dock().mode.querySelector('[data-r=hints]')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
+    key('keydown', 'KeyQ')
+    wait(1)
+    press('Digit2', { shiftKey: true })
+    key('keydown', 'ShiftLeft', { key: 'Shift' }) // on its own, this does nothing
+    expect(hints()).toBe('scene 2 stored alt+z undo')
+    wait(1)
+    press('Delete')
+    expect(hints()).toBe('CLEAR 1-9 one ⌫ all scenes')
+    press('Digit2')
+    expect(hints()).toBe('scene 2 cleared alt+z undo')
+    wait(4000)
+    expect(hints()).toContain('RECALL 1-9 go')
+    key('keyup', 'KeyQ')
+    expect(hints()).toBe('')
+  })
+  it('escapes names in a message', () => {
+    extend('test', {
+      arms: [{ code: 'KeyY', label: 'Y', doc: '', hint: () => ({ title: '<img>', keys: [['<b>', '<i>']] }) }],
+    })
+    key('keydown', 'KeyY')
+    expect(dock().mode.querySelector('img, i')).toBeNull()
+    key('keyup', 'KeyY')
+    extend('test', {})()
+  })
   it('shows the mode and the hint of a held key', () => {
     press('Tab')
     expect(dock().mode.textContent).toContain('-- MOMENTARY --')
@@ -231,7 +259,7 @@ describe('the rest of the dock', () => {
     press('KeyP')
     expect(dock().mode.textContent).toContain('PREPARE')
     key('keydown', 'KeyQ')
-    expect(dock().mode.textContent).toContain('RECALL press 1-9')
+    expect(dock().mode.textContent).toContain('RECALL 1-9 go')
   })
 
   it('leaves no room on the mode line for what it does not show', () => {

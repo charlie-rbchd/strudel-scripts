@@ -400,6 +400,37 @@ test('clicks mute a track, restore what was before, and play a chain', async ({ 
   await expect(chain).toHaveCSS('opacity', '1')
 })
 
+test('hints take the place of the settings when there is no room for both, and are never cut', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate(drones('a'))
+  await strudel.mixer((m) => m.setLaunchQuant(4))
+  const mode = strudel.dock().locator('[data-r=mode]')
+  // the parts that are in sight, and whether all of each is
+  const shown = () =>
+    mode.evaluate((el) => {
+      const line = el.getBoundingClientRect()
+      const parts = [...el.querySelectorAll('span')].filter(
+        (part) => !part.querySelector('span span') && part.textContent,
+      )
+      return parts
+        .map((part) => ({ text: part.textContent!.trim(), box: part.getBoundingClientRect() }))
+        .filter(({ box }) => box.top >= line.top - 4 && box.bottom <= line.bottom + 4)
+        .map(({ text, box }) => text + (box.right > line.right + 1 ? ' (cut)' : ''))
+        .join(' | ')
+    })
+  await page.setViewportSize({ width: 1800, height: 800 })
+  await page.keyboard.down('Alt')
+  await page.keyboard.down('KeyQ')
+  await expect.poll(shown).toMatch(/IMMEDIATE.*launch 4.*RECALL.*import/)
+  await page.setViewportSize({ width: 1150, height: 800 })
+  await expect.poll(shown).toMatch(/^RECALL/)
+  expect(await shown()).toContain('go')
+  expect(await shown()).not.toMatch(/IMMEDIATE|launch|cut/)
+  await page.keyboard.up('KeyQ')
+  await page.keyboard.up('Alt')
+  await expect.poll(shown).toMatch(/IMMEDIATE.*launch 4/)
+})
+
 test('a chain survives a page reload, and Enter plays it', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => {

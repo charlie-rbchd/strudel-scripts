@@ -1,6 +1,7 @@
 import type { Binding } from '../../shared/extensions'
 import type { Component, Ui } from './shared'
 import type { Keyboard } from '../keyboard'
+import { DELETE, ENTER, SHIFT } from '../../shared/hint'
 
 // Help panel, generated from the keymap
 export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }): Component {
@@ -19,7 +20,7 @@ export function createHelpPanel({ ui, keyboard }: { ui: Ui; keyboard: Keyboard }
       <span>${esc(b.doc)}</span>${(b.more ?? []).map(more).join('')}
     </div>`
   const list = () => `
-    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · in momentary mode, hold the last key</div>
+    <div style="grid-column:1/3; color:var(--mx-dim)">every shortcut is alt + … · in momentary mode, hold the last key · ${SHIFT} shift · ${DELETE} delete · ${ENTER} enter</div>
     ${[keyboard.DIGIT, ...keyboard.bindings()].map(row).join('')}`
 
   let shown = false

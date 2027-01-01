@@ -1,3 +1,4 @@
+import { createMessages, UNDO } from '../shared/hint'
 import { atStart, type ChainStep, type State, type Stored } from './state'
 import type { Mixer } from './types'
 import type { Mixes } from './mixes'
@@ -36,15 +37,8 @@ export function createScenes({
   const canUndo = () => !!M.sceneUndo && M.sceneUndo.bank === M.bankId
 
   // what just happened, for the mode line
-  const NOTICE_MS = 4000
-  let said: { text: string; at: number; undo: boolean } | null = null
-  const say = (text: string, undo = false) => {
-    said = { text, undo, at: performance.now() }
-  }
-  const notice = () =>
-    said && performance.now() - said.at < NOTICE_MS && (!said.undo || canUndo())
-      ? { text: said.text, canUndo: said.undo }
-      : null
+  const { say, latest } = createMessages()
+  const message = () => (latest()?.keys?.length && !canUndo() ? null : latest())
 
   const count = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`
   const replaceChain = (steps: ChainStep[]) => {
@@ -62,10 +56,9 @@ export function createScenes({
     persist()
     const unknown = unknownNames(scenes, M.tracks, Object.keys(M.knobs))
     const names = [...unknown.tracks, ...unknown.knobs]
-    // names from a file are for the console only, since the mode line is HTML
     if (names.length) console.warn('mixer: the code does not have these tracks and knobs of the scenes:', unknown)
-    const rest = names.length ? ` · ${count(names.length, 'name')} not in the code, see the console` : ''
-    say(`${count(Object.keys(scenes).length, 'scene')}${chain.length ? ' and a chain' : ''} imported${rest}`, true)
+    const rest = names.length ? `, ${count(names.length, 'name')} not in the code, see the console` : ''
+    say(`${count(Object.keys(scenes).length, 'scene')}${chain.length ? ' and a chain' : ''} imported${rest}`, UNDO)
   }
 
   // Load the scenes of a pattern, and what was heard when it was last open (no-op if it is already loaded)
@@ -122,20 +115,20 @@ export function createScenes({
       remember({ scene: n, before })
       M.scenes[n] = snap
       persist()
-      say(`scene ${n} ${old ? 'replaced' : 'stored'}`, true)
+      say(`scene ${n} ${old ? 'replaced' : 'stored'}`, UNDO)
     },
     clearScene(n) {
       if (!M.scenes[n]) return // empty slot: nothing to clear
       remember()
       delete M.scenes[n]
-      say('scene ' + n + ' cleared', true)
+      say('scene ' + n + ' cleared', UNDO)
       persist()
     },
     clearScenes() {
       if (!Object.keys(M.scenes).length) return
       remember()
       M.scenes = {}
-      say('all scenes cleared', true)
+      say('all scenes cleared', UNDO)
       persist()
     },
     undoClear() {
@@ -168,7 +161,7 @@ export function createScenes({
   } satisfies Partial<Mixer>)
 
   const undo = () => M.sceneUndo && { at: M.sceneUndo.at, run: canUndo() ? mixer.undoClear : null }
-  return { hold, release, releaseAll, notice, undo }
+  return { hold, release, releaseAll, message, undo }
 }
 
 export type Scenes = ReturnType<typeof createScenes>

@@ -1,3 +1,4 @@
+import { DELETE, ENTER, type Hint, inCycles, SHIFT } from '../shared/hint'
 import type { FeatureContext } from '../feature'
 import { atStart, type ChainStep, type Place, type State } from './state'
 import type { Mixer } from './types'
@@ -280,14 +281,20 @@ export function createChain({
       reset()
     },
     reset,
-    hint() {
-      if (M.steps.length && !draft?.length) return '<b>RELEASE to clear the chain</b> · or press 1-9'
-      if (draft && isSelected) {
-        const { scene } = draft[cursor]
-        return `<b>SCENE ${scene}</b> enter: play · - = how long · tap shift: glide · delete: take it out`
+    hint(): Hint {
+      if (M.steps.length && !draft?.length) return { title: 'RELEASE to clear the chain', keys: [['1-9', 'add']] }
+      const play: [string, string] = [ENTER, 'play']
+      const change: [string, string][] = [
+        ['- =', inCycles(cycles)],
+        [SHIFT, 'glide'],
+      ]
+      const takeOut: [string, string] = [DELETE, 'take out']
+      if (draft && isSelected) return { title: `SCENE ${draft[cursor].scene}`, keys: [play, ...change, takeOut] }
+      if (!draft?.length) return { title: 'NEXT', keys: [['1-9', 'add'], ...change] }
+      return {
+        title: 'NEXT',
+        keys: [['1-9', 'add'], M.chain ? ['.', 'pause'] : play, ...change, ['[ ]', 'select'], takeOut],
       }
-      const play = !draft?.length ? '' : M.chain ? '.: pause · ' : 'enter: play · '
-      return `<b>NEXT</b> ${play}press 1-9 · shift to glide · - = how long the next one lasts`
     },
   }
 

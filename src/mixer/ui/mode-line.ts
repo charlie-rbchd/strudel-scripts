@@ -8,6 +8,12 @@ import type { Keyboard } from '../keyboard'
 import type { Gating } from '../audio'
 import type { Recorder } from '../recorder'
 import type { Actions } from '../actions'
+import type { Hint } from '../../shared/hint'
+
+// Parts in a row. Those that don't fit wrap to a second one, which is out of sight.
+const ROW =
+  'display:flex; flex-wrap:wrap; column-gap:12px; min-width:0; height:22px; line-height:22px; overflow:hidden;'
+const CUT = 'max-width:100%; overflow:hidden; text-overflow:ellipsis;' // for what never wraps
 
 // Mode line, one fixed-height row like vim's
 export function createModeLine({
@@ -27,10 +33,8 @@ export function createModeLine({
   recorder: Recorder
   actions: Actions
 }): Component {
-  const el = ui.box(`
-    display:flex; align-items:center; gap:12px;
-    flex:1; min-width:0; height:22px; white-space:nowrap; color:var(--mx-dim);
-  `)
+  // The last row is the one in sight: what is going on takes the place of the settings when there is no room for both
+  const el = ui.box(`${ROW} align-content:flex-end; flex:1; white-space:nowrap; color:var(--mx-dim);`)
   el.dataset.r = 'mode'
   const setHtml = ui.htmlSetter(el)
   // The only part that takes clicks. On all of it, as it is drawn again all the time.
@@ -67,19 +71,36 @@ export function createModeLine({
         : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
-    const hint = keyboard.hint()
     const item = (text: string, css = '', attributes = '') =>
       text && `<span style="${css}" ${attributes}>${text}</span>`
+    const key = ([key, does]: [string, string]) =>
+      item(`${ui.esc(key)} <span style="color:var(--mx-dim)">${ui.esc(does)}</span>`)
+    const hint = ({ title = '', text = '', keys = [] }: Hint) =>
+      item([title && `<b>${ui.esc(title)}</b>`, ui.esc(text)].filter(Boolean).join(' '), CUT) +
+      ' ' +
+      keys.map(key).join(' ')
+    // the setting that you pick moves there as well
+    const picking = [view && `view ${menu([...VIEWS], view)}`, fillGrid && fill, launchQuant !== undefined && launch]
+    const always = [
+      ...picking.map((text) => item(text || '')),
+      ...statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`)),
+    ].join('')
+    const hints = keyboard.hints().map(hint).join(' ')
     setHtml(`
-      <span style="display:flex; gap:12px; align-items:center; flex:none">
+      <span style="${ROW} max-width:100%">
         ${item(`-- ${M.mode.toUpperCase()} --`, modeCss)}
-        ${item(view ? `view ${menu([...VIEWS], view)}` : '', 'color:var(--mx-fg);')}
-        ${item(fill || '', fillGrid ? 'color:var(--mx-fg);' : '')}
-        ${item(launch || '', 'color:var(--mx-fg);')}
-        ${item(restore, 'pointer-events:auto; cursor:pointer; user-select:none; padding:3px 4px; margin:0 -4px', 'data-r="restore" title="Alt+Shift+R restores"')}
-        ${statuses.map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, 'color:var(--mx-fg)')).join('')}
+        ${item((!fillGrid && fill) || '')}
+        ${item((launchQuant === undefined && launch) || '', 'color:var(--mx-fg);')}
+        ${item(restore, 'pointer-events:auto; cursor:pointer; user-select:none; padding:0 4px; margin:0 -4px', 'data-r="restore" title="Alt+Shift+R restores"')}
       </span>
-      ${item(hint, 'color:var(--mx-fg); min-width:0; overflow:hidden; text-overflow:ellipsis')}`)
+      ${
+        always || hints
+          ? `<span style="display:flex; gap:12px; max-width:100%; color:var(--mx-fg)">
+              ${always && `<span style="${ROW} flex:none">${always}</span>`}
+              ${hints && `<span data-r="hints" style="${ROW}">${hints}</span>`}
+            </span>`
+          : ''
+      }`)
   }
   return { el, render }
 }

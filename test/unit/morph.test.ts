@@ -477,7 +477,7 @@ describe('its length', () => {
   it('changes with - and = while W is down, and survives a page reload', () => {
     key('keydown', 'KeyW')
     press('Equal')
-    expect(dock().mode.textContent).toContain('over 8 cycles')
+    expect(dock().mode.textContent).toContain('- = 8 cycles')
     for (let i = 0; i < 9; i++) press('Equal')
     expect(state().morphLen).toBe(64)
     for (let i = 0; i < 9; i++) press('Minus')

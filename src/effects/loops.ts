@@ -1,3 +1,4 @@
+import { createMessages, SHIFT, UNDO } from '../shared/hint'
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import { extend, extensions, type ArmBinding } from '../shared/extensions'
@@ -64,10 +65,7 @@ const ask = <T>(node: AudioWorkletNode, message: object, answer: string) =>
   })
 
 export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => AudioWorkletNode | undefined) {
-  let said = { text: '', until: 0 }
-  const say = (text: string) => {
-    said = { text, until: performance.now() + 4000 }
-  }
+  const { say, latest } = createMessages()
   const mixLoop = () => extensions().find((x) => x.mixLoop)?.mixLoop!()
   // 0 is the whole mix. Without the mixer, tracks go by their orbit.
   const find = (track: number | string) => {
@@ -89,7 +87,7 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     if (!before) return say(`${name}: no such reel`)
     last = { at: performance.now(), name, markers: before }
     const count = ((await reels.load(name))?.markers ?? []).length + 1
-    say(`${name}: ${count} splice${count > 1 ? 's' : ''} · alt+z to undo`)
+    say(`${name}: ${count} splice${count > 1 ? 's' : ''}`, UNDO)
   }
   const undoMarkers = async () => {
     const { name, markers } = last!
@@ -115,7 +113,7 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
   }
   const importReels = async () => {
     const names = await reels.importFiles()
-    if (names.length) say('reels: ' + names.join(' · '))
+    if (names.length) say('reels: ' + names.join(', '))
   }
   const arm: ArmBinding = {
     code: 'KeyL',
@@ -128,10 +126,19 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
       ['+E', 'export the reels'],
       ['+I', 'import'],
     ],
-    hint: () => '<b>LOOP</b> press 1-9 to undo the last layer of that track, 0 for master · shift to start a splice',
+    hint: () => ({
+      title: 'LOOP',
+      keys: [
+        ['1-9', 'undo layer'],
+        ['0', 'of master'],
+        [SHIFT, 'splice'],
+        ['E', 'export'],
+        ['I', 'import'],
+      ],
+    }),
     digit: (n, e) => void (e.shiftKey ? mark(n) : undo(n)),
     keys: { KeyE: () => void exportReels(), KeyI: () => void importReels() },
-    toast: () => (performance.now() < said.until ? said.text : null),
+    message: latest,
   }
   const layerOf = (node: LoopNode | undefined, name: string) => {
     if (!node?.isByHand || !node.layer) return []
