@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../feature'
 import { addToReference } from '../shared/reference'
-import { installPlayed } from '../played'
+import { installJam } from '../jam'
 import { PATTERN_DOCS } from './reference'
 import { installBranch } from './branch'
 import { installChaos } from './chaos'
@@ -31,6 +31,6 @@ export function installPatterns(rt: FeatureContext) {
   installLevelOf(rt, ears)
   installTrigBy(rt, ears)
   installPitchOf(rt)
-  installPlayed(rt)
+  installJam(rt)
   addToReference(rt, PATTERN_DOCS)
 }

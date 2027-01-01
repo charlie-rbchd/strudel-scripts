@@ -33,7 +33,7 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 - Assignments are saved per controller, and survive a page reload.
 - Pads follow the mode and launch quantization, like the keyboard.
 - Soft takeover: after a scene recall, a dial does nothing until it passes the knob's current value, so values don't jump.
-- The keys of a MIDI keyboard play [`played()`](MANUAL.md#playing-it-yourself), with their velocity. The player and its recorder are ready for that (`src/played/`).
+- The keys of a MIDI keyboard play [`jam()`](MANUAL.md#jamming), with their velocity. The player and its recorder are ready for that (`src/jam/`).
 - Later: light the pads to show what is muted, queued or active.
 
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the dock. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.

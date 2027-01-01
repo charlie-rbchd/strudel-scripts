@@ -5,7 +5,7 @@ import * as strudel from '../shared/strudel'
 import { nameOf } from './notation'
 import type { NoteRecorder } from './note-recorder'
 
-// played(): the notes that you play yourself, on whatever there is to play them with. What that is only calls press() and
+// jam(): the notes that you play yourself, on whatever there is to play them with. What that is only calls press() and
 // release(), so the letters of the keyboard and a MIDI controller are the same to it.
 //
 // Strudel wants to know how long a note is when it starts. So each one starts as a long one, and ends early: its envelopes
@@ -65,8 +65,8 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
   const watch = (v: Controls) => {
     const name = [v.bank, v.s ?? 'triangle'].filter(Boolean).join('_')
     if (unwatch.has(name)) return
-    const undo = strudel.watchSound(name, 'played', (value, handle) => {
-      const note = isControls(value) && notes.find(({ id }) => id === value.playedid)
+    const undo = strudel.watchSound(name, 'jam', (value, handle) => {
+      const note = isControls(value) && notes.find(({ id }) => id === value.jamid)
       if (note) whenReleased(note, stop(handle, Math.max(RELEASE, Number(value.release) || 0)))
     })
     if (undo) unwatch.set(name, undo)
@@ -79,7 +79,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
     for (const [cutoff, prefix] of FILTERS) {
       const stages = ['env', 'attack', 'decay', 'sustain', 'release'].map((stage) => v[prefix + stage])
       if (!ctrl?.buses || v[cutoff] == null || stages.every((stage) => stage == null)) continue
-      const bus = `played:${prefix}:${note.id}:${n}`
+      const bus = `jam:${prefix}:${note.id}:${n}`
       const node = new ConstantSourceNode(ctrl.audioContext, { offset: 0 })
       node.start()
       ctrl.buses[bus] = node
@@ -89,7 +89,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
       }
       node.onended = drop
       node.stop(note.start + LONGEST + 1)
-      added['played_' + prefix] = { control: cutoff, bus, dc: 0, depthabs: UNIT }
+      added['jam_' + prefix] = { control: cutoff, bus, dc: 0, depthabs: UNIT }
       whenReleased(note, (at) => {
         const held = at - note.start
         const release = Math.max(0.01, Number(v[prefix + 'release'] ?? 0.1))
@@ -122,7 +122,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
       at,
       start: s.started ? strudel.heardAt(s, at) : s.getTime() + strudel.SOON,
       cycles: LONGEST * s.cps,
-      value: { note: nameOf(midi), ...(velocity === 1 ? {} : { velocity }), playedid: count },
+      value: { note: nameOf(midi), ...(velocity === 1 ? {} : { velocity }), jamid: count },
       isReleased: false,
       endings: [],
     }
@@ -132,7 +132,7 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
     try {
       pattern
         .queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...(s.started ? { cyclist: 'cyclist' } : {}) })
-        .filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.playedid === note.id)
+        .filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id)
         .forEach((hap, n) => {
           watch(hap.value as Controls)
           const whole = hap.withValue((v) => releaseFilters(note, v as Controls, n))
@@ -173,18 +173,18 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
         ),
       ]
     })
-  globalThis.played = () => {
+  globalThis.jam = () => {
     recorder.forget() // the code is evaluated again, so what was written is in it
     return pattern()
   }
   rt.onCleanup(() => {
     ;[...held.keys()].forEach(release)
     unwatch.forEach((undo) => undo?.())
-    Reflect.deleteProperty(globalThis, 'played')
+    Reflect.deleteProperty(globalThis, 'jam')
   })
   return { press, release }
 }
 
 declare global {
-  var played: () => Pattern
+  var jam: () => Pattern
 }

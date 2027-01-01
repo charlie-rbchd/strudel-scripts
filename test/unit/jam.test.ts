@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
-import { type GridNote, nameOf, toCode } from '../../src/played/notation'
-import { createNoteRecorder } from '../../src/played/note-recorder'
+import { type GridNote, nameOf, toCode } from '../../src/jam/notation'
+import { createNoteRecorder } from '../../src/jam/note-recorder'
 
 const n = (note: string, step: number, length = 1, velocity = 1): GridNote => ({ note, step, length, velocity })
 

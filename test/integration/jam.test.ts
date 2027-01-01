@@ -1,7 +1,7 @@
 import { expect, listen, type Strudel, test } from './strudel'
 
 const BEAT = 'beat: s("square*4").decay(.02).sustain(0).gain(.4)'
-const LEAD = 'lead: played().s("sawtooth").release(.1)'
+const LEAD = 'lead: jam().s("sawtooth").release(.1)'
 const start = async (strudel: Strudel, code: string) => {
   await strudel.evaluate(code)
   await strudel.expectAudible('beat')
@@ -47,7 +47,7 @@ test('follows a scale, has a velocity, and closes its filter when you let go', a
   const { page } = strudel
   await start(
     strudel,
-    `lead: played().scale("C:minor").s("sawtooth").lpf(200).lpenv(5).lps(1).lprelease(.5).release(1)\n${BEAT}`,
+    `lead: jam().scale("C:minor").s("sawtooth").lpf(200).lpenv(5).lps(1).lprelease(.5).release(1)\n${BEAT}`,
   )
   await page.evaluate(() => {
     const g = globalThis as any
@@ -109,7 +109,7 @@ test('plays while the music is stopped, and not again when it starts', async ({ 
 
 test('records by step, writes it into the code, and plays on', async ({ strudel }) => {
   const { page } = strudel
-  await start(strudel, `// played() as it was\n${LEAD}\n${BEAT}`)
+  await start(strudel, `// jam() as it was\n${LEAD}\n${BEAT}`)
   await press(strudel, 'c', 'Shift+R', 'a', 'Space')
   await page.keyboard.down('d')
   await press(strudel, 'g', 'Space')
@@ -117,7 +117,7 @@ test('records by step, writes it into the code, and plays on', async ({ strudel 
   await expect(strudel.dock()).toContainText('STEP 5')
   await press(strudel, 'Enter')
   const written = 'note("<c4 ~ [e4,g4]@2>*16").velocity(.9)'
-  expect(await strudel.code()).toBe(`// played() as it was\n${LEAD.replace('played()', written)}\n${BEAT}`)
+  expect(await strudel.code()).toBe(`// jam() as it was\n${LEAD.replace('jam()', written)}\n${BEAT}`)
   await expect(strudel.dock()).toContainText('written into the code')
   await strudel.expectAudible('lead')
   const before = await notes(strudel, 100, 102)
@@ -151,5 +151,5 @@ test('records live, around a loop that you hear while you add to it', async ({ s
     .toBe(code)
   expect(await notes(strudel, 100, 101)).toEqual(before)
   await strudel.page.keyboard.press('Meta+z')
-  expect(await strudel.code()).toContain('played()')
+  expect(await strudel.code()).toContain('jam()')
 })

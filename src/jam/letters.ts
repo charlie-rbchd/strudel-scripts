@@ -6,11 +6,11 @@ import type { NoteRecorder } from './note-recorder'
 import { showVelocity, toCode } from './notation'
 import type { Player } from './player'
 
-// The letters of the keyboard as a piano, for played(): A to ; are the white keys, and those above them the black ones.
+// The letters of the keyboard as a piano, for jam(): A to ; are the white keys, and those above them the black ones.
 // The keys in between choose the octave and the velocity, and record.
 
 const KEYS = 'KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon'.split(' ')
-const PLAYED = /\bplayed\(\s*\)/g
+const JAM = /\bjam\(\s*\)/g
 const TYPES = ['Enter', 'Backspace', 'Delete', 'Tab'] // besides the keys with a character
 
 export function installLetters(rt: FeatureContext, player: Player, recorder: NoteRecorder) {
@@ -41,16 +41,16 @@ export function installLetters(rt: FeatureContext, player: Player, recorder: Not
     const phrase = recorder.finish()
     if (!phrase) return say('nothing recorded')
     const code = toCode(phrase)
-    if (!strudel.replaceInCode(PLAYED, code)) {
-      console.log('played():', code)
-      return say('no played() to write to: it is in the console')
+    if (!strudel.replaceInCode(JAM, code)) {
+      console.log('jam():', code)
+      return say('no jam() to write to: it is in the console')
     }
     isOn = false // there is nothing to play on anymore
     say('written into the code', ['ctrl+enter', 'play it from there'])
   }
   const record = (kind: 'live' | 'steps') => {
     if (recorder.kind()) return write()
-    if (!strudel.isInCode(PLAYED)) return say('no played() in the code')
+    if (!strudel.isInCode(JAM)) return say('no jam() in the code')
     if (kind === 'live' && !strudel.scheduler()) return say('live recording needs the music to play')
     recorder.start(kind)
   }
@@ -128,7 +128,7 @@ export function installLetters(rt: FeatureContext, player: Player, recorder: Not
       keys: {
         KeyJ: {
           label: 'J',
-          doc: 'jam: play played() with the letters, until you press it again',
+          doc: 'jam: play jam() with the letters, until you press it again',
           more: [
             ['R', 'record over some cycles, and again to write it into the code'],
             ['Shift+R', 'record step by step'],

@@ -94,7 +94,7 @@ Hold Alt for all of them.
 | Z | as in Cmd+Z | Undo the last change to the scenes, the [chain](#chains), the [takes](#takes) or the [splices](#splices), or save a [recording](#recording) that you just deleted |
 | C | capture | Start or stop [recording](#recording) |
 | H | hide | Show only the tracks, hide the [dock](#dock), or show all of it |
-| J | jam | Play [`played()`](#playing-it-yourself) with the letters, until you press it again |
+| J | jam | Play [`jam()`](#jamming) with the letters, until you press it again |
 | M | microphone | Turn the [live input](#live-input) on or off |
 | T, then 1-9 | take | Record a [take](#takes) |
 | L, then 1-9 | looper | Undo the last layer of a track's [loop](#looper), or with 0 of the one in `master`. With Shift, start a [splice](#splices). E exports the [reels](#reels), and I imports them. |
@@ -1243,12 +1243,12 @@ pong: n("7 5 9 4").scale("C:minor").trigBy('ping').late(1/8).s("sine").decay(.2)
 - **When the hits are in the code already,** Strudel's `struct` is exactly on time: `const beat = "x ~ x x"`, and then `.struct(beat)` on both tracks. `trigBy` is for what only the sound knows, such as your voice, [grains](#grains), a [loop](#looper) or `degradeBy`.
 - **For a track, it needs the [mixer](#performance-mixer),** which knows the tracks by their name. For taps, it only needs the live input.
 
-### Playing it yourself
+### Jamming
 
-`played()` is a track that you play on the letters of your keyboard. What you record becomes notes in the code. It needs the [mixer](#performance-mixer):
+`jam()` is a track that you play on the letters of your keyboard. What you record becomes notes in the code. It needs the [mixer](#performance-mixer):
 
 ```js
-lead: played().scale("C:minor").s("complex").warp(.4).sustain(.8).release(.2)
+lead: jam().scale("C:minor").s("complex").warp(.4).sustain(.8).release(.2)
 ```
 
 Evaluate it, and press Alt+J. Until you press that again, the letters play notes and nothing is typed. The shortcuts with Alt still work.
@@ -1265,7 +1265,7 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 - **What comes after it** works as with any notes, also for what you record: a `scale` moves each note to the nearest one in it, and `.add(note("0,7"))` adds a fifth.
 - **Any sound** works. One that rings by itself, such as `string` or a sample, is cut short when you let go, so give it a longer `release`.
 - **The music can be stopped,** once you evaluated the code.
-- **Several tracks** with `played()` all play the same notes.
+- **Several tracks** with `jam()` all play the same notes.
 
 #### Recording what you play
 
@@ -1279,7 +1279,7 @@ Evaluate it, and press Alt+J. Until you press that again, the letters play notes
 | Enter, or R | Write it into the code |
 | Esc | Drop it |
 
-It is written in place of `played()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that isn't 1. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `played()`.
+It is written in place of `jam()`, such as `note("<c4 ~ [eb4,g4]@2>*16")`, with a `velocity` if that isn't 1. It plays on meanwhile. Evaluate the code to play it from there, and change it as you like. Undo in the editor brings back `jam()`.
 
 ## Live input
 

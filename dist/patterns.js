@@ -191,7 +191,7 @@
     return changes.length > 0;
   }
 
-  // src/played/notation.ts
+  // src/jam/notation.ts
   var NAMES = ["c", "c#", "d", "eb", "e", "f", "f#", "g", "ab", "a", "bb", "b"];
   var nameOf = (midi) => NAMES[midi % 12] + (Math.floor(midi / 12) - 1);
   var LEGATO = 1;
@@ -267,9 +267,9 @@
     return `stack(${voices.map((voice, i) => withVelocity(`note("${notesOf(voice)}")`, velocities[i])).join(", ")})`;
   }
 
-  // src/played/letters.ts
+  // src/jam/letters.ts
   var KEYS = "KeyA KeyW KeyS KeyE KeyD KeyF KeyT KeyG KeyY KeyH KeyU KeyJ KeyK KeyO KeyL KeyP Semicolon".split(" ");
-  var PLAYED = /\bplayed\(\s*\)/g;
+  var JAM = /\bjam\(\s*\)/g;
   var TYPES = ["Enter", "Backspace", "Delete", "Tab"];
   function installLetters(rt, player, recorder) {
     const { say, latest } = createMessages();
@@ -298,16 +298,16 @@
       const phrase = recorder.finish();
       if (!phrase) return say("nothing recorded");
       const code = toCode(phrase);
-      if (!replaceInCode(PLAYED, code)) {
-        console.log("played():", code);
-        return say("no played() to write to: it is in the console");
+      if (!replaceInCode(JAM, code)) {
+        console.log("jam():", code);
+        return say("no jam() to write to: it is in the console");
       }
       isOn = false;
       say("written into the code", ["ctrl+enter", "play it from there"]);
     };
     const record = (kind) => {
       if (recorder.kind()) return write2();
-      if (!isInCode(PLAYED)) return say("no played() in the code");
+      if (!isInCode(JAM)) return say("no jam() in the code");
       if (kind === "live" && !scheduler()) return say("live recording needs the music to play");
       recorder.start(kind);
     };
@@ -383,7 +383,7 @@
         keys: {
           KeyJ: {
             label: "J",
-            doc: "jam: play played() with the letters, until you press it again",
+            doc: "jam: play jam() with the letters, until you press it again",
             more: [
               ["R", "record over some cycles, and again to write it into the code"],
               ["Shift+R", "record step by step"],
@@ -399,7 +399,7 @@
     );
   }
 
-  // src/played/note-recorder.ts
+  // src/jam/note-recorder.ts
   var GRIDS = [4, 6, 8, 12, 16, 24, 32];
   var LONGEST = 16;
   function createNoteRecorder() {
@@ -562,7 +562,7 @@
   // src/shared/controls.ts
   var isControls = (value) => !!value && typeof value === "object";
 
-  // src/played/player.ts
+  // src/jam/player.ts
   var LONGEST2 = 30;
   var RELEASE = 0.01;
   var SMALL = 1e-6;
@@ -597,8 +597,8 @@
     const watch = (v) => {
       const name = [v.bank, v.s ?? "triangle"].filter(Boolean).join("_");
       if (unwatch.has(name)) return;
-      const undo = watchSound(name, "played", (value, handle) => {
-        const note = isControls(value) && notes.find(({ id }) => id === value.playedid);
+      const undo = watchSound(name, "jam", (value, handle) => {
+        const note = isControls(value) && notes.find(({ id }) => id === value.jamid);
         if (note) whenReleased(note, stop(handle, Math.max(RELEASE, Number(value.release) || 0)));
       });
       if (undo) unwatch.set(name, undo);
@@ -609,7 +609,7 @@
       for (const [cutoff, prefix] of FILTERS) {
         const stages = ["env", "attack", "decay", "sustain", "release"].map((stage) => v[prefix + stage]);
         if (!ctrl?.buses || v[cutoff] == null || stages.every((stage) => stage == null)) continue;
-        const bus = `played:${prefix}:${note.id}:${n}`;
+        const bus = `jam:${prefix}:${note.id}:${n}`;
         const node = new ConstantSourceNode(ctrl.audioContext, { offset: 0 });
         node.start();
         ctrl.buses[bus] = node;
@@ -619,7 +619,7 @@
         };
         node.onended = drop;
         node.stop(note.start + LONGEST2 + 1);
-        added["played_" + prefix] = { control: cutoff, bus, dc: 0, depthabs: UNIT };
+        added["jam_" + prefix] = { control: cutoff, bus, dc: 0, depthabs: UNIT };
         whenReleased(note, (at) => {
           const held2 = at - note.start;
           const release2 = Math.max(0.01, Number(v[prefix + "release"] ?? 0.1));
@@ -651,7 +651,7 @@
         at,
         start: s.started ? heardAt(s, at) : s.getTime() + SOON,
         cycles: LONGEST2 * s.cps,
-        value: { note: nameOf(midi), ...velocity === 1 ? {} : { velocity }, playedid: count },
+        value: { note: nameOf(midi), ...velocity === 1 ? {} : { velocity }, jamid: count },
         isReleased: false,
         endings: []
       };
@@ -659,7 +659,7 @@
       held.set(key, note);
       asking = note;
       try {
-        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.playedid === note.id).forEach((hap, n) => {
+        pattern2.queryArc(cycle, cycle + 1e-4, { _cps: s.cps, ...s.started ? { cyclist: "cyclist" } : {} }).filter((hap) => hap.hasOnset() && isControls(hap.value) && hap.value.jamid === note.id).forEach((hap, n) => {
           watch(hap.value);
           const whole = hap.withValue((v) => releaseFilters(note, v, n));
           globalThis.getScheduleFunc?.()?.(whole, note.start, s.cps);
@@ -692,7 +692,7 @@
         )
       ];
     });
-    globalThis.played = () => {
+    globalThis.jam = () => {
       recorder.forget();
       return pattern();
     };
@@ -700,13 +700,13 @@
       ;
       [...held.keys()].forEach(release);
       unwatch.forEach((undo) => undo?.());
-      Reflect.deleteProperty(globalThis, "played");
+      Reflect.deleteProperty(globalThis, "jam");
     });
     return { press, release };
   }
 
-  // src/played/index.ts
-  function installPlayed(rt) {
+  // src/jam/index.ts
+  function installJam(rt) {
     const recorder = createNoteRecorder();
     installLetters(rt, installPlayer(rt, recorder), recorder);
   }
@@ -784,9 +784,9 @@ keys: n("0 2 4 7 5 4").scale("C:minor").trigBy('drums').s("triangle").decay(.3).
       example: `drums: s("white*8").decay(.05).sustain(0).gain("1 .3 .6 .3")
 pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     },
-    played: {
+    jam: {
       text: "The notes that you play yourself on the letters of your keyboard, as on a piano, for as long as you hold them. It needs the mixer: Alt+J turns that on and off. R records, and writes the notes into the code.",
-      example: 'lead: played().s("sawtooth").lpf(1200).release(.2)'
+      example: 'lead: jam().s("sawtooth").lpf(1200).release(.2)'
     },
     pitchOf: {
       text: "The note that you sing into the live input, or without a scale the exact pitch.",
@@ -1736,7 +1736,7 @@ try {
     installLevelOf(rt, ears);
     installTrigBy(rt, ears);
     installPitchOf(rt);
-    installPlayed(rt);
+    installJam(rt);
     addToReference(rt, PATTERN_DOCS);
   }
 

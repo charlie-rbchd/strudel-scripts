@@ -112,7 +112,7 @@ Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the c
 
 Adds the functions `strum`, `mutate`, `branch`, `lengths`, `open`, `tie`, `trail` and `trigBy` of patterns, the globals `lorenz`, `rossler`, `levelOf` and `pitchOf`, and the shapes `"steps"` and `"drift"`, through `lfo`, `lpshape` and the others that take one. They live in `src/patterns/`. `ears.ts` connects an audio worklet to the `output` of each orbit of a track that `levelOf` or `trigBy` follows, and disconnects it once the code no longer does. As Strudel plans its notes ahead, `trig-by.ts` keeps when its steps were played: what the scheduler already asked for since then is asked again, and those notes go to Strudel's `getScheduleFunc()` at once. The scheduler plays the rest.
 
-`src/played/` has `played()`. `player.ts` starts each note as a long one and ends it when `release()` is called, `note-recorder.ts` records, and `notation.ts` turns that into code. They don't know what the notes are played on: `letters.ts` has the keys, and calls `press(key, note, velocity)` and `release(key)` of both. A MIDI keyboard would be another file like that one.
+`src/jam/` has `jam()`. `player.ts` starts each note as a long one and ends it when `release()` is called, `note-recorder.ts` records, and `notation.ts` turns that into code. They don't know what the notes are played on: `letters.ts` has the keys, and calls `press(key, note, velocity)` and `release(key)` of both. A MIDI keyboard would be another file like that one.
 
 ## Live input
 
