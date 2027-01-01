@@ -325,7 +325,10 @@ The dock is under the code, in the colors of your theme. Alt+H shows only the tr
 - **Tracks** are green when they play, red when they are muted, yellow when they are soloed, and grey when the solo of another one silences them. A dot marks a difference with the active scene, and a dashed outline a change that is waiting.
 - **Knobs** are under their track, and [buttons](#buttons) light up when they are on. When they don't all fit, they scroll sideways, and at the right are the numbers of the tracks that are out of sight. Click an arrow to go there.
 - **Scenes** are solid when they hold something, and the active one has an outline.
-- **The mode line** tells what is going on after the scenes, and has the fill grid, launch quantization and the mode at the right. Click the mode to switch it, or one of the others to choose from all it can be. A click on a recording, a take or the microphone stops it: the recording is saved, and the take is canceled. While a letter is on, it says what the other keys do with it, as far as there is room. When that gets tight, what is at the right makes room for it, from the left. Alt+/ shows all of it. ⇧ is Shift, ⌫ Delete and ↩ Enter.
+- **The mode line** tells what is going on after the scenes. At the right, it has what is recording, the fill grid when something has a fill, launch quantization and the mode.
+- **Its settings take clicks.** One on the mode switches it, and one on the fill grid or launch quantization shows what you can choose from.
+- **A click stops** a recording, a take or the microphone. The recording is saved, and the take is canceled.
+- **While a letter is on,** the mode line says what the other keys do with it, as far as there is room. When that gets tight, what is at the right makes room for it, from the left. Alt+/ shows all of it. ⇧ is Shift, ⌫ Delete and ↩ Enter.
 
 ### Recording
 
@@ -334,7 +337,7 @@ Alt+C starts recording what you hear, and stops it. You get a WAV file, in 32-bi
 - **To delete it instead,** press Delete before you let go of Alt. Alt+Z still saves it for the next 50 seconds.
 - **For a single track,** solo it first.
 - **Length.** Almost 3 hours at most. An hour takes about 1.4 GB, on your disk until it is saved.
-- **After a crash,** the mode line says that a recording was cut short. Alt+C saves it, all but the last 2 seconds or so.
+- **After a crash,** the mode line says that a recording was cut short. Alt+C or a click on that saves it, all but the last 2 seconds or so.
 
 ### Console
 

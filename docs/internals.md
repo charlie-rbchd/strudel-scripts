@@ -62,7 +62,9 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 | `createThemeSync` | Makes the dock’s colors from the editor theme, as CSS variables. `contrast.ts` moves those that would be hard to read towards black or white. |
 | `trackStatus` | What the dock shows of a track: its state, the one that is queued, and whether it differs from the scene |
 | `createSceneSlots` | Scene slots |
-| `createModeLine` | The mode line. Hints and messages are of the type `Hint` in `src/shared/hint.ts`, with the most important key first, as those that don't fit are left out. |
+| `createChainSteps` | The chain |
+| `createFaderSlot` | The fader, in place of the chain while there is one |
+| `createModeLine` | The mode line, with the clicks on it. Hints and messages are of the type `Hint` in `src/shared/hint.ts`, with the most important key first, as those that don't fit are left out. |
 | `createHelpPanel` | The help panel |
 | `createDials` | Knob and follower dials, including dragging |
 | `createKnobGroup` | One group of dials, with the track as its header |
@@ -73,7 +75,7 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them two things in return: `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line that a click can stop, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them two things in return: `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the dock, add it to `components` in `createDock`, and its element to one of the boxes there.
 
