@@ -276,6 +276,7 @@ export function createTakes({
     arm,
     undo: () => last && { at: last.at, run: undo },
     lost,
+    cancel,
     // for the mode line
     status() {
       if (!recording) return ''

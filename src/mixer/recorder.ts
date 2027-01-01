@@ -1,4 +1,5 @@
 import { createMessages } from '../shared/hint'
+import type { Status } from '../shared/extensions'
 import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
@@ -121,6 +122,10 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
   }
   const press = () => (now || unsaved ? stop() : void start())
   const release = () => void finish(save)
+  const stopAndSave = () => {
+    stop()
+    release()
+  }
   mixer.toggleRecording = () => {
     press()
     release()
@@ -146,9 +151,12 @@ export function createRecorder({ rt, mixer }: { rt: FeatureContext; mixer: Mixer
     release,
     isEnding: () => !!ended,
     // for the mode line
-    status() {
-      if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} cut short, alt+c saves it` : ''
-      return 'rec ' + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start))
+    status(): Status[] {
+      if (!now && !unsaved) return []
+      const text = now
+        ? 'rec ' + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start))
+        : `rec ${clock(unsaved!.seconds)} cut short, alt+c saves it`
+      return [{ text, stop: stopAndSave }]
     },
     undo: () => deleted && { at: deleted.at, run: undo },
     message: latest,

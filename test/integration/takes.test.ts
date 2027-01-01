@@ -182,6 +182,25 @@ test('cancels a take', async ({ strudel }) => {
   expect(await strudel.page.evaluate(() => liveInput.takes())).toEqual([])
 })
 
+test('a click on the mode line cancels a take, turns off the microphone and saves a recording', async ({ strudel }) => {
+  const { page } = strudel
+  await strudel.evaluate('a: s("sine*8")')
+  await strudel.expectAudible('a')
+  await strudel.alt('KeyT', 'Digit2')
+  await strudel.alt('KeyC')
+  const status = (text: RegExp) => mode(strudel).locator('[data-stop]', { hasText: text })
+  await expect(status(/rec 0:01/)).toBeVisible()
+  await status(/take 2/).click()
+  await expect(mode(strudel)).toContainText('take 2 canceled')
+  await status(/mic/).click()
+  await expect(status(/mic/)).toHaveCount(0)
+  expect(await page.evaluate(() => liveInput.status().running)).toBe(false)
+  const downloading = page.waitForEvent('download')
+  await status(/rec/).click()
+  await downloading
+  await expect(status(/rec/)).toHaveCount(0)
+})
+
 test('imports audio files as takes, and exports them', async ({ strudel }) => {
   const choosing = strudel.page.waitForEvent('filechooser')
   await strudel.alt('KeyT', 'KeyI')

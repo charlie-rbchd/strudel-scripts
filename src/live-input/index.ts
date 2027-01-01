@@ -260,8 +260,8 @@ export function installLiveInput(rt: FeatureContext) {
         // the countdown of a take is first, so that it doesn't move the microphone
         const take = takes.status()
         const { text, isSung } = tuner.pitch(isSilent)
-        const mic = !text ? 'mic' : isSung ? 'mic ' + text : { text: 'mic', faint: text }
-        return [take || [], running() ? mic : []].flat()
+        const mic = text && isSung ? { text: 'mic ' + text } : { text: 'mic', faint: text }
+        return [take ? { text: take, stop: takes.cancel } : [], running() ? { ...mic, stop: turnOff } : []].flat()
       },
       arms: [takes.arm],
       undo: takes.undo,

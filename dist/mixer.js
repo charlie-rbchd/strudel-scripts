@@ -4502,6 +4502,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     };
     const press = () => now || unsaved ? stop() : void start();
     const release = () => void finish(save);
+    const stopAndSave = () => {
+      stop();
+      release();
+    };
     mixer.toggleRecording = () => {
       press();
       release();
@@ -4526,8 +4530,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       isEnding: () => !!ended,
       // for the mode line
       status() {
-        if (!now) return unsaved ? `rec ${clock(unsaved.seconds)} cut short, alt+c saves it` : "";
-        return "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start));
+        if (!now && !unsaved) return [];
+        const text = now ? "rec " + clock(Math.max(0, Math.min(now.context.currentTime, now.end) - now.start)) : `rec ${clock(unsaved.seconds)} cut short, alt+c saves it`;
+        return [{ text, stop: stopAndSave }];
       },
       undo: () => deleted && { at: deleted.at, run: undo },
       message: latest
@@ -4839,7 +4844,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (e.button !== 0 || !(e.target instanceof Element)) return;
       const on = (selector) => e.target.closest(selector);
       const choice = Number(on("[data-choice]")?.dataset.choice ?? NaN);
-      if (on("[data-r=restore]")) actions.restore();
+      const stop = on("[data-stop]")?.dataset.stop;
+      if (stop) statuses[+stop]?.stop?.();
+      else if (on("[data-r=restore]")) actions.restore();
       else if (on("[data-r=launch]")) actions.openMenu("launchQuant");
       else if (on("[data-r=fill]")) actions.openMenu("fillGrid");
       else if (on("[data-r=switch]")) mixer.cycleMode();
@@ -4850,6 +4857,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
         else actions.choose({ launchQuant: CYCLES[choice] });
       }
     });
+    let statuses = [];
     const launchText = (cycles) => String(cycles || "off");
     const gridText = ([quant, steps]) => quant === "step" ? `1/${steps}` : "cycle";
     const menu = (choices, picked) => choices.map((x, i) => {
@@ -4861,8 +4869,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       const fill = fills.isUsed() && `${fills.otherLabel()} ${gridText([M.fillQuant, M.fillSteps])}`;
       const launch = `launch ${launchText(M.launchQuant)}`;
       const picking = view && `view ${menu([...VIEWS], view)}` || fillGrid && `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}` || launchQuant !== void 0 && `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}`;
-      const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat();
-      const status = (x) => typeof x === "string" ? ui.esc(x) : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`;
+      statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status()].flat().map((x) => typeof x === "string" ? { text: x } : x).reverse();
+      const status = ({ text, faint }) => ui.esc(text) + (faint ? ` <span style="color:var(--mx-dim)">${ui.esc(faint)}</span>` : "");
       const restore = M.prev ? "⟲" : "";
       const modeCss = M.mode === "immediate" ? "" : "color:var(--mx-fg); font-weight:500;";
       const item = (text, css = "", attributes = "") => text && `<span style="${css}" ${attributes}>${text}</span>`;
@@ -4876,7 +4884,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
           item(launch, CLICK + (M.launchQuant ? "color:var(--mx-fg)" : ""), 'data-r="launch" title="Alt+B chooses"'),
           item(fill || "", CLICK, 'data-r="fill" title="Alt+G chooses"')
         ],
-        ...statuses.reverse().map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, "color:var(--mx-fg)"))
+        ...statuses.map(
+          (x, i) => item(
+            `<span style="color:var(--mx-alert)">●</span> ${status(x)}`,
+            (x.stop ? CLICK : "") + "color:var(--mx-fg)",
+            x.stop && `data-stop="${i}"`
+          )
+        )
       ].join("");
       setHtml(`
       <span data-r="hints" style="${ROW} color:var(--mx-fg)">${keyboard.hints().map(hint).join(" ")}</span>

@@ -34,8 +34,8 @@ export interface Extension {
   muted?(orbit: number, isMuted: boolean, at?: number): void
 }
 
-// `faint` comes after the text, for what was true a moment ago
-export type Status = string | { text: string; faint: string }
+// `faint` comes after the text, for what was true a moment ago, and a click on it calls `stop`
+export type Status = string | { text: string; faint?: string; stop?: () => unknown }
 
 // alt+Z runs the latest of these
 export interface Undo {

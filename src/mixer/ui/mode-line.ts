@@ -42,13 +42,15 @@ export function createModeLine({
   const el = ui.box('display:flex; gap:12px; flex:1; min-width:0; white-space:nowrap; color:var(--mx-dim);')
   el.dataset.r = 'mode'
   const setHtml = ui.htmlSetter(el)
-  // The settings take clicks, and the hints and statuses don't. On all of it, as it is drawn again all the time.
+  // The settings and some of the statuses take clicks. On all of it, as it is drawn again all the time.
   el.addEventListener('mousedown', (e) => e.preventDefault()) // the editor keeps the focus
   el.addEventListener('pointerdown', (e) => {
     if (e.button !== 0 || !(e.target instanceof Element)) return
     const on = (selector: string) => (e.target as Element).closest<HTMLElement>(selector)
     const choice = Number(on('[data-choice]')?.dataset.choice ?? NaN)
-    if (on('[data-r=restore]')) actions.restore()
+    const stop = on('[data-stop]')?.dataset.stop
+    if (stop) statuses[+stop]?.stop?.()
+    else if (on('[data-r=restore]')) actions.restore()
     else if (on('[data-r=launch]')) actions.openMenu('launchQuant')
     else if (on('[data-r=fill]')) actions.openMenu('fillGrid')
     else if (on('[data-r=switch]')) mixer.cycleMode()
@@ -59,6 +61,8 @@ export function createModeLine({
       else actions.choose({ launchQuant: CYCLES[choice] })
     }
   })
+
+  let statuses: Exclude<Status, string>[] = [] // as they are drawn
 
   const launchText = (cycles: number) => String(cycles || 'off')
   const gridText = ([quant, steps]: FillGrid) => (quant === 'step' ? `1/${steps}` : 'cycle')
@@ -80,11 +84,12 @@ export function createModeLine({
       (fillGrid && `${fills.otherLabel()} ${menu(GRIDS.map(gridText), gridText(fillGrid))}`) ||
       (launchQuant !== undefined && `launch ${menu(CYCLES.map(launchText), launchText(launchQuant))}`)
     // Those of other features, such as the live input, come first: they change more, and only move what is on their left
-    const statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status() || []].flat()
-    const status = (x: Status) =>
-      typeof x === 'string'
-        ? ui.esc(x)
-        : `${ui.esc(x.text)} <span style="color:var(--mx-dim)">${ui.esc(x.faint)}</span>`
+    statuses = [...extensions().map((x) => x.status?.(audio.isSilent) ?? []), recorder.status()]
+      .flat()
+      .map((x) => (typeof x === 'string' ? { text: x } : x))
+      .reverse()
+    const status = ({ text, faint }: (typeof statuses)[number]) =>
+      ui.esc(text) + (faint ? ` <span style="color:var(--mx-dim)">${ui.esc(faint)}</span>` : '')
     const restore = M.prev ? '⟲' : ''
     const modeCss = M.mode === 'immediate' ? '' : 'color:var(--mx-fg); font-weight:500;'
     const item = (text: string, css = '', attributes = '') =>
@@ -106,9 +111,13 @@ export function createModeLine({
             item(launch, CLICK + (M.launchQuant ? 'color:var(--mx-fg)' : ''), 'data-r="launch" title="Alt+B chooses"'),
             item(fill || '', CLICK, 'data-r="fill" title="Alt+G chooses"'),
           ]),
-      ...statuses
-        .reverse()
-        .map((x) => item(`<span style="color:var(--mx-alert)">●</span> ${status(x)}`, 'color:var(--mx-fg)')),
+      ...statuses.map((x, i) =>
+        item(
+          `<span style="color:var(--mx-alert)">●</span> ${status(x)}`,
+          (x.stop ? CLICK : '') + 'color:var(--mx-fg)',
+          x.stop && `data-stop="${i}"`,
+        ),
+      ),
     ].join('')
     setHtml(`
       <span data-r="hints" style="${ROW} color:var(--mx-fg)">${keyboard.hints().map(hint).join(' ')}</span>

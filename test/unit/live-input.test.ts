@@ -213,6 +213,17 @@ describe('with the mixer', () => {
     expect(dock().help.textContent).toContain('toggle live input')
   })
 
+  it('stops with a click on the mode line', async () => {
+    press('KeyM')
+    await vi.advanceTimersByTimeAsync(0)
+    const mic = dock().mode.querySelector('[data-stop]')!
+    mic.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true }))
+    expect(liveInput.status().running).toBe(false)
+    expect(line()).not.toContain('mic')
+    mic.dispatchEvent(new MouseEvent('pointerdown', { bubbles: true })) // too late
+    expect(liveInput.status().running).toBe(false)
+  })
+
   it('leaves nothing behind in it', () => {
     evaluate(tracks('a'))
     __liveInputCleanup!()

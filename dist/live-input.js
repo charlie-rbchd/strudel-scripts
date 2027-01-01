@@ -1543,6 +1543,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       arm,
       undo: () => last && { at: last.at, run: undo },
       lost,
+      cancel,
       // for the mode line
       status() {
         if (!recording) return "";
@@ -1771,8 +1772,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
         status(isSilent) {
           const take = takes.status();
           const { text, isSung } = tuner.pitch(isSilent);
-          const mic = !text ? "mic" : isSung ? "mic " + text : { text: "mic", faint: text };
-          return [take || [], running() ? mic : []].flat();
+          const mic = text && isSung ? { text: "mic " + text } : { text: "mic", faint: text };
+          return [take ? { text: take, stop: takes.cancel } : [], running() ? { ...mic, stop: turnOff } : []].flat();
         },
         arms: [takes.arm],
         undo: takes.undo,
