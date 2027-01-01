@@ -4,7 +4,7 @@ Patches to play with Strudel and these features together, most of them after a p
 
 **Sequencers**
 
-- [Grid walk](#grid-walk): melodies that walk over a grid
+- [Snake](#snake): melodies that walk over a grid
 - [Touch plates](#touch-plates): eight steps, each with its own pitch, strength and time
 - [Drum map](#drum-map): drums with a knob for how busy they are
 - [Trig conditions](#trig-conditions): steps that only play now and then
@@ -21,13 +21,13 @@ Patches to play with Strudel and these features together, most of them after a p
 
 - [Dub mixing desk](#dub-mixing-desk): single hits thrown into an echo
 - [Scene crossfader](#scene-crossfader): a fader from one sound of everything to another
-- [Tape and clouds](#tape-and-clouds): layers on a tape, and clouds out of them
+- [Tape and microsound](#tape-and-microsound): layers on a tape, and clouds out of them
 
 All of them need the [mixer](MANUAL.md#performance-mixer) for their knobs. Hold Alt and press / to see the keys.
 
 Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.
 
-## Grid walk
+## Snake
 
 After the Make Noise René. The notes are on a grid of 4 by 4, and a pattern of numbers says how to walk through it. Strudel's `pickOut` puts the two together:
 
@@ -341,7 +341,7 @@ master(x => x.djf(knob('master.djf', .5, 0, 1)).limit(-1))
 - **All knobs that differ move,** where the original only moves the ones that you locked in a scene. To leave one out, give it the same value in both.
 - **Mutes change at the ends.** That is why the kick has a `level`, to fade it.
 
-## Tape and clouds
+## Tape and microsound
 
 After the Make Noise Tape & Microsound Music Machine, a whole system around a tape. It records in layers and plays small pieces of them, a filter with two peaks colors that, and a delay repeats it. Something random moves the filter. It has no oscillator, so any sound will do:
 

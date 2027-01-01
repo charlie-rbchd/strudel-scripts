@@ -117,7 +117,7 @@ A new place for the mixer, and melodies that open, hold and follow themselves.
 
 **Manual**
 
-- It is half as long, and has a new part on melodies that take [paths on a grid](RECIPES.md#grid-walk). How the features work inside is now in [a file of its own](docs/internals.md).
+- It is half as long, and has a new part on melodies that take [paths on a grid](RECIPES.md#snake). How the features work inside is now in [a file of its own](docs/internals.md).
 
 ## 3.2.0 (2026-12-28)
 
