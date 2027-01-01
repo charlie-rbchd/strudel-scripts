@@ -133,6 +133,18 @@ export function createKnobs({
     )
   }
 
+  // to the previous or next knob, or the fader. Knobs with the same `first` count as one, which that stands for.
+  const select = (dir: number, first = (name: string) => name) => {
+    const names = [...order().filter((n) => first(n) === n), ...(hasFader(M) ? [FADER] : [])]
+    if (!names.length) return
+    const name = selected()
+    const i = Math.max(0, names.indexOf(isFaderSelected(M) || name === null ? FADER : first(name)))
+    const next = names[(i + dir + names.length) % names.length]
+    if (next === names[i]) return
+    if (next === FADER) selectFader(M)
+    else M.selected = next
+  }
+
   Object.assign(mixer, {
     set: store.setParam,
     nudge(name, d) {
@@ -149,17 +161,10 @@ export function createKnobs({
       const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next
       mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least))
     },
-    selectKnob(dir) {
-      const names = [...order(), ...(hasFader(M) ? [FADER] : [])]
-      if (!names.length) return
-      const i = Math.max(0, names.indexOf(isFaderSelected(M) ? FADER : (selected() ?? '')))
-      const next = names[(i + dir + names.length) % names.length]
-      if (next === FADER) selectFader(M)
-      else M.selected = next
-    },
+    selectKnob: (dir) => select(dir),
   } satisfies Partial<Mixer>)
 
-  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected }
+  return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected, select }
 }
 
 export type Knobs = ReturnType<typeof createKnobs>

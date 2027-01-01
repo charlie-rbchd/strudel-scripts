@@ -248,9 +248,15 @@ export function createKeyboard({
       doc: 'all: turn the same knob of every track',
       more: [
         ['- =', 'or drag one'],
+        ['+[ ]', 'another knob'],
         ['+Backspace', 'back to their saved values'],
       ],
       hint: () => `<b>ALL</b> - = or drag, to turn this knob on every track${holds() ? ' until you let go' : ''}`,
+      keys: {
+        BracketLeft: () => all.select(-1),
+        BracketRight: () => all.select(1),
+      },
+      repeats: ['BracketLeft', 'BracketRight'],
       down: all.down,
       up: all.up,
       reset: all.up,

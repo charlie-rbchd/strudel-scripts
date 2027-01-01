@@ -471,6 +471,16 @@
         read
       );
     };
+    const select = (dir, first2 = (name) => name) => {
+      const names = [...order().filter((n) => first2(n) === n), ...hasFader(M) ? [FADER] : []];
+      if (!names.length) return;
+      const name = selected();
+      const i = Math.max(0, names.indexOf(isFaderSelected(M) || name === null ? FADER : first2(name)));
+      const next = names[(i + dir + names.length) % names.length];
+      if (next === names[i]) return;
+      if (next === FADER) selectFader(M);
+      else M.selected = next;
+    };
     Object.assign(mixer, {
       set: store.setParam,
       nudge(name, d) {
@@ -486,16 +496,9 @@
         const least = step ? snap(name, Math.min(max, Math.max(min, now + Math.sign(dp) * step))) : next;
         mixer.set(name, dp > 0 ? Math.max(next, least) : Math.min(next, least));
       },
-      selectKnob(dir) {
-        const names = [...order(), ...hasFader(M) ? [FADER] : []];
-        if (!names.length) return;
-        const i = Math.max(0, names.indexOf(isFaderSelected(M) ? FADER : selected() ?? ""));
-        const next = names[(i + dir + names.length) % names.length];
-        if (next === FADER) selectFader(M);
-        else M.selected = next;
-      }
+      selectKnob: (dir) => select(dir)
     });
-    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected };
+    return { clamp01, valIn, toPos, fromPos, def, live, saved, trackOf, groupOf, short, groups, order, selected, select };
   }
 
   // src/mixer/morph.ts
@@ -1587,6 +1590,8 @@
       },
       release,
       sameAs,
+      select: (dir) => knobs.select(dir, (name) => sameAs(name)[0]),
+      // those that turn together count as one
       turn,
       snap
     };
@@ -3846,9 +3851,15 @@
         doc: "all: turn the same knob of every track",
         more: [
           ["- =", "or drag one"],
+          ["+[ ]", "another knob"],
           ["+Backspace", "back to their saved values"]
         ],
         hint: () => `<b>ALL</b> - = or drag, to turn this knob on every track${holds() ? " until you let go" : ""}`,
+        keys: {
+          BracketLeft: () => all3.select(-1),
+          BracketRight: () => all3.select(1)
+        },
+        repeats: ["BracketLeft", "BracketRight"],
         down: all3.down,
         up: all3.up,
         reset: all3.up

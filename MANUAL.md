@@ -254,6 +254,7 @@ Hold Alt+A to sweep all filters shut, and let go on the drop. With `bass.lpf` se
 
 - **Which ones:** those with the same name after the dot, also of muted tracks. A knob in [`master`](#master-effects) and [buttons](#buttons) turn alone.
 - **They move by the same share** of their range. One that gets to its end waits there, so turning back before you let go brings the differences back.
+- **\[ and \]** go to the next knob with another name, as those that turn together count as one.
 - **Backspace** puts all of them back to their saved values.
 - **When you let go,** they stay where they are. In momentary mode, they jump back to what they were, and with [launch quantization](#launch-quantization) that lands on the beat.
 

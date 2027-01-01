@@ -143,6 +143,19 @@ describe('all', () => {
     expect(dock().mode.textContent).toContain('ALL')
     key('keyup', 'KeyA')
   })
+  it('selects those that turn together as one', () => {
+    const go = (code: string) => {
+      press(code)
+      return state().selected
+    }
+    state().selected = 'b.x'
+    all(() => {
+      expect(['a.y', 'master.x', 'a.x'].map(() => go('BracketRight'))).toEqual(['a.y', 'master.x', 'a.x'])
+      expect(['master.x', 'a.y', 'a.x'].map(() => go('BracketLeft'))).toEqual(['master.x', 'a.y', 'a.x'])
+    })
+    press('BracketRight')
+    expect(go('BracketRight')).toBe('b.x') // one by one again
+  })
   it('turns a knob with steps by at least one', () => {
     evaluate(() => {
       note('c3').p('a')
