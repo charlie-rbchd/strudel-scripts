@@ -218,18 +218,18 @@ declare var master: (change: (effects: Pattern) => Pattern) => Pattern
 declare var lorenz: import('./patterns/chaos').Signals
 declare var rossler: import('./patterns/chaos').Signals
 declare var knob: (
-  name: string,
+  name: import('./shared/follow').Word,
   def: number,
   min?: number,
   max?: number,
-  curve?: import('./shared/range').Curve | number, // a number is the size of its steps, as for slider()
+  curve?: import('./shared/follow').Word | number, // a number is the size of its steps, as for slider()
 ) => Pattern
 declare var knobLink: (
-  leader: string,
+  leader: import('./shared/follow').Word,
   min: number,
   max: number,
-  curve?: import('./shared/range').Curve,
-  label?: string,
+  curve?: import('./shared/follow').Word,
+  label?: import('./shared/follow').Word,
 ) => Pattern
 
 // state that survives a re-evaluation of the prebake

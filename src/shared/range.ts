@@ -1,3 +1,5 @@
+import { type Word, wordOf } from './follow'
+
 export type Curve = 'lin' | 'log'
 export interface Range {
   min: number
@@ -14,3 +16,12 @@ export const posIn = ({ min, max, curve }: Range, v: number) => {
 }
 export const valIn = ({ min, max, curve }: Range, p: number) =>
   curve === 'log' ? min * Math.pow(max / min, p) : min + p * (max - min)
+
+// the curve that the code asks for, if there can be one like that. `who` is for the warning.
+export function curveFor(who: string, word: Word, min: number, max: number): Curve {
+  const curve = wordOf(word)
+  if (curve === 'log' && min > 0 && max > 0) return 'log'
+  const why = curve === 'log' ? 'log curve needs min > 0 and max > 0' : `unknown curve "${curve}"`
+  if (curve !== 'lin') console.warn(`${who}: ${why}, using linear`)
+  return 'lin'
+}

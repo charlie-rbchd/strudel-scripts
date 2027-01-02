@@ -4,7 +4,8 @@ import type { MixStore } from './mix-store'
 import type { Evaluation } from './evaluation'
 import type { Quantize } from './quantize'
 import type { LiveKnobs } from './live-knobs'
-import { clamp01, posIn, valIn } from '../shared/range'
+import { wordOf } from '../shared/follow'
+import { clamp01, curveFor, posIn, valIn } from '../shared/range'
 import { FADER, hasFader, isFaderSelected, selectFader } from './fader'
 
 // the closest value that the knob can have
@@ -92,17 +93,10 @@ export function createKnobs({
     M.links.splice(0, Infinity, ...playing.links)
   })
 
-  globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = 'lin') => {
-    const step = typeof curve === 'number' && curve > 0 ? curve : undefined
-    if (step) curve = 'lin'
-    if (curve !== 'lin' && curve !== 'log') {
-      console.warn('knob ' + name + ': unknown curve "' + curve + '", using linear')
-      curve = 'lin'
-    }
-    if (curve === 'log' && (min <= 0 || max <= 0)) {
-      console.warn('knob ' + name + ': log curve needs min > 0, using linear')
-      curve = 'lin'
-    }
+  globalThis.knob = (word, defaultValue, min = 0, max = defaultValue * 2 || 1, shape = 'lin') => {
+    const name = wordOf(word)
+    const step = typeof shape === 'number' && shape > 0 ? shape : undefined
+    const curve = typeof shape === 'number' ? 'lin' : curveFor('knob ' + name, shape, min, max)
     seen.add(name)
     M.knobs[name] = { def: defaultValue, min, max, curve, ...(step && { step }) }
     const read = (mix: Mix) => M.pressed[name] ?? mix.params[name] ?? defaultValue
@@ -113,15 +107,11 @@ export function createKnobs({
     )
   }
 
-  globalThis.knobLink = (leader, min, max, curve = 'lin', label) => {
-    if (curve !== 'lin' && curve !== 'log') curve = 'lin'
-    if (curve === 'log' && (min <= 0 || max <= 0)) {
-      console.warn('knobLink ' + leader + ': log curve needs min > 0 and max > 0, using linear')
-      curve = 'lin'
-    }
-    const spec = { min, max, curve }
+  globalThis.knobLink = (word, min, max, shape = 'lin', label) => {
+    const leader = wordOf(word)
+    const spec = { min, max, curve: curveFor('knobLink ' + leader, shape, min, max) }
     const n = M.links.filter((l) => l.leader === leader).length + 1
-    M.links.push({ leader, label: label ?? leader + '.' + n, ...spec })
+    M.links.push({ leader, label: label === undefined ? leader + '.' + n : wordOf(label), ...spec })
     const read = (mix: Mix) => {
       const lead = M.knobs[leader]
       return lead ? valIn(spec, posIn(lead, M.pressed[leader] ?? mix.params[leader] ?? lead.def)) : min

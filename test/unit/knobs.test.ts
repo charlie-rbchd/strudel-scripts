@@ -55,6 +55,17 @@ describe('knob', () => {
     expect(console.warn).toHaveBeenCalledOnce()
   })
 
+  it('takes its name and curve in double quotes too, which Strudel makes patterns of', () => {
+    evaluate(() => {
+      const [x, y, log] = ['x', 'y', 'log'].map(reify)
+      knob(x, 500, 100, 5000, log)
+      knobLink(x, 1, 2, log, y)
+    })
+    expect(state().knobs).toEqual({ x: { def: 500, min: 100, max: 5000, curve: 'log' } })
+    expect(state().links).toEqual([{ leader: 'x', label: 'y', min: 1, max: 2, curve: 'log' }])
+    expect(console.warn).not.toHaveBeenCalled()
+  })
+
   it('survives quick evaluations in a row', () => {
     evaluate(() => void knob('x', 1))
     startEvaluation(() => void knob('x', 1))

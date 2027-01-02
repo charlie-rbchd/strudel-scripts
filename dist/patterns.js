@@ -1299,6 +1299,13 @@ try {
 
   // src/shared/range.ts
   var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+  function curveFor(who, word, min, max) {
+    const curve = wordOf(word);
+    if (curve === "log" && min > 0 && max > 0) return "log";
+    const why = curve === "log" ? "log curve needs min > 0 and max > 0" : `unknown curve "${curve}"`;
+    if (curve !== "lin") console.warn(`${who}: ${why}, using linear`);
+    return "lin";
+  }
 
   // src/patterns/level-of.ts
   function installLevelOf(rt, ears) {
@@ -1306,11 +1313,7 @@ try {
     globalThis.levelOf = (track, min = 0, max = 1, shape = "lin") => {
       const name = wordOf(track);
       if (other(name) === void 0) ears.follow(name, "levelOf");
-      let curve = wordOf(shape) === "log" ? "log" : "lin";
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("levelOf: log curve needs min > 0 and max > 0, using linear");
-        curve = "lin";
-      }
+      const curve = curveFor("levelOf", shape, min, max);
       const read = () => valIn({ min, max, curve }, other(name) ?? ears.level(name));
       return following(signal(read), ["level", name, min, max, curve].join(":"), read);
     };

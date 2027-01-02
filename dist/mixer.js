@@ -347,6 +347,9 @@
     userPatterns: !!localStorage.getItem(USER_PATTERNS)
   });
 
+  // src/shared/follow.ts
+  var wordOf = (word) => typeof word === "string" ? word : String(word.queryArc(0, 0)[0]?.value ?? "");
+
   // src/shared/range.ts
   var clamp01 = (x) => Math.min(1, Math.max(0, x));
   var posIn = ({ min, max, curve }, v) => {
@@ -355,6 +358,13 @@
     return clamp01((v - min) / (max - min));
   };
   var valIn = ({ min, max, curve }, p) => curve === "log" ? min * Math.pow(max / min, p) : min + p * (max - min);
+  function curveFor(who, word, min, max) {
+    const curve = wordOf(word);
+    if (curve === "log" && min > 0 && max > 0) return "log";
+    const why = curve === "log" ? "log curve needs min > 0 and max > 0" : `unknown curve "${curve}"`;
+    if (curve !== "lin") console.warn(`${who}: ${why}, using linear`);
+    return "lin";
+  }
 
   // src/mixer/fader.ts
   var FADER = " fader";
@@ -448,17 +458,10 @@
       Object.assign(M.knobs, playing2.knobs);
       M.links.splice(0, Infinity, ...playing2.links);
     });
-    globalThis.knob = (name, defaultValue, min = 0, max = defaultValue * 2 || 1, curve = "lin") => {
-      const step = typeof curve === "number" && curve > 0 ? curve : void 0;
-      if (step) curve = "lin";
-      if (curve !== "lin" && curve !== "log") {
-        console.warn("knob " + name + ': unknown curve "' + curve + '", using linear');
-        curve = "lin";
-      }
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("knob " + name + ": log curve needs min > 0, using linear");
-        curve = "lin";
-      }
+    globalThis.knob = (word, defaultValue, min = 0, max = defaultValue * 2 || 1, shape = "lin") => {
+      const name = wordOf(word);
+      const step = typeof shape === "number" && shape > 0 ? shape : void 0;
+      const curve = typeof shape === "number" ? "lin" : curveFor("knob " + name, shape, min, max);
       seen.add(name);
       M.knobs[name] = { def: defaultValue, min, max, curve, ...step && { step } };
       const read = (mix) => M.pressed[name] ?? mix.params[name] ?? defaultValue;
@@ -468,15 +471,11 @@
         read
       );
     };
-    globalThis.knobLink = (leader, min, max, curve = "lin", label) => {
-      if (curve !== "lin" && curve !== "log") curve = "lin";
-      if (curve === "log" && (min <= 0 || max <= 0)) {
-        console.warn("knobLink " + leader + ": log curve needs min > 0 and max > 0, using linear");
-        curve = "lin";
-      }
-      const spec = { min, max, curve };
+    globalThis.knobLink = (word, min, max, shape = "lin", label) => {
+      const leader = wordOf(word);
+      const spec = { min, max, curve: curveFor("knobLink " + leader, shape, min, max) };
       const n = M.links.filter((l) => l.leader === leader).length + 1;
-      M.links.push({ leader, label: label ?? leader + "." + n, ...spec });
+      M.links.push({ leader, label: label === void 0 ? leader + "." + n : wordOf(label), ...spec });
       const read = (mix) => {
         const lead = M.knobs[leader];
         return lead ? valIn(spec, posIn(lead, M.pressed[leader] ?? mix.params[leader] ?? lead.def)) : min;
