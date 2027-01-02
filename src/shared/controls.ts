@@ -1,11 +1,10 @@
-// The value of an event: Strudel's controls by name, plus the markers the fills put on it
+// The value of an event: Strudel's controls by name, plus what fillSet() puts on it
 export interface Controls {
   orbit?: number
   gain?: number
   duckorbit?: unknown
   duckattack?: unknown
   duckdepth?: unknown
-  _fill?: 'main' | 'alt'
   _fillSet?: unknown
   [name: string]: unknown
 }

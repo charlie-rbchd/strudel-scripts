@@ -4916,21 +4916,18 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const isPattern = (x) => typeof x?.queryArc === "function";
     const asPattern = (x) => isPattern(x) ? x : reify(x);
-    const mark = (pat, m) => asPattern(pat).withValue((v) => isControls(v) ? { ...v, _fill: m } : v);
+    const mark = (pat, when) => asPattern(pat).withContext((context) => ({ ...context, [when]: true }));
     const from = (pat, x) => typeof x === "function" ? x(pat) : x;
     const strip = (v) => {
-      if (isControls(v) && ("_fill" in v || "_fillSet" in v)) {
-        const { _fill, _fillSet, ...rest } = v;
-        return rest;
-      }
-      return v;
+      if (!isControls(v) || !("_fillSet" in v)) return v;
+      const { _fillSet, ...rest } = v;
+      return rest;
     };
     const pass = (key, h, scheduling) => {
-      const m = isControls(h.value) ? h.value._fill : void 0;
-      if (!m) return true;
+      const { inFills, betweenFills } = h.context ?? {};
+      if (!inFills && !betweenFills) return true;
       fillSeen.add(key);
-      const on = fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling);
-      return m === "alt" ? on : !on;
+      return fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling) ? !betweenFills : !inFills;
     };
     const locks = (key, h, scheduling) => {
       const event = h.value;
@@ -5004,20 +5001,20 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     };
     const applyFills = (pat, key, controls) => pat.withHaps((haps, state) => {
       const scheduling = !!state.controls?.cyclist;
-      for (const { value } of haps) {
+      for (const { value, context } of haps) {
         if (!isControls(value)) continue;
-        for (const from2 of [value._fill === "alt" && value, value._fillSet])
+        for (const from2 of [context?.inFills && value, value._fillSet])
           if (isControls(from2)) Object.keys(from2).forEach((name) => controls.add(name));
       }
       return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling));
     }).withValue(strip);
     defineMethod(rt, "fill", function(alt) {
       pending = true;
-      return stack(mark(this, "main"), mark(from(this, alt), "alt"));
+      return stack(mark(this, "betweenFills"), mark(from(this, alt), "inFills"));
     });
     defineMethod(rt, "fillAdd", function(extra) {
       pending = true;
-      return stack(this, mark(from(this, extra), "alt"));
+      return stack(this, mark(from(this, extra), "inFills"));
     });
     defineMethod(rt, "fillSet", function(locks2) {
       pending = true;

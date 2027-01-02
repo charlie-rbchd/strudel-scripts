@@ -90,6 +90,39 @@ describe('fills', () => {
     expect(values('b', 1)[0].note).toBe('locked')
   })
 
+  it('can be on a part of the value', () => {
+    evaluate(() => {
+      const { n, reify, sequence } = core as any
+      n(sequence(0, 1).fill(sequence(2, 3)))
+        .lpf(reify(500).fill(5000))
+        .p('a')
+    })
+    const heard = (cycle: number) => values('a', cycle).map(({ n, cutoff }) => [n, cutoff])
+    expect(heard(0)).toEqual([
+      [0, 500],
+      [1, 500],
+    ])
+    tap()
+    expect(heard(1)).toEqual([
+      [2, 5000],
+      [3, 5000],
+    ])
+  })
+
+  it('can come after another one', () => {
+    evaluate(() => {
+      note('main').fill(note('first')).fill(note('second')).p('a')
+      note('main')
+        .fillAdd(note('extra'))
+        .fill((x: any) => x.gain(0.5))
+        .p('b')
+    })
+    const heard = (cycle: number) => ['a', 'b'].map((id) => values(id, cycle).map((v) => v.note))
+    expect(heard(0)).toEqual([['main'], ['main']])
+    tap()
+    expect(heard(1)).toEqual([['second'], ['main', 'extra']])
+  })
+
   it('can be made from the track, and follow it', () => {
     evaluate(() => {
       const main = (core as any).cat('c', 'e').note()

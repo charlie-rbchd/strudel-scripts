@@ -33,6 +33,8 @@ declare namespace Strudel {
       scale?: unknown // the name of the last one that was applied
       trig?: unknown // what trigBy() plays it for
       perScene?: unknown // the landing that a note is for
+      inFills?: boolean // only heard during a fill
+      betweenFills?: boolean // only heard while there is none
     }
     withValue(fn: (value: unknown) => unknown): Hap
     withSpan(fn: (span: TimeSpan) => TimeSpan): Hap
@@ -145,7 +147,7 @@ declare class Pattern {
   scale?(name: string): Pattern // missing without Strudel's tonal package
   queryArc(begin: number | Strudel.Time, end: number | Strudel.Time, controls?: object): Strudel.Hap[]
   withValue(fn: (value: unknown) => unknown): Pattern
-  withHap(fn: (hap: Strudel.Hap) => Strudel.Hap): Pattern
+  withContext(fn: (context: Strudel.Hap['context']) => Strudel.Hap['context']): Pattern
   withHaps(fn: (haps: Strudel.Hap[], state: Strudel.QueryState) => Strudel.Hap[]): Pattern
   set(controls: unknown): Pattern
   modulate?(type: string, config?: Record<string, unknown>, id?: unknown): Pattern // lfo, env and bmod

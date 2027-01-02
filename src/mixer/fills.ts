@@ -4,7 +4,7 @@ import type { FillGrid, Mixer } from './types'
 import type { Prefs } from './prefs'
 import type { Evaluation } from './evaluation'
 import { defineMethod } from '../shared/define-method'
-import { type Controls, isControls } from '../shared/controls'
+import { isControls } from '../shared/controls'
 
 // the fill key, and the one-shots waiting to be played
 export interface FillKeys {
@@ -141,26 +141,24 @@ export function createFills({
     return want
   }
 
-  // events carry a hidden marker so the track's gate can keep or drop them
+  // Events carry a mark, so that the track can keep or drop them. It is not in their value, which can be a part of one,
+  // as in lpf("500".fill("5000")). One with both marks, such as a fill of what is replaced during fills, is never heard.
   const isPattern = (x: unknown): x is Pattern => typeof (x as Pattern | undefined)?.queryArc === 'function'
   const asPattern = (x: unknown): Pattern => (isPattern(x) ? x : reify(x))
-  const mark = (pat: unknown, m: Controls['_fill']) =>
-    asPattern(pat).withValue((v) => (isControls(v) ? { ...v, _fill: m } : v))
+  const mark = (pat: unknown, when: 'inFills' | 'betweenFills') =>
+    asPattern(pat).withContext((context) => ({ ...context, [when]: true }))
   // a fill is a pattern, or a function that makes one from the track, as for Strudel's own every()
   const from = (pat: Pattern, x: unknown): unknown => (typeof x === 'function' ? x(pat) : x)
   const strip = (v: unknown) => {
-    if (isControls(v) && ('_fill' in v || '_fillSet' in v)) {
-      const { _fill, _fillSet, ...rest } = v
-      return rest
-    }
-    return v
+    if (!isControls(v) || !('_fillSet' in v)) return v
+    const { _fillSet, ...rest } = v
+    return rest
   }
   const pass = (key: string, h: Strudel.Hap, scheduling: boolean) => {
-    const m = isControls(h.value) ? h.value._fill : undefined
-    if (!m) return true
+    const { inFills, betweenFills } = h.context ?? {}
+    if (!inFills && !betweenFills) return true
     fillSeen.add(key)
-    const on = fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)
-    return m === 'alt' ? on : !on
+    return fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling) ? !betweenFills : !inFills
   }
   // while the fill is on for this slot, the locked values replace the event's own
   const locks = (key: string, h: Strudel.Hap, scheduling: boolean) => {
@@ -250,9 +248,9 @@ export function createFills({
     pat
       .withHaps((haps, state) => {
         const scheduling = !!state.controls?.cyclist // only the scheduler's queries carry this
-        for (const { value } of haps) {
+        for (const { value, context } of haps) {
           if (!isControls(value)) continue
-          for (const from of [value._fill === 'alt' && value, value._fillSet])
+          for (const from of [context?.inFills && value, value._fillSet])
             if (isControls(from)) Object.keys(from).forEach((name) => controls.add(name))
         }
         return haps.filter((h) => pass(key, h, scheduling)).map((h) => locks(key, h, scheduling))
@@ -261,11 +259,11 @@ export function createFills({
 
   defineMethod(rt, 'fill', function (alt) {
     pending = true
-    return stack(mark(this, 'main'), mark(from(this, alt), 'alt'))
+    return stack(mark(this, 'betweenFills'), mark(from(this, alt), 'inFills'))
   })
   defineMethod(rt, 'fillAdd', function (extra) {
     pending = true
-    return stack(this, mark(from(this, extra), 'alt'))
+    return stack(this, mark(from(this, extra), 'inFills'))
   })
   defineMethod(rt, 'fillSet', function (locks) {
     pending = true // the track declares a fill, so the badge and one-shots work

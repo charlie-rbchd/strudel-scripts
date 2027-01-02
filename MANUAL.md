@@ -244,6 +244,7 @@ A fill plays on every track that has a `.fill`, `.fillAdd` or `.fillSet`, and on
 
 - **Tap** Alt+F for one slot of the grid, or **hold** it for as long as you like. It starts and ends on the grid, which is a cycle, 1/4, 1/8 or 1/16.
 - **Tap a bit early:** a slot is decided 0.2 to 0.35 seconds before you hear it.
+- **A single value can have one too:** `lpf("500".fill("5000"))` changes the filter, and nothing else.
 - **Notes that ring** when a fill starts go on.
 
 #### Fills that take turns
