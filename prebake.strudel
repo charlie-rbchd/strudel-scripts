@@ -726,8 +726,9 @@ register(NAME, class extends AudioWorkletProcessor {
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
     this.port.onmessage = ({ data }) => {
-      if (data && this.run.receive) this.run.receive(data)
-      else this.waiting = false
+      if (data && this.run.receive) return this.run.receive(data)
+      this.waiting = false
+      this.port.close() // or all this would stay in memory when its node listens, even after it ended
     }
   }
   process([input = []], [output], parameters) {
@@ -838,7 +839,7 @@ register(NAME, class extends AudioWorkletProcessor {
         source.disconnect(node);
       } catch (_) {
       }
-      node.port.onmessage = null;
+      node.port.close();
       finish();
     };
     source.connect(node);
@@ -1614,8 +1615,8 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
         L.gain?.disconnect(node);
       } catch (_) {
       }
-      node.port.onmessage = null;
       node.port.postMessage("stop");
+      node.port.close();
       node.disconnect();
     };
     const remove = (key) => {
@@ -1789,8 +1790,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
           node,
           release() {
             ofTakes.delete(key);
-            node.port.postMessage("stop");
-            node.disconnect();
+            discard(node);
           }
         };
       },
@@ -9368,7 +9368,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       };
     };
     const remove = (output, { node, awake }) => {
-      node.port.onmessage = null;
+      node.port.close();
       awake.stop();
       awake.disconnect();
       try {
@@ -12949,6 +12949,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       end(node) {
         stopFeeding(node);
         endReel(node);
+        node.port.postMessage(0);
       }
     },
     {

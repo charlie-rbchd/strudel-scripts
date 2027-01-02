@@ -49,7 +49,7 @@ describe('a tape', () => {
 
 describe('a capture', () => {
   it('ends on a sample, when the audio thread hears about that a bit later', async () => {
-    const port = { postMessage: vi.fn(), onmessage: (_: { data: object }) => {} }
+    const port = { postMessage: vi.fn(), close: vi.fn(), onmessage: (_: { data: object }) => {} }
     vi.stubGlobal(
       'AudioWorkletNode',
       class {
@@ -68,6 +68,7 @@ describe('a capture', () => {
     port.onmessage({ data: { samples: null, late: 0 } })
     await end
     expect(heard).toEqual([20, 120, 60]) // 100 frames
+    expect(port.close).toHaveBeenCalled() // or it would stay in memory
     vi.unstubAllGlobals()
   })
 })

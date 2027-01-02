@@ -17,7 +17,8 @@ export default defineConfig({
     viewport: { width: 1400, height: 900 },
     serviceWorkers: 'block',
     trace: 'on-first-retry', // it takes as much of the processor as the test itself
-    launchOptions: { args: ['--autoplay-policy=no-user-gesture-required'] },
+    // the second one lets a test ask for what is no longer used to be taken out of memory
+    launchOptions: { args: ['--autoplay-policy=no-user-gesture-required', '--js-flags=--expose-gc'] },
   },
   webServer: {
     command: 'node scripts/strudel.mjs',

@@ -102,7 +102,7 @@ export function createEars(rt: FeatureContext) {
     }
   }
   const remove = (output: AudioNode, { node, awake }: Ear) => {
-    node.port.onmessage = null
+    node.port.close()
     awake.stop()
     awake.disconnect()
     try {

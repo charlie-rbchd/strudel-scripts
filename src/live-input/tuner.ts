@@ -203,8 +203,8 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     try {
       L.gain?.disconnect(node)
     } catch (_) {}
-    node.port.onmessage = null
     node.port.postMessage('stop')
+    node.port.close() // or it would stay in memory
     node.disconnect()
   }
   const remove = (key: string) => {
@@ -407,8 +407,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
         node,
         release() {
           ofTakes.delete(key)
-          node.port.postMessage('stop')
-          node.disconnect()
+          discard(node)
         },
       }
     },

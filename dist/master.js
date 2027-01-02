@@ -197,8 +197,9 @@ register(NAME, class extends AudioWorkletProcessor {
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
     this.port.onmessage = ({ data }) => {
-      if (data && this.run.receive) this.run.receive(data)
-      else this.waiting = false
+      if (data && this.run.receive) return this.run.receive(data)
+      this.waiting = false
+      this.port.close() // or all this would stay in memory when its node listens, even after it ended
     }
   }
   process([input = []], [output], parameters) {
@@ -3163,6 +3164,7 @@ register(NAME, class extends AudioWorkletProcessor {
       end(node) {
         stopFeeding(node);
         endReel(node);
+        node.port.postMessage(0);
       }
     },
     {

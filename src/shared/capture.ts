@@ -86,7 +86,7 @@ export function capture(
     try {
       source.disconnect(node)
     } catch (_) {} // the source is gone
-    node.port.onmessage = null
+    node.port.close()
     finish()
   }
   source.connect(node)

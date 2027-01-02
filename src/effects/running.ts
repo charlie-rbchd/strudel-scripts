@@ -124,6 +124,7 @@ export const RUNNING: RunningEffect[] = [
     end(node) {
       stopFeeding(node)
       endReel(node)
+      node.port.postMessage(0) // ends it, once that is saved
     },
   },
   {

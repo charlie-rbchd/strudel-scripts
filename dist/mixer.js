@@ -4332,7 +4332,7 @@ register(NAME, class extends AudioWorkletProcessor {
         source.disconnect(node);
       } catch (_) {
       }
-      node.port.onmessage = null;
+      node.port.close();
       finish();
     };
     source.connect(node);

@@ -106,6 +106,8 @@ Adds its controls, through `registerControl`, and `Pattern.prototype.perGrain`, 
 
 A filter of Strudel that moves too fast can break, and gives numbers without end, or none at all. In plain Strudel that is over with the note, but what plays its own sound again would keep them for good, and silence the whole mix. So every worklet of ours takes them out of its input, with `clean` in `src/shared/worklet.ts`. On the whole mix, a `level` of 1 does that in front of Strudel's filters.
 
+The browser keeps a worklet that the page listens to, also once it has ended, until its port is closed. That is 16 MB for the tape of the grains. So a worklet closes its port on the message that ends it, when it has answered those before. Where nothing is left to hear, the page does it.
+
 ## Synths
 
 Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.

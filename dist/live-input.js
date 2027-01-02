@@ -404,7 +404,7 @@ register(NAME, class extends AudioWorkletProcessor {
         source.disconnect(node);
       } catch (_) {
       }
-      node.port.onmessage = null;
+      node.port.close();
       finish();
     };
     source.connect(node);
@@ -1163,8 +1163,8 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
         L.gain?.disconnect(node);
       } catch (_) {
       }
-      node.port.onmessage = null;
       node.port.postMessage("stop");
+      node.port.close();
       node.disconnect();
     };
     const remove = (key) => {
@@ -1338,8 +1338,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
           node,
           release() {
             ofTakes.delete(key);
-            node.port.postMessage("stop");
-            node.disconnect();
+            discard(node);
           }
         };
       },
