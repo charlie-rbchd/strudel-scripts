@@ -271,10 +271,7 @@ export function createChain({
       if (step) go(step)
       start()
     },
-    pause() {
-      apply()
-      mixer.pauseChain()
-    },
+    pause: () => mixer.pauseChain(),
     up() {
       apply()
       reset()
@@ -302,7 +299,6 @@ export function createChain({
       const all = steps?.map((step) => (typeof step === 'number' ? { scene: step } : step))
       const known = all?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS)
       if (known?.length) {
-        mixer.pauseChain()
         rewind()
         last = null
         M.steps = known.map(({ scene, glide = false, cycles = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles) }))

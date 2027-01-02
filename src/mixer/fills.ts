@@ -143,10 +143,8 @@ export function createFills({
 
   // Events carry a mark, so that the track can keep or drop them. It is not in their value, which can be a part of one,
   // as in lpf("500".fill("5000")). One with both marks, such as a fill of what is replaced during fills, is never heard.
-  const isPattern = (x: unknown): x is Pattern => typeof (x as Pattern | undefined)?.queryArc === 'function'
-  const asPattern = (x: unknown): Pattern => (isPattern(x) ? x : reify(x))
   const mark = (pat: unknown, when: 'inFills' | 'betweenFills') =>
-    asPattern(pat).withContext((context) => ({ ...context, [when]: true }))
+    reify(pat).withContext((context) => ({ ...context, [when]: true }))
   // a fill is a pattern, or a function that makes one from the track, as for Strudel's own every()
   const from = (pat: Pattern, x: unknown): unknown => (typeof x === 'function' ? x(pat) : x)
   const strip = (v: unknown) => {
@@ -274,7 +272,7 @@ export function createFills({
   })
   defineMethod(rt, 'fillSet', function (locks) {
     pending = true // the track declares a fill, so the badge and one-shots work
-    return this.set(asPattern(locks).withValue((v) => ({ _fillSet: v })))
+    return this.set(reify(locks).withValue((v) => ({ _fillSet: v })))
   })
   // A cycle of the pattern lasts one fill, or one cycle of a held fill: the nth plays the nth cycle, in time with the bar
   defineMethod(rt, 'perFill', function () {

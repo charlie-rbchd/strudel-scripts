@@ -70,7 +70,6 @@ export function createActions({
     )
   }
   const press = (name: string, source: string) => {
-    quantize.land()
     const { params, presses } = (!momentary() && M.staged) || { params: null, presses: {} }
     switchTo(name, buttons.other(name, { ...(params ?? M.live.params), ...presses }), source)
   }
@@ -106,7 +105,6 @@ export function createActions({
     settle,
     // with the mouse: a menu opens at what is set, and a choice applies at once
     openMenu(menu: 'launchQuant' | 'fillGrid') {
-      settleOthers(menu)
       M.picked = menu === 'fillGrid' ? { fillGrid: [M.fillQuant, M.fillSteps] } : { launchQuant: M.launchQuant }
     },
     choose(picked: Picked) {

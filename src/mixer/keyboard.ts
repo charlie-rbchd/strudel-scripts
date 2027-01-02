@@ -509,7 +509,6 @@ export function createKeyboard({
     actions.release(e.code)
     if (e.key === 'Alt') {
       ;[...down].forEach(disarm) // finish whatever was armed
-      disarmAll()
       actions.finish()
     }
   }

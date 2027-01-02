@@ -1503,10 +1503,7 @@
         if (step) go(step);
         start();
       },
-      pause() {
-        apply();
-        mixer.pauseChain();
-      },
+      pause: () => mixer.pauseChain(),
       up() {
         apply();
         reset();
@@ -1533,7 +1530,6 @@
         const all3 = steps?.map((step) => typeof step === "number" ? { scene: step } : step);
         const known = all3?.filter(({ scene }) => M.scenes[scene]).slice(0, MOST_STEPS);
         if (known?.length) {
-          mixer.pauseChain();
           rewind();
           last = null;
           M.steps = known.map(({ scene, glide = false, cycles: cycles2 = LENGTH }) => ({ scene, glide, cycles: lengthOf(cycles2) }));
@@ -3089,9 +3085,7 @@
       });
       return want;
     };
-    const isPattern = (x) => typeof x?.queryArc === "function";
-    const asPattern = (x) => isPattern(x) ? x : reify(x);
-    const mark = (pat, when) => asPattern(pat).withContext((context) => ({ ...context, [when]: true }));
+    const mark = (pat, when) => reify(pat).withContext((context) => ({ ...context, [when]: true }));
     const from = (pat, x) => typeof x === "function" ? x(pat) : x;
     const strip = (v) => {
       if (!isControls(v) || !("_fillSet" in v)) return v;
@@ -3199,7 +3193,7 @@
     });
     defineMethod(rt, "fillSet", function(locks2) {
       pending = true;
-      return this.set(asPattern(locks2).withValue((v) => ({ _fillSet: v })));
+      return this.set(reify(locks2).withValue((v) => ({ _fillSet: v })));
     });
     defineMethod(rt, "perFill", function() {
       count.used = true;
@@ -3563,7 +3557,6 @@
       );
     };
     const press = (name, source) => {
-      quantize.land();
       const { params, presses } = !momentary() && M.staged || { params: null, presses: {} };
       switchTo(name, buttons.other(name, { ...params ?? M.live.params, ...presses }), source);
     };
@@ -3593,7 +3586,6 @@
       settle,
       // with the mouse: a menu opens at what is set, and a choice applies at once
       openMenu(menu) {
-        settleOthers(menu);
         M.picked = menu === "fillGrid" ? { fillGrid: [M.fillQuant, M.fillSteps] } : { launchQuant: M.launchQuant };
       },
       choose(picked) {
@@ -4185,7 +4177,6 @@
       if (e.key === "Alt") {
         ;
         [...down].forEach(disarm);
-        disarmAll();
         actions.finish();
       }
     };
