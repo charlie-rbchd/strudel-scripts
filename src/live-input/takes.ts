@@ -47,6 +47,7 @@ export function createTakes({
   save: () => void // the settings
 }) {
   const takes = new Map<number, Blob>()
+  const urls = new Map<number, string>() // each keeps its file in memory until it is let go
   let recording: Recording | null = null
   let last: { at: number; replaced: Changes } | null = null // the last change, until it is undone
   let clears = false // the next digit clears a take
@@ -83,15 +84,23 @@ export function createTakes({
       return { ...handle, node: singer.node }
     }
 
+  // Strudel has its own copy of a sound that it loaded, so what plays goes on
+  const letGo = (n: number) => {
+    if (urls.has(n)) URL.revokeObjectURL(urls.get(n)!)
+    urls.delete(n)
+  }
   const put = (n: number, file: Blob) => {
+    letGo(n)
     takes.set(n, file)
     const url = URL.createObjectURL(file)
+    urls.set(n, url)
     strudel.registerSound(nameOf(n), triggerFor(url), { type: 'take' })
     // so that it is ready for its first note. Only while there is audio, as the browser needs a click or a key for that.
     if (strudel.audioController()?.audioContext?.state === 'running')
       globalThis.getSampleBufferSource?.({ s: nameOf(n) }, [url]).catch(() => {})
   }
   const drop = (n: number) => {
+    letGo(n)
     takes.delete(n)
     globalThis.soundMap?.setKey(nameOf(n), undefined)
   }
@@ -221,6 +230,7 @@ export function createTakes({
     .then((all) => all.forEach(([n, file]) => !takes.has(n) && put(n, file)))
     .catch(() => {}) // no storage: they last until the page is reloaded
   rt.onCleanup(cancel)
+  rt.onCleanup(() => [...urls.keys()].forEach(letGo))
 
   const clearStep = () => {
     if (clears) void clearAll() // the second time

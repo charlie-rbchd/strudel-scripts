@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { extensions } from '../../src/shared/extensions'
 import { evaluate, install, key, press, releaseAlt, tracks, useMixer, wait } from './helpers'
-import { breakStorage, choose, downloads, settled, stored, useStorage } from './storage'
+import { breakStorage, choose, downloads, files, settled, stored, useStorage } from './storage'
 
 // what is recorded is silence, and there as soon as it is asked for
 const captures = vi.hoisted(() => [] as { channels: number; start: number; end?: number; stop(): void }[])
@@ -52,6 +52,21 @@ describe('takes', () => {
     install()
     await settled()
     expect(liveInput.takes()).toEqual([2])
+  })
+  it('only keep the files of those that are there in memory', async () => {
+    const before = files.size
+    const kept = () => files.size - before
+    await liveInput.recordTake(1)
+    await liveInput.recordTake(2)
+    await liveInput.recordTake(1)
+    expect(kept()).toBe(2)
+    await liveInput.undoTake()
+    expect(kept()).toBe(2)
+    await liveInput.clearTake(1)
+    expect(kept()).toBe(1)
+    install()
+    await settled()
+    expect([liveInput.takes(), kept()]).toEqual([[2], 1])
   })
   it('only go from 1 to 9', async () => {
     for (const n of [0, 10, 1.5]) await liveInput.recordTake(n)

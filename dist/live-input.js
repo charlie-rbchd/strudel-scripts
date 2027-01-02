@@ -1389,6 +1389,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
     save
   }) {
     const takes = /* @__PURE__ */ new Map();
+    const urls = /* @__PURE__ */ new Map();
     let recording = null;
     let last = null;
     let clears = false;
@@ -1418,15 +1419,22 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
       return { ...handle, node: singer.node };
     };
+    const letGo = (n) => {
+      if (urls.has(n)) URL.revokeObjectURL(urls.get(n));
+      urls.delete(n);
+    };
     const put = (n, file) => {
+      letGo(n);
       takes.set(n, file);
       const url = URL.createObjectURL(file);
+      urls.set(n, url);
       registerSound(nameOf2(n), triggerFor(url), { type: "take" });
       if (audioController()?.audioContext?.state === "running")
         globalThis.getSampleBufferSource?.({ s: nameOf2(n) }, [url]).catch(() => {
         });
     };
     const drop = (n) => {
+      letGo(n);
       takes.delete(n);
       globalThis.soundMap?.setKey(nameOf2(n), void 0);
     };
@@ -1539,6 +1547,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
     loadTakes().then((all2) => all2.forEach(([n, file]) => !takes.has(n) && put(n, file))).catch(() => {
     });
     rt.onCleanup(cancel);
+    rt.onCleanup(() => [...urls.keys()].forEach(letGo));
     const clearStep = () => {
       if (clears) void clearAll();
       clears = !clears;
