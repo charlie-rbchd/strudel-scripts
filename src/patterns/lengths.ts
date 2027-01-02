@@ -1,9 +1,10 @@
 import type { FeatureContext } from '../feature'
-import { stepAfter } from './steps'
+import { cyclesOf, stepAfter } from './steps'
 
 // lengths(cycles): the steps of a pattern one after the other, each as long as the next value says. So where a note
 // starts depends on all those before it. Those that the scheduler was given are kept, so that a knob only changes the
-// next ones. Others look further ahead, such as what draws the notes, and theirs can still change.
+// next ones. Others look further ahead, such as what draws the notes, and theirs can still change. But of the first one
+// that looks after an evaluation, what is long past is kept, as counting all of it takes a while late in a set.
 
 const SHORTEST = 1 / 64 // cycles
 const KEEPS = 64 // cycles
@@ -21,10 +22,16 @@ interface Line {
   length: number
 }
 
-// The next step of a pattern, whatever its rhythm. A signal has none, and gives its value at the time.
-function nextIn(pattern: Pattern, last: number, time: Strudel.Time, controls: Strudel.QueryState['controls']) {
-  const now = pattern.queryArc(time, time, controls)
-  return now.some((hap) => !hap.whole) ? { at: last, notes: now } : stepAfter(pattern, last, controls)
+// Gives the next step of a pattern, whatever its rhythm. A signal has none, and gives its value at the time.
+// After an evaluation, all the steps since the first cycle are counted at once, so it asks for each cycle only once.
+function stepsOf(pattern: Pattern, controls: Strudel.QueryState['controls']) {
+  const cycles = cyclesOf(pattern, controls)
+  let isSignal = false
+  return (last: number, time: Strudel.Time) => {
+    const now = isSignal || cycles(Math.floor(time.valueOf())).hasSignal ? pattern.queryArc(time, time, controls) : []
+    isSignal = now.some((hap) => !hap.whole)
+    return isSignal ? { at: last, notes: now } : stepAfter(cycles, last)
+  }
 }
 
 export function installLengths(rt: FeatureContext) {
@@ -37,11 +44,17 @@ export function installLengths(rt: FeatureContext) {
       const [from, to] = [span.begin.valueOf(), span.end.valueOf()]
       const line = from < played.since ? start() : { ...played, steps: [...played.steps] }
       const { steps } = line
+      const [nextNote, nextLength] = [stepsOf(this, controls), stepsOf(lengths, controls)]
       const zero = span.begin.sub(span.begin)
+      const isFirst = !steps.length
       let begin = steps.at(-1)?.end ?? zero
       while (begin.valueOf() <= to) {
-        const step = nextIn(this, line.note, begin, controls)
-        const length = nextIn(lengths, line.length, begin, controls)
+        if (isFirst && steps.length && begin.valueOf() <= from - KEEPS) {
+          const step = steps.at(-1)!
+          played = { ...line, steps: [step], since: step.begin.valueOf() }
+        }
+        const step = nextNote(line.note, begin)
+        const length = nextLength(line.length, begin)
         if (!step || !length) break
         // not as a sum of fractions, which get longer and longer with random lengths
         const end = zero.add(begin.valueOf() + Math.max(SHORTEST, Number(length.notes[0].value) || 0))

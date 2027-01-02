@@ -1268,22 +1268,44 @@ register(NAME, class extends AudioWorkletProcessor {
   var LOOK_AHEAD = 32;
   var SMALL2 = 1e-6;
   var startOf = (hap) => hap.whole.begin.valueOf();
-  function stepAfter(pattern, last, controls) {
+  function cyclesOf(pattern, controls) {
+    const cycles = /* @__PURE__ */ new Map();
+    const read = (cycle) => {
+      const haps = pattern.queryArc(cycle, cycle + 1, controls);
+      const steps = [];
+      const starts = haps.flatMap((hap) => hap.whole && hap.hasOnset() ? [{ at: startOf(hap), hap }] : []);
+      for (const { at, hap } of starts.sort((a, b) => a.at - b.at)) {
+        const step = steps.at(-1);
+        if (step && at < step.at + SMALL2) step.notes.push(hap);
+        else steps.push({ at, notes: [hap] });
+      }
+      return { hasSignal: haps.some((hap) => !hap.whole), steps };
+    };
+    return (cycle) => {
+      const known = cycles.get(cycle) ?? read(cycle);
+      cycles.set(cycle, known);
+      return known;
+    };
+  }
+  function stepAfter(cycles, last) {
     const from = Math.max(0, Math.floor(last));
     for (let cycle = from; cycle < from + LOOK_AHEAD; cycle++) {
-      const notes = pattern.queryArc(cycle, cycle + 1, controls).filter((hap) => hap.whole && hap.hasOnset() && startOf(hap) > last + SMALL2);
-      if (!notes.length) continue;
-      const first = Math.min(...notes.map(startOf));
-      return { at: first, notes: notes.filter((hap) => startOf(hap) < first + SMALL2) };
+      const step = cycles(cycle).steps.find(({ at }) => at > last + SMALL2);
+      if (step) return step;
     }
   }
 
   // src/patterns/lengths.ts
   var SHORTEST2 = 1 / 64;
   var KEEPS = 64;
-  function nextIn(pattern, last, time, controls) {
-    const now = pattern.queryArc(time, time, controls);
-    return now.some((hap) => !hap.whole) ? { at: last, notes: now } : stepAfter(pattern, last, controls);
+  function stepsOf(pattern, controls) {
+    const cycles = cyclesOf(pattern, controls);
+    let isSignal = false;
+    return (last, time) => {
+      const now = isSignal || cycles(Math.floor(time.valueOf())).hasSignal ? pattern.queryArc(time, time, controls) : [];
+      isSignal = now.some((hap) => !hap.whole);
+      return isSignal ? { at: last, notes: now } : stepAfter(cycles, last);
+    };
   }
   function installLengths(rt) {
     Pattern.prototype.lengths = function(cycles) {
@@ -1294,11 +1316,17 @@ register(NAME, class extends AudioWorkletProcessor {
         const [from, to] = [span.begin.valueOf(), span.end.valueOf()];
         const line = from < played.since ? start() : { ...played, steps: [...played.steps] };
         const { steps } = line;
+        const [nextNote, nextLength] = [stepsOf(this, controls), stepsOf(lengths, controls)];
         const zero = span.begin.sub(span.begin);
+        const isFirst = !steps.length;
         let begin = steps.at(-1)?.end ?? zero;
         while (begin.valueOf() <= to) {
-          const step = nextIn(this, line.note, begin, controls);
-          const length = nextIn(lengths, line.length, begin, controls);
+          if (isFirst && steps.length && begin.valueOf() <= from - KEEPS) {
+            const step2 = steps.at(-1);
+            played = { ...line, steps: [step2], since: step2.begin.valueOf() };
+          }
+          const step = nextNote(line.note, begin);
+          const length = nextLength(line.length, begin);
           if (!step || !length) break;
           const end = zero.add(begin.valueOf() + Math.max(SHORTEST2, Number(length.notes[0].value) || 0));
           steps.push({ begin, end, notes: step.notes });
@@ -1789,7 +1817,7 @@ register(NAME, class extends AudioWorkletProcessor {
       };
       let played = [];
       let last = -Infinity;
-      const next = () => stepAfter(this, last);
+      const next = () => stepAfter(cyclesOf(this), last);
       const key = `trig ${trigs.count++}`;
       ears.follow(wordOf(track), "trigBy", key, thresholdNow);
       trigs.coming.push({

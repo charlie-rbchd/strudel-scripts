@@ -94,6 +94,24 @@ describe('lengths', () => {
       [1, 2.25, 2.5],
     ])
   })
+  it('counts what is long past only once, also before it is played', () => {
+    let first = 0
+    const count = (state: any) => {
+      if (+state.span.begin === 0) first++
+      return state
+    }
+    const make = () => n(irand(100).late(9).segment(3)).withState(count).lengths(rand.range(0.1, 1))
+    const all = notes(make(), 0, 205)
+    const pat = make()
+    first = 0
+    for (let time = 200; time < 203; time += 0.5) pat.queryArc(time, time + 2) // what draws the notes
+    expect(notes(pat, 200, 205)).toEqual(all.filter(([, begin]) => begin >= 200))
+    expect(first).toBe(1)
+    // one that looks far ahead leaves what comes before it open
+    const other = make()
+    other.queryArc(190, 191)
+    expect(notes(other, 0, 205)).toEqual(all)
+  })
   it('goes on with lengths of nothing, and is silent without notes or lengths', () => {
     expect(notes(n(1).lengths(0), 0, 1)).toHaveLength(64)
     expect(notes(n(1).lengths('x'), 0, 1)).toHaveLength(64)

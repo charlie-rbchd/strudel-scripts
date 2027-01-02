@@ -2,7 +2,7 @@ import type { FeatureContext } from '../feature'
 import { type Word, wordOf } from '../shared/follow'
 import * as strudel from '../shared/strudel'
 import { type Ears, THRESHOLD } from './ears'
-import { startOf, stepAfter } from './steps'
+import { cyclesOf, startOf, stepAfter } from './steps'
 
 // trigBy('drums', grid, threshold): each hit of a track plays the next step of a pattern.
 //
@@ -48,7 +48,7 @@ export function installTrigBy(rt: FeatureContext, ears: Ears) {
     }
     let played: { at: number; step: Strudel.Hap[] }[] = []
     let last = -Infinity // where the pattern is, in cycles of its own
-    const next = () => stepAfter(this, last)
+    const next = () => stepAfter(cyclesOf(this), last)
 
     const key = `trig ${trigs.count++}`
     ears.follow(wordOf(track), 'trigBy', key, thresholdNow)
