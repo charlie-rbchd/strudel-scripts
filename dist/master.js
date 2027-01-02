@@ -1820,8 +1820,7 @@ try {
   // src/synths/resonator.ts
   function createFilter() {
     let [g, r, h] = [0, 1, 1];
-    let [a, b] = [0, 0];
-    let low = 0;
+    const held = new Float64Array(2);
     return {
       tune(f, q) {
         g = Math.tan(Math.PI * Math.min(0.497, f));
@@ -1829,11 +1828,13 @@ try {
         h = 1 / (1 + r * g + g * g);
       },
       lowpass(x) {
+        const a = held[0];
+        const b = held[1];
         const high = (x - r * a - g * a - b) * h;
         const band = g * high + a;
-        a = g * high + band;
-        low = g * band + b;
-        b = g * band + low;
+        const low = g * band + b;
+        held[0] = g * high + band;
+        held[1] = g * band + low;
         return low;
       }
     };
@@ -1905,15 +1906,12 @@ try {
     const size = 2 ** Math.ceil(Math.log2(rate / 11));
     const line = new Float32Array(size);
     const total = new Float64Array(size);
-    let added = 0;
     const last = size - 1;
     const KICK = 0.04;
     let now = 0;
     const from = [NaN, 0, 0, 0, 0, 0];
     const by = [0, 0, 0, 0, 0, 0];
-    let [loud, most, touch] = [0, 0, 0];
-    let [level2, limit] = [0, 0];
-    let [x1, x2] = [0, 0];
+    const state = { added: 0, x1: 0, x2: 0, loud: 0, most: 0, touch: 0, level: 0, limit: 0 };
     const PARTS = [0.17, 0.22];
     const passes = PARTS.map(() => new Float32Array(0));
     let lengths = [0, 0];
@@ -1921,7 +1919,10 @@ try {
       const whole = Math.floor(delay);
       const f = delay - whole;
       const at = now - whole;
-      const [y0, y1, y2, y3] = [line[at + 1 & last], line[at & last], line[at - 1 & last], line[at - 2 & last]];
+      const y0 = line[at + 1 & last];
+      const y1 = line[at & last];
+      const y2 = line[at - 1 & last];
+      const y3 = line[at - 2 & last];
       const c = (y2 - y0) * 0.5;
       const v = y1 - y2;
       const w = c + v;
@@ -1929,7 +1930,8 @@ try {
       return ((d * f - w - d) * f + c) * f + y1;
     };
     const around = (delay, wide) => {
-      const [from2, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))];
+      const from2 = Math.min(last - 1, Math.round(delay + wide));
+      const to = Math.max(1, Math.round(delay - wide));
       return (total[now - to & last] - total[now - from2 - 1 & last]) / (from2 - to + 1);
     };
     return function add(input, output, length, [f, buzz, brightness, damping, position, clang = 0], sum) {
@@ -1969,6 +1971,7 @@ try {
         by[i] = (to[i] - from[i]) / length;
       }
       let [time, pluck, buzzing, cycle, loss, light] = from;
+      let { added, x1, x2, loud, most, touch, level: level2, limit } = state;
       const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by;
       for (let j = 0; j < length; j++) {
         time += time1;
@@ -2008,12 +2011,14 @@ try {
         now++;
         const back = cycle * pluck;
         const i = Math.floor(back);
-        const [p, q] = [line[now - i & last], line[now - i - 1 & last]];
+        const p = line[now - i & last];
+        const q = line[now - i - 1 & last];
         const heard = s - (p + (q - p) * (back - i));
         output[j] += heard;
         if (sum) sum[j] = heard;
       }
       for (let i = 0; i < to.length; i++) from[i] = to[i];
+      Object.assign(state, { added, x1, x2, loud, most, touch, level: level2, limit });
     };
   }
   function tightenString(structure) {

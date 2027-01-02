@@ -3,6 +3,9 @@ import * as strudel from './strudel'
 
 // Effects of our own, which run in an audio worklet. The worklet gets them as text, so their functions can't use
 // anything from outside of themselves, and get each other as arguments.
+//
+// What changes with every sample is in a Float64Array, or in local variables that are stored after each block. In a
+// variable that a function shares with others, each new number takes the browser some memory, which makes it slow.
 
 // What an effect does with a block. `frame` is the time of its first sample, in samples.
 // It returns false when it is over, if that isn't when its input ends.

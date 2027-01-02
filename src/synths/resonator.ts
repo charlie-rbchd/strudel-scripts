@@ -41,8 +41,7 @@ export interface ResonatorParams {
 // From stmlib: glows at `f`, a fraction of the sample rate
 export function createFilter() {
   let [g, r, h] = [0, 1, 1]
-  let [a, b] = [0, 0]
-  let low = 0
+  const held = new Float64Array(2)
   return {
     tune(f: number, q: number) {
       g = Math.tan(Math.PI * Math.min(0.497, f))
@@ -50,11 +49,13 @@ export function createFilter() {
       h = 1 / (1 + r * g + g * g)
     },
     lowpass(x: number) {
+      const a = held[0]
+      const b = held[1]
       const high = (x - r * a - g * a - b) * h
       const band = g * high + a
-      a = g * high + band
-      low = g * band + b
-      b = g * band + low
+      const low = g * band + b
+      held[0] = g * high + band
+      held[1] = g * band + low
       return low
     },
   }
@@ -134,7 +135,6 @@ export function createString(rate: number, filter: Filter) {
   const size = 2 ** Math.ceil(Math.log2(rate / 11))
   const line = new Float32Array(size)
   const total = new Float64Array(size) // of all until then, for averages
-  let added = 0
   const last = size - 1
   const KICK = 0.04 // how much a slack string buzzes
   let now = 0
@@ -142,9 +142,9 @@ export function createString(rate: number, filter: Filter) {
   // cycle, and the losses
   const from = [NaN, 0, 0, 0, 0, 0]
   const by = [0, 0, 0, 0, 0, 0]
-  let [loud, most, touch] = [0, 0, 0] // how far it swings, and did before, and how hard it touches the bridge
-  let [level, limit] = [0, 0] // how loud a slack string is, and may be
-  let [x1, x2] = [0, 0]
+  // the sum for `total`, the last samples, how far it swings, and did before, how hard it touches the bridge, and how loud
+  // a slack string is, and may be
+  const state = { added: 0, x1: 0, x2: 0, loud: 0, most: 0, touch: 0, level: 0, limit: 0 }
 
   // Two filters that delay each partial by another time, as the one of Rings for stiff strings. That one makes nearly all of
   // them flat, by up to three semitones, so the note is hard to hear. These pull in opposite ways: the partials are as
@@ -157,7 +157,10 @@ export function createString(rate: number, filter: Filter) {
     const whole = Math.floor(delay)
     const f = delay - whole
     const at = now - whole
-    const [y0, y1, y2, y3] = [line[(at + 1) & last], line[at & last], line[(at - 1) & last], line[(at - 2) & last]]
+    const y0 = line[(at + 1) & last]
+    const y1 = line[at & last]
+    const y2 = line[(at - 1) & last]
+    const y3 = line[(at - 2) & last]
     const c = (y2 - y0) * 0.5
     const v = y1 - y2
     const w = c + v
@@ -167,7 +170,8 @@ export function createString(rate: number, filter: Filter) {
 
   // the average from `wide` before a delay until as much after it
   const around = (delay: number, wide: number) => {
-    const [from, to] = [Math.min(last - 1, Math.round(delay + wide)), Math.max(1, Math.round(delay - wide))]
+    const from = Math.min(last - 1, Math.round(delay + wide))
+    const to = Math.max(1, Math.round(delay - wide))
     return (total[(now - to) & last] - total[(now - from - 1) & last]) / (from - to + 1)
   }
 
@@ -218,6 +222,7 @@ export function createString(rate: number, filter: Filter) {
     }
 
     let [time, pluck, buzzing, cycle, loss, light] = from
+    let { added, x1, x2, loud, most, touch, level, limit } = state
     const [time1, pluck1, buzzing1, cycle1, loss1, light1] = by
     for (let j = 0; j < length; j++) {
       time += time1
@@ -261,12 +266,14 @@ export function createString(rate: number, filter: Filter) {
       now++
       const back = cycle * pluck
       const i = Math.floor(back)
-      const [p, q] = [line[(now - i) & last], line[(now - i - 1) & last]]
+      const p = line[(now - i) & last]
+      const q = line[(now - i - 1) & last]
       const heard = s - (p + (q - p) * (back - i))
       output[j] += heard
       if (sum) sum[j] = heard
     }
     for (let i = 0; i < to.length; i++) from[i] = to[i]
+    Object.assign(state, { added, x1, x2, loud, most, touch, level, limit })
   }
 }
 
