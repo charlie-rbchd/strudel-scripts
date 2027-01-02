@@ -133,8 +133,8 @@ export function createKeyboard({
     run: (n: number, e: KeyboardEvent) => (n === 0 ? actions.clear(kindOf(e)) : actions.track(n, kindOf(e), e.code)),
   }
 
-  // Keys that change what the others do, while you hold them or after a tap. Of those that are on, the last one that was pressed supplies the mode-line hint, and the last
-  // one with a `digit` handler gets the digits.
+  // Keys that change what the others do, while you hold them or after a tap. Of those that are on, the last one that was
+  // pressed supplies the mode-line hint, and the last one with a `digit` handler gets the digits.
   const OWN_ARMS: ArmBinding[] = [
     {
       code: 'KeyQ',

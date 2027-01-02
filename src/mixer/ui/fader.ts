@@ -8,7 +8,8 @@ import { clamp01 } from '../../shared/range'
 
 const WIDTH = 100 // pixels between its ends
 
-// The fader between two scenes, while there is one. It shares its place with the chain. Built once and updated in place, so a drag survives redraws.
+// The fader between two scenes, while there is one. It shares its place with the chain. Built once and updated in place,
+// so a drag survives redraws.
 export function createFaderSlot({
   ui,
   M,

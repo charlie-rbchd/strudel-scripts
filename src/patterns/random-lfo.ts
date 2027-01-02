@@ -2,9 +2,9 @@ import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
 import { defineWorklet, preload } from '../shared/worklet'
 
-// Two more shapes for the LFOs of Strudel, which get to a new random value each time that it goes around: `steps` jumps there, as
-// sample and hold, and `drift` glides. Their worklet has the parameters of Strudel's LFO, so all that works on those
-// works on these, such as knobs and other LFOs.
+// Two more shapes for the LFOs of Strudel, which get to a new random value each time that it goes around: `steps` jumps
+// there, as sample and hold, and `drift` glides. Their worklet has the parameters of Strudel's LFO, so all that works on
+// those works on these, such as knobs and other LFOs.
 const SHAPES = ['steps', 'drift'] as const
 // the controls of Strudel that take a shape, besides lfo()
 const CONTROLS = ['lpshape', 'hpshape', 'bpshape', 'tremoloshape', 'tremshape', 'warpshape', 'wtshape']

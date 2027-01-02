@@ -9,9 +9,9 @@ import { createSafe, findUnsaved, KEEP, type Recorded, type Unsaved } from './re
 import * as strudel from '../shared/strudel'
 
 // Recorder: what you hear, as one file, and maybe one for each track as well
-// It listens to the output of Strudel, so everything is in it, and to those of the orbits, so a track has its mutes, knobs
-// and effects, but not those in master(). What it hears is kept on disk every few seconds, so that
-// a crash or a reload doesn't lose it.
+// It listens to the output of Strudel, so everything is in it, and to those of the orbits, so a track has its mutes,
+// knobs and effects, but not those in master(). What it hears is kept on disk every few seconds, so that a crash or a
+// reload doesn't lose it.
 
 const CHANNELS = 2
 const LARGEST = 3.9e9 // bytes. A WAV file can't hold much more.

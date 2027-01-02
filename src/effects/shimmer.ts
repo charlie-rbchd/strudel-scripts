@@ -73,8 +73,8 @@ export function createShimmer(rate: number, parts: Parts) {
           piece.at = (piece.at + 1) % PIECE
         }
 
-        // The larger the reverb, the more adds up in it. Measured with noise of up to 1 kHz, this makes up for that: what goes around
-        // is always less than what came in, and the reverb about as loud as the sound.
+        // The larger the reverb, the more adds up in it. Measured with noise of up to 1 kHz, this makes up for that: what
+        // goes around is always less than what came in, and the reverb about as loud as the sound.
         const tail = 0.3 + 0.62 * size
         const even = Math.sqrt(1 - tail * tail)
         const around = 0.9 * feedback

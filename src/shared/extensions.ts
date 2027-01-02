@@ -1,8 +1,9 @@
 import type { Controls } from './controls'
 import type { Hint, Message } from './hint'
 
-// What features add to each other, mostly to the mixer. Each works without the mixer, and the mixer without them. The list is on
-// globalThis, since every feature is a file of its own, and is only read when needed, so they can load in any order.
+// What features add to each other, mostly to the mixer. Each works without the mixer, and the mixer without them. The
+// list is on globalThis, since every feature is a file of its own, and is only read when needed, so they can load in any
+// order.
 //
 // This isn't a plugin system: something is only added to it when a second feature needs it.
 export interface Extension {

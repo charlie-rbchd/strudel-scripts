@@ -11,7 +11,8 @@ const LENGTH = 1024 // samples of a wave
 const WINDOW = 8192 // samples of the reel that a moment is made of
 const PARTIALS = 64 // more would fold back as noise in higher notes
 const LEVEL = 0.4 // about that of Strudel's sawtooth
-// Both of the loudest moment. In a silence, it stays on the last one that was loud, as where a sound starts or ends isn't clear.
+// Both of the loudest moment. In a silence, it stays on the last one that was loud, as where a sound starts or ends isn't
+// clear.
 const [SILENCE, LOUD] = [0.02, 0.7]
 const [LOWEST, HIGHEST] = [45, 1200] // Hz, for the note that is found in it
 

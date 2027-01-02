@@ -20,7 +20,8 @@ import { tapeStop } from './tape-stop'
 import { wear, WEAR_CONTROLS } from './wear'
 
 // The effects that need to run all the time, as they play what was heard before. So they can't be made for each note, as
-// Strudel does: they go on a track as a whole (see track.ts) and on the whole mix (see master()), in this order unless fxorder() changes it.
+// Strudel does: they go on a track as a whole (see track.ts) and on the whole mix (see master()), in this order unless
+// fxorder() changes it.
 
 export interface Control {
   param: string

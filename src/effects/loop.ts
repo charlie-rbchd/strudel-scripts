@@ -1,5 +1,5 @@
-// Sound on sound, for looper(): the tape of the grains as a loop. What was recorded comes back after a while, to be recorded again
-// along with what is new.
+// Sound on sound, for looper(): the tape of the grains as a loop. What was recorded comes back after a while, to be
+// recorded again along with what is new.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 export function createLoop(rate: number, tape: Float32Array[]) {

@@ -54,7 +54,6 @@ export function createPatchBay() {
     isBack: (orbit: number | string, bus: string) => back.has(`track ${orbit} ${bus}`),
   }
 }
-export type PatchBay = ReturnType<typeof createPatchBay>
 
 const FADE = 0.01 // seconds
 const START = 0.03 // for a wire to run

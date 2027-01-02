@@ -20,7 +20,7 @@ Every feature is set up with `installFeature`, and undoes what it changed on tea
 | Globals | `mixer`, `knob`, `knobLink` |
 | DOM | `#mixer-dock` inside `.code-container` (which gets `position: relative` if it has none, and a `padding-bottom` of its height) |
 | Window | `keydown` and `keyup` listeners in the capture phase (so they run before the editor), and `blur` and `pagehide` listeners |
-| Timers | A 15 ms gate sync, a 15 ms knob sync, a 15 ms check for quantized changes that land, one for morphs, one for chains, a check of the audio speed every second, a check every 500 ms for changes to keep, and a 100 ms wait after each evaluation starts |
+| Timers | Every 15 ms: the gates, the knobs, quantized changes that land, morphs, chains, buttons that go back by themselves, and while you record, the outputs to record. Every 500 ms: what there is to keep. Every second: the speed of the audio. Also a wait of 100 ms after each evaluation starts. |
 | Reads | `sessionStorage.activePattern` and `viewingPatternData`, `localStorage['strudel-settingsuserPatterns']`, `getSuperdoughAudioController()`, `strudelMirror.repl.state` and `.scheduler` |
 | Writes | `localStorage['mixer-scenes']`, `localStorage['mixer-kept']` (what you hear and its chain, for each pattern), `localStorage['mixer-prefs']` (mode, launch quantization, morph length, fill grid, what the dock shows) and `localStorage['mixer-knob-keys']` (the numbers of knobs, for each pattern). A recording is in IndexedDB until it is saved, in `mixer-recording`. |
 
@@ -75,11 +75,11 @@ The mixer lives in `src/mixer/`, one factory per file, wired together in `src/mi
 
 Features subscribe to evaluation events and reach each other through `mixer` at runtime. To add a shortcut, add one entry to `KEYS` (or `ARMS` for a hold-to-arm key). The handlers, the mode-line hints and the help panel all read those tables.
 
-Other features can add six things to the mixer, by giving them to `extend()` of `src/shared/extensions.ts`: a text on the mode line that a click can stop, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) does. The mixer gives them two things in return: `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. They land in one list, `__extensions`, which the mixer reads when it needs it, so features load in any order and work without it.
+Features add to each other through `extend()` of `src/shared/extensions.ts`, where the type `Extension` has all that they can add. Most of it goes to the mixer: a text on the mode line that a click can stop, shortcuts, hold-to-arm keys, changes that Alt+Z undoes, controls that follow knobs, and values for `diag()`. The [live input](#live-input) adds all of these. Some of it comes from the mixer, such as `follow`, which makes notes that ring follow a signal, and `fills`, which makes fills work in a pattern that isn't a track. It all lands in one list, `__extensions`, which is only read when it is needed, so features load in any order and work without each other.
 
 A UI component is a factory returning a `Component`: `{ el, render }`. It owns its element, and `render()` runs every frame to bring it up to date. To add one to the dock, add it to `components` in `createDock`, and its element to one of the boxes there.
 
-Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillCount`, `__mixerFillKeys`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
+Shared state that must survive a prebake re-evaluation lives on `globalThis` (`__mixerState`, `__mixerGates`, `__mixerOrbitsOf`, `__mixerUsers`, `__mixerFillSeen`, `__mixerFillState`, `__mixerFillCount`, `__mixerFillKeys`, `__mixerKnobSources`, `__nativeConnect`). Patterns evaluated earlier keep references to it, which is why it is updated in place and never replaced.
 
 ### What it needs from Strudel
 

@@ -2,8 +2,8 @@ import { RUNNING } from './running'
 import type { Entry, Stage } from './bypass'
 import { createWire } from './wire'
 
-// The order of the running effects and of Strudel's djf, which fxorder("haze:peaks") changes: the first one stays where it is, and each of
-// the others comes right after the one before it. The rest keep their order.
+// The order of the running effects and of Strudel's djf, which fxorder("haze:peaks") changes: the first one stays where
+// it is, and each of the others comes right after the one before it. The rest keep their order.
 
 const MOVABLE = [...RUNNING.map(({ on, isLast }) => (isLast ? [] : [on].flat())), ['djf']]
 export const DJF = MOVABLE.length - 1

@@ -2,7 +2,8 @@ import type { Component, Ui } from './shared'
 import type { State } from '../state'
 import type { Actions } from '../actions'
 
-// Scene slots, filled = solid, active = solid outline, queued or on its way = dashed outline, held = inverted. A click goes to one.
+// Scene slots, filled = solid, active = solid outline, queued or on its way = dashed outline, held = inverted. A click
+// goes to one.
 export function createSceneSlots({ ui, M, actions }: { ui: Ui; M: State; actions: Actions }): Component {
   const el = ui.box(`
     display:flex; gap:4px; align-items:center; flex:none; color:var(--mx-dim); padding:4px 0;

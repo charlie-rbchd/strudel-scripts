@@ -5,8 +5,9 @@ import * as strudel from '../shared/strudel'
 import { interleave, reels, type Reel } from './reels'
 import { createWaves } from './reel-waves'
 
-// The reels as sounds that Strudel's sampler plays, as they were last saved. The first is all of it, and those after it are its
-// splices, so "pads:2" is the second one. Each is a wavetable as well, with `wt_` before its name, as Strudel's own are.
+// The reels as sounds that Strudel's sampler plays, as they were last saved. The first is all of it, and those after it
+// are its splices, so "pads:2" is the second one. Each is a wavetable as well, with `wt_` before its name, as Strudel's
+// own are.
 
 const FADE = 0.003 // seconds at the end, so that it doesn't click
 const ATTACK = 0.0005 // and at the start, which may be a drum
