@@ -448,6 +448,7 @@
   });
 
   // src/shared/worklet.ts
+  var LOUDEST = 20;
   function defineModule(title, code) {
     const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
     const add = async (context) => {
@@ -461,6 +462,9 @@ const register = (name, processor) => {
   } catch (_) {
     // another feature was adding it at the same time
   }
+}
+const clean = (input) => {
+  for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
 ${code}`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -500,6 +504,7 @@ register(NAME, class extends AudioWorkletProcessor {
       this.waiting = false
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
+    clean(input)
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
     if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good

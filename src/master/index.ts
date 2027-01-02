@@ -7,7 +7,7 @@ import { ENDLESS, NEUTRAL, registerRunning } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
 import { extend, extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
-import { OWN_CONTROLS, OWN_NAMES, prepareOwn, unknownIn } from './effects'
+import { CLEAN, OWN_CONTROLS, OWN_NAMES, prepareOwn, unknownIn } from './effects'
 import { createRoute, type Route } from './route'
 
 // Master: effects on the whole mix, as master(x => x.compressor("-20:4"))
@@ -110,13 +110,13 @@ export function installMaster(rt: FeatureContext) {
   const set = (route: Route, v: Controls, at: number) => {
     const unknown = unknownIn(v)
     if (unknown.length) warn(`${unknown.join(', ')} can't be used on the whole mix`)
+    const own = ownOf(route)
     if (OWN_CONTROLS.some((name) => v[name] !== undefined)) {
-      const own = ownOf(route)
       if (own === 'loading') return // for a moment, or the others would be too loud without the limiter
       if (own === 'missing') v = { ...v, ...Object.fromEntries(OWN_CONTROLS.map((name) => [name, undefined])) }
     }
     try {
-      route.set(v, at)
+      route.set(own === 'ready' ? { ...v, [CLEAN]: true } : v, at)
     } catch (err) {
       warn(`the effects aren't there yet: ${err}`) // tries again with the next value
     }

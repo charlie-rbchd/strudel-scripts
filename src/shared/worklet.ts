@@ -20,8 +20,13 @@ export type Param = readonly [otherwise: number, from: number, to: number, each?
 export type Mod = ArrayLike<number>
 export const BY_MOD: Param = [0, -1e9, 1e9, 'each']
 
+const LOUDEST = 20 // that a sound can be, where 1 is as loud as it gets out
+
 // Code for the audio thread. It calls `register` with its processors, and `NAME` or a name that starts with it. That name
 // changes with the code, since a processor can't be replaced. `prepare` has to be done before the first node of a context.
+//
+// It gives all that comes in to `clean`, which takes out what isn't a sound: a filter of Strudel that moves too fast can
+// break, and gives numbers without end, or none at all. What plays its own sound again would keep those for good.
 export function defineModule(title: string, code: string) {
   const name = title + '-' + [...code].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
   const add = async (context: BaseAudioContext) => {
@@ -36,6 +41,9 @@ const register = (name, processor) => {
   } catch (_) {
     // another feature was adding it at the same time
   }
+}
+const clean = (input) => {
+  for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
 ${code}`
       const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
@@ -84,6 +92,7 @@ register(NAME, class extends AudioWorkletProcessor {
       this.waiting = false
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
+    clean(input)
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
     if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good

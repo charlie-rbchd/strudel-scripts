@@ -88,9 +88,11 @@ const ways = (node: Node = output.channelMerger, path: Node[] = []): Node[][] =>
     if (next === output.destinationGain) return [path]
     return next instanceof Gain && next.gain.value === 0 ? [] : ways(next, [...path, next])
   })
+const isClean = (node?: Node) => node instanceof Worklet && node.name.startsWith('level')
 const effects = () => {
   expect(ways()).toHaveLength(1)
-  return ways()[0].filter((node) => !(node instanceof Gain && node.gain.value === 1))
+  const all = ways()[0].filter((node) => !(node instanceof Gain && node.gain.value === 1))
+  return isClean(all[0]) ? all.slice(1) : all // the first takes out what isn't a sound
 }
 const names = () => effects().map((node) => node.constructor.name)
 
@@ -345,6 +347,14 @@ describe('master', () => {
     expect(console.warn).not.toHaveBeenCalled()
     g.__masterCleanup()
     expect(core.Pattern.prototype.limit).toBeUndefined()
+  })
+
+  it('takes out what is not a sound before the filters of Strudel, as soon as it can', async () => {
+    evaluate(() => master((x: any) => x.lpf(800)))
+    const [filter] = effects()
+    await vi.advanceTimersByTimeAsync(0)
+    pass(0.2)
+    expect(ways()[0].filter((node) => isClean(node) || node === filter)).toEqual([expect.any(Worklet), filter])
   })
 
   it('repeats and stops in cycles, which change at once', async () => {

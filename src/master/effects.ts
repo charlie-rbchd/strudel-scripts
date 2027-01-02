@@ -1,6 +1,7 @@
 import type { Controls } from '../shared/controls'
 import { createBypass, createEntry, type Bypass } from '../effects/bypass'
 import { createModulators, takeModulations, type Modulators } from '../effects/modulate'
+import { level } from '../effects/level'
 import { orderOf, rearrange, USUAL, type Order } from '../effects/order'
 import {
   canModulate,
@@ -44,7 +45,12 @@ const worklet = (on: string, name: string, param: string, def: number): Effect =
   make: (context) => new AudioWorkletNode(context, name),
 })
 
+// Strudel's filters would never sound again after something that isn't a sound. Our own worklets take that out.
+export const CLEAN = 'clean'
+const clean: Effect = { on: CLEAN, controls: {}, make: (context) => level.create(context, STEREO) }
+
 const EFFECTS: Effect[] = [
+  clean,
   gain('gain'),
   filter('lowpass', 'cutoff', 'resonance'),
   filter('highpass', 'hcutoff', 'hresonance'),

@@ -71,6 +71,7 @@ register(NAME, class extends AudioWorkletProcessor {
     this.port.onmessage = () => (this.stopped = true)
   }
   process([input], [output], parameters) {
+    clean(input)
     if (this.own) {
       this.own.hear(input[0] ?? SILENCE)
       return this.sing(output, parameters)
@@ -111,6 +112,7 @@ register(NAME + '-gate', class extends AudioWorkletProcessor {
     this.port.onmessage = () => (this.stopped = true)
   }
   process([input], [output], { level }) {
+    clean(input)
     if (input[0]) this.pass(input, output, level[0])
     return !this.stopped
   }
@@ -137,6 +139,8 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return this.both
   }
   process([sound, voice], [output], { end }) {
+    clean(sound)
+    clean(voice)
     if (end[0] <= 0) {
       this.port.postMessage('done')
       return false

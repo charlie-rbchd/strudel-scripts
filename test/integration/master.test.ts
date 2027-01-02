@@ -195,6 +195,23 @@ test('limits the sum of the tracks, and a knob moves the ceiling', async ({ stru
   expect(await loudness(strudel)).toBeGreaterThan(0.09)
 })
 
+test('goes on after a sound that broke, as from a filter of Strudel that moves too fast', async ({ strudel }) => {
+  await strudel.hold(
+    `setcps(1)\na: note("a4").s("sine").slow(64).haze(.2).diode(.2)\nmaster(x => x.lpf(5000).haze(.1))`,
+  )
+  const before = await loudness(strudel)
+  await strudel.page.evaluate(() => {
+    const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
+    const buffer = new AudioBuffer({ length: 1, sampleRate: audioContext.sampleRate })
+    buffer.getChannelData(0)[0] = NaN
+    const source = new AudioBufferSourceNode(audioContext, { buffer })
+    Object.values<{ summingNode: AudioNode }>(nodes).forEach(({ summingNode }) => source.connect(summingNode))
+    source.start()
+  })
+  await strudel.expectAudible('a')
+  await listen(() => loudness(strudel)).toBeGreaterThan(before / 2)
+})
+
 test('is in a recording, and stays with a new output or prebake', async ({ strudel }) => {
   const { page } = strudel
   await strudel.evaluate('a: note("c7").s("sine*8")\nmaster(x => x.lpf(50))')

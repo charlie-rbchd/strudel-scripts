@@ -150,6 +150,7 @@
 
   // src/shared/worklet.ts
   var BY_MOD = [0, -1e9, 1e9, "each"];
+  var LOUDEST = 20;
   function defineModule(title, code) {
     const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
     const add = async (context) => {
@@ -163,6 +164,9 @@ const register = (name, processor) => {
   } catch (_) {
     // another feature was adding it at the same time
   }
+}
+const clean = (input) => {
+  for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
 ${code}`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
@@ -202,6 +206,7 @@ register(NAME, class extends AudioWorkletProcessor {
       this.waiting = false
       this.left = ${TAIL} * sampleRate
     } else this.left -= output[0].length
+    clean(input)
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
     if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
@@ -4139,7 +4144,10 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     controls: { [on]: { param, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
+  var CLEAN = "clean";
+  var clean = { on: CLEAN, controls: {}, make: (context) => level.create(context, STEREO) };
   var EFFECTS = [
+    clean,
     gain("gain"),
     filter("lowpass", "cutoff", "resonance"),
     filter("highpass", "hcutoff", "hresonance"),
@@ -4445,13 +4453,13 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     const set = (route, v, at) => {
       const unknown = unknownIn(v);
       if (unknown.length) warn(`${unknown.join(", ")} can't be used on the whole mix`);
+      const own = ownOf(route);
       if (OWN_CONTROLS.some((name) => v[name] !== void 0)) {
-        const own = ownOf(route);
         if (own === "loading") return;
         if (own === "missing") v = { ...v, ...Object.fromEntries(OWN_CONTROLS.map((name) => [name, void 0])) };
       }
       try {
-        route.set(v, at);
+        route.set(own === "ready" ? { ...v, [CLEAN]: true } : v, at);
       } catch (err) {
         warn(`the effects aren't there yet: ${err}`);
       }

@@ -4228,6 +4228,7 @@
   }
 
   // src/shared/worklet.ts
+  var LOUDEST = 20;
   function defineModule(title, code) {
     const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
     const add = async (context) => {
@@ -4241,6 +4242,9 @@ const register = (name, processor) => {
   } catch (_) {
     // another feature was adding it at the same time
   }
+}
+const clean = (input) => {
+  for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
 ${code}`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
