@@ -3,7 +3,7 @@ import type { FeatureContext } from '../feature'
 // tie(): equal notes that follow each other become one long note, as with a tie in sheet music. A note that never
 // changes is played again every few cycles, as Strudel needs to know how long it lasts when it starts.
 
-const PHRASE = 4 // cycles. No note goes on from one phrase to the next.
+const PHRASE = 4 // cycles. The first step in each starts a new note.
 const SMALL = 1e-6 // cycles
 
 interface Note {
@@ -20,8 +20,12 @@ const keyOf = (value: unknown) => {
 }
 const isSame = (a: Strudel.Time, b: Strudel.Time) => Math.abs(a.valueOf() - b.valueOf()) < SMALL
 const isBefore = (a: Strudel.Time, b: Strudel.Time) => a.valueOf() < b.valueOf() - SMALL
-const startsPhrase = (time: Strudel.Time) =>
-  Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL
+const phraseOf = (time: Strudel.Time) => Math.floor(time.valueOf() / PHRASE + SMALL)
+const isTied = (a: Note, b: Note) =>
+  a.key === b.key &&
+  isSame(a.end, b.begin) &&
+  isBefore(a.begin, b.begin) && // one without a length would go on in itself
+  phraseOf(a.begin) === phraseOf(b.begin)
 
 const toNote = (hap: Strudel.Hap): Note => ({ key: keyOf(hap.value), hap, ...pick(hap.whole!) })
 const pick = ({ begin, end }: Strudel.TimeSpan) => ({ begin, end })
@@ -66,27 +70,13 @@ export function installTie(rt: FeatureContext) {
         if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote))
         return cycles.get(cycle)!
       }
-      const startOf = (note: Note): Note => {
-        let first = note
-        while (!startsPhrase(first.begin)) {
-          const before = notesIn(Math.floor(first.begin.valueOf() - SMALL)).find(
-            ({ key, end }) => key === note.key && isSame(end, first.begin),
-          )
-          if (!before) break
-          first = before
-        }
-        return first
+      const firstOf = (note: Note): Note => {
+        const before = notesIn(Math.floor(note.begin.valueOf() - SMALL)).find((other) => isTied(other, note))
+        return before ? firstOf(before) : note
       }
-      const tied = (first: Note): Note => {
-        let { end } = first
-        while (!startsPhrase(end)) {
-          const after = notesIn(Math.floor(end.valueOf() + SMALL)).find(
-            ({ key, begin }) => key === first.key && isSame(begin, end),
-          )
-          if (!after) break
-          end = after.end
-        }
-        return { ...first, end }
+      const lastOf = (note: Note): Note => {
+        const after = notesIn(Math.floor(note.end.valueOf() + SMALL)).find((other) => isTied(note, other))
+        return after ? lastOf(after) : note
       }
 
       const steps = haps.map(toNote)
@@ -94,11 +84,11 @@ export function installTie(rt: FeatureContext) {
       const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : []
       for (const step of steps) {
         if (goesOn && isBefore(step.begin, span.begin)) continue // it was planned, or began before the knob moved
-        const first = goesOn ? step : startOf(step)
+        const first = goesOn ? step : firstOf(step)
         const isThere = notes.some(
           ({ key, begin, end }) => key === first.key && !isBefore(first.begin, begin) && isBefore(first.begin, end),
         )
-        if (!isThere) notes.push(tied(first))
+        if (!isThere) notes.push({ ...first, end: lastOf(first).end })
       }
       if (controls?.cyclist) {
         planned = notes

@@ -9836,7 +9836,9 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   };
   var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL4;
   var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL4;
-  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL4;
+  var phraseOf = (time) => Math.floor(time.valueOf() / PHRASE + SMALL4);
+  var isTied = (a, b) => a.key === b.key && isSame(a.end, b.begin) && isBefore(a.begin, b.begin) && // one without a length would go on in itself
+  phraseOf(a.begin) === phraseOf(b.begin);
   var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
   var pick = ({ begin, end: end2 }) => ({ begin, end: end2 });
   function partOf2({ hap, begin, end: end2 }, span) {
@@ -9871,38 +9873,24 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf5 = (note) => {
-          let first2 = note;
-          while (!startsPhrase(first2.begin)) {
-            const before = notesIn(Math.floor(first2.begin.valueOf() - SMALL4)).find(
-              ({ key, end: end2 }) => key === note.key && isSame(end2, first2.begin)
-            );
-            if (!before) break;
-            first2 = before;
-          }
-          return first2;
+        const firstOf = (note) => {
+          const before = notesIn(Math.floor(note.begin.valueOf() - SMALL4)).find((other) => isTied(other, note));
+          return before ? firstOf(before) : note;
         };
-        const tied = (first2) => {
-          let { end: end2 } = first2;
-          while (!startsPhrase(end2)) {
-            const after = notesIn(Math.floor(end2.valueOf() + SMALL4)).find(
-              ({ key, begin }) => key === first2.key && isSame(begin, end2)
-            );
-            if (!after) break;
-            end2 = after.end;
-          }
-          return { ...first2, end: end2 };
+        const lastOf = (note) => {
+          const after = notesIn(Math.floor(note.end.valueOf() + SMALL4)).find((other) => isTied(note, other));
+          return after ? lastOf(after) : note;
         };
         const steps = haps.map(toNote);
         const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL4;
         const notes = goesOn ? planned.filter(({ end: end2 }) => end2.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first2 = goesOn ? step : startOf5(step);
+          const first2 = goesOn ? step : firstOf(step);
           const isThere = notes.some(
             ({ key, begin, end: end2 }) => key === first2.key && !isBefore(first2.begin, begin) && isBefore(first2.begin, end2)
           );
-          if (!isThere) notes.push(tied(first2));
+          if (!isThere) notes.push({ ...first2, end: lastOf(first2).end });
         }
         if (controls?.cyclist) {
           planned = notes;

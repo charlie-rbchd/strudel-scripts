@@ -3,7 +3,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { installFeature } from '../../src/feature'
 import { installTie } from '../../src/patterns/tie'
 
-const { note, pure, reify, saw, sequence, signal, silence, slowcat, stack } = core as any
+const { Fraction, Hap, TimeSpan, note, pure, reify, saw, sequence, signal, silence, slowcat, stack } = core as any
 
 describe('tie', () => {
   beforeAll(() => {
@@ -40,6 +40,25 @@ describe('tie', () => {
           'e 6-8',
         ])
         expect(played(note(pure('c').segment(8)).tie(), 8, options)).toEqual(['c 0-4', 'c 4-8'])
+      })
+
+      it('joins notes that are off the grid too', () => {
+        const eighths = note(pure('c').fast(2))
+        expect(played(eighths.late(1 / 16).tie(), 8, options)).toEqual(['c 0.0625-4.0625', 'c 4.0625-8.0625'])
+        expect(played(eighths.early(1 / 16).tie(), 8, options)).toEqual(['c 0.4375-4.4375', 'c 4.4375-8.4375'])
+        expect(played(note(pure('c').slow(3)).tie(), 12, options)).toEqual(['c 0-6', 'c 6-9', 'c 9-12'])
+        const moved = note(slowcat('c', 'c', 'e'))
+          .late(0.5)
+          .tie()
+        expect(played(moved, 5, options)).toEqual(['c 0.5-2.5', 'e 2.5-3.5', 'c 3.5-4.5', 'c 4.5-5.5'])
+      })
+
+      it('leaves notes without a length alone', () => {
+        const now = new TimeSpan(Fraction(0.5), Fraction(0.5))
+        const pat = new core.Pattern(({ span }: any) =>
+          span.begin < 0.5 && span.end > 0.5 ? [new Hap(now, now, { note: 'c' })] : [],
+        )
+        expect(played(pat.tie(), 1, { ...options, parts: 1 })).toEqual(['c 0.5-0.5'])
       })
 
       it('keeps the notes that two chords share', () => {

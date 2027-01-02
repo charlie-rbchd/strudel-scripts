@@ -1605,7 +1605,9 @@ try {
   };
   var isSame = (a, b) => Math.abs(a.valueOf() - b.valueOf()) < SMALL3;
   var isBefore = (a, b) => a.valueOf() < b.valueOf() - SMALL3;
-  var startsPhrase = (time) => Math.abs(time.valueOf() / PHRASE - Math.round(time.valueOf() / PHRASE)) < SMALL3;
+  var phraseOf = (time) => Math.floor(time.valueOf() / PHRASE + SMALL3);
+  var isTied = (a, b) => a.key === b.key && isSame(a.end, b.begin) && isBefore(a.begin, b.begin) && // one without a length would go on in itself
+  phraseOf(a.begin) === phraseOf(b.begin);
   var toNote = (hap) => ({ key: keyOf(hap.value), hap, ...pick(hap.whole) });
   var pick = ({ begin, end }) => ({ begin, end });
   function partOf({ hap, begin, end }, span) {
@@ -1640,38 +1642,24 @@ try {
           if (!cycles.has(cycle)) cycles.set(cycle, this.queryArc(cycle, cycle + 1, controls).map(toNote));
           return cycles.get(cycle);
         };
-        const startOf3 = (note) => {
-          let first = note;
-          while (!startsPhrase(first.begin)) {
-            const before = notesIn(Math.floor(first.begin.valueOf() - SMALL3)).find(
-              ({ key, end }) => key === note.key && isSame(end, first.begin)
-            );
-            if (!before) break;
-            first = before;
-          }
-          return first;
+        const firstOf = (note) => {
+          const before = notesIn(Math.floor(note.begin.valueOf() - SMALL3)).find((other) => isTied(other, note));
+          return before ? firstOf(before) : note;
         };
-        const tied = (first) => {
-          let { end } = first;
-          while (!startsPhrase(end)) {
-            const after = notesIn(Math.floor(end.valueOf() + SMALL3)).find(
-              ({ key, begin }) => key === first.key && isSame(begin, end)
-            );
-            if (!after) break;
-            end = after.end;
-          }
-          return { ...first, end };
+        const lastOf = (note) => {
+          const after = notesIn(Math.floor(note.end.valueOf() + SMALL3)).find((other) => isTied(note, other));
+          return after ? lastOf(after) : note;
         };
         const steps = haps.map(toNote);
         const goesOn = !!controls?.cyclist && Math.abs(from - until) < SMALL3;
         const notes = goesOn ? planned.filter(({ end }) => end.valueOf() > from - PHRASE) : [];
         for (const step of steps) {
           if (goesOn && isBefore(step.begin, span.begin)) continue;
-          const first = goesOn ? step : startOf3(step);
+          const first = goesOn ? step : firstOf(step);
           const isThere = notes.some(
             ({ key, begin, end }) => key === first.key && !isBefore(first.begin, begin) && isBefore(first.begin, end)
           );
-          if (!isThere) notes.push(tied(first));
+          if (!isThere) notes.push({ ...first, end: lastOf(first).end });
         }
         if (controls?.cyclist) {
           planned = notes;

@@ -1139,7 +1139,7 @@ pad: chord("<C Am F Fm>").voicing().tie().s("sawtooth").lpf(800).attack(.1).rele
 ```
 
 - **Only the note and the sound have to be equal.** The long note has the settings of its first step, so `gain`, `lpf` and the like belong after `tie`.
-- **No note is longer than 4 cycles.** One that doesn't change is played again every 4 cycles.
+- **It starts over every 4 cycles,** so a note that doesn't change is played again then.
 - **With a knob before it,** a note that rings already lasts as long as it was going to, and the new ones come on top.
 
 ### Trail
