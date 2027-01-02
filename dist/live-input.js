@@ -318,6 +318,14 @@ const register = (name, processor) => {
 const clean = (input) => {
   for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
+const createClock = () => {
+  let [last, again] = [-1, 0]
+  return (length) => {
+    again = currentFrame === last ? again + 1 : 0
+    last = currentFrame
+    return last + again * length
+  }
+}
 ${code}`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
         await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
@@ -369,12 +377,13 @@ ${code}`;
 register(NAME, class extends AudioWorkletProcessor {
   constructor({ processorOptions: { channels = 1, start = 0 } }) {
     super()
+    this.clock = createClock()
     this.tape = createTape(channels, start, (samples, late) =>
       this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
     this.port.onmessage = ({ data }) => this.tape.stopAt(data)
   }
   process([input], [output]) {
-    return this.tape.hear(input, currentFrame, output[0].length)
+    return this.tape.hear(input, this.clock(output[0].length), output[0].length)
   }
 })`
   );
@@ -1038,6 +1047,7 @@ register(NAME, class extends AudioWorkletProcessor {
   )}
   constructor({ processorOptions }) {
     super()
+    this.clock = createClock()
     this.meter = processorOptions.isEar && createMeter(sampleRate)
     this.steady = createSteady()
     this.blocks = 0
@@ -1054,11 +1064,12 @@ register(NAME, class extends AudioWorkletProcessor {
       return this.sing(output, parameters)
     }
     // all of them get the same input, at the same time, so the first one to run listens for the others
-    if (heard !== currentFrame && input[0]) {
+    const now = this.clock(SILENCE.length)
+    if (heard < now) {
+      if (!input[0]) return !this.stopped
       shared.hear(input[0])
-      heard = currentFrame
+      heard = now
     }
-    if (heard !== currentFrame) return !this.stopped
     if (this.meter) {
       const level = this.meter(input[0] ?? SILENCE)
       const pitch = this.steady(shared.ago(0).pitch)
@@ -1106,6 +1117,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
   static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
   constructor({ processorOptions: { bands, from } }) {
     super()
+    this.clock = createClock()
     this.voice = earFor(bands, from)
     this.both = new Float32Array(128)
     this.channels = [0, 1].map(() => createVocoder(sampleRate, createFilters(sampleRate, bands), this.voice.ear))
@@ -1122,8 +1134,11 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
       this.port.postMessage('done')
       return false
     }
-    if (this.voice.at !== currentFrame) this.voice.ear.hear(this.mono(voice))
-    this.voice.at = currentFrame
+    const now = this.clock(SILENCE.length)
+    if (this.voice.at < now) {
+      this.voice.ear.hear(this.mono(voice))
+      this.voice.at = now
+    }
     output.forEach((channel, c) => this.channels[c](sound[c] ?? sound[0] ?? SILENCE, channel))
     return true
   }

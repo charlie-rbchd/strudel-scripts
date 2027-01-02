@@ -46,12 +46,13 @@ const worklet = defineModule(
 register(NAME, class extends AudioWorkletProcessor {
   constructor({ processorOptions: { channels = 1, start = 0 } }) {
     super()
+    this.clock = createClock()
     this.tape = createTape(channels, start, (samples, late) =>
       this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
     this.port.onmessage = ({ data }) => this.tape.stopAt(data)
   }
   process([input], [output]) {
-    return this.tape.hear(input, currentFrame, output[0].length)
+    return this.tape.hear(input, this.clock(output[0].length), output[0].length)
   }
 })`,
 )

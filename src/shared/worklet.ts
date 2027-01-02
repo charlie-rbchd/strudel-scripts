@@ -27,6 +27,9 @@ const LOUDEST = 20 // that a sound can be, where 1 is as loud as it gets out
 //
 // It gives all that comes in to `clean`, which takes out what isn't a sound: a filter of Strudel that moves too fast can
 // break, and gives numbers without end, or none at all. What plays its own sound again would keep those for good.
+//
+// It gets the time of each block from a `createClock()` of its own. While the page connects something, the browser can
+// leave `currentFrame` at the block before.
 export function defineModule(title: string, code: string) {
   const name = title + '-' + [...code].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
   const add = async (context: BaseAudioContext) => {
@@ -44,6 +47,14 @@ const register = (name, processor) => {
 }
 const clean = (input) => {
   for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
+}
+const createClock = () => {
+  let [last, again] = [-1, 0]
+  return (length) => {
+    again = currentFrame === last ? again + 1 : 0
+    last = currentFrame
+    return last + again * length
+  }
 }
 ${code}`
       const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
@@ -79,6 +90,7 @@ register(NAME, class extends AudioWorkletProcessor {
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
+    this.clock = createClock()
     this.values = {}
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
@@ -95,7 +107,7 @@ register(NAME, class extends AudioWorkletProcessor {
     } else this.left -= output[0].length
     clean(input)
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
-    if (this.run(input, output, this.values, currentFrame) === false) return false
+    if (this.run(input, output, this.values, this.clock(output[0].length)) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
   }
 })`

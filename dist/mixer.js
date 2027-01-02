@@ -4243,6 +4243,14 @@ const register = (name, processor) => {
 const clean = (input) => {
   for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
+const createClock = () => {
+  let [last, again] = [-1, 0]
+  return (length) => {
+    again = currentFrame === last ? again + 1 : 0
+    last = currentFrame
+    return last + again * length
+  }
+}
 ${code}`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
         await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
@@ -4294,12 +4302,13 @@ ${code}`;
 register(NAME, class extends AudioWorkletProcessor {
   constructor({ processorOptions: { channels = 1, start = 0 } }) {
     super()
+    this.clock = createClock()
     this.tape = createTape(channels, start, (samples, late) =>
       this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
     this.port.onmessage = ({ data }) => this.tape.stopAt(data)
   }
   process([input], [output]) {
-    return this.tape.hear(input, currentFrame, output[0].length)
+    return this.tape.hear(input, this.clock(output[0].length), output[0].length)
   }
 })`
   );

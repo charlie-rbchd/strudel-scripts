@@ -108,6 +108,8 @@ A filter of Strudel that moves too fast can break, and gives numbers without end
 
 The browser keeps a worklet that the page listens to, also once it has ended, until its port is closed. That is 16 MB for the tape of the grains. So a worklet closes its port on the message that ends it, when it has answered those before. Where nothing is left to hear, the page does it.
 
+While the page connects something, as it does for each note, the browser can give a worklet the same `currentFrame` for two blocks in a row. By that, a feedback would miss a block, and the pitch correction a bit of the voice, which both click. So every worklet of ours gets its time from a `createClock` of its own, in the same file, which goes on counting.
+
 ## Synths
 
 Adds the sounds `dco`, `complex`, `modal`, `string` and `sympathetic`, and the controls `dcoramp`, `dcopulse`, `dcosub`, `foldbias`, `foldwidth`, `cross`, `crossratio`, `crossback`, `crossfold`, `selfmod`, `complexsub`, `structure`, `brightness`, `damping`, `position` and `glide`. They live in `src/synths/`.

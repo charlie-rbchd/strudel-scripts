@@ -61,6 +61,7 @@ register(NAME, class extends AudioWorkletProcessor {
   )}
   constructor({ processorOptions }) {
     super()
+    this.clock = createClock()
     this.meter = processorOptions.isEar && createMeter(sampleRate)
     this.steady = createSteady()
     this.blocks = 0
@@ -77,11 +78,12 @@ register(NAME, class extends AudioWorkletProcessor {
       return this.sing(output, parameters)
     }
     // all of them get the same input, at the same time, so the first one to run listens for the others
-    if (heard !== currentFrame && input[0]) {
+    const now = this.clock(SILENCE.length)
+    if (heard < now) {
+      if (!input[0]) return !this.stopped
       shared.hear(input[0])
-      heard = currentFrame
+      heard = now
     }
-    if (heard !== currentFrame) return !this.stopped
     if (this.meter) {
       const level = this.meter(input[0] ?? SILENCE)
       const pitch = this.steady(shared.ago(0).pitch)
@@ -129,6 +131,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
   static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
   constructor({ processorOptions: { bands, from } }) {
     super()
+    this.clock = createClock()
     this.voice = earFor(bands, from)
     this.both = new Float32Array(128)
     this.channels = [0, 1].map(() => createVocoder(sampleRate, createFilters(sampleRate, bands), this.voice.ear))
@@ -145,13 +148,16 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
       this.port.postMessage('done')
       return false
     }
-    if (this.voice.at !== currentFrame) this.voice.ear.hear(this.mono(voice))
-    this.voice.at = currentFrame
+    const now = this.clock(SILENCE.length)
+    if (this.voice.at < now) {
+      this.voice.ear.hear(this.mono(voice))
+      this.voice.at = now
+    }
     output.forEach((channel, c) => this.channels[c](sound[c] ?? sound[0] ?? SILENCE, channel))
     return true
   }
 })`
-const worklet = defineModule('live-tuner', CODE)
+export const worklet = defineModule('live-tuner', CODE)
 export const LEAD = 0.03 // seconds by which a take plays early, to know its pitch in time
 const IDLE = 10 // seconds without a note after which a singer is removed
 

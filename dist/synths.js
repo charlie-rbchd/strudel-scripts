@@ -471,6 +471,14 @@ const register = (name, processor) => {
 const clean = (input) => {
   for (const side of input) for (let i = 0; i < side.length; i++) if (!(Math.abs(side[i]) < ${LOUDEST})) side[i] = 0
 }
+const createClock = () => {
+  let [last, again] = [-1, 0]
+  return (length) => {
+    again = currentFrame === last ? again + 1 : 0
+    last = currentFrame
+    return last + again * length
+  }
+}
 ${code}`;
         const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
         await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
@@ -496,6 +504,7 @@ register(NAME, class extends AudioWorkletProcessor {
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
+    this.clock = createClock()
     this.values = {}
     this.waiting = true // until it is connected, which may be a moment after it was made
     this.left = 0
@@ -512,7 +521,7 @@ register(NAME, class extends AudioWorkletProcessor {
     } else this.left -= output[0].length
     clean(input)
     for (const name in parameters) this.values[name] = EACH.has(name) ? parameters[name] : parameters[name][0]
-    if (this.run(input, output, this.values, currentFrame) === false) return false
+    if (this.run(input, output, this.values, this.clock(output[0].length)) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
   }
 })`;
