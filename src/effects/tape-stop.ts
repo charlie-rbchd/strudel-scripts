@@ -43,7 +43,7 @@ export function createTapeStop(rate: number, start: number) {
 
 export const tapeStop = defineWorklet(
   'tape-stop',
-  [{ name: 'seconds', defaultValue: 0, minValue: 0, maxValue: 60 }],
+  { seconds: [0, 0, 60] },
   { createTapeStop },
   `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
     createTapeStop(sampleRate, (options.start || 0) * sampleRate))`,

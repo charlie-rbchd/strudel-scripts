@@ -502,25 +502,18 @@ export function createResonator(
   }
 }
 
-const param = (name: string, defaultValue: number, minValue = 0, maxValue = 1, each = false) => ({
-  name,
-  defaultValue,
-  minValue,
-  maxValue,
-  each,
-})
 export const resonator = defineWorklet(
   'resonator',
-  [
-    param('frequency', 440, -100000, 100000, true),
-    param('detune', 0, -100000, 100000, true),
-    param('glide', 0, -100000, 100000, true),
-    param('structure', 0.5),
-    param('brightness', 0.5),
-    param('damping', 0.5),
-    param('position', 0.3),
-    param('level', 1),
-  ],
+  {
+    frequency: [440, -100000, 100000, 'each'],
+    detune: [0, -100000, 100000, 'each'],
+    glide: [0, -100000, 100000, 'each'],
+    structure: [0.5, 0, 1],
+    brightness: [0.5, 0, 1],
+    damping: [0.5, 0, 1],
+    position: [0.3, 0, 1],
+    level: [1, 0, 1],
+  },
   { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler, createResonator },
   `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`,
 )

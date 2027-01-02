@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import { createLine } from '../../src/effects/line'
-import { createSway, SWAY_CONTROLS, swayDefault, type SwayParams } from '../../src/effects/sway'
-import { RATE } from './voice'
+import { createSway, SWAY_CONTROLS, type SwayParams } from '../../src/effects/sway'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
-const DEFAULTS = Object.fromEntries(SWAY_CONTROLS.map((name) => [name, swayDefault(name)])) as SwayParams
+const DEFAULTS = defaultsOf(SWAY_CONTROLS)
 type Settings = Partial<SwayParams>
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings), from = 0) => {
   const play = createSway(RATE, createLine)

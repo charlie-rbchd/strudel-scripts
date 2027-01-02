@@ -4,15 +4,13 @@ import { createLimiter, createReverb } from './grain-parts'
 // A reverb of which the tail goes around again at another pitch, so that it climbs.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const SHIMMER_CONTROLS = {
   shimmer: [0, 0, 1], // default, from, to
   shimmersize: [0.7, 0, 1],
   shimmerfeedback: [0.5, 0, 1],
   shimmerpitch: [12, -24, 24], // semitones
 } as const
-export type ShimmerControl = keyof typeof SETTINGS
-export const SHIMMER_CONTROLS = Object.keys(SETTINGS) as ShimmerControl[]
-export const shimmerDefault = (control: ShimmerControl) => SETTINGS[control][0]
+export type ShimmerParams = Record<keyof typeof SHIMMER_CONTROLS, number>
 
 interface Parts {
   createReverb: typeof createReverb
@@ -35,12 +33,12 @@ export function createShimmer(rate: number, parts: Parts) {
   // the pitch is changed by two pieces at a time, each of which fades in while the other fades out
   const pieces = [0, PIECE >> 1].map((at) => ({ at, delay: 1, speed: 1 }))
   let [amount, size, feedback] = [0, 0, 0]
-  let last: Record<ShimmerControl, number> | undefined
+  let last: ShimmerParams | undefined
   let [low, dull, duller] = [0, 0, 0]
   let quiet = REST
   const wet = [0, 0]
 
-  return function play(input: Float32Array[], output: Float32Array[], p: Record<ShimmerControl, number>) {
+  return function play(input: Float32Array[], output: Float32Array[], p: ShimmerParams) {
     if (!last) [amount, size, feedback] = [p.shimmer, p.shimmersize, p.shimmerfeedback]
     // what rings out keeps its settings, such as after a fill
     if (!last || p.shimmer > 0) last = { ...p }
@@ -104,10 +102,7 @@ export function createShimmer(rate: number, parts: Parts) {
 
 export const shimmer = defineWorklet(
   'shimmer',
-  SHIMMER_CONTROLS.map((name) => {
-    const [defaultValue, minValue, maxValue] = SETTINGS[name]
-    return { name, defaultValue, minValue, maxValue }
-  }),
+  SHIMMER_CONTROLS,
   { createReverb, createLimiter, createShimmer },
   `createShimmer(sampleRate, { createReverb, createLimiter })`,
 )

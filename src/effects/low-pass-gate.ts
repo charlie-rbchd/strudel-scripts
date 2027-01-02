@@ -88,7 +88,7 @@ export function createGate(
   }
 }
 
-export const gate = defineWorklet('low-pass-gate', [], { createGate }, 'createGate(sampleRate, options)')
+export const gate = defineWorklet('low-pass-gate', {}, { createGate }, 'createGate(sampleRate, options)')
 
 export function installLowPassGate(rt: FeatureContext) {
   const isReady = preload(rt, 'effects', [gate])

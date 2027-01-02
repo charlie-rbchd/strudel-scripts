@@ -131,25 +131,18 @@ export function createDco(rate: number, start: number) {
   }
 }
 
-const param = (name: string, defaultValue: number, minValue: number, maxValue: number) => ({
-  name,
-  defaultValue,
-  minValue,
-  maxValue,
-  each: true,
-})
 export const dco = defineWorklet(
   'dco',
-  [
-    param('frequency', 440, -100000, 100000), // FM can take it anywhere
-    param('detune', 0, -100000, 100000),
-    param('glide', 0, -100000, 100000),
-    param('pulsewidth', 0.5, -10, 10),
-    param('warp', 0, -10, 10),
-    param('ramp', 1, 0, 4),
-    param('pulse', 0, 0, 4),
-    param('sub', 0, 0, 4),
-  ],
+  {
+    frequency: [440, -100000, 100000, 'each'], // FM can take it anywhere
+    detune: [0, -100000, 100000, 'each'],
+    glide: [0, -100000, 100000, 'each'],
+    pulsewidth: [0.5, -10, 10, 'each'],
+    warp: [0, -10, 10, 'each'],
+    ramp: [1, 0, 4, 'each'],
+    pulse: [0, 0, 4, 'each'],
+    sub: [0, 0, 4, 'each'],
+  },
   { createDco },
   `createDco(sampleRate, options.start * sampleRate)`,
 )

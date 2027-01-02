@@ -40,7 +40,7 @@ export function createWireEnd(
 }
 const end = defineWorklet(
   'wire',
-  [],
+  {},
   { createWireEnd },
   `createWireEnd(globalThis.__wires ??= new Map(), options, () => this.port.postMessage(1))`,
 )

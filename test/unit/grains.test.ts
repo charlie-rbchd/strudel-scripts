@@ -1,26 +1,20 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
-import {
-  createGrains,
-  GRAIN_CONTROLS,
-  grainDefault,
-  type GrainSettings,
-  type GrainValues,
-} from '../../src/effects/grains'
+import { createGrains, GRAIN_CONTROLS, type GrainSettings, type GrainValues } from '../../src/effects/grains'
 import { createLoop } from '../../src/effects/loop'
 import { createReel } from '../../src/effects/reel'
-import { RATE } from './voice'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
 const CYCLE = 1 // second
-const DEFAULTS = {
-  ...Object.fromEntries(GRAIN_CONTROLS.map((name) => [name, grainDefault(name)])),
+const DEFAULTS: GrainSettings = {
+  ...defaultsOf(GRAIN_CONTROLS),
   cycle: CYCLE,
   origin: 0,
   open: 1,
   playing: 1,
   latency: 0,
-} as GrainSettings
+}
 type Settings = Partial<GrainSettings>
 const run = (input: Float32Array[], settings: Settings | ((time: number) => Settings)) => {
   const play = createGrains(RATE, { ...parts, createLoop, createReel })

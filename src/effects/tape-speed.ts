@@ -7,9 +7,11 @@ import { defineWorklet } from '../shared/worklet'
 // - faster: from so long ago that it has caught up at the end of the piece
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-export interface TapeSpeedSettings {
-  tapespeed: number
-  tapelength: number // cycles in a piece
+export const TAPE_SPEED_CONTROLS = {
+  tapespeed: [1, -4, 4], // default, from, to
+  tapelength: [1, 0, 1000], // cycles in a piece
+} as const
+export type TapeSpeedParams = Record<keyof typeof TAPE_SPEED_CONTROLS, number> & {
   cycle: number // seconds
   origin: number // the audio time at which some cycle starts
   open: number // 0 while the track is muted
@@ -59,7 +61,7 @@ export function createTapeSpeed(rate: number) {
     return (sum / steps) * Math.min(1, Math.abs(speed) * 5)
   }
 
-  return function play(input: Float32Array[], output: Float32Array[], p: TapeSpeedSettings, frame: number) {
+  return function play(input: Float32Array[], output: Float32Array[], p: TapeSpeedParams, frame: number) {
     const target = p.open > 0.5 ? p.tapespeed : 1
     let length = Math.max(SHORTEST, p.tapelength * p.cycle * rate)
     while (length * Math.abs(1 - target) > FARTHEST - SLIDE) length /= 2
@@ -111,13 +113,7 @@ export function createTapeSpeed(rate: number) {
 
 export const tapeSpeed = defineWorklet(
   'tape-speed',
-  [
-    { name: 'tapespeed', defaultValue: 1, minValue: -4, maxValue: 4 },
-    { name: 'tapelength', defaultValue: 1, minValue: 0, maxValue: 1000 },
-    { name: 'cycle', defaultValue: 2, minValue: 0.01, maxValue: 1000 },
-    { name: 'origin', defaultValue: 0, minValue: 0, maxValue: 100000 },
-    { name: 'open', defaultValue: 1, minValue: 0, maxValue: 1 },
-  ],
+  { ...TAPE_SPEED_CONTROLS, cycle: [2, 0.01, 1000], origin: [0, 0, 100000], open: [1, 0, 1] },
   { createTapeSpeed },
   `createTapeSpeed(sampleRate)`,
 )

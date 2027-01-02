@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import { createDiode, DIODE_CONTROLS, diodeDefault, type DiodeParams } from '../../src/effects/diode'
-import { RATE } from './voice'
+import { createDiode, DIODE_CONTROLS, type DiodeParams } from '../../src/effects/diode'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
-const DEFAULTS = Object.fromEntries(DIODE_CONTROLS.map((name) => [name, diodeDefault(name)])) as unknown as DiodeParams
+const DEFAULTS: DiodeParams = defaultsOf(DIODE_CONTROLS)
 type Settings = Partial<DiodeParams>
 const sound = (seconds: number, fn: (time: number) => number) =>
   Float32Array.from({ length: Math.floor((seconds * RATE) / BLOCK) * BLOCK }, (_, i) => fn(i / RATE))

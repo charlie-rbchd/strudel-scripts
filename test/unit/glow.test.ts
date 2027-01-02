@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest'
-import { createGlow, EACH, NOTES, GLOW_CONTROLS, glowDefault } from '../../src/effects/glow'
+import { createGlow, EACH, NOTES, GLOW_CONTROLS } from '../../src/effects/glow'
 import type { GlowParams } from '../../src/effects/glow'
 import * as parts from '../../src/synths/resonator'
-import { RATE } from './voice'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
 const [MODAL, STRING, SYMPATHETIC] = [0, 1, 2]
 type Settings = Partial<GlowParams> & { notes?: number[] }
 const DEFAULTS = {
-  ...Object.fromEntries(GLOW_CONTROLS.map((name) => [name, glowDefault(name)])),
+  ...defaultsOf(GLOW_CONTROLS),
   glow: 1,
   glowstructure: 0.27, // its partials are those of a string
   model: MODAL,

@@ -1,23 +1,23 @@
 import type { Controls } from '../shared/controls'
-import { byMod, defineWorklet, type Mod } from '../shared/worklet'
+import { BY_MOD, defineWorklet, type Mod } from '../shared/worklet'
 
 // A stereo filter with two peaks on each side, after Make Noise's QPAS. How far they are from each other is a control of
 // its own, and that makes vowels too: those are mostly two peaks.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const PEAKS_CONTROLS = {
   peaks: [0, 0, 1], // default, from, to
   peaksfreq: [800, 20, 20000], // Hz, halfway between the two
   peaksspread: [1, 0, 8], // octaves
   peakswidth: [0, 0, 1],
   peaksq: [0.5, 0, 1],
 } as const
-export type PeaksControl = keyof typeof SETTINGS
-export const PEAKS_CONTROLS = Object.keys(SETTINGS) as PeaksControl[]
-export const peaksDefault = (control: PeaksControl) => SETTINGS[control][0]
 export const TYPES = ['bp', 'lp', 'hp', 'smile']
 // the type is its place in TYPES. The other two are what is added for each sample (see modulate.ts).
-export type PeaksParams = Record<PeaksControl | 'type', number> & { peaksfreqby?: Mod; peaksspreadby?: Mod }
+export type PeaksParams = Record<keyof typeof PEAKS_CONTROLS | 'type', number> & {
+  peaksfreqby?: Mod
+  peaksspreadby?: Mod
+}
 
 export function createPeaks(rate: number) {
   const BLOCK = 32
@@ -142,20 +142,9 @@ export function createPeaks(rate: number) {
 
 export const typeOf = ({ peakstype }: Controls) => ({ type: Math.max(0, TYPES.indexOf(String(peakstype))) })
 
-const param = (name: string, [defaultValue, minValue, maxValue]: readonly number[]) => ({
-  name,
-  defaultValue,
-  minValue,
-  maxValue,
-})
 export const peaks = defineWorklet(
   'peaks',
-  [
-    ...PEAKS_CONTROLS.map((name) => param(name, SETTINGS[name])),
-    param('type', [0, 0, TYPES.length - 1]),
-    byMod('peaksfreqby'),
-    byMod('peaksspreadby'),
-  ],
+  { ...PEAKS_CONTROLS, type: [0, 0, TYPES.length - 1], peaksfreqby: BY_MOD, peaksspreadby: BY_MOD },
   { createPeaks },
   `createPeaks(sampleRate)`,
 )

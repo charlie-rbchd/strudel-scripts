@@ -1,5 +1,5 @@
 import * as strudel from '../shared/strudel'
-import { defineWorklet, type Param } from '../shared/worklet'
+import { defineWorklet } from '../shared/worklet'
 import { createEnvelope, createLimiter, randomPan } from './grain-parts'
 import { createLoop } from './loop'
 import type { LoopAnswer } from './loops'
@@ -10,7 +10,7 @@ import { createReel, type ReelMessage } from './reel'
 // new is added to, see loop.ts.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const GRAIN_CONTROLS = {
   grains: [0, 0, 1], // default, from, to
   graindensity: [16, 0, 256], // in a cycle
   grainjitter: [0, 0, 1],
@@ -29,7 +29,7 @@ const SETTINGS = {
   looplevel: [1, 0, 2],
   loopclear: [0, 0, 1], // empties the loop each time it gets to 0.5
 } as const
-export type GrainControl = keyof typeof SETTINGS
+export type GrainControl = keyof typeof GRAIN_CONTROLS
 export type GrainSettings = Record<GrainControl, number> & {
   cycle: number // seconds that one takes
   origin: number // the audio time at which some cycle starts, so that the grains are on the beat
@@ -37,10 +37,8 @@ export type GrainSettings = Record<GrainControl, number> & {
   playing: number // 0 while Strudel is stopped
   latency: number // seconds by which the sound comes later than it was played
 }
-export const GRAIN_CONTROLS = Object.keys(SETTINGS) as GrainControl[]
-export const grainDefault = (control: GrainControl) => SETTINGS[control][0]
 export const grainLimits = (control: GrainControl, value: number) => {
-  const [otherwise, from, to] = SETTINGS[control]
+  const [otherwise, from, to] = GRAIN_CONTROLS[control]
   return Number.isFinite(value) ? Math.min(to, Math.max(from, value)) : otherwise
 }
 // what can be different for each grain, see per-grain.ts
@@ -626,22 +624,16 @@ export function createGrains(
   return Object.assign(play, { receive })
 }
 
-const param = (name: string, [defaultValue, minValue, maxValue]: readonly number[]): Param => ({
-  name,
-  defaultValue,
-  minValue,
-  maxValue,
-})
 export const grains = defineWorklet(
   'grains',
-  [
-    ...GRAIN_CONTROLS.map((name) => param(name, SETTINGS[name])),
-    param('cycle', [2, 0.01, 1000]),
-    param('origin', [0, 0, 100000]),
-    param('open', [1, 0, 1]),
-    param('playing', [1, 0, 1]),
-    param('latency', [0, 0, 1]),
-  ],
+  {
+    ...GRAIN_CONTROLS,
+    cycle: [2, 0.01, 1000],
+    origin: [0, 0, 100000],
+    open: [1, 0, 1],
+    playing: [1, 0, 1],
+    latency: [0, 0, 1],
+  },
   { createEnvelope, createLimiter, createLoop, createReel, randomPan, createGrains },
   `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, createReel, randomPan }, (m) => this.port.postMessage(m))`,
 )

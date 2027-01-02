@@ -1028,11 +1028,14 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   // src/shared/worklet.ts
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
+    const descriptors = Object.entries(params).map(([name2, [defaultValue, minValue, maxValue, each]]) => {
+      return { name: name2, defaultValue, minValue, maxValue, automationRate: each ? "a-rate" : "k-rate" };
+    });
     const code = `
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
-const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
+const EACH = new Set(${JSON.stringify(Object.keys(params).filter((name2) => params[name2][3]))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param2 }) => ({ ...param2, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(descriptors)}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -1140,7 +1143,7 @@ try {
   }
   var ear = defineWorklet(
     "ear",
-    [{ name: "threshold", defaultValue: THRESHOLD, minValue: -100, maxValue: 0 }],
+    { threshold: [THRESHOLD, -100, 0] },
     { createMeter, createHits, createEar },
     `createEar(createMeter, createHits, sampleRate, ${FALL})`
   );
@@ -1492,30 +1495,23 @@ try {
     };
   }
   var LATER = 1e9;
-  var param = (name, defaultValue, each = false) => ({
-    name,
-    defaultValue,
-    minValue: -LATER,
-    maxValue: LATER,
-    each
-  });
   var randomLfo = defineWorklet(
     "random-lfo",
-    [
-      param("begin", LATER),
-      param("end", LATER),
-      param("time", 0),
-      param("phaseoffset", 0),
-      param("curve", 1),
-      param("min", -LATER),
-      param("max", LATER),
-      param("frequency", 1, true),
-      param("depth", 1, true),
-      param("dcoffset", 0, true),
+    {
+      begin: [LATER, -LATER, LATER],
+      end: [LATER, -LATER, LATER],
+      time: [0, -LATER, LATER],
+      phaseoffset: [0, -LATER, LATER],
+      curve: [1, -LATER, LATER],
+      min: [-LATER, -LATER, LATER],
+      max: [LATER, -LATER, LATER],
+      frequency: [1, -LATER, LATER, "each"],
+      depth: [1, -LATER, LATER, "each"],
+      dcoffset: [0, -LATER, LATER, "each"],
       // Strudel sets these on every LFO
-      param("shape", 0),
-      param("skew", 0)
-    ],
+      shape: [0, -LATER, LATER],
+      skew: [0, -LATER, LATER]
+    },
     { createRandomLfo },
     `createRandomLfo(sampleRate, options.shape)`
   );

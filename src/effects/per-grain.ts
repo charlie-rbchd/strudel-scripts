@@ -140,7 +140,9 @@ const createFeed = (node: AudioWorkletNode): Feed => {
 type Fed = AudioWorkletNode & { perGrain?: Feed }
 let isWarned = false
 export const feedGrains = (node: Fed, v: Controls, at: number) => {
-  const wrong = GRAIN_CONTROLS.filter((name) => patternOf(v[name]) && !(EACH as readonly string[]).includes(name))
+  const wrong = Object.keys(GRAIN_CONTROLS).filter(
+    (name) => patternOf(v[name]) && !(EACH as readonly string[]).includes(name),
+  )
   if (wrong.length && !isWarned) console.warn(`perGrain: ${wrong.join(', ')} can't be different for each grain`)
   isWarned = wrong.length > 0
   if (node.perGrain || EACH.some((name) => patternOf(v[name]))) (node.perGrain ??= createFeed(node)).set(v, at)

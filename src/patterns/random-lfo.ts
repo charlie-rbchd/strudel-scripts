@@ -1,6 +1,6 @@
 import type { FeatureContext } from '../feature'
 import * as strudel from '../shared/strudel'
-import { defineWorklet, preload, type Param } from '../shared/worklet'
+import { defineWorklet, preload } from '../shared/worklet'
 
 // Two more shapes for the LFOs of Strudel, which get to a new random value each time that it goes around: `steps` jumps there, as
 // sample and hold, and `drift` glides. Their worklet has the parameters of Strudel's LFO, so all that works on those
@@ -62,30 +62,23 @@ export function createRandomLfo(rate: number, shape: RandomShape) {
 }
 
 const LATER = 1e9 // seconds, until Strudel says when
-const param = (name: string, defaultValue: number, each = false): Param => ({
-  name,
-  defaultValue,
-  minValue: -LATER,
-  maxValue: LATER,
-  each,
-})
 export const randomLfo = defineWorklet(
   'random-lfo',
-  [
-    param('begin', LATER),
-    param('end', LATER),
-    param('time', 0),
-    param('phaseoffset', 0),
-    param('curve', 1),
-    param('min', -LATER),
-    param('max', LATER),
-    param('frequency', 1, true),
-    param('depth', 1, true),
-    param('dcoffset', 0, true),
+  {
+    begin: [LATER, -LATER, LATER],
+    end: [LATER, -LATER, LATER],
+    time: [0, -LATER, LATER],
+    phaseoffset: [0, -LATER, LATER],
+    curve: [1, -LATER, LATER],
+    min: [-LATER, -LATER, LATER],
+    max: [LATER, -LATER, LATER],
+    frequency: [1, -LATER, LATER, 'each'],
+    depth: [1, -LATER, LATER, 'each'],
+    dcoffset: [0, -LATER, LATER, 'each'],
     // Strudel sets these on every LFO
-    param('shape', 0),
-    param('skew', 0),
-  ],
+    shape: [0, -LATER, LATER],
+    skew: [0, -LATER, LATER],
+  },
   { createRandomLfo },
   `createRandomLfo(sampleRate, options.shape)`,
 )

@@ -8,7 +8,7 @@ import { createLimiter } from './grain-parts'
 // more join them, and the echoes are smeared as well, until none can be told apart.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const HAZE_CONTROLS = {
   haze: [0, 0, 1], // default, from, to
   hazedensity: [0.3, 0, 1],
   hazetime: [0.1875, 0, 8], // cycles
@@ -19,10 +19,7 @@ const SETTINGS = {
   hazedegrade: [0.2, 0, 1],
   hazeself: [0, 0, 1],
 } as const
-export type HazeControl = keyof typeof SETTINGS
-export const HAZE_CONTROLS = Object.keys(SETTINGS) as HazeControl[]
-export const hazeDefault = (control: HazeControl) => SETTINGS[control][0]
-export type HazeParams = Record<HazeControl, number> & {
+export type HazeParams = Record<keyof typeof HAZE_CONTROLS, number> & {
   cycle: number // seconds
   open: number // 0 while the track is muted
 }
@@ -325,14 +322,7 @@ export function createHaze(rate: number, parts: Parts) {
 
 export const haze = defineWorklet(
   'haze',
-  [
-    ...HAZE_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS[name]
-      return { name, defaultValue, minValue, maxValue }
-    }),
-    { name: 'cycle', defaultValue: 1, minValue: 0.01, maxValue: 1000 },
-    { name: 'open', defaultValue: 1, minValue: 0, maxValue: 1 },
-  ],
+  { ...HAZE_CONTROLS, cycle: [1, 0.01, 1000], open: [1, 0, 1] },
   { createLimiter, createHaze },
   `createHaze(sampleRate, { createLimiter })`,
 )

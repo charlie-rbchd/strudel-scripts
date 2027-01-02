@@ -1,20 +1,21 @@
 import type { Controls } from '../shared/controls'
 import { extensions } from '../shared/extensions'
 import { cps } from '../shared/strudel'
-import { GRAIN_CONTROLS, grainClock, grainDefault, grains } from './grains'
-import { haze, HAZE_CONTROLS, hazeDefault } from './haze'
+import type { Param } from '../shared/worklet'
+import { GRAIN_CONTROLS, grainClock, grains } from './grains'
+import { haze, HAZE_CONTROLS } from './haze'
 import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
-import { diode, DIODE_CONTROLS, diodeDefault } from './diode'
-import { glow, GLOW_CONTROLS, glowDefault, resonatorOf } from './glow'
+import { diode, DIODE_CONTROLS } from './diode'
+import { glow, GLOW_CONTROLS, resonatorOf } from './glow'
 import { level } from './level'
-import { shimmer, SHIMMER_CONTROLS, shimmerDefault } from './shimmer'
+import { shimmer, SHIMMER_CONTROLS } from './shimmer'
 import { stutter } from './stutter'
-import { sway, SWAY_CONTROLS, swayDefault } from './sway'
-import { peaks, PEAKS_CONTROLS, peaksDefault, typeOf } from './peaks'
-import { tape, TAPE_CONTROLS, tapeDefault } from './tape'
-import { tapeSpeed } from './tape-speed'
+import { sway, SWAY_CONTROLS } from './sway'
+import { peaks, PEAKS_CONTROLS, typeOf } from './peaks'
+import { tape, TAPE_CONTROLS } from './tape'
+import { tapeSpeed, TAPE_SPEED_CONTROLS } from './tape-speed'
 import { tapeStop } from './tape-stop'
 import { wear, WEAR_CONTROLS } from './wear'
 
@@ -65,13 +66,19 @@ export const STEREO: AudioWorkletNodeOptions = {
   channelCountMode: 'explicit',
   outputChannelCount: [2],
 }
+// the controls of an effect that takes them as they are and moves to them smoothly, with what is different for some
+const controlsOf = (params: Record<string, Param>, own: Record<string, Partial<Control>> = {}) =>
+  Object.fromEntries(
+    Object.entries(params).map(([name, [def]]): [string, Control] => [
+      name,
+      { param: name, def, jumps: true, ...own[name] },
+    ]),
+  )
 const latencyOf = (v: Controls) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0))
 export const RUNNING: RunningEffect[] = [
   {
     on: 'glow',
-    controls: Object.fromEntries(
-      GLOW_CONTROLS.map((name) => [name, { param: name, def: glowDefault(name), jumps: true }]),
-    ),
+    controls: controlsOf(GLOW_CONTROLS),
     names: ['glownote', 'glowmodel'],
     also: resonatorOf,
     make: (context) => glow.create(context, STEREO),
@@ -79,17 +86,7 @@ export const RUNNING: RunningEffect[] = [
   },
   {
     on: 'peaks',
-    controls: Object.fromEntries(
-      PEAKS_CONTROLS.map((name) => [
-        name,
-        {
-          param: name,
-          def: peaksDefault(name),
-          jumps: true,
-          by: ['peaksfreq', 'peaksspread'].includes(name) ? name + 'by' : undefined,
-        },
-      ]),
-    ),
+    controls: controlsOf(PEAKS_CONTROLS, { peaksfreq: { by: 'peaksfreqby' }, peaksspread: { by: 'peaksspreadby' } }),
     names: ['peakstype'],
     also: typeOf,
     make: (context) => peaks.create(context, STEREO),
@@ -97,37 +94,20 @@ export const RUNNING: RunningEffect[] = [
   },
   {
     on: 'diode',
-    controls: Object.fromEntries(
-      DIODE_CONTROLS.map((name) => [
-        name,
-        {
-          param: name,
-          def: diodeDefault(name),
-          jumps: true,
-          by: name === 'diodefreq' ? 'diodefreqby' : undefined,
-        },
-      ]),
-    ),
+    controls: controlsOf(DIODE_CONTROLS, { diodefreq: { by: 'diodefreqby' } }),
     endless: ['diodeq'],
     make: (context) => diode.create(context, STEREO),
     prepare: diode.prepare,
   },
   {
     on: 'sway',
-    controls: Object.fromEntries(
-      SWAY_CONTROLS.map((name) => [name, { param: name, def: swayDefault(name), jumps: true }]),
-    ),
+    controls: controlsOf(SWAY_CONTROLS),
     make: (context) => sway.create(context, STEREO),
     prepare: sway.prepare,
   },
   {
     on: ['looper', 'grains'],
-    controls: Object.fromEntries(
-      GRAIN_CONTROLS.map((name) => [
-        name,
-        { param: name, def: grainDefault(name), jumps: true, springs: name === 'loopclear' },
-      ]),
-    ),
+    controls: controlsOf(GRAIN_CONTROLS, { loopclear: { springs: true } }),
     // only for the loop: grains on their own play what you sing as soon as it is there
     also: (v) => ({ ...grainClock(), latency: v.looper === undefined ? 0 : latencyOf(v) }),
     endless: ['grainfreeze', 'grainfeedback', 'looper', 'looprecord'],
@@ -147,9 +127,7 @@ export const RUNNING: RunningEffect[] = [
   },
   {
     on: 'haze',
-    controls: Object.fromEntries(
-      HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }]),
-    ),
+    controls: controlsOf(HAZE_CONTROLS),
     also: grainClock,
     endless: ['hazedecay', 'hazeq'],
     make: (context) => haze.create(context, STEREO),
@@ -157,34 +135,27 @@ export const RUNNING: RunningEffect[] = [
   },
   {
     on: 'shimmer',
-    controls: Object.fromEntries(
-      SHIMMER_CONTROLS.map((name) => [name, { param: name, def: shimmerDefault(name), jumps: true }]),
-    ),
+    controls: controlsOf(SHIMMER_CONTROLS),
     make: (context) => shimmer.create(context, STEREO),
     prepare: shimmer.prepare,
   },
   {
     on: ['wow', 'flutter'],
-    controls: Object.fromEntries(
-      TAPE_CONTROLS.map((name) => [name, { param: name, def: tapeDefault(name), jumps: true }]),
-    ),
+    controls: controlsOf(TAPE_CONTROLS),
     make: (context) => tape.create(context, STEREO),
     prepare: tape.prepare,
   },
   {
     on: 'tapespeed',
-    controls: {
-      tapespeed: { param: 'tapespeed', def: 1, jumps: true },
-      tapelength: { param: 'tapelength', def: 1, jumps: true }, // cycles
-    },
+    controls: controlsOf(TAPE_SPEED_CONTROLS),
     also: grainClock,
     endless: ['tapespeed'],
     make: (context) => tapeSpeed.create(context, STEREO),
     prepare: tapeSpeed.prepare,
   },
   {
-    on: WEAR_CONTROLS,
-    controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
+    on: Object.keys(WEAR_CONTROLS),
+    controls: controlsOf(WEAR_CONTROLS),
     make: (context) => wear.create(context, STEREO),
     prepare: wear.prepare,
   },

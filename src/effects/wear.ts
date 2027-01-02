@@ -4,6 +4,13 @@ import { defineWorklet } from '../shared/worklet'
 // gone, and hiss.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
+export const WEAR_CONTROLS = {
+  wear: [0, 0, 1], // default, from, to
+  dropout: [0, 0, 1],
+  hiss: [0, 0, 1],
+} as const
+export type WearParams = Record<keyof typeof WEAR_CONTROLS, number>
+
 export function createWear(rate: number) {
   const SMOOTH = 1 - Math.exp(-1 / (0.02 * rate))
   const [BRIGHT, DULL] = [18000, 2500] // Hz, what is left of the highs without and with wear
@@ -34,11 +41,7 @@ export function createWear(rate: number) {
 
   const channels = [0, 1].map(() => ({ low: 0, dull: 0, duller: 0, gone: 0, noise: 0 }))
 
-  return function play(
-    input: Float32Array[],
-    output: Float32Array[],
-    wanted: { wear: number; dropout: number; hiss: number },
-  ) {
+  return function play(input: Float32Array[], output: Float32Array[], wanted: WearParams) {
     const size = output[0].length
     if (isNew) Object.assign(amounts, { wear: wanted.wear, hiss: wanted.hiss })
     isNew = false
@@ -102,10 +105,4 @@ export function createWear(rate: number) {
   }
 }
 
-export const WEAR_CONTROLS = ['wear', 'dropout', 'hiss']
-export const wear = defineWorklet(
-  'wear',
-  WEAR_CONTROLS.map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
-  { createWear },
-  `createWear(sampleRate)`,
-)
+export const wear = defineWorklet('wear', WEAR_CONTROLS, { createWear }, `createWear(sampleRate)`)

@@ -6,16 +6,13 @@ import { createLine } from './line'
 // one. See https://github.com/kayrockscreenprinting/ultramaster_kr106 and https://github.com/pendragon-andyh/Juno60
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const SWAY_CONTROLS = {
   sway: [0, 0, 1], // default, from, to
   swayrate: [0.5, 0.05, 10], // Hz
   swaydepth: [8, 0, 100], // cents
   swaywidth: [1, 0, 1],
 } as const
-export type SwayControl = keyof typeof SETTINGS
-export type SwayParams = Record<SwayControl, number>
-export const SWAY_CONTROLS = Object.keys(SETTINGS) as SwayControl[]
-export const swayDefault = (control: SwayControl) => SETTINGS[control][0]
+export type SwayParams = Record<keyof typeof SWAY_CONTROLS, number>
 
 export function createSway(rate: number, line: typeof createLine) {
   const SHORTEST = 0.0012 * rate // samples, of the delay
@@ -96,10 +93,7 @@ export function createSway(rate: number, line: typeof createLine) {
 
 export const sway = defineWorklet(
   'sway',
-  SWAY_CONTROLS.map((name) => {
-    const [defaultValue, minValue, maxValue] = SETTINGS[name]
-    return { name, defaultValue, minValue, maxValue }
-  }),
+  SWAY_CONTROLS,
   { createLine, createSway },
   `createSway(sampleRate, createLine)`,
 )

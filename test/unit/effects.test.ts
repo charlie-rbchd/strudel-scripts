@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createLine } from '../../src/effects/line'
-import { createTape, type TapeControl, tapeDefault } from '../../src/effects/tape'
-import { RATE } from './voice'
+import { createTape, TAPE_CONTROLS, type TapeParams } from '../../src/effects/tape'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
 type Play = (input: Float32Array[], output: Float32Array[], setting: number, frame: number) => void
@@ -30,12 +30,10 @@ describe('the delay line', () => {
 })
 
 describe('the tape', () => {
-  const play = (input: Float32Array[], amounts: Partial<Record<TapeControl, number>>, until = Infinity) => {
+  const play = (input: Float32Array[], amounts: Partial<TapeParams>, until = Infinity) => {
     const tape = createTape(RATE, createLine)
     const set: Play = (from, to, on, frame) =>
-      tape(from, to, { ...rates, ...(on ? { ...off, ...amounts } : off) }, frame)
-    const off = { wow: 0, flutter: 0 }
-    const rates = { wowrate: tapeDefault('wowrate'), flutterrate: tapeDefault('flutterrate') }
+      tape(from, to, { ...defaultsOf(TAPE_CONTROLS), ...(on ? amounts : {}) }, frame)
     return run(set, input, (time) => (time < until ? 1 : 0))
   }
   // the pitch of each period of a sine, in cents from what it was
@@ -52,8 +50,7 @@ describe('the tape', () => {
     output.subarray(2).forEach((x, i) => expect(x).toBeCloseTo(input[i], 6))
   })
 
-  const bends = (amounts: Partial<Record<TapeControl, number>>, seconds = 8) =>
-    cents(play([sine(seconds, 1000)], amounts)[0], 1000)
+  const bends = (amounts: Partial<TapeParams>, seconds = 8) => cents(play([sine(seconds, 1000)], amounts)[0], 1000)
   // how many times a second it goes around
   const speed = (x: number[], seconds = 8) => turns(x) / 2 / seconds
 

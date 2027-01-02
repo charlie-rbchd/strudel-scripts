@@ -145,20 +145,17 @@
   };
 
   // src/shared/worklet.ts
-  var byMod = (name) => ({
-    name,
-    defaultValue: 0,
-    minValue: -1e9,
-    maxValue: 1e9,
-    each: true
-  });
+  var BY_MOD = [0, -1e9, 1e9, "each"];
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
+    const descriptors = Object.entries(params).map(([name2, [defaultValue, minValue, maxValue, each]]) => {
+      return { name: name2, defaultValue, minValue, maxValue, automationRate: each ? "a-rate" : "k-rate" };
+    });
     const code = `
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
-const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
+const EACH = new Set(${JSON.stringify(Object.keys(params).filter((name2) => params[name2][3]))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param5 }) => ({ ...param5, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(descriptors)}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -571,7 +568,7 @@ try {
   }
 
   // src/effects/grains.ts
-  var SETTINGS = {
+  var GRAIN_CONTROLS = {
     grains: [0, 0, 1],
     // default, from, to
     graindensity: [16, 0, 256],
@@ -600,10 +597,8 @@ try {
     loopclear: [0, 0, 1]
     // empties the loop each time it gets to 0.5
   };
-  var GRAIN_CONTROLS = Object.keys(SETTINGS);
-  var grainDefault = (control) => SETTINGS[control][0];
   var grainLimits = (control, value) => {
-    const [otherwise, from, to] = SETTINGS[control];
+    const [otherwise, from, to] = GRAIN_CONTROLS[control];
     return Number.isFinite(value) ? Math.min(to, Math.max(from, value)) : otherwise;
   };
   var EACH = ["graindelay", "grainseek", "grainsize", "grainpitch", "grainshape"];
@@ -1111,28 +1106,22 @@ try {
     };
     return Object.assign(play, { receive });
   }
-  var param = (name, [defaultValue, minValue, maxValue]) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue
-  });
   var grains = defineWorklet(
     "grains",
-    [
-      ...GRAIN_CONTROLS.map((name) => param(name, SETTINGS[name])),
-      param("cycle", [2, 0.01, 1e3]),
-      param("origin", [0, 0, 1e5]),
-      param("open", [1, 0, 1]),
-      param("playing", [1, 0, 1]),
-      param("latency", [0, 0, 1])
-    ],
+    {
+      ...GRAIN_CONTROLS,
+      cycle: [2, 0.01, 1e3],
+      origin: [0, 0, 1e5],
+      open: [1, 0, 1],
+      playing: [1, 0, 1],
+      latency: [0, 0, 1]
+    },
     { createEnvelope, createLimiter, createLoop, createReel, randomPan, createGrains },
     `createGrains(sampleRate, { createEnvelope, createLimiter, createLoop, createReel, randomPan }, (m) => this.port.postMessage(m))`
   );
 
   // src/effects/haze.ts
-  var SETTINGS2 = {
+  var HAZE_CONTROLS = {
     haze: [0, 0, 1],
     // default, from, to
     hazedensity: [0.3, 0, 1],
@@ -1145,8 +1134,6 @@ try {
     hazedegrade: [0.2, 0, 1],
     hazeself: [0, 0, 1]
   };
-  var HAZE_CONTROLS = Object.keys(SETTINGS2);
-  var hazeDefault = (control) => SETTINGS2[control][0];
   function createHaze(rate, parts) {
     const LONGEST = 5;
     const SIZE = 2 ** Math.ceil(Math.log2(LONGEST * rate + 8));
@@ -1401,14 +1388,7 @@ try {
   }
   var haze = defineWorklet(
     "haze",
-    [
-      ...HAZE_CONTROLS.map((name) => {
-        const [defaultValue, minValue, maxValue] = SETTINGS2[name];
-        return { name, defaultValue, minValue, maxValue };
-      }),
-      { name: "cycle", defaultValue: 1, minValue: 0.01, maxValue: 1e3 },
-      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
-    ],
+    { ...HAZE_CONTROLS, cycle: [1, 0.01, 1e3], open: [1, 0, 1] },
     { createLimiter, createHaze },
     `createHaze(sampleRate, { createLimiter })`
   );
@@ -1628,7 +1608,9 @@ try {
   };
   var isWarned = false;
   var feedGrains = (node, v, at) => {
-    const wrong = GRAIN_CONTROLS.filter((name) => patternOf(v[name]) && !EACH.includes(name));
+    const wrong = Object.keys(GRAIN_CONTROLS).filter(
+      (name) => patternOf(v[name]) && !EACH.includes(name)
+    );
     if (wrong.length && !isWarned) console.warn(`perGrain: ${wrong.join(", ")} can't be different for each grain`);
     isWarned = wrong.length > 0;
     if (node.perGrain || EACH.some((name) => patternOf(v[name]))) (node.perGrain ??= createFeed(node)).set(v, at);
@@ -1639,7 +1621,7 @@ try {
   };
 
   // src/effects/diode.ts
-  var SETTINGS3 = {
+  var DIODE_CONTROLS = {
     diode: [0, 0, 1],
     // default, from, to
     diodefreq: [800, 10, 18e3],
@@ -1650,8 +1632,6 @@ try {
     // what goes in
     diodehp: [0, 0, 3]
   };
-  var DIODE_CONTROLS = Object.keys(SETTINGS3);
-  var diodeDefault = (control) => SETTINGS3[control][0];
   function createDiode(rate) {
     const VOLT = 0.0455;
     const INPUT = 0.0163 / 0.3 / VOLT;
@@ -1825,14 +1805,7 @@ try {
   }
   var diode = defineWorklet(
     "diode",
-    [
-      ...DIODE_CONTROLS.map((name) => {
-        const [defaultValue, minValue, maxValue] = SETTINGS3[name];
-        return { name, defaultValue, minValue, maxValue };
-      }),
-      byMod("diodefreqby"),
-      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
-    ],
+    { ...DIODE_CONTROLS, diodefreqby: BY_MOD, open: [1, 0, 1] },
     { createDiode },
     `createDiode(sampleRate)`
   );
@@ -2217,32 +2190,25 @@ try {
       }
     };
   }
-  var param2 = (name, defaultValue, minValue = 0, maxValue = 1, each = false) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue,
-    each
-  });
   var resonator = defineWorklet(
     "resonator",
-    [
-      param2("frequency", 440, -1e5, 1e5, true),
-      param2("detune", 0, -1e5, 1e5, true),
-      param2("glide", 0, -1e5, 1e5, true),
-      param2("structure", 0.5),
-      param2("brightness", 0.5),
-      param2("damping", 0.5),
-      param2("position", 0.3),
-      param2("level", 1)
-    ],
+    {
+      frequency: [440, -1e5, 1e5, "each"],
+      detune: [0, -1e5, 1e5, "each"],
+      glide: [0, -1e5, 1e5, "each"],
+      structure: [0.5, 0, 1],
+      brightness: [0.5, 0, 1],
+      damping: [0.5, 0, 1],
+      position: [0.3, 0, 1],
+      level: [1, 0, 1]
+    },
     { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler, createResonator },
     `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`
   );
 
   // src/effects/glow.ts
   var MODELS = ["modal", "string", "sympathetic"];
-  var SETTINGS4 = {
+  var GLOW_CONTROLS = {
     glow: [0, 0, 1],
     // default, from, to
     glowstructure: [-1, -1, 1],
@@ -2252,8 +2218,6 @@ try {
     glowposition: [-1, -1, 1]
     // the same
   };
-  var GLOW_CONTROLS = Object.keys(SETTINGS4);
-  var glowDefault = (control) => SETTINGS4[control][0];
   var DEFAULT_NOTE = 48;
   var NOTES = ["note0", "note1", "note2", "note3"];
   var EACH2 = MODELS.map((model) => ({ model, structure: STRUCTURE[model], position: POSITION[model] }));
@@ -2373,19 +2337,13 @@ try {
       ...Object.fromEntries(NOTES.map((name, i) => [name, midi[i] ?? -1]))
     };
   };
-  var param3 = (name, [defaultValue, minValue, maxValue]) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue
-  });
   var glow = defineWorklet(
     "glow",
-    [
-      ...GLOW_CONTROLS.map((name) => param3(name, SETTINGS4[name])),
-      ...NOTES.map((name) => param3(name, [-1, -1, 150])),
-      param3("model", [0, 0, MODELS.length - 1])
-    ],
+    {
+      ...GLOW_CONTROLS,
+      ...Object.fromEntries(NOTES.map((name) => [name, [-1, -1, 150]])),
+      model: [0, 0, MODELS.length - 1]
+    },
     { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler, createGlow },
     `createGlow(sampleRate, { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler }, ${JSON.stringify(EACH2)})`
   );
@@ -2410,13 +2368,13 @@ try {
   }
   var level = defineWorklet(
     "level",
-    [{ name: "level", defaultValue: 1, minValue: 0, maxValue: 10 }, byMod("levelby")],
+    { level: [1, 0, 10], levelby: BY_MOD },
     { createLevel },
     `createLevel(sampleRate)`
   );
 
   // src/effects/shimmer.ts
-  var SETTINGS5 = {
+  var SHIMMER_CONTROLS = {
     shimmer: [0, 0, 1],
     // default, from, to
     shimmersize: [0.7, 0, 1],
@@ -2424,8 +2382,6 @@ try {
     shimmerpitch: [12, -24, 24]
     // semitones
   };
-  var SHIMMER_CONTROLS = Object.keys(SETTINGS5);
-  var shimmerDefault = (control) => SETTINGS5[control][0];
   function createShimmer(rate, parts) {
     const SMOOTH3 = 1 - Math.exp(-1 / (0.02 * rate));
     const PIECE = Math.round(0.16 * rate);
@@ -2501,10 +2457,7 @@ try {
   }
   var shimmer = defineWorklet(
     "shimmer",
-    SHIMMER_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS5[name];
-      return { name, defaultValue, minValue, maxValue };
-    }),
+    SHIMMER_CONTROLS,
     { createReverb, createLimiter, createShimmer },
     `createShimmer(sampleRate, { createReverb, createLimiter })`
   );
@@ -2551,11 +2504,8 @@ try {
   }
   var stutter = defineWorklet(
     "stutter",
-    [
-      { name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 },
-      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
-      // 0 while the track is muted, which would go on
-    ],
+    { seconds: [0, 0, 60], open: [1, 0, 1] },
+    // open is 0 while the track is muted, which would go on
     { createStutter },
     `(play => (input, output, { seconds, open }, frame) => play(input, output, open > 0.5 ? seconds : 0, frame))(
     createStutter(sampleRate, (options.start || 0) * sampleRate))`
@@ -2587,7 +2537,7 @@ try {
   }
 
   // src/effects/sway.ts
-  var SETTINGS6 = {
+  var SWAY_CONTROLS = {
     sway: [0, 0, 1],
     // default, from, to
     swayrate: [0.5, 0.05, 10],
@@ -2596,8 +2546,6 @@ try {
     // cents
     swaywidth: [1, 0, 1]
   };
-  var SWAY_CONTROLS = Object.keys(SETTINGS6);
-  var swayDefault = (control) => SETTINGS6[control][0];
   function createSway(rate, line) {
     const SHORTEST = 12e-4 * rate;
     const LONGEST = 8e-3 * rate;
@@ -2668,16 +2616,13 @@ try {
   }
   var sway = defineWorklet(
     "sway",
-    SWAY_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS6[name];
-      return { name, defaultValue, minValue, maxValue };
-    }),
+    SWAY_CONTROLS,
     { createLine, createSway },
     `createSway(sampleRate, createLine)`
   );
 
   // src/effects/peaks.ts
-  var SETTINGS7 = {
+  var PEAKS_CONTROLS = {
     peaks: [0, 0, 1],
     // default, from, to
     peaksfreq: [800, 20, 2e4],
@@ -2687,8 +2632,6 @@ try {
     peakswidth: [0, 0, 1],
     peaksq: [0.5, 0, 1]
   };
-  var PEAKS_CONTROLS = Object.keys(SETTINGS7);
-  var peaksDefault = (control) => SETTINGS7[control][0];
   var TYPES = ["bp", "lp", "hp", "smile"];
   function createPeaks(rate) {
     const BLOCK = 32;
@@ -2804,26 +2747,15 @@ try {
     };
   }
   var typeOf = ({ peakstype }) => ({ type: Math.max(0, TYPES.indexOf(String(peakstype))) });
-  var param4 = (name, [defaultValue, minValue, maxValue]) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue
-  });
   var peaks = defineWorklet(
     "peaks",
-    [
-      ...PEAKS_CONTROLS.map((name) => param4(name, SETTINGS7[name])),
-      param4("type", [0, 0, TYPES.length - 1]),
-      byMod("peaksfreqby"),
-      byMod("peaksspreadby")
-    ],
+    { ...PEAKS_CONTROLS, type: [0, 0, TYPES.length - 1], peaksfreqby: BY_MOD, peaksspreadby: BY_MOD },
     { createPeaks },
     `createPeaks(sampleRate)`
   );
 
   // src/effects/tape.ts
-  var SETTINGS8 = {
+  var TAPE_CONTROLS = {
     wow: [0, 0, 1],
     // default, from, to
     wowrate: [1, 0.1, 10],
@@ -2831,8 +2763,6 @@ try {
     flutter: [0, 0, 1],
     flutterrate: [12, 10, 100]
   };
-  var TAPE_CONTROLS = Object.keys(SETTINGS8);
-  var tapeDefault = (control) => SETTINGS8[control][0];
   function createTape(rate, line) {
     const [WOW, FLUTTER] = [70, 35];
     const LONGEST = 0.015;
@@ -2907,15 +2837,18 @@ try {
   }
   var tape = defineWorklet(
     "tape",
-    TAPE_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS8[name];
-      return { name, defaultValue, minValue, maxValue };
-    }),
+    TAPE_CONTROLS,
     { createLine, createTape },
     `createTape(sampleRate, createLine)`
   );
 
   // src/effects/tape-speed.ts
+  var TAPE_SPEED_CONTROLS = {
+    tapespeed: [1, -4, 4],
+    // default, from, to
+    tapelength: [1, 0, 1e3]
+    // cycles in a piece
+  };
   function createTapeSpeed(rate) {
     const SIZE = 2 ** Math.ceil(Math.log2(40 * rate));
     const SLIDE = 0.05 * rate;
@@ -3004,13 +2937,7 @@ try {
   }
   var tapeSpeed = defineWorklet(
     "tape-speed",
-    [
-      { name: "tapespeed", defaultValue: 1, minValue: -4, maxValue: 4 },
-      { name: "tapelength", defaultValue: 1, minValue: 0, maxValue: 1e3 },
-      { name: "cycle", defaultValue: 2, minValue: 0.01, maxValue: 1e3 },
-      { name: "origin", defaultValue: 0, minValue: 0, maxValue: 1e5 },
-      { name: "open", defaultValue: 1, minValue: 0, maxValue: 1 }
-    ],
+    { ...TAPE_SPEED_CONTROLS, cycle: [2, 0.01, 1e3], origin: [0, 0, 1e5], open: [1, 0, 1] },
     { createTapeSpeed },
     `createTapeSpeed(sampleRate)`
   );
@@ -3052,13 +2979,19 @@ try {
   }
   var tapeStop = defineWorklet(
     "tape-stop",
-    [{ name: "seconds", defaultValue: 0, minValue: 0, maxValue: 60 }],
+    { seconds: [0, 0, 60] },
     { createTapeStop },
     `(play => (input, output, { seconds }, frame) => play(input, output, seconds, frame))(
     createTapeStop(sampleRate, (options.start || 0) * sampleRate))`
   );
 
   // src/effects/wear.ts
+  var WEAR_CONTROLS = {
+    wear: [0, 0, 1],
+    // default, from, to
+    dropout: [0, 0, 1],
+    hiss: [0, 0, 1]
+  };
   function createWear(rate) {
     const SMOOTH3 = 1 - Math.exp(-1 / (0.02 * rate));
     const [BRIGHT, DULL] = [18e3, 2500];
@@ -3141,13 +3074,7 @@ try {
       }
     };
   }
-  var WEAR_CONTROLS = ["wear", "dropout", "hiss"];
-  var wear = defineWorklet(
-    "wear",
-    WEAR_CONTROLS.map((name) => ({ name, defaultValue: 0, minValue: 0, maxValue: 1 })),
-    { createWear },
-    `createWear(sampleRate)`
-  );
+  var wear = defineWorklet("wear", WEAR_CONTROLS, { createWear }, `createWear(sampleRate)`);
 
   // src/effects/running.ts
   var curved = (x) => (globalThis.applyGainCurve ?? ((x2) => x2))(x);
@@ -3160,13 +3087,17 @@ try {
     channelCountMode: "explicit",
     outputChannelCount: [2]
   };
+  var controlsOf = (params, own = {}) => Object.fromEntries(
+    Object.entries(params).map(([name, [def]]) => [
+      name,
+      { param: name, def, jumps: true, ...own[name] }
+    ])
+  );
   var latencyOf = (v) => Math.max(0, ...extensions().map((x) => x.latency?.(v) ?? 0));
   var RUNNING = [
     {
       on: "glow",
-      controls: Object.fromEntries(
-        GLOW_CONTROLS.map((name) => [name, { param: name, def: glowDefault(name), jumps: true }])
-      ),
+      controls: controlsOf(GLOW_CONTROLS),
       names: ["glownote", "glowmodel"],
       also: resonatorOf,
       make: (context) => glow.create(context, STEREO),
@@ -3174,17 +3105,7 @@ try {
     },
     {
       on: "peaks",
-      controls: Object.fromEntries(
-        PEAKS_CONTROLS.map((name) => [
-          name,
-          {
-            param: name,
-            def: peaksDefault(name),
-            jumps: true,
-            by: ["peaksfreq", "peaksspread"].includes(name) ? name + "by" : void 0
-          }
-        ])
-      ),
+      controls: controlsOf(PEAKS_CONTROLS, { peaksfreq: { by: "peaksfreqby" }, peaksspread: { by: "peaksspreadby" } }),
       names: ["peakstype"],
       also: typeOf,
       make: (context) => peaks.create(context, STEREO),
@@ -3192,37 +3113,20 @@ try {
     },
     {
       on: "diode",
-      controls: Object.fromEntries(
-        DIODE_CONTROLS.map((name) => [
-          name,
-          {
-            param: name,
-            def: diodeDefault(name),
-            jumps: true,
-            by: name === "diodefreq" ? "diodefreqby" : void 0
-          }
-        ])
-      ),
+      controls: controlsOf(DIODE_CONTROLS, { diodefreq: { by: "diodefreqby" } }),
       endless: ["diodeq"],
       make: (context) => diode.create(context, STEREO),
       prepare: diode.prepare
     },
     {
       on: "sway",
-      controls: Object.fromEntries(
-        SWAY_CONTROLS.map((name) => [name, { param: name, def: swayDefault(name), jumps: true }])
-      ),
+      controls: controlsOf(SWAY_CONTROLS),
       make: (context) => sway.create(context, STEREO),
       prepare: sway.prepare
     },
     {
       on: ["looper", "grains"],
-      controls: Object.fromEntries(
-        GRAIN_CONTROLS.map((name) => [
-          name,
-          { param: name, def: grainDefault(name), jumps: true, springs: name === "loopclear" }
-        ])
-      ),
+      controls: controlsOf(GRAIN_CONTROLS, { loopclear: { springs: true } }),
       // only for the loop: grains on their own play what you sing as soon as it is there
       also: (v) => ({ ...grainClock(), latency: v.looper === void 0 ? 0 : latencyOf(v) }),
       endless: ["grainfreeze", "grainfeedback", "looper", "looprecord"],
@@ -3242,9 +3146,7 @@ try {
     },
     {
       on: "haze",
-      controls: Object.fromEntries(
-        HAZE_CONTROLS.map((name) => [name, { param: name, def: hazeDefault(name), jumps: true }])
-      ),
+      controls: controlsOf(HAZE_CONTROLS),
       also: grainClock,
       endless: ["hazedecay", "hazeq"],
       make: (context) => haze.create(context, STEREO),
@@ -3252,35 +3154,27 @@ try {
     },
     {
       on: "shimmer",
-      controls: Object.fromEntries(
-        SHIMMER_CONTROLS.map((name) => [name, { param: name, def: shimmerDefault(name), jumps: true }])
-      ),
+      controls: controlsOf(SHIMMER_CONTROLS),
       make: (context) => shimmer.create(context, STEREO),
       prepare: shimmer.prepare
     },
     {
       on: ["wow", "flutter"],
-      controls: Object.fromEntries(
-        TAPE_CONTROLS.map((name) => [name, { param: name, def: tapeDefault(name), jumps: true }])
-      ),
+      controls: controlsOf(TAPE_CONTROLS),
       make: (context) => tape.create(context, STEREO),
       prepare: tape.prepare
     },
     {
       on: "tapespeed",
-      controls: {
-        tapespeed: { param: "tapespeed", def: 1, jumps: true },
-        tapelength: { param: "tapelength", def: 1, jumps: true }
-        // cycles
-      },
+      controls: controlsOf(TAPE_SPEED_CONTROLS),
       also: grainClock,
       endless: ["tapespeed"],
       make: (context) => tapeSpeed.create(context, STEREO),
       prepare: tapeSpeed.prepare
     },
     {
-      on: WEAR_CONTROLS,
-      controls: Object.fromEntries(WEAR_CONTROLS.map((name) => [name, { param: name, def: 0 }])),
+      on: Object.keys(WEAR_CONTROLS),
+      controls: controlsOf(WEAR_CONTROLS),
       make: (context) => wear.create(context, STEREO),
       prepare: wear.prepare
     },
@@ -3824,13 +3718,13 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       return [...group?.__ids ?? []].map((id) => ({ type, id, name: `${type}_${id}`, settings: group[id] }));
     });
     const taken = /* @__PURE__ */ new Set();
-    const take = ({ type, name, settings }, param5) => {
+    const take = ({ type, name, settings }, param) => {
       taken.add(name);
       const by = all2.flatMap((other) => {
-        const param6 = PARAMS[type][String(other.settings.subControl ?? "")];
-        return other.settings.control === name && param6 && !taken.has(other.name) ? [take(other, param6)] : [];
+        const param2 = PARAMS[type][String(other.settings.subControl ?? "")];
+        return other.settings.control === name && param2 && !taken.has(other.name) ? [take(other, param2)] : [];
       });
-      return { type, name, settings, param: param5, by };
+      return { type, name, settings, param, by };
     };
     const on = /* @__PURE__ */ new Map();
     for (const modulator of all2) {
@@ -3872,7 +3766,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       const depth = depthOf(settings, value);
       const dcoffset = num(settings.dcoffset, -0.5);
       const ends = [dcoffset * depth, (dcoffset + 1) * depth].sort((a, b) => a - b);
-      const [min, max] = by.some(({ param: param5 }) => param5 === "depth" || param5 === "dcoffset") ? [-ENDLESS2, ENDLESS2] : ends;
+      const [min, max] = by.some(({ param }) => param === "depth" || param === "dcoffset") ? [-ENDLESS2, ENDLESS2] : ends;
       return {
         // one in cycles stays with those, and one in Hz goes on from where it was
         is: [shape, phaseoffset, sync !== void 0 && frequency],
@@ -3994,11 +3888,11 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
           all2.push(running);
         }
         const { source, plan: last } = running;
-        for (const [param5, value2] of Object.entries(plan.values)) {
-          const to = source.params[param5];
+        for (const [param, value2] of Object.entries(plan.values)) {
+          const to = source.params[param];
           if (!to) continue;
-          if (value2 !== last.values[param5]) to.setTargetAtTime(value2, at, SMOOTH);
-          const others = by.filter((other) => other.param === param5);
+          if (value2 !== last.values[param]) to.setTargetAtTime(value2, at, SMOOTH);
+          const others = by.filter((other) => other.param === param);
           set(to, value2, others, start, noteEnd);
         }
         running.plan = plan;
@@ -4043,7 +3937,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
   }
   var end = defineWorklet(
     "wire",
-    [],
+    {},
     { createWireEnd },
     `createWireEnd(globalThis.__wires ??= new Map(), options, () => this.port.postMessage(1))`
   );
@@ -4208,7 +4102,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
   }
   var limiter = defineWorklet(
     "limiter",
-    [{ name: "ceiling", defaultValue: 0, minValue: -40, maxValue: 0 }],
+    { ceiling: [0, -40, 0] },
     { createLimiter: createLimiter2 },
     `(limit => (input, output, { ceiling }) => limit(input, output, ceiling))(createLimiter(sampleRate))`
   );
@@ -4224,9 +4118,9 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     controls: { [on]: { param: "gain", def: 1, to: curved } },
     make: (context) => new GainNode(context)
   });
-  var worklet = (on, name, param5, def) => ({
+  var worklet = (on, name, param, def) => ({
     on,
-    controls: { [on]: { param: param5, def } },
+    controls: { [on]: { param, def } },
     make: (context) => new AudioWorkletNode(context, name)
   });
   var EFFECTS = [
@@ -4345,23 +4239,23 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       const { controls, also, follow } = effect;
       const params = node instanceof AudioWorkletNode ? Object.fromEntries(node.parameters) : node;
       for (const [control, { param: name, def, to = (x) => x, jumps, by = name }] of Object.entries(controls)) {
-        const param5 = params[name];
+        const param = params[name];
         const given = Number(v[control] ?? def);
-        if (!param5 || !Number.isFinite(given)) continue;
-        const value = Math.min(param5.maxValue, Math.max(param5.minValue, to(given)));
+        if (!param || !Number.isFinite(given)) continue;
+        const value = Math.min(param.maxValue, Math.max(param.minValue, to(given)));
         if (params[by]) modulators.set(params[by], value, on.get(control) ?? [], at);
-        if (value === last2.get(param5)) continue;
-        if (last2.has(param5) && jumps) param5.setValueAtTime(value, at);
-        else if (last2.has(param5)) param5.setTargetAtTime(value, at, SMOOTH2);
-        else param5.value = value;
-        last2.set(param5, value);
+        if (value === last2.get(param)) continue;
+        if (last2.has(param) && jumps) param.setValueAtTime(value, at);
+        else if (last2.has(param)) param.setTargetAtTime(value, at, SMOOTH2);
+        else param.value = value;
+        last2.set(param, value);
       }
       if (node instanceof AudioWorkletNode) follow?.(node, v, at);
       for (const [name, value] of Object.entries(also?.(v) ?? {})) {
-        const param5 = params[name];
-        if (!param5 || value === last2.get(param5)) continue;
-        param5.setValueAtTime(value, at);
-        last2.set(param5, value);
+        const param = params[name];
+        if (!param || value === last2.get(param)) continue;
+        param.setValueAtTime(value, at);
+        last2.set(param, value);
       }
     };
     return {

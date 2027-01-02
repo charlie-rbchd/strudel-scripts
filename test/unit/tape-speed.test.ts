@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { createTapeSpeed, type TapeSpeedSettings } from '../../src/effects/tape-speed'
+import { createTapeSpeed, type TapeSpeedParams } from '../../src/effects/tape-speed'
 import { RATE } from './voice'
 
 const BLOCK = 128
 // a cycle is a second
-const run = (input: Float32Array, settings: (time: number) => Partial<TapeSpeedSettings>) => {
+const run = (input: Float32Array, settings: (time: number) => Partial<TapeSpeedParams>) => {
   const play = createTapeSpeed(RATE)
   const output = [0, 1].map(() => new Float32Array(input.length))
   for (let i = 0; i + BLOCK <= input.length; i += BLOCK)

@@ -1,23 +1,23 @@
 import { describe, expect, it } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
-import { createGrains, GRAIN_CONTROLS, grainDefault, type GrainSettings } from '../../src/effects/grains'
+import { createGrains, GRAIN_CONTROLS, type GrainSettings } from '../../src/effects/grains'
 import type { Layer } from '../../src/effects/loops'
 import { createLoop } from '../../src/effects/loop'
 import { createReel, type ReelMessage } from '../../src/effects/reel'
-import { RATE } from './voice'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
 type Settings = Partial<GrainSettings>
 // a loop of a second, unless the test says otherwise
-const DEFAULTS = {
-  ...Object.fromEntries(GRAIN_CONTROLS.map((name) => [name, grainDefault(name)])),
+const DEFAULTS: GrainSettings = {
+  ...defaultsOf(GRAIN_CONTROLS),
   looptime: 1,
   cycle: 1,
   origin: 0,
   open: 1,
   playing: 1,
   latency: 0,
-} as GrainSettings
+}
 const answers: object[] = []
 const layers: (Layer | null)[] = [] // that it told about
 // `messages` has what it gets at which time, or only the times at which the last layer is undone

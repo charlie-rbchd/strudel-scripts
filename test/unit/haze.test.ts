@@ -1,15 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
-import { createHaze, HAZE_CONTROLS, hazeDefault, type HazeParams } from '../../src/effects/haze'
-import { RATE } from './voice'
+import { createHaze, HAZE_CONTROLS, type HazeParams } from '../../src/effects/haze'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
 type Settings = Partial<HazeParams>
-const DEFAULTS = {
-  ...Object.fromEntries(HAZE_CONTROLS.map((name) => [name, hazeDefault(name)])),
-  cycle: 1,
-  open: 1,
-} as HazeParams
+const DEFAULTS: HazeParams = { ...defaultsOf(HAZE_CONTROLS), cycle: 1, open: 1 }
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings), side = 0) => {
   const play = createHaze(RATE, parts)
   const output = [0, 1].map(() => new Float32Array(input.length))

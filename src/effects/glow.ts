@@ -19,19 +19,16 @@ import { defineWorklet } from '../shared/worklet'
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
 export const MODELS: Model[] = ['modal', 'string', 'sympathetic']
-const SETTINGS = {
+export const GLOW_CONTROLS = {
   glow: [0, 0, 1], // default, from, to
   glowstructure: [-1, -1, 1], // below 0, it is what suits the model
   glowbrightness: [0.5, 0, 1],
   glowdamping: [0.5, 0, 1],
   glowposition: [-1, -1, 1], // the same
 } as const
-export type GlowControl = keyof typeof SETTINGS
-export const GLOW_CONTROLS = Object.keys(SETTINGS) as GlowControl[]
-export const glowDefault = (control: GlowControl) => SETTINGS[control][0]
 const DEFAULT_NOTE = 48
 export const NOTES = ['note0', 'note1', 'note2', 'note3'] as const // MIDI, or below 0 for none
-export type GlowParams = Record<GlowControl | (typeof NOTES)[number], number> & {
+export type GlowParams = Record<keyof typeof GLOW_CONTROLS | (typeof NOTES)[number], number> & {
   model: number // its place in MODELS
 }
 
@@ -176,19 +173,13 @@ export const resonatorOf = ({ glownote = DEFAULT_NOTE, glowmodel }: Controls) =>
   }
 }
 
-const param = (name: string, [defaultValue, minValue, maxValue]: readonly number[]) => ({
-  name,
-  defaultValue,
-  minValue,
-  maxValue,
-})
 export const glow = defineWorklet(
   'glow',
-  [
-    ...GLOW_CONTROLS.map((name) => param(name, SETTINGS[name])),
-    ...NOTES.map((name) => param(name, [-1, -1, 150])),
-    param('model', [0, 0, MODELS.length - 1]),
-  ],
+  {
+    ...GLOW_CONTROLS,
+    ...Object.fromEntries(NOTES.map((name) => [name, [-1, -1, 150]])),
+    model: [0, 0, MODELS.length - 1],
+  },
   { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler, createGlow },
   `createGlow(sampleRate, { createFilter, createModes, createString, tightenString, tuneStrings, createBody, createLeveler }, ${JSON.stringify(EACH)})`,
 )

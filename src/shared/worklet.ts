@@ -12,39 +12,32 @@ import * as strudel from './strudel'
 // One can have `receive`, for the messages to its node, which it can answer with `this.port`.
 export type Run<Params> = (input: Float32Array[], output: Float32Array[], params: Params, frame: number) => void | false
 
-export interface Param {
-  name: string
-  defaultValue: number
-  minValue: number
-  maxValue: number
-  each?: boolean // the effect gets a list with its value for each sample, or a single one while it stays the same
-}
+// A parameter: its default, and from where to where it goes. With 'each', the effect gets a list with its value for each
+// sample, or a single one while it stays the same.
+export type Param = readonly [otherwise: number, from: number, to: number, each?: 'each']
 
 // What a modulator adds to another parameter, up to the speed of a sound. That one is smooth, and this isn't.
 export type Mod = ArrayLike<number>
-export const byMod = (name: string): Param => ({
-  name,
-  defaultValue: 0,
-  minValue: -1e9,
-  maxValue: 1e9,
-  each: true,
-})
+export const BY_MOD: Param = [0, -1e9, 1e9, 'each']
 
 const TAIL = 0.03 // seconds that an effect goes on after its input ended, for what it still has to play
 
 export function defineWorklet(
   title: string,
-  params: Param[],
+  params: Record<string, Param>,
   functions: Record<string, (...args: never[]) => unknown>, // by name, as the build may give them another one
   make: string, // JavaScript that makes the Run, from those functions, `sampleRate` and the `options` of the node
 ) {
+  const descriptors = Object.entries(params).map(([name, [defaultValue, minValue, maxValue, each]]) => {
+    return { name, defaultValue, minValue, maxValue, automationRate: each ? 'a-rate' : 'k-rate' }
+  })
   const code = `
 ${Object.entries(functions)
   .map(([name, fn]) => `const ${name} = ${fn}`)
   .join('\n')}
-const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name }) => name))})
+const EACH = new Set(${JSON.stringify(Object.keys(params).filter((name) => params[name][3]))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param }) => ({ ...param, automationRate: each ? 'a-rate' : 'k-rate' })))}
+  static parameterDescriptors = ${JSON.stringify(descriptors)}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}

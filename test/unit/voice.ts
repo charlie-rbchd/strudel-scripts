@@ -1,3 +1,12 @@
+import type { Param } from '../../src/shared/worklet'
+
+// the controls of an effect, each at its default
+export const defaultsOf = <Name extends string>(params: Record<Name, Param>) =>
+  Object.fromEntries(Object.entries<Param>(params).map(([name, [otherwise]]) => [name, otherwise])) as Record<
+    Name,
+    number
+  >
+
 // A synthetic voice: a buzz at the pitch, through the resonances of a vowel. `midi` gives the note over time.
 export const RATE = 48000
 export function voice(

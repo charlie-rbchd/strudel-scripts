@@ -46,10 +46,7 @@ export function createStutter(rate: number, start: number) {
 
 export const stutter = defineWorklet(
   'stutter',
-  [
-    { name: 'seconds', defaultValue: 0, minValue: 0, maxValue: 60 },
-    { name: 'open', defaultValue: 1, minValue: 0, maxValue: 1 }, // 0 while the track is muted, which would go on
-  ],
+  { seconds: [0, 0, 60], open: [1, 0, 1] }, // open is 0 while the track is muted, which would go on
   { createStutter },
   `(play => (input, output, { seconds, open }, frame) => play(input, output, open > 0.5 ? seconds : 0, frame))(
     createStutter(sampleRate, (options.start || 0) * sampleRate))`,

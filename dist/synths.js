@@ -272,7 +272,7 @@
     if (!(node instanceof AudioWorkletNode)) return;
     const [depth, offset, min, max] = ["depth", "dcoffset", "min", "max"].map((name) => node.parameters.get(name));
     if (!depth || !offset || !min || !max) return;
-    const isAt = (param4, value) => Math.abs(param4.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
+    const isAt = (param, value) => Math.abs(param.value - value) <= 1e-6 * Math.abs(value) + 1e-9;
     if (!isAt(min, offset.value * depth.value) || !isAt(max, (offset.value + 1) * depth.value)) return;
     const free = () => {
       min.value = -1e9;
@@ -281,8 +281,8 @@
     lfos.set(depth, free);
     lfos.set(offset, free);
   }
-  var freeLfo = (param4) => lfos.get(param4)?.();
-  var partOf = (name, param4) => ({ parameters: /* @__PURE__ */ new Map([[name, param4]]) });
+  var freeLfo = (param) => lfos.get(param)?.();
+  var partOf = (name, param) => ({ parameters: /* @__PURE__ */ new Map([[name, param]]) });
   var watched = /* @__PURE__ */ new WeakMap();
   function watchSound(name, by, see) {
     const sound = globalThis.getSound?.(name);
@@ -446,11 +446,14 @@
   // src/shared/worklet.ts
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
+    const descriptors = Object.entries(params).map(([name2, [defaultValue, minValue, maxValue, each]]) => {
+      return { name: name2, defaultValue, minValue, maxValue, automationRate: each ? "a-rate" : "k-rate" };
+    });
     const code = `
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
-const EACH = new Set(${JSON.stringify(params.filter(({ each }) => each).map(({ name: name2 }) => name2))})
+const EACH = new Set(${JSON.stringify(Object.keys(params).filter((name2) => params[name2][3]))})
 class Effect extends AudioWorkletProcessor {
-  static parameterDescriptors = ${JSON.stringify(params.map(({ each, ...param4 }) => ({ ...param4, automationRate: each ? "a-rate" : "k-rate" })))}
+  static parameterDescriptors = ${JSON.stringify(descriptors)}
   constructor({ processorOptions: options }) {
     super()
     this.run = ${make}
@@ -677,30 +680,23 @@ try {
       }
     };
   }
-  var param = (name, defaultValue, minValue, maxValue) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue,
-    each: true
-  });
   var complex = defineWorklet(
     "complex",
-    [
-      param("frequency", 440, -1e5, 1e5),
+    {
+      frequency: [440, -1e5, 1e5, "each"],
       // FM can take it anywhere
-      param("detune", 0, -1e5, 1e5),
-      param("glide", 0, -1e5, 1e5),
-      param("warp", 0, -10, 10),
-      param("bias", 0, -10, 10),
-      param("width", 0, -10, 10),
-      param("cross", 0, -10, 10),
-      param("ratio", 1, 0, 1e3),
-      param("back", 0, -10, 10),
-      param("self", 0, -10, 10),
-      param("across", 0, -10, 10),
-      param("sub", 0, 0, 4)
-    ],
+      detune: [0, -1e5, 1e5, "each"],
+      glide: [0, -1e5, 1e5, "each"],
+      warp: [0, -10, 10, "each"],
+      bias: [0, -10, 10, "each"],
+      width: [0, -10, 10, "each"],
+      cross: [0, -10, 10, "each"],
+      ratio: [1, 0, 1e3, "each"],
+      back: [0, -10, 10, "each"],
+      self: [0, -10, 10, "each"],
+      across: [0, -10, 10, "each"],
+      sub: [0, 0, 4, "each"]
+    },
     { createComplex },
     `createComplex(sampleRate, options.start * sampleRate)`
   );
@@ -804,26 +800,19 @@ try {
       }
     };
   }
-  var param2 = (name, defaultValue, minValue, maxValue) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue,
-    each: true
-  });
   var dco = defineWorklet(
     "dco",
-    [
-      param2("frequency", 440, -1e5, 1e5),
+    {
+      frequency: [440, -1e5, 1e5, "each"],
       // FM can take it anywhere
-      param2("detune", 0, -1e5, 1e5),
-      param2("glide", 0, -1e5, 1e5),
-      param2("pulsewidth", 0.5, -10, 10),
-      param2("warp", 0, -10, 10),
-      param2("ramp", 1, 0, 4),
-      param2("pulse", 0, 0, 4),
-      param2("sub", 0, 0, 4)
-    ],
+      detune: [0, -1e5, 1e5, "each"],
+      glide: [0, -1e5, 1e5, "each"],
+      pulsewidth: [0.5, -10, 10, "each"],
+      warp: [0, -10, 10, "each"],
+      ramp: [1, 0, 4, "each"],
+      pulse: [0, 0, 4, "each"],
+      sub: [0, 0, 4, "each"]
+    },
     { createDco },
     `createDco(sampleRate, options.start * sampleRate)`
   );
@@ -832,7 +821,7 @@ try {
   function createGlide() {
     const REMEMBERED = 8;
     const orbits = /* @__PURE__ */ new Map();
-    return (param4, v, hz, time, length) => {
+    return (param, v, hz, time, length) => {
       let chords = orbits.get(v.orbit) ?? [];
       if ((chords.at(-1)?.time ?? 0) > time + 10) chords = [];
       orbits.set(v.orbit, chords);
@@ -849,8 +838,8 @@ try {
       if (from && seconds > 0 && hz > 0) {
         const left = from.cents ? from.cents * Math.exp(-(time - last.time) / from.speed) : 0;
         note.cents = 1200 * Math.log2(from.hz / hz) + left;
-        param4.setValueAtTime(note.cents, time);
-        param4.setTargetAtTime(0, time, note.speed);
+        param.setValueAtTime(note.cents, time);
+        param.setTargetAtTime(0, time, note.speed);
       }
       chord.notes.push(note);
     };
@@ -919,22 +908,22 @@ try {
           ...hasPulse && { pulsewidth: number(v.pw, 0.5) },
           warp: number(v.warp, 0),
           ...Object.fromEntries(
-            Object.entries(controls).map(([control, [param5, otherwise]]) => [param5, number(v[control], otherwise)])
+            Object.entries(controls).map(([control, [param2, otherwise]]) => [param2, number(v[control], otherwise)])
           )
         }
       });
-      const param4 = (name2) => source.parameters.get(name2);
+      const param = (name2) => source.parameters.get(name2);
       const level = new GainNode(context, { gain: 0 });
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
-      getPitchEnvelope(param4("detune"), v, time, held);
-      glide(param4("glide"), v, hz, time, v.duration);
-      const vibrato = getVibratoOscillator(param4("detune"), v, time);
-      const fm = applyFM(param4("frequency"), v, time);
+      getPitchEnvelope(param("detune"), v, time, held);
+      glide(param("glide"), v, hz, time, v.duration);
+      const vibrato = getVibratoOscillator(param("detune"), v, time);
+      const fm = applyFM(param("frequency"), v, time);
       const lfos2 = {
         pw_lfo: hasPulse && applyParameterModulators(
           context,
-          param4("pulsewidth"),
+          param("pulsewidth"),
           time,
           end,
           { offset: number(v.pw, 0.5), values: [], holdEnd: held, defaultValues: [] },
@@ -942,7 +931,7 @@ try {
         ),
         warp_lfo: applyParameterModulators(
           context,
-          param4("warp"),
+          param("warp"),
           time,
           end,
           {
@@ -978,7 +967,7 @@ try {
       );
       const parts = Object.entries(controls).map(([control, [name2]]) => [
         partName(control),
-        [partOf("gain", param4(name2))]
+        [partOf("gain", param(name2))]
       ]);
       return {
         node: level,
@@ -1381,25 +1370,18 @@ try {
       }
     };
   }
-  var param3 = (name, defaultValue, minValue = 0, maxValue = 1, each = false) => ({
-    name,
-    defaultValue,
-    minValue,
-    maxValue,
-    each
-  });
   var resonator = defineWorklet(
     "resonator",
-    [
-      param3("frequency", 440, -1e5, 1e5, true),
-      param3("detune", 0, -1e5, 1e5, true),
-      param3("glide", 0, -1e5, 1e5, true),
-      param3("structure", 0.5),
-      param3("brightness", 0.5),
-      param3("damping", 0.5),
-      param3("position", 0.3),
-      param3("level", 1)
-    ],
+    {
+      frequency: [440, -1e5, 1e5, "each"],
+      detune: [0, -1e5, 1e5, "each"],
+      glide: [0, -1e5, 1e5, "each"],
+      structure: [0.5, 0, 1],
+      brightness: [0.5, 0, 1],
+      damping: [0.5, 0, 1],
+      position: [0.3, 0, 1],
+      level: [1, 0, 1]
+    },
     { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler, createResonator },
     `createResonator(sampleRate, options.start * sampleRate, options.model, { createFilter, createModes, createString, tuneStrings, tightenString, createBody, createLeveler })`
   );
@@ -1437,16 +1419,16 @@ try {
           structure: Number(v.structure ?? STRUCTURE[model])
         }
       });
-      const param4 = (name) => source.parameters.get(name);
+      const param = (name) => source.parameters.get(name);
       const level = new GainNode(context, { gain: 0 });
       source.connect(level);
       getParamADSR(level.gain, attack, decay, sustain, release, 0, 1, time, held, "linear");
-      getPitchEnvelope(param4("detune"), v, time, held);
-      const vibrato = getVibratoOscillator(param4("detune"), v, time);
-      glide(param4("glide"), v, hz, time, v.duration);
+      getPitchEnvelope(param("detune"), v, time, held);
+      const vibrato = getVibratoOscillator(param("detune"), v, time);
+      glide(param("glide"), v, hz, time, v.duration);
       const orbit = `${model}:${v.orbit}`;
       const others = ringing.get(orbit) ?? [];
-      const voice = { time, level: param4("level") };
+      const voice = { time, level: param("level") };
       others.push(voice);
       ringing.set(orbit, others);
       if (others.length > RINGING[model]) others.shift().level.setTargetAtTime(0, time, FADE);
@@ -1470,7 +1452,7 @@ try {
         nodes: {
           source: [source],
           ...Object.fromEntries(
-            CONTROLS.map((name) => [partName(name), [partOf("gain", param4(name))]])
+            CONTROLS.map((name) => [partName(name), [partOf("gain", param(name))]])
           ),
           ...vibrato?.nodes
         },

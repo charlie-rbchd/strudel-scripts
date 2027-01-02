@@ -1,4 +1,4 @@
-import { byMod, defineWorklet, type Mod } from '../shared/worklet'
+import { BY_MOD, defineWorklet, type Mod } from '../shared/worklet'
 
 // The level of all that a track or the mix plays, also of what rings in the other effects. So it comes after them.
 //
@@ -26,7 +26,7 @@ export function createLevel(rate: number) {
 
 export const level = defineWorklet(
   'level',
-  [{ name: 'level', defaultValue: 1, minValue: 0, maxValue: 10 }, byMod('levelby')],
+  { level: [1, 0, 10], levelby: BY_MOD },
   { createLevel },
   `createLevel(sampleRate)`,
 )

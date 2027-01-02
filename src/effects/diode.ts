@@ -1,4 +1,4 @@
-import { byMod, defineWorklet, type Mod } from '../shared/worklet'
+import { BY_MOD, defineWorklet, type Mod } from '../shared/worklet'
 
 // A filter made of diodes, after Winterbloom's Neptune. It follows the circuit of that one, whose makers published a
 // simulation of it: https://github.com/wntrblm/Neptune
@@ -10,7 +10,7 @@ import { byMod, defineWorklet, type Mod } from '../shared/worklet'
 // capacitor. Diodes let more through the further they are pushed, so the filter bends with the level.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const DIODE_CONTROLS = {
   diode: [0, 0, 1], // default, from, to
   diodefreq: [800, 10, 18000], // Hz
   diodeq: [0.5, 0, 1],
@@ -18,10 +18,7 @@ const SETTINGS = {
   diodelp: [1, 0, 3], // what goes in
   diodehp: [0, 0, 3],
 } as const
-export type DiodeControl = keyof typeof SETTINGS
-export const DIODE_CONTROLS = Object.keys(SETTINGS) as DiodeControl[]
-export const diodeDefault = (control: DiodeControl) => SETTINGS[control][0]
-export type DiodeParams = Record<DiodeControl, number> & {
+export type DiodeParams = Record<keyof typeof DIODE_CONTROLS, number> & {
   diodefreqby?: Mod // that is added for each sample, in Hz
   open?: number // 0 while the track is muted
 }
@@ -213,14 +210,7 @@ export function createDiode(rate: number) {
 
 export const diode = defineWorklet(
   'diode',
-  [
-    ...DIODE_CONTROLS.map((name) => {
-      const [defaultValue, minValue, maxValue] = SETTINGS[name]
-      return { name, defaultValue, minValue, maxValue }
-    }),
-    byMod('diodefreqby'),
-    { name: 'open', defaultValue: 1, minValue: 0, maxValue: 1 },
-  ],
+  { ...DIODE_CONTROLS, diodefreqby: BY_MOD, open: [1, 0, 1] },
   { createDiode },
   `createDiode(sampleRate)`,
 )

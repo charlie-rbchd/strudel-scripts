@@ -74,7 +74,7 @@ export function createEar(meter: typeof createMeter, hits: typeof createHits, ra
 }
 const ear = defineWorklet(
   'ear',
-  [{ name: 'threshold', defaultValue: THRESHOLD, minValue: -100, maxValue: 0 }],
+  { threshold: [THRESHOLD, -100, 0] },
   { createMeter, createHits, createEar },
   `createEar(createMeter, createHits, sampleRate, ${FALL})`,
 )

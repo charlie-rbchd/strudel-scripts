@@ -5,15 +5,13 @@ import { createLine } from './line'
 // tape machine isn't quite round, so each has a cycle that comes back, never exactly the same, with some drift on top.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-const SETTINGS = {
+export const TAPE_CONTROLS = {
   wow: [0, 0, 1], // default, from, to
   wowrate: [1, 0.1, 10], // Hz
   flutter: [0, 0, 1],
   flutterrate: [12, 10, 100],
 } as const
-export type TapeControl = keyof typeof SETTINGS
-export const TAPE_CONTROLS = Object.keys(SETTINGS) as TapeControl[]
-export const tapeDefault = (control: TapeControl) => SETTINGS[control][0]
+export type TapeParams = Record<keyof typeof TAPE_CONTROLS, number>
 
 export function createTape(rate: number, line: typeof createLine) {
   const [WOW, FLUTTER] = [70, 35] // cents, how far the cycle of each bends the pitch at 1
@@ -66,21 +64,16 @@ export function createTape(rate: number, line: typeof createLine) {
   // less in the lower half, where small steps count
   const curve = (amount: number) => amount * (0.4 + 0.6 * amount * amount)
   const lines = [line(Math.ceil(4 * MIDDLE * LONGEST * rate)), line(Math.ceil(4 * MIDDLE * LONGEST * rate))]
-  let now: Record<TapeControl, number> | undefined
+  let now: TapeParams | undefined
   const turns = { wow: 0, flutter: 0 }
   // The depth goes by the rate as it moves, or a faster one would bend the pitch far more on its way.
-  const look = ({ wow, wowrate, flutter, flutterrate }: Record<TapeControl, number>) =>
+  const look = ({ wow, wowrate, flutter, flutterrate }: TapeParams) =>
     LEAST +
     (wow > 0 ? wow * reach(WOW, wowrate) * (MIDDLE + wowing(turns.wow)) : 0) +
     (flutter > 0 ? flutter * reach(FLUTTER, flutterrate) * (MIDDLE + fluttering(turns.flutter)) : 0)
   let [delay, slope] = [0, 0]
 
-  return function play(
-    input: Float32Array[],
-    output: Float32Array[],
-    wanted: Record<TapeControl, number>,
-    frame: number,
-  ) {
+  return function play(input: Float32Array[], output: Float32Array[], wanted: TapeParams, frame: number) {
     const to = { ...wanted, wow: curve(wanted.wow), flutter: curve(wanted.flutter) }
     if (!now) {
       now = { ...to }
@@ -112,10 +105,7 @@ export function createTape(rate: number, line: typeof createLine) {
 
 export const tape = defineWorklet(
   'tape',
-  TAPE_CONTROLS.map((name) => {
-    const [defaultValue, minValue, maxValue] = SETTINGS[name]
-    return { name, defaultValue, minValue, maxValue }
-  }),
+  TAPE_CONTROLS,
   { createLine, createTape },
   `createTape(sampleRate, createLine)`,
 )

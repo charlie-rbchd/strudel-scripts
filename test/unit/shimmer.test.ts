@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as parts from '../../src/effects/grain-parts'
-import { createShimmer, SHIMMER_CONTROLS, shimmerDefault, type ShimmerControl } from '../../src/effects/shimmer'
-import { RATE } from './voice'
+import { createShimmer, SHIMMER_CONTROLS, type ShimmerParams } from '../../src/effects/shimmer'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
-type Settings = Partial<Record<ShimmerControl, number>>
-const DEFAULTS = Object.fromEntries(SHIMMER_CONTROLS.map((name) => [name, shimmerDefault(name)])) as Required<Settings>
+type Settings = Partial<ShimmerParams>
+const DEFAULTS = defaultsOf(SHIMMER_CONTROLS)
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
   const play = createShimmer(RATE, parts)
   const output = [0, 1].map(() => new Float32Array(input.length))

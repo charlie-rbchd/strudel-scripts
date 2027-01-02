@@ -1,20 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import {
-  createPeaks,
-  PEAKS_CONTROLS,
-  peaksDefault,
-  type PeaksControl,
-  type PeaksParams,
-  TYPES,
-  typeOf,
-} from '../../src/effects/peaks'
-import { RATE } from './voice'
+import { createPeaks, PEAKS_CONTROLS, type PeaksParams, TYPES, typeOf } from '../../src/effects/peaks'
+import { defaultsOf, RATE } from './voice'
 
 const BLOCK = 128
-const DEFAULTS = Object.fromEntries(PEAKS_CONTROLS.map((name) => [name, peaksDefault(name)])) as Record<
-  PeaksControl,
-  number
->
+const DEFAULTS = defaultsOf(PEAKS_CONTROLS)
 type Settings = Partial<PeaksParams>
 const run = (input: Float32Array, settings: Settings | ((time: number) => Settings)) => {
   const play = createPeaks(RATE)

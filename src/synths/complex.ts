@@ -197,29 +197,22 @@ export function createComplex(rate: number, start: number) {
   }
 }
 
-const param = (name: string, defaultValue: number, minValue: number, maxValue: number) => ({
-  name,
-  defaultValue,
-  minValue,
-  maxValue,
-  each: true,
-})
 export const complex = defineWorklet(
   'complex',
-  [
-    param('frequency', 440, -100000, 100000), // FM can take it anywhere
-    param('detune', 0, -100000, 100000),
-    param('glide', 0, -100000, 100000),
-    param('warp', 0, -10, 10),
-    param('bias', 0, -10, 10),
-    param('width', 0, -10, 10),
-    param('cross', 0, -10, 10),
-    param('ratio', 1, 0, 1000),
-    param('back', 0, -10, 10),
-    param('self', 0, -10, 10),
-    param('across', 0, -10, 10),
-    param('sub', 0, 0, 4),
-  ],
+  {
+    frequency: [440, -100000, 100000, 'each'], // FM can take it anywhere
+    detune: [0, -100000, 100000, 'each'],
+    glide: [0, -100000, 100000, 'each'],
+    warp: [0, -10, 10, 'each'],
+    bias: [0, -10, 10, 'each'],
+    width: [0, -10, 10, 'each'],
+    cross: [0, -10, 10, 'each'],
+    ratio: [1, 0, 1000, 'each'],
+    back: [0, -10, 10, 'each'],
+    self: [0, -10, 10, 'each'],
+    across: [0, -10, 10, 'each'],
+    sub: [0, 0, 4, 'each'],
+  },
   { createComplex },
   `createComplex(sampleRate, options.start * sampleRate)`,
 )
