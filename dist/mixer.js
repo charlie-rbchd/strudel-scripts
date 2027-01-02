@@ -1106,22 +1106,13 @@
   }
 
   // src/mixer/mutes.ts
-  function createMutes({
-    M,
-    mixer,
-    store,
-    evaluation
-  }) {
+  function createMutes({ M, mixer, store }) {
     const resolve = (x) => typeof x === "number" ? M.tracks[x - 1] : x;
     const flip = (set, k, on = !set.has(k)) => {
       if (on) set.add(k);
       else set.delete(k);
     };
-    let settled = M.tracks.length ? new Set(M.tracks) : null;
-    evaluation.onSettled(() => {
-      if (M.tracks.length) settled = new Set(M.tracks);
-    });
-    const exists = (k) => !settled || settled.has(k) || M.tracks.includes(k);
+    const exists = (k) => M.tracks.includes(k);
     const isMuted = (name, s) => {
       const h = M.hold[name];
       if (h === "mute") return true;
@@ -3465,15 +3456,13 @@
     const { isMuted, flip } = mutes;
     const DUCK_KEYS = ["duckorbit", "duckattack", "duckdepth"];
     let anon = 0;
+    let declared = [];
     let marks2 = [];
     evaluation.onStart(() => {
       anon = 0;
+      declared = [];
       marks2 = [];
-      M.tracks.length = 0;
     });
-    let playing2 = [...M.tracks];
-    evaluation.onSettled(() => playing2 = [...M.tracks]);
-    evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing2));
     Object.defineProperty(mixer, "tracks", { get: () => M.tracks, enumerable: true, configurable: true });
     const mute = (pat) => pat.withHaps((haps, { controls }) => {
       if (controls?.cyclist)
@@ -3508,14 +3497,17 @@
         flip(s.soloed, key, mark === "solo");
       });
     };
-    evaluation.onReady(() => marks2.splice(0).forEach(([key, mark]) => applyMark(key, mark)));
+    evaluation.onReady(() => {
+      M.tracks.splice(0, Infinity, ...declared);
+      marks2.splice(0).forEach(([key, mark]) => applyMark(key, mark));
+    });
     const wrap = (register) => function(id) {
       const { name, mark } = parseId(id);
       const anonymous = name === void 0 || name === "" || name === "$";
       const key = anonymous ? "$" + anon++ : String(name);
       audio.forget(key);
       fills.declare(key);
-      if (!M.tracks.includes(key)) M.tracks.push(key);
+      if (!declared.includes(key)) declared.push(key);
       marks2.push([key, mark]);
       return register.call(
         quantize.track(audio.tag(fills.apply(perScene.apply(this), key), key)),
@@ -5661,7 +5653,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     const prefs = createPrefs(M);
     const evaluation = createEvaluation({ rt });
     const quantize = createQuantize({ rt, M, mixer, store, prefs });
-    const mutes = createMutes({ M, mixer, store, evaluation });
+    const mutes = createMutes({ M, mixer, store });
     const buttons = createButtons({ rt, M, mixer, evaluation, quantize });
     const keep = createKeep({ rt, M, mixes, store });
     const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep });

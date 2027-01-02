@@ -33,16 +33,15 @@ export function createTracks({
 }) {
   const { isMuted, flip } = mutes
   const DUCK_KEYS = ['duckorbit', 'duckattack', 'duckdepth']
+  // In the code that is being evaluated. What played before goes on until it is ready, which can take a while.
   let anon = 0
-  let marks: [key: string, mark: Mark][] = [] // in the code that is being evaluated
+  let declared: string[] = []
+  let marks: [key: string, mark: Mark][] = []
   evaluation.onStart(() => {
     anon = 0
+    declared = []
     marks = []
-    M.tracks.length = 0
   })
-  let playing = [...M.tracks] // the tracks of the last evaluation that worked
-  evaluation.onSettled(() => (playing = [...M.tracks]))
-  evaluation.onFailed(() => M.tracks.splice(0, Infinity, ...playing))
 
   Object.defineProperty(mixer, 'tracks', { get: () => M.tracks, enumerable: true, configurable: true })
 
@@ -93,8 +92,10 @@ export function createTracks({
     })
   }
 
-  // once it is known which pattern they are for (see scenes.ts)
-  evaluation.onReady(() => marks.splice(0).forEach(([key, mark]) => applyMark(key, mark)))
+  evaluation.onReady(() => {
+    M.tracks.splice(0, Infinity, ...declared)
+    marks.splice(0).forEach(([key, mark]) => applyMark(key, mark)) // now that the pattern is known (see scenes.ts)
+  })
 
   const wrap = (register: Strudel.Register): Strudel.Register =>
     function (id) {
@@ -103,7 +104,7 @@ export function createTracks({
       const key = anonymous ? '$' + anon++ : String(name)
       audio.forget(key) // rebuilt as its events are queried
       fills.declare(key)
-      if (!M.tracks.includes(key)) M.tracks.push(key)
+      if (!declared.includes(key)) declared.push(key)
       marks.push([key, mark])
       return register.call(
         quantize.track(audio.tag(fills.apply(perScene.apply(this), key), key)),

@@ -43,7 +43,7 @@ export function installPerformanceMixer(rt: FeatureContext) {
   const prefs = createPrefs(M)
   const evaluation = createEvaluation({ rt })
   const quantize = createQuantize({ rt, M, mixer, store, prefs })
-  const mutes = createMutes({ M, mixer, store, evaluation })
+  const mutes = createMutes({ M, mixer, store })
   const buttons = createButtons({ rt, M, mixer, evaluation, quantize })
   const keep = createKeep({ rt, M, mixes, store })
   const scenes = createScenes({ M, mixer, mixes, store, evaluation, keep })

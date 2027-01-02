@@ -1,6 +1,18 @@
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
-import { evaluate, install, replIds, state, tracks, useMixer, values } from './helpers'
+import {
+  evaluate,
+  evaluateWithError,
+  install,
+  press,
+  replIds,
+  startEvaluation,
+  state,
+  tracks,
+  useMixer,
+  values,
+  wait,
+} from './helpers'
 
 useMixer()
 
@@ -8,6 +20,23 @@ describe('tracks', () => {
   it('lists named and anonymous blocks in order', () => {
     evaluate(tracks('bass', '$', 'hats', '$'))
     expect(mixer.tracks).toEqual(['bass', '$0', 'hats', '$1'])
+  })
+
+  it('keeps those that play until the new code is ready, which can wait for something first', () => {
+    evaluate(tracks('a', 'b'))
+    startEvaluation(() => {})
+    wait(1000)
+    press('Digit2')
+    expect([mixer.tracks, [...state().live.muted]]).toEqual([['a', 'b'], ['b']])
+    startEvaluation(tracks('c'))
+    expect(mixer.tracks).toEqual(['c'])
+  })
+
+  it('keeps those of the last code that worked, also when it was just before one with an error', () => {
+    evaluate(tracks('a'))
+    startEvaluation(tracks('a', 'b'))
+    evaluateWithError(tracks('a'))
+    expect(mixer.tracks).toEqual(['a', 'b'])
   })
 
   it('reads the markers, and hides them from the repl', () => {

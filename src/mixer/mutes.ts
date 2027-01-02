@@ -1,34 +1,18 @@
 import type { Hold, State } from './state'
 import type { Mixer, TrackRef } from './types'
 import type { MixStore, MuteState } from './mix-store'
-import type { Evaluation } from './evaluation'
 
 export type Status = 'on' | 'mute' | 'solo' | 'off'
 
 // Mutes: mute / solo state, momentary holds, and the mute API
-export function createMutes({
-  M,
-  mixer,
-  store,
-  evaluation,
-}: {
-  M: State
-  mixer: Mixer
-  store: MixStore
-  evaluation: Evaluation
-}) {
+export function createMutes({ M, mixer, store }: { M: State; mixer: Mixer; store: MixStore }) {
   const resolve = (x: TrackRef): string | undefined => (typeof x === 'number' ? M.tracks[x - 1] : x)
   const flip = (set: Set<string>, k: string, on = !set.has(k)) => {
     if (on) set.add(k)
     else set.delete(k)
   }
-  // A solo only counts while its track exists, so deleting a soloed track doesn't silence the rest.
-  // M.tracks is rebuilt during an evaluation, so the tracks of the last finished one count too.
-  let settled = M.tracks.length ? new Set(M.tracks) : null
-  evaluation.onSettled(() => {
-    if (M.tracks.length) settled = new Set(M.tracks) // empty: evaluation threw or declared nothing
-  })
-  const exists = (k: string) => !settled || settled.has(k) || M.tracks.includes(k)
+  // a solo only counts while its track exists, so deleting a soloed track doesn't silence the rest
+  const exists = (k: string) => M.tracks.includes(k)
 
   // holds override the lasting state: 'mute' / 'open' per track, and 'solo' replaces the solo set
   const isMuted = (name: string, s: MuteState): boolean => {

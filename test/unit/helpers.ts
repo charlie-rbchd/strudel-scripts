@@ -57,7 +57,7 @@ export function startEvaluation(code: () => void) {
     return this
   }
   code()
-  if (!s) return
+  if (!s || g.strudelMirror.repl.state.evalError) return // it doesn't get code with an error
   // each track the way the scheduler gets it, after the mixer's last step
   playing = playing.map(({ id, pattern }) => {
     s.setPattern(pattern)

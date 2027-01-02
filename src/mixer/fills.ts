@@ -328,7 +328,7 @@ export function createFills({
   })
   evaluation.onSettled(() => {
     if (!hasOther) fillSeen.delete(ALL)
-    if (!M.tracks.length) return // evaluation threw or declared nothing: don't forget everything
+    if (!M.tracks.length) return // code without tracks: don't forget everything
     fillState.forEach((_, k) => k !== ALL && !M.tracks.includes(k) && fillState.delete(k))
     controlsOf.forEach((_, k) => !M.tracks.includes(k) && controlsOf.delete(k))
   })

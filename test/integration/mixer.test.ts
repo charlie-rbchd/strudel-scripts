@@ -93,6 +93,27 @@ test('deleting a soloed track brings the others back', async ({ strudel }) => {
   await strudel.expectAudible('a')
 })
 
+test('code that waits for something first leaves the tracks alone until it plays', async ({ strudel }) => {
+  await strudel.evaluate(drones('a', 'b'))
+  await strudel.expectAudible('a')
+  await strudel.page.evaluate(
+    (code) => {
+      const editor = (globalThis as any).strudelMirror
+      editor.setCode(code)
+      void editor.evaluate()
+    },
+    `await new Promise((go) => (globalThis.go = go))\n${drones('c')}`,
+  )
+  await strudel.page.waitForFunction(() => 'go' in globalThis)
+  await strudel.alt('Digit1')
+  await strudel.expectSilent('a')
+  await strudel.expectAudible('b')
+  await expect(strudel.cells()).toHaveText([/1 a/, /2 b/])
+  await strudel.page.evaluate(() => (globalThis as any).go())
+  await strudel.expectAudible('c')
+  await expect(strudel.cells()).toHaveText([/1 c/])
+})
+
 test('a muted track stays silent when the prebake is evaluated again', async ({ strudel }) => {
   await strudel.evaluate(drones('a', 'b'))
   await strudel.mixer((m) => m.mute('a'))

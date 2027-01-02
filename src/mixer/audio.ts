@@ -199,7 +199,7 @@ export function createAudio({
 
   // drop orbit bookkeeping for tracks that no longer exist
   evaluation.onSettled(() => {
-    if (!M.tracks.length) return // evaluation threw or declared nothing: don't free everything
+    if (!M.tracks.length) return // code without tracks: don't free everything
     ;[...orbitsOf.keys()].filter((k) => !M.tracks.includes(k)).forEach(forget)
     Object.keys(M.orbitOf)
       .filter((k) => !M.tracks.includes(k))
