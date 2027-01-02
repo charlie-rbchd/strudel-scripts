@@ -1193,7 +1193,8 @@ try {
       const mask = data.length - 1;
       const place = head - delay + data.length;
       const whole = Math.floor(place);
-      const [a, b] = [data[whole & mask], data[whole + 1 & mask]];
+      const a = data[whole & mask];
+      const b = data[whole + 1 & mask];
       return a + (b - a) * (place - whole);
     };
     let last;
@@ -1305,7 +1306,8 @@ try {
         const isHeard = Math.max(Math.abs(left), Math.abs(right)) * send > QUIET;
         still = isHeard ? 0 : still + 1;
         silent = isHeard ? 0 : silent + 1;
-        let [wetLeft, wetRight] = [0, 0];
+        let wetLeft = 0;
+        let wetRight = 0;
         for (const name of names) mix[name] += steps[name];
         for (const line of LINES) {
           line.keep += line.step;
