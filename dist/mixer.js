@@ -5590,10 +5590,10 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
 
   // src/mixer/diagnostics.ts
   function createDiagnostics({
-    rt,
     M,
     audio,
     output,
+    evaluation,
     mixer
   }) {
     mixer.diag = () => {
@@ -5643,8 +5643,11 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       if (missing.length) console.warn("mixer: missing Strudel dependencies:", missing.join(", "));
       return ok;
     };
-    const checkTimer = setTimeout(mixer.check, 500);
-    rt.onCleanup(() => clearTimeout(checkTimer));
+    let isChecked = false;
+    evaluation.onSettled(() => {
+      if (!isChecked) mixer.check();
+      isChecked = true;
+    });
   }
 
   // src/mixer/index.ts
@@ -5724,7 +5727,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       recorder
     });
     const output = createOutputWatch({ rt });
-    createDiagnostics({ rt, M, audio, output, mixer });
+    createDiagnostics({ M, audio, output, evaluation, mixer });
     addToReference(rt, MIXER_DOCS);
   }
 

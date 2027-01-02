@@ -1,6 +1,6 @@
-import type { FeatureContext } from '../feature'
 import type { State } from './state'
 import type { Gating } from './audio'
+import type { Evaluation } from './evaluation'
 import type { OutputWatch } from './output-watch'
 import type { Mixer } from './types'
 import { extensions } from '../shared/extensions'
@@ -8,16 +8,16 @@ import * as strudel from '../shared/strudel'
 
 // Diagnostics: diag(), hardReset(), check()
 export function createDiagnostics({
-  rt,
   M,
   audio,
   output,
+  evaluation,
   mixer,
 }: {
-  rt: FeatureContext
   M: State
   audio: Gating
   output: OutputWatch
+  evaluation: Evaluation
   mixer: Mixer
 }) {
   mixer.diag = () => {
@@ -69,6 +69,10 @@ export function createDiagnostics({
     if (missing.length) console.warn('mixer: missing Strudel dependencies:', missing.join(', '))
     return ok
   }
-  const checkTimer = setTimeout(mixer.check, 500)
-  rt.onCleanup(() => clearTimeout(checkTimer))
+  // once some code has run, as Strudel only stores which pattern it is from then on
+  let isChecked = false
+  evaluation.onSettled(() => {
+    if (!isChecked) mixer.check()
+    isChecked = true
+  })
 }

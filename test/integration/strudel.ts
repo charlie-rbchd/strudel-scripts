@@ -10,7 +10,6 @@ export class Strudel {
   constructor(readonly page: Page) {
     page.on('pageerror', (err) => this.problems.push(err.message))
     page.on('console', (msg) => {
-      if (msg.text().endsWith('dependencies: activePattern')) return // a new browser has no pattern yet
       if (
         /mixer|prebake|cleanup|could not start|live input|vim clipboard/.test(msg.text()) &&
         ['warning', 'error'].includes(msg.type())

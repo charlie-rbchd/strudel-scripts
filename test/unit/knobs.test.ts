@@ -63,7 +63,6 @@ describe('knob', () => {
     })
     expect(state().knobs).toEqual({ x: { def: 500, min: 100, max: 5000, curve: 'log' } })
     expect(state().links).toEqual([{ leader: 'x', label: 'y', min: 1, max: 2, curve: 'log' }])
-    expect(console.warn).not.toHaveBeenCalled()
   })
 
   it('survives quick evaluations in a row', () => {

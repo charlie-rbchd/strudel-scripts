@@ -1,5 +1,5 @@
 import { note } from '@strudel/core'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import {
   evaluate,
   evaluateWithError,
@@ -63,6 +63,16 @@ describe('tracks', () => {
     mixer.mute('kick')
     expect(values('kick')[0]).not.toHaveProperty('duckorbit')
     expect(values('kick')[0]).not.toHaveProperty('duckdepth')
+  })
+
+  it('tells once what is missing in Strudel, and not before some code has run', () => {
+    wait(1000)
+    expect(console.warn).not.toHaveBeenCalled()
+    evaluate(tracks('a'))
+    evaluate(tracks('a'))
+    const [[text, missing], ...rest] = vi.mocked(console.warn).mock.calls
+    expect([text, rest]).toEqual(['mixer: missing Strudel dependencies:', []])
+    expect(missing).toContain('activePattern')
   })
 
   it('keeps mutes when the prebake is evaluated again', () => {

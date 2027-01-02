@@ -111,6 +111,6 @@ export function installPerformanceMixer(rt: FeatureContext) {
     recorder,
   })
   const output = createOutputWatch({ rt })
-  createDiagnostics({ rt, M, audio, output, mixer })
+  createDiagnostics({ M, audio, output, evaluation, mixer })
   addToReference(rt, MIXER_DOCS)
 }
