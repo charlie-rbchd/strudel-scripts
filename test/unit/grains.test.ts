@@ -131,6 +131,28 @@ describe('the grains', () => {
     expect(rms(between(muted, 5.1, 8))).toBe(0)
   })
 
+  it('wear out only what they play while it is frozen', () => {
+    let tape: Float32Array[] = []
+    const play = createGrains(RATE, {
+      ...parts,
+      createLoop: (rate, data) => createLoop(rate, (tape = data)),
+      createReel,
+    })
+    const input = sound(1.8, () => 0.3 * (2 * Math.random() - 1))
+    const settings = { ...DEFAULTS, grains: 1, graindensity: 8, grainsize: 0.8, grainpitch: 12, loopwear: 1 }
+    let most = 0 // samples that change in a block
+    for (let i = 0; i < input.length; i += BLOCK) {
+      const time = i / RATE
+      const before = time > 1.69 ? tape[0].slice() : undefined
+      const grainfreeze = time > 1 && (time < 1.2 || time > 1.7) ? 1 : 0
+      const block = input.subarray(i, i + BLOCK)
+      play([block, block], [new Float32Array(BLOCK), new Float32Array(BLOCK)], { ...settings, grainfreeze }, i)
+      if (before) most = Math.max(most, before.filter((x, j) => x !== tape[0][j]).length)
+    }
+    expect(most).toBeGreaterThan(BLOCK)
+    expect(most).toBeLessThan(30 * BLOCK)
+  })
+
   it('freeze once there is something, when it begins just before', () => {
     const [left] = run([sine(4, 440)], (t) => ({ ...WET, graindelay: 0.5, grainfreeze: t > 0.01 ? 1 : 0 }))
     expect(level(between(left, 2, 4), 440)).toBeGreaterThan(0.05)

@@ -845,6 +845,7 @@ register(NAME, class extends AudioWorkletProcessor {
       both[0] += left * pan[0] + right * pan[1];
       both[1] += left * pan[2] + right * pan[3];
       if (wearing > 0) wearOut(grain, whole2, wearing * envelope);
+      else grain.worn = NaN;
       return level2;
     };
     const reach = (p) => {

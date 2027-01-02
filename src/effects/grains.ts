@@ -322,6 +322,7 @@ export function createGrains(
     both[0] += left * pan[0] + right * pan[1]
     both[1] += left * pan[2] + right * pan[3]
     if (wearing > 0) wearOut(grain, whole, wearing * envelope)
+    else grain.worn = NaN // or it would have to catch up, which takes too long for a block
     return level
   }
 
