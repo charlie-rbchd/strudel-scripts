@@ -5,7 +5,7 @@ const STEP = 1 / 4 // cycle that it asks for at once
 const MOST = 4 // milliseconds at a time, as a pattern with many tracks can take long
 
 // Goes through the events that are still to come, a little each time it is called, so that an effect can be there before
-// it is used
+// it is used. jam() has one for the notes that you may play.
 export function createLookAhead() {
   let pattern: Pattern | undefined
   let next = 0 // the cycle up to which it has looked
@@ -18,7 +18,7 @@ export function createLookAhead() {
     for (const end = performance.now() + MOST; next < now + AHEAD && performance.now() < end;) {
       const from = next
       next += STEP // also when this throws, so that it goes on after an error in the pattern
-      for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value)
+      for (const { value } of pat.queryArc(from, next, { ahead: true })) if (isControls(value)) see(value)
     }
     isDone ||= next >= now + AHEAD
     return isDone

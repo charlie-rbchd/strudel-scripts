@@ -164,8 +164,11 @@ export function installPlayer(rt: FeatureContext, recorder: NoteRecorder): Playe
         return Object.assign(moved, { part: moved.whole })
       })
   // Only press() gets a note to play it, and whoever asks for one again, as the knobs of the mixer do. The scheduler doesn't.
+  // What looks ahead gets any note, to have the effects ready for when you play.
   const pattern = () =>
-    new Pattern(({ span, controls }) => {
+    new Pattern((state) => {
+      const { span, controls } = state
+      if (controls?.ahead) return reify({ note: 'c4' }).query(state)
       const [begin, end] = [span.begin.valueOf(), span.end.valueOf()]
       const isInside = ({ at }: Note) => at >= begin && at < end
       const mine = asking ? [asking] : controls?._cps !== undefined && !controls.cyclist ? notes : []

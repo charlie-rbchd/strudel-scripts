@@ -17,6 +17,13 @@ export function watchNotes(see: (value: Controls, context: BaseAudioContext, sta
   return () => register?.('duration', () => undefined)
 }
 
+// Strudel makes an orbit with the first note on it, which is late for what has to be there when that note starts. It does
+// that for a rest as well.
+export function makeOrbit({ orbit, channels }: Controls) {
+  const now = audioController()?.audioContext.currentTime ?? 0
+  void globalThis.superdough?.({ s: '~', orbit, channels }, now + 0.1, 0)
+}
+
 // what superdough makes its own synths with
 export const helpers = () => globalThis as unknown as Strudel.Helpers
 

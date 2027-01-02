@@ -190,6 +190,10 @@ export const RUNNING: RunningEffect[] = [
 export const ENDLESS = Object.fromEntries(
   RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def])),
 )
+export const withoutEndless = (v: Controls): Controls => ({
+  ...v,
+  ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== undefined)),
+})
 // Those that turn an effect on, with the values at which it does nothing. An effect that is still to come is there
 // before that, as it may play what was heard until then.
 export const turnsOn = ({ on }: RunningEffect, names: Set<string>) => [on].flat().some((name) => names.has(name))

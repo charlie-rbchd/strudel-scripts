@@ -97,6 +97,10 @@
     register?.("duration", ({ value, audioContext, start }) => void see(value, audioContext, start));
     return () => register?.("duration", () => void 0);
   }
+  function makeOrbit({ orbit, channels }) {
+    const now = audioController()?.audioContext.currentTime ?? 0;
+    void globalThis.superdough?.({ s: "~", orbit, channels }, now + 0.1, 0);
+  }
   var repl = () => globalThis.strudelMirror?.repl;
   var scheduler = () => {
     const s = repl()?.scheduler;
@@ -3719,6 +3723,10 @@ register(NAME, class extends AudioWorkletProcessor {
   var ENDLESS = Object.fromEntries(
     RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
   );
+  var withoutEndless = (v) => ({
+    ...v,
+    ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== void 0))
+  });
   var turnsOn = ({ on }, names2) => [on].flat().some((name) => names2.has(name));
   var NEUTRAL = Object.fromEntries(
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
@@ -4428,7 +4436,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       for (const end2 = performance.now() + MOST2; next < now + AHEAD && performance.now() < end2; ) {
         const from = next;
         next += STEP;
-        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+        for (const { value } of pat.queryArc(from, next, { ahead: true })) if (isControls(value)) see(value);
       }
       isDone ||= next >= now + AHEAD;
       return isDone;
@@ -4885,8 +4893,17 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       }
     };
     const isOn = ({ on }, v) => [on].flat().some((name) => v[name] !== void 0);
+    const begun = new WeakSet(inserts.keys());
+    const WAITING = { lfo: void 0, env: void 0, bmod: void 0, tapestop: void 0 };
+    const begin = (v, context) => {
+      const orbit = nodesOf()[v.orbit ?? 1];
+      if (!orbit || begun.has(orbit)) return;
+      begun.add(orbit);
+      see({ ...withoutEndless(v), ...WAITING, duration: 0 }, context, context.currentTime);
+    };
     const see = (v, context, start) => {
       if (context instanceof OfflineAudioContext) return;
+      begin(v, context);
       const isNew = bay.see(v);
       const { on, rest: rest2 } = takeModulations(v, canModulate(MODULATED, v));
       Object.assign(v, rest2);
@@ -4977,6 +4994,10 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         const names2 = coming.get(orbit) ?? /* @__PURE__ */ new Set();
         coming.set(orbit, names2);
         for (const name in NEUTRAL) if (v[name] !== void 0) names2.add(name);
+        const context = audioController()?.audioContext;
+        if (!names2.size || nodesOf()[orbit] || !context || !isReady(context)) return;
+        makeOrbit(v);
+        begin(v, context);
       });
       if (isNew) plugAll(0);
       if (!isDone || !isSearching) return;

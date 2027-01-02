@@ -1,5 +1,5 @@
 import type { Controls } from '../shared/controls'
-import { createBypass, createEntry, type Bypass } from '../effects/bypass'
+import { createBypass, createEntry, FADE, type Bypass } from '../effects/bypass'
 import { createModulators, takeModulations, type Modulators } from '../effects/modulate'
 import { level } from '../effects/level'
 import { orderOf, rearrange, USUAL, type Order } from '../effects/order'
@@ -223,8 +223,7 @@ export function createChain(context: BaseAudioContext): Chain {
     output,
     // Throws when the worklets aren't loaded yet, and then nothing changes
     set(v, at) {
-      const soon = () => Math.max(at, context.currentTime + 0.01)
-      const start = soon()
+      const start = Math.max(at, context.currentTime + 0.01)
       const stays = new Set<Link>()
       const added: Link[] = []
       EFFECTS.forEach((effect, place) => {
@@ -246,7 +245,8 @@ export function createChain(context: BaseAudioContext): Chain {
       const gone = links.filter((link) => !link.leaving && !stays.has(link))
       added.forEach(add)
       arrange(orderOf(v.fxorder))
-      const turn = soon() // from when all are there, so that none fades by itself
+      // from when all are there, so that none fades by itself, and up to the note that starts with them
+      const turn = Math.max(at - FADE, context.currentTime + 0.01)
       added.forEach(({ bypass }) => bypass.turn(true, turn))
       gone.forEach((link) => {
         const end = link.bypass.turn(false, turn)

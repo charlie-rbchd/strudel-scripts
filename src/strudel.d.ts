@@ -41,7 +41,7 @@ declare namespace Strudel {
   }
   interface QueryState {
     span: TimeSpan
-    controls?: { cyclist?: string; heard?: boolean; [name: string]: unknown }
+    controls?: { cyclist?: string; heard?: boolean; ahead?: boolean; [name: string]: unknown }
     withSpan(fn: (span: TimeSpan) => TimeSpan): QueryState
     setSpan(span: TimeSpan): QueryState
   }
@@ -189,6 +189,7 @@ declare var strudelMirror: Strudel.Editor | undefined
 declare var getSound:
   | ((name: string) => { data?: { type?: string; fonts?: unknown }; onTrigger?: Strudel.SoundTrigger } | undefined)
   | undefined
+declare var superdough: ((value: object, time: number, duration: number) => Promise<void>) | undefined
 declare var getScheduleFunc: (() => ((hap: Strudel.Hap, time: number, cps: number) => void) | undefined) | undefined
 declare var noteToMidi: ((note: string) => number) | undefined
 declare var onTriggerSample:

@@ -782,7 +782,9 @@
       );
       return Object.assign(moved, { part: moved.whole });
     });
-    const pattern = () => new Pattern(({ span, controls }) => {
+    const pattern = () => new Pattern((state) => {
+      const { span, controls } = state;
+      if (controls?.ahead) return reify({ note: "c4" }).query(state);
       const [begin, end2] = [span.begin.valueOf(), span.end.valueOf()];
       const isInside = ({ at }) => at >= begin && at < end2;
       const mine = asking ? [asking] : controls?._cps !== void 0 && !controls.cyclist ? notes : [];

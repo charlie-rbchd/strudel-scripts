@@ -1,4 +1,4 @@
-const FADE = 0.01 // seconds, between the sound with and without the effect
+export const FADE = 0.01 // seconds, between the sound with and without the effect
 const STEREO = { channelCount: 2, channelCountMode: 'explicit' } as const
 
 // A way in, with a second one next to it. What feeds it changes without a gap or a click by fading from one to the other.

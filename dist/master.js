@@ -3231,6 +3231,10 @@ register(NAME, class extends AudioWorkletProcessor {
   var ENDLESS = Object.fromEntries(
     RUNNING.flatMap(({ endless = [], controls }) => endless.map((name) => [name, controls[name].def]))
   );
+  var withoutEndless = (v) => ({
+    ...v,
+    ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== void 0))
+  });
   var NEUTRAL = Object.fromEntries(
     RUNNING.flatMap(({ on, controls }) => [on].flat().map((name) => [name, controls[name].def]))
   );
@@ -3670,7 +3674,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       for (const end2 = performance.now() + MOST; next < now + AHEAD && performance.now() < end2; ) {
         const from = next;
         next += STEP;
-        for (const { value } of pat.queryArc(from, next)) if (isControls(value)) see(value);
+        for (const { value } of pat.queryArc(from, next, { ahead: true })) if (isControls(value)) see(value);
       }
       isDone ||= next >= now + AHEAD;
       return isDone;
@@ -4289,8 +4293,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       output,
       // Throws when the worklets aren't loaded yet, and then nothing changes
       set(v, at) {
-        const soon = () => Math.max(at, context.currentTime + 0.01);
-        const start = soon();
+        const start = Math.max(at, context.currentTime + 0.01);
         const stays = /* @__PURE__ */ new Set();
         const added = [];
         EFFECTS.forEach((effect, place) => {
@@ -4312,7 +4315,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         const gone = links.filter((link) => !link.leaving && !stays.has(link));
         added.forEach(add);
         arrange(orderOf(v.fxorder));
-        const turn = soon();
+        const turn = Math.max(at - FADE, context.currentTime + 0.01);
         added.forEach(({ bypass }) => bypass.turn(true, turn));
         gone.forEach((link) => {
           const end3 = link.bypass.turn(false, turn);
@@ -4466,10 +4469,6 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         warn(`the effects aren't there yet: ${err}`);
       }
     };
-    const atRest = (v) => ({
-      ...v,
-      ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== void 0))
-    });
     const look = createLookAhead();
     const withComing = (v) => {
       const names = Object.keys(NEUTRAL).filter((name) => M.coming.get(M.effects)?.has(name));
@@ -4497,7 +4496,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       until = end2;
       for (let i = 0; i < steps; i++) {
         for (const [at, value] of valuesOf2(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-          set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? heardAt(s, at) : now));
+          set(route, withComing(s ? value : withoutEndless(value)), Math.max(now, s ? heardAt(s, at) : now));
       }
     };
     rt.onCleanup(extend("master", { mixLoop: () => M.route?.nodeOn("looper") }));

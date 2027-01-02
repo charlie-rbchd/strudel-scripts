@@ -22,13 +22,26 @@ class Node {
 }
 class Worklet extends Node {
   port = { postMessage() {} }
-  parameters = new Map()
+  values: Record<string, [value: number, at: number][]> = {} // that its parameters got
+  parameters = {
+    get: (name: string) => {
+      const param = {
+        minValue: -Infinity,
+        maxValue: Infinity,
+        cancelScheduledValues: () => param,
+        setValueAtTime: (value: number, at: number) => void (this.values[name] ??= []).push([value, at]),
+      }
+      return param
+    },
+  }
 }
 
 let orbit: { summingNode: Node; output: Node }
-const newOrbit = () => {
+let nodes: Record<string, typeof orbit>
+const newOrbit = (number = 1) => {
   orbit = { summingNode: new Node(context), output: new Node(context) }
   orbit.summingNode.connect(orbit.output)
+  nodes[number] = orbit
 }
 let see: (note: object) => void
 let nodeOn: ReturnType<typeof installTrackEffects>
@@ -45,6 +58,7 @@ const hasHaze = () => !!nodeOn(1, 'haze')
 beforeEach(() => {
   vi.useFakeTimers()
   time = 0
+  nodes = {}
   newOrbit()
   Object.assign(g, {
     GainNode: Node,
@@ -53,7 +67,7 @@ beforeEach(() => {
     OfflineAudioContext: class {},
   })
   g.registerChainEffect = (_: string, fn: typeof see) => (see = fn)
-  g.getSuperdoughAudioController = () => ({ nodes: { 1: orbit } })
+  g.getSuperdoughAudioController = () => ({ nodes, audioContext: context })
   install()
 })
 afterEach(() => {
@@ -74,6 +88,45 @@ it('takes an effect out a while after a note without it, and then leaves the orb
   pass(2)
   expect(hasHaze()).toBe(false)
   expect(orbit.summingNode.to).toEqual([orbit.output])
+})
+
+it('has the values of the first note before that starts, but not for what would be heard by itself', () => {
+  const values = (...names: string[]) => names.map((name) => (nodeOn(1, 'haze') as unknown as Worklet).values[name])
+  const note = { haze: 0.5, hazewidth: 0.9, hazedecay: 0.7, tapestop: 1 }
+  time = 5
+  see({ value: { orbit: 1, duration: 1, ...note }, audioContext: context, start: 5.2 })
+  expect(values('haze', 'hazewidth')).toEqual([
+    [[0.5, 5], [0.5, 5.2]],
+    [[0.9, 5], [0.9, 5.2]],
+  ]) // prettier-ignore
+  expect(values('hazedecay')[0].at(-1)).toEqual([0.7, 5.2])
+  expect(values('hazedecay')[0][0][0]).not.toBe(0.7)
+  expect((nodeOn(1, 'tapestop') as unknown as Worklet).values.seconds.every(([, at]) => at === 5.2)).toBe(true)
+  // not for the next ones, as the one before may still be heard
+  see({ value: { orbit: 1, duration: 1, ...note, haze: 0.8 }, audioContext: context, start: 6 })
+  install()
+  see({ value: { orbit: 1, duration: 1, ...note, haze: 0.9 }, audioContext: context, start: 7 })
+  expect(values('haze')[0].slice(2)).toEqual([[0.8, 6], [0.9, 7]]) // prettier-ignore
+})
+
+it('has the orbit and the effects of notes that you may play at any time, for as long as they are in the code', () => {
+  g.superdough = vi.fn(async ({ orbit }: { orbit: number }) => newOrbit(orbit))
+  const queryArc = (_from: number, _to: number, { ahead }: { ahead?: boolean } = {}) =>
+    ahead ? [{ value: { orbit: 3, channels: [3, 4], haze: 0.5 } }] : []
+  const scheduler = { started: true, now: () => time, pattern: { queryArc } }
+  g.strudelMirror = { repl: { scheduler } }
+  pass(0.1)
+  expect(g.superdough.mock.calls).toEqual([[{ s: '~', orbit: 3, channels: [3, 4] }, time + 0.1, 0]])
+  expect((nodeOn(3, 'haze') as unknown as Worklet).values.haze).toEqual([[0.5, time]])
+  pass(100)
+  expect(nodeOn(3, 'haze')).toBeTruthy()
+  scheduler.pattern = { queryArc: () => [] }
+  const undo = extend('mixer', { tracksOn: () => [] })
+  pass(70)
+  expect(nodeOn(3, 'haze')).toBeUndefined()
+  undo()
+  delete g.strudelMirror
+  delete g.superdough
 })
 
 it('starts over when Strudel makes the orbit again, as when it resets its audio', () => {

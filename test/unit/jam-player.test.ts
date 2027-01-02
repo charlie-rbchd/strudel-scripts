@@ -164,4 +164,9 @@ describe('the notes that you play', () => {
     evaluate() // the code has it now
     expect(ask(3, { _cps: 0.5, cyclist: 'cyclist' })).toEqual([])
   })
+  it('have one for what looks ahead, with all that comes after jam()', () => {
+    const pattern = evaluate((x) => x.lpf(500))
+    const values = pattern.queryArc(3.25, 3.5, { ahead: true }).map(({ value }: any) => value)
+    expect(values).toEqual([{ note: 'c4', s: 'sawtooth', cutoff: 500 }])
+  })
 })

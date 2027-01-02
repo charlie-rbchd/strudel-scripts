@@ -7,7 +7,17 @@ import { createCables, createPatchBay, type Cables } from './cables'
 import { createLookAhead } from './look-ahead'
 import { createModulators, takeModulations, type Modulators } from './modulate'
 import { DJF, orderOf, rearrange, TAP, USUAL, type Order } from './order'
-import { canModulate, curved, NEUTRAL, paramValue, RUNNING, STEREO, turnsOn, type RunningEffect } from './running'
+import {
+  canModulate,
+  curved,
+  NEUTRAL,
+  paramValue,
+  RUNNING,
+  STEREO,
+  turnsOn,
+  withoutEndless,
+  type RunningEffect,
+} from './running'
 
 // The running effects of a track. They are on its orbit rather than on its notes. The latest note sets them, and turns
 // off those that it doesn't have.
@@ -193,8 +203,19 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
   }
 
   const isOn = ({ on }: RunningEffect, v: Controls) => [on].flat().some((name) => v[name] !== undefined)
+  // An effect moves to its values, so that a change doesn't click, and the start of a first note would be without it. So
+  // it gets them ahead, where nothing was heard yet. What sounds or moves by itself waits for that note.
+  const begun = new WeakSet(inserts.keys())
+  const WAITING = { lfo: undefined, env: undefined, bmod: undefined, tapestop: undefined }
+  const begin = (v: Controls, context: BaseAudioContext) => {
+    const orbit = nodesOf()[v.orbit ?? 1]
+    if (!orbit || begun.has(orbit)) return
+    begun.add(orbit)
+    see({ ...withoutEndless(v), ...WAITING, duration: 0 }, context, context.currentTime)
+  }
   const see = (v: Controls, context: BaseAudioContext, start: number) => {
     if (context instanceof OfflineAudioContext) return // Strudel's export, which has no orbits that last
+    begin(v, context)
     const isNew = bay.see(v)
     const { on, rest } = takeModulations(v, canModulate(MODULATED, v))
     Object.assign(v, rest) // before Strudel looks for them on the note
@@ -291,6 +312,10 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       const names = coming.get(orbit) ?? new Set()
       coming.set(orbit, names)
       for (const name in NEUTRAL) if (v[name] !== undefined) names.add(name)
+      const context = strudel.audioController()?.audioContext
+      if (!names.size || nodesOf()[orbit] || !context || !isReady(context)) return
+      strudel.makeOrbit(v) // or it would only be there with the note, which for jam() is as soon as you play it
+      begin(v, context)
     })
     if (isNew) plugAll(0)
     if (!isDone || !isSearching) return

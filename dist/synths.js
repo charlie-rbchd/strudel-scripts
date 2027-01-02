@@ -227,6 +227,7 @@
     isEvaluated: () => isEvaluated,
     isInCode: () => isInCode,
     keepCursorInView: () => keepCursorInView,
+    makeOrbit: () => makeOrbit,
     nameWorkletParams: () => nameWorkletParams,
     onLoad: () => onLoad,
     openPatternId: () => openPatternId,
@@ -253,6 +254,10 @@
     const register = globalThis.registerChainEffect;
     register?.("duration", ({ value, audioContext, start }) => void see(value, audioContext, start));
     return () => register?.("duration", () => void 0);
+  }
+  function makeOrbit({ orbit, channels }) {
+    const now = audioController()?.audioContext.currentTime ?? 0;
+    void globalThis.superdough?.({ s: "~", orbit, channels }, now + 0.1, 0);
   }
   var helpers = () => globalThis;
   var PARAM_NAMES = { rate: "frequency", sync: "frequency", Q: "q", dc: "dcoffset" };

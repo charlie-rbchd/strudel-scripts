@@ -3,7 +3,7 @@ import { addToReference } from '../shared/reference'
 import { MASTER_DOCS } from './reference'
 import { installPerGrain } from '../effects/per-grain'
 import { createLookAhead } from '../effects/look-ahead'
-import { ENDLESS, NEUTRAL, registerRunning } from '../effects/running'
+import { NEUTRAL, registerRunning, withoutEndless } from '../effects/running'
 import { isControls, type Controls } from '../shared/controls'
 import { extend, extensions } from '../shared/extensions'
 import * as strudel from '../shared/strudel'
@@ -122,11 +122,6 @@ export function installMaster(rt: FeatureContext) {
     }
   }
 
-  // these would never end
-  const atRest = (v: Controls): Controls => ({
-    ...v,
-    ...Object.fromEntries(Object.entries(ENDLESS).filter(([name]) => v[name] !== undefined)),
-  })
   // An effect that is still to come, or that a fill can bring in, is there already, at a value that does nothing
   const look = createLookAhead()
   const withComing = (v: Controls): Controls => {
@@ -157,7 +152,7 @@ export function installMaster(rt: FeatureContext) {
     until = end
     for (let i = 0; i < steps; i++) {
       for (const [at, value] of valuesOf(M.effects.queryArc(begin + i * span, begin + (i + 1) * span, { heard: true })))
-        set(route, withComing(s ? value : atRest(value)), Math.max(now, s ? strudel.heardAt(s, at) : now))
+        set(route, withComing(s ? value : withoutEndless(value)), Math.max(now, s ? strudel.heardAt(s, at) : now))
     }
   }
   rt.onCleanup(extend('master', { mixLoop: () => M.route?.nodeOn('looper') as AudioWorkletNode | undefined }))

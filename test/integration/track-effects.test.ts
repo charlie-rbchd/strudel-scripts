@@ -399,6 +399,36 @@ test('plays what is imported over a reel, and nothing once it is deleted', async
   expect(await page.evaluate(() => (globalThis as any).loops.reels())).toEqual([])
 })
 
+const SAW = 'a: note("c4*4").s("sawtooth")\nb: jam().s("sawtooth")'
+for (const [on, code] of [
+  ['a track', SAW.replaceAll('("sawtooth")', '("sawtooth").level(0)')],
+  ['the whole mix', SAW + '\nmaster(x => x.level(0))'],
+])
+  test(`${on} has its effects from the start of the first note, also of jam()`, async ({ strudel }) => {
+    const { page } = strudel
+    // the loudest of everything, without a gap
+    const loudest = page.evaluate(async () => {
+      const { output, audioContext } = (globalThis as any).getSuperdoughAudioController()
+      const analyser = new AnalyserNode(audioContext)
+      output.destinationGain.connect(analyser)
+      const samples = new Float32Array(analyser.fftSize)
+      let peak = 0
+      for (const end = performance.now() + 2500; performance.now() < end;) {
+        await new Promise((resolve) => setTimeout(resolve, 10))
+        analyser.getFloatTimeDomainData(samples)
+        for (const x of samples) peak = Math.max(peak, Math.abs(x))
+      }
+      return peak
+    })
+    await strudel.evaluate(code)
+    await page.locator('.cm-content').click()
+    await strudel.alt('KeyJ')
+    await page.waitForTimeout(300)
+    await page.keyboard.press('a', { delay: 100 })
+    expect(await strudel.orbitOf('b')).toBeDefined()
+    expect(await loudest).toBe(0)
+  })
+
 test('plays the partials of a reel as a note, from the place that a knob sets', async ({ strudel }) => {
   const { page } = strudel
   // a dark half and a bright one
