@@ -8,6 +8,11 @@ export function download(name: string, content: Blob) {
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000) // the browser reads it after the click
 }
 
+// several files. With some time between them, as Chromium drops all after the tenth that start at once.
+const BETWEEN = 200 // ms
+export const downloadAll = (files: [name: string, content: Blob][]) =>
+  files.forEach((file, i) => (i ? setTimeout(() => download(...file), i * BETWEEN) : download(...file)))
+
 // let the user choose files. Never settles when they don't.
 export const choose = (accept: string, multiple = false) =>
   new Promise<File[]>((resolve) => {

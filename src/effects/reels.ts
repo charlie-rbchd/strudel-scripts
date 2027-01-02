@@ -1,7 +1,7 @@
 import type { Controls } from '../shared/controls'
 import { database } from '../shared/database'
 import { extensions } from '../shared/extensions'
-import { choose, cuesOf, download, wav } from '../shared/files'
+import { choose, cuesOf, downloadAll, wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
 import type { LoopAnswer } from './loops'
 import type { ReelMessage } from './reel'
@@ -86,14 +86,15 @@ export const reels = {
   },
   // as files for the Morphagene, which goes by names from mg1 to mgw
   async exportAll() {
-    const all = await names()
-    for (const name of all) {
+    const files: [name: string, content: Blob][] = []
+    for (const name of await names()) {
       const reel = (await loadReel(name))!
       const samples = await atRate(reel)
       const cues = (reel.markers ?? []).map((x) => Math.round(x * samples[0].length))
-      download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues }))
+      files.push([`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues })])
     }
-    return all
+    downloadAll(files)
+    return files.length
   },
   // each file is a reel with its name
   async importFiles() {

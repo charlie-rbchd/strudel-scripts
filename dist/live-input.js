@@ -386,6 +386,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
   }
+  var BETWEEN = 200;
+  var downloadAll = (files) => files.forEach((file, i) => i ? setTimeout(() => download(...file), i * BETWEEN) : download(...file));
   var choose = (accept, multiple = false) => new Promise((resolve) => {
     const input = document.createElement("input");
     Object.assign(input, { type: "file", accept, multiple });
@@ -1467,7 +1469,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const exportAll = () => {
       if (!takes.size) return say("no takes to export");
       const typeOf = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
-      takes.forEach((file, n) => download(nameOf2(n) + typeOf(file), file));
+      downloadAll([...takes].map(([n, file]) => [nameOf2(n) + typeOf(file), file]));
       say("takes exported");
     };
     const importFiles = async () => {

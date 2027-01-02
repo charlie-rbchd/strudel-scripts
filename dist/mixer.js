@@ -1941,6 +1941,8 @@
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
   }
+  var BETWEEN = 200;
+  var downloadAll = (files) => files.forEach((file, i) => i ? setTimeout(() => download(...file), i * BETWEEN) : download(...file));
   var choose = (accept, multiple = false) => new Promise((resolve) => {
     const input = document.createElement("input");
     Object.assign(input, { type: "file", accept, multiple });
@@ -4460,7 +4462,6 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
-  var BETWEEN = 200;
   function createRecorder({ rt, mixer, audio }) {
     let now = null;
     let unsaved = null;
@@ -4531,12 +4532,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
       }
     };
     const save = ({ rate, sounds, day, remove: remove2 }) => {
-      sounds.forEach(({ tracks, parts }, i) => {
-        const name = ["recording-" + day, ...tracks ? [tracks.join(" + ").replace(/[\\/:*?"<>|]/g, "-")] : []].join(" ");
-        const file = wav(parts, { channels: CHANNELS, rate });
-        if (i) setTimeout(() => download(name + ".wav", file), i * BETWEEN);
-        else download(name + ".wav", file);
-      });
+      const nameOf = (tracks = []) => ["recording-" + day, tracks.join(" + ").replace(/[\\/:*?"<>|]/g, "-")].join(" ").trim() + ".wav";
+      downloadAll(sounds.map(({ tracks, parts }) => [nameOf(tracks), wav(parts, { channels: CHANNELS, rate })]));
       const count = sounds.length - 1;
       say("recording saved" + (count ? `, and ${count} track${count > 1 ? "s" : ""}` : ""));
       remove2();

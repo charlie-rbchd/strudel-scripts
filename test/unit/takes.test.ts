@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { extensions } from '../../src/shared/extensions'
-import { evaluate, install, press, releaseAlt, tracks, useMixer } from './helpers'
+import { evaluate, install, press, releaseAlt, tracks, useMixer, wait } from './helpers'
 import { breakStorage, choose, downloads, settled, stored, useStorage } from './storage'
 
 // what is recorded is silence, and there as soon as it is asked for
@@ -143,6 +143,7 @@ describe('the files of takes', () => {
     await liveInput.importTakes()
     expect(liveInput.takes()).toEqual([1, 2, 3, 4])
     liveInput.exportTakes()
+    wait(1000)
     expect(downloads.sort()).toEqual(['take1.mp3', 'take2.wav', 'take3.wav', 'take4.ogg'])
   })
   it('are left out when all nine are taken', async () => {

@@ -1,9 +1,21 @@
-import { describe, expect, it } from 'vitest'
-import { cuesOf, wav } from '../../src/shared/files'
+import { describe, expect, it, vi } from 'vitest'
+import { cuesOf, downloadAll, wav } from '../../src/shared/files'
+import { downloads, useStorage } from './storage'
 
 const read = async (file: Blob) => Buffer.from(await file.arrayBuffer())
 // two channels, of 8 samples each
 const samples = [new Float32Array(16).map((_, i) => i / 16)]
+
+describe('files to download', () => {
+  useStorage()
+  it('start one after the other, as the browser drops some of them otherwise', () => {
+    vi.useFakeTimers()
+    downloadAll(['a', 'b', 'c'].map((name) => [name, new Blob()]))
+    const seen = [0, 200, 200].map((ms) => vi.advanceTimersByTime(ms) && [...downloads])
+    vi.useRealTimers()
+    expect(seen).toEqual([['a'], ['a', 'b'], ['a', 'b', 'c']])
+  })
+})
 
 describe('a WAV file with markers', () => {
   it('is laid out as a reel of the Morphagene', async () => {

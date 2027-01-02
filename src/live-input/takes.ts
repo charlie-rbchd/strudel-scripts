@@ -4,7 +4,7 @@ import type { Input } from '.'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
 import { isControls } from '../shared/controls'
 import { extensions, type ArmBinding } from '../shared/extensions'
-import { choose, download, wav } from '../shared/files'
+import { choose, downloadAll, wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
 import { loadTakes, saveTake } from './take-store'
 import { LEAD } from './tuner'
@@ -191,7 +191,7 @@ export function createTakes({
   const exportAll = () => {
     if (!takes.size) return say('no takes to export')
     const typeOf = (file: Blob) => (file instanceof File && /\.\w+$/.exec(file.name)?.[0]) || '.wav'
-    takes.forEach((file, n) => download(nameOf(n) + typeOf(file), file))
+    downloadAll([...takes].map(([n, file]) => [nameOf(n) + typeOf(file), file]))
     say('takes exported')
   }
   // Files called take1 to take9 go where they say, and others where there is room

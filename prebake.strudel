@@ -764,6 +764,8 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
   }
+  var BETWEEN = 200;
+  var downloadAll = (files) => files.forEach((file, i) => i ? setTimeout(() => download(...file), i * BETWEEN) : download(...file));
   var choose = (accept, multiple = false) => new Promise((resolve) => {
     const input = document.createElement("input");
     Object.assign(input, { type: "file", accept, multiple });
@@ -1862,7 +1864,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const exportAll = () => {
       if (!takes.size) return say("no takes to export");
       const typeOf2 = (file) => file instanceof File && /\.\w+$/.exec(file.name)?.[0] || ".wav";
-      takes.forEach((file, n) => download(nameOf2(n) + typeOf2(file), file));
+      downloadAll([...takes].map(([n, file]) => [nameOf2(n) + typeOf2(file), file]));
       say("takes exported");
     };
     const importFiles = async () => {
@@ -6166,7 +6168,6 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
-  var BETWEEN = 200;
   function createRecorder({ rt, mixer, audio }) {
     let now = null;
     let unsaved = null;
@@ -6237,12 +6238,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       }
     };
     const save = ({ rate, sounds, day, remove: remove2 }) => {
-      sounds.forEach(({ tracks, parts }, i) => {
-        const name = ["recording-" + day, ...tracks ? [tracks.join(" + ").replace(/[\\/:*?"<>|]/g, "-")] : []].join(" ");
-        const file = wav(parts, { channels: CHANNELS, rate });
-        if (i) setTimeout(() => download(name + ".wav", file), i * BETWEEN);
-        else download(name + ".wav", file);
-      });
+      const nameOf5 = (tracks = []) => ["recording-" + day, tracks.join(" + ").replace(/[\\/:*?"<>|]/g, "-")].join(" ").trim() + ".wav";
+      downloadAll(sounds.map(({ tracks, parts }) => [nameOf5(tracks), wav(parts, { channels: CHANNELS, rate })]));
       const count2 = sounds.length - 1;
       say("recording saved" + (count2 ? `, and ${count2} track${count2 > 1 ? "s" : ""}` : ""));
       remove2();
@@ -11306,14 +11303,15 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     },
     // as files for the Morphagene, which goes by names from mg1 to mgw
     async exportAll() {
-      const all3 = await names();
-      for (const name of all3) {
+      const files = [];
+      for (const name of await names()) {
         const reel = await loadReel(name);
         const samples = await atRate(reel);
         const cues = (reel.markers ?? []).map((x) => Math.round(x * samples[0].length));
-        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues }));
+        files.push([`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues })]);
       }
-      return all3;
+      downloadAll(files);
+      return files.length;
     },
     // each file is a reel with its name
     async importFiles() {
@@ -11675,8 +11673,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       if (place !== null) await setMarkers(reel, [...(await reels.load(reel))?.markers ?? [], place]);
     };
     const exportReels = async () => {
-      const names2 = await reels.exportAll();
-      say(names2.length ? "reels exported" : "no reels to export");
+      say(await reels.exportAll() ? "reels exported" : "no reels to export");
     };
     const importReels = async () => {
       const names2 = await reels.importFiles();

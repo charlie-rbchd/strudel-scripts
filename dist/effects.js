@@ -1420,6 +1420,8 @@ try {
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 6e4);
   }
+  var BETWEEN = 200;
+  var downloadAll = (files) => files.forEach((file, i) => i ? setTimeout(() => download(...file), i * BETWEEN) : download(...file));
   var choose = (accept, multiple = false) => new Promise((resolve) => {
     const input = document.createElement("input");
     Object.assign(input, { type: "file", accept, multiple });
@@ -1575,14 +1577,15 @@ try {
     },
     // as files for the Morphagene, which goes by names from mg1 to mgw
     async exportAll() {
-      const all2 = await names();
-      for (const name of all2) {
+      const files = [];
+      for (const name of await names()) {
         const reel = await loadReel(name);
         const samples = await atRate(reel);
         const cues = (reel.markers ?? []).map((x) => Math.round(x * samples[0].length));
-        download(`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues }));
+        files.push([`${name}.wav`, wav([interleave(samples)], { channels: 2, rate: RATE, cues })]);
       }
-      return all2;
+      downloadAll(files);
+      return files.length;
     },
     // each file is a reel with its name
     async importFiles() {
@@ -1944,8 +1947,7 @@ try {
       if (place !== null) await setMarkers(reel, [...(await reels.load(reel))?.markers ?? [], place]);
     };
     const exportReels = async () => {
-      const names2 = await reels.exportAll();
-      say(names2.length ? "reels exported" : "no reels to export");
+      say(await reels.exportAll() ? "reels exported" : "no reels to export");
     };
     const importReels = async () => {
       const names2 = await reels.importFiles();

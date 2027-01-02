@@ -4,7 +4,7 @@ import type { FeatureContext } from '../feature'
 import type { Mixer } from './types'
 import type { Gating } from './audio'
 import { capture, prepareCapture, type Capture } from '../shared/capture'
-import { download, today, wav } from '../shared/files'
+import { downloadAll, today, wav } from '../shared/files'
 import { createSafe, findUnsaved, KEEP, type Recorded, type Unsaved } from './recording-store'
 import * as strudel from '../shared/strudel'
 
@@ -15,7 +15,6 @@ import * as strudel from '../shared/strudel'
 
 const CHANNELS = 2
 const LARGEST = 3.9e9 // bytes. A WAV file can't hold much more.
-const BETWEEN = 200 // ms between files, as Chromium drops all after the tenth that start at once
 
 interface Tape {
   tracks: Set<string>
@@ -114,12 +113,9 @@ export function createRecorder({ rt, mixer, audio }: { rt: FeatureContext; mixer
   }
 
   const save = ({ rate, sounds, day, remove }: Recorded) => {
-    sounds.forEach(({ tracks, parts }, i) => {
-      const name = ['recording-' + day, ...(tracks ? [tracks.join(' + ').replace(/[\\/:*?"<>|]/g, '-')] : [])].join(' ')
-      const file = wav(parts, { channels: CHANNELS, rate })
-      if (i) setTimeout(() => download(name + '.wav', file), i * BETWEEN)
-      else download(name + '.wav', file)
-    })
+    const nameOf = (tracks: string[] = []) =>
+      ['recording-' + day, tracks.join(' + ').replace(/[\\/:*?"<>|]/g, '-')].join(' ').trim() + '.wav'
+    downloadAll(sounds.map(({ tracks, parts }) => [nameOf(tracks), wav(parts, { channels: CHANNELS, rate })]))
     const count = sounds.length - 1
     say('recording saved' + (count ? `, and ${count} track${count > 1 ? 's' : ''}` : ''))
     remove()

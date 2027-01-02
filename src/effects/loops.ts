@@ -108,8 +108,7 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     if (place !== null) await setMarkers(reel, [...((await reels.load(reel))?.markers ?? []), place])
   }
   const exportReels = async () => {
-    const names = await reels.exportAll()
-    say(names.length ? 'reels exported' : 'no reels to export')
+    say((await reels.exportAll()) ? 'reels exported' : 'no reels to export')
   }
   const importReels = async () => {
     const names = await reels.importFiles()
