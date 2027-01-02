@@ -1675,7 +1675,10 @@ try {
       return { times, seconds, average, before, amplifier, after };
     };
     const [PLAIN, SALTED] = [pace(2), pace(4)];
-    const clip = (x) => x / (1 + Math.abs(x / CLIP) ** 5) ** 0.2;
+    const clip = (x) => {
+      const by = Math.abs(x / CLIP);
+      return by < 0.01 ? x : x / (1 + by * by * by * by * by) ** 0.2;
+    };
     const resonance = (q) => q < MARK ? SINGS * (1 - (1 - q / MARK) ** 1.5) : SINGS + (MOST2 - SINGS) * (q - MARK) / (1 - MARK);
     const QUIET = 0.5;
     const limited = (x) => Math.min(30, Math.max(-30, x));
@@ -1683,13 +1686,16 @@ try {
       const held = new Float64Array(7);
       const v = new Float64Array(7);
       const flow = new Float64Array(7);
+      const pass = new Float64Array(8).fill(1);
+      const rest = new Float64Array(7);
+      rest[0] = 1;
       const [diag, rhs, column, above] = [0, 0, 0, 0].map(() => new Float64Array(7));
-      const pass = new Float64Array(8);
-      let [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0];
       const step = (low, high, half, k) => {
         for (let i = 0; i < 7; i++) rhs[i] = 0;
         for (let tries = 0; tries < 8; tries++) {
-          for (let i = 0; i < 8; i++) pass[i] = Math.exp(limited((i === 0 ? low : v[i - 1]) - (i === 7 ? low : v[i])));
+          if (tries > 0) for (let i = 1; i < 7; i++) pass[i] = Math.exp(limited(v[i - 1] - v[i]));
+          pass[0] = Math.exp(limited(low - v[0]));
+          pass[7] = Math.exp(limited(v[6] - low));
           for (let i = 0; i < 7; i++) {
             const on = i === 0 || i === 6 ? k * v[3] : high;
             const off = v[i] - on - held[i] - half * (flow[i] + pass[i] - pass[i + 1]);
@@ -1715,17 +1721,25 @@ try {
             v[i] += Math.min(2, Math.max(-2, by));
             most = Math.max(most, Math.abs(by));
           }
-          if (most < 1e-5) break;
+          if (most < 2e-3) break;
         }
+        for (let i = 0; i < 8; i++) pass[i] = Math.exp(limited((i === 0 ? low : v[i - 1]) - (i === 7 ? low : v[i])));
         for (let i = 0; i < 7; i++) {
           held[i] = v[i] - (i === 0 || i === 6 ? k * v[3] : high);
-          flow[i] = (i === 0 ? Math.exp(limited(low - v[0])) : Math.exp(limited(v[i - 1] - v[i]))) - Math.exp(limited(v[i] - (i === 6 ? low : v[i + 1])));
+          flow[i] = pass[i] - pass[i + 1];
         }
       };
       return {
         // returns volts
         run(low, high, hz, k, salt) {
-          const { times, seconds, average, before, amplifier, after } = salt > 1e-6 || Math.abs(salted) > 1e-6 ? SALTED : PLAIN;
+          const { times, seconds, average, before, amplifier, after } = salt > 1e-6 || Math.abs(rest[4]) > 1e-6 ? SALTED : PLAIN;
+          let fed = rest[0];
+          let mean = rest[1];
+          let smooth = rest[2];
+          let louder = rest[3];
+          let salted = rest[4];
+          const lastLow = rest[5];
+          const lastHigh = rest[6];
           let sum = 0;
           for (let n = 1; n <= times; n++) {
             const part = n / times;
@@ -1745,20 +1759,23 @@ try {
             salted += (clip(louder) - salted) * after;
             sum += cut2;
           }
-          ;
-          [lastLow, lastHigh] = [low, high];
+          rest[0] = fed;
+          rest[1] = mean;
+          rest[2] = smooth;
+          rest[3] = louder;
+          rest[4] = salted;
+          rest[5] = low;
+          rest[6] = high;
           return sum / times;
         },
-        copy: () => ({ held, v, flow, rest: [fed, mean, smooth, louder, salted, lastLow, lastHigh] }),
+        all: [held, v, flow, pass, rest],
         become(other) {
-          held.set(other.held);
-          v.set(other.v);
-          flow.set(other.flow);
-          [fed, mean, smooth, louder, salted, lastLow, lastHigh] = other.rest;
+          this.all.forEach((list, i) => list.set(other[i]));
         },
         clear() {
-          for (const list of [held, v, flow]) list.fill(0);
-          [fed, mean, smooth, louder, salted, lastLow, lastHigh] = [1, 0, 0, 0, 0, 0, 0];
+          for (const list of this.all) list.fill(0);
+          pass.fill(1);
+          rest[0] = 1;
         }
       };
     };
@@ -1777,7 +1794,8 @@ try {
         const isNew = amount === 0;
         amount += (p.diode - amount) * FADE3;
         if (p.diode === 0 && amount < 1e-5) amount = 0;
-        let [a, b] = [left, right];
+        let a = left;
+        let b = right;
         if (last && amount > 0) {
           const speed = isNew ? 1 : SMOOTH3;
           now.freq += (Math.log2(last.diodefreq) - now.freq) * speed;
@@ -1787,7 +1805,7 @@ try {
           now.hp += (last.diodehp - now.hp) * speed;
           if (!isStereo && left !== right) {
             isStereo = true;
-            cores[1].become(cores[0].copy());
+            cores[1].become(cores[0].all);
           }
           const hz = Math.min(18e3, Math.max(10, 2 ** now.freq + by[by.length > 1 ? i : 0]));
           const filter2 = (x, c) => {
