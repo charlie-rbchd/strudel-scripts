@@ -295,6 +295,34 @@
     };
   }
 
+  // src/shared/worklet.ts
+  function defineModule(title, code) {
+    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+    const add = async (context) => {
+      try {
+        new AudioWorkletNode(context, name, { processorOptions: {} }).port.postMessage(0);
+      } catch (_) {
+        const text = `const NAME = '${name}'
+const register = (name, processor) => {
+  try {
+    registerProcessor(name, processor)
+  } catch (_) {
+    // another feature was adding it at the same time
+  }
+}
+${code}`;
+        const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    const ready = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (!ready.has(context)) ready.set(context, add(context));
+      return ready.get(context);
+    };
+    return { name, prepare };
+  }
+
   // src/shared/capture.ts
   function createTape(channels, start, send) {
     const SIZE = 4096 * channels;
@@ -327,10 +355,11 @@
       }
     };
   }
-  var CODE = `
-const createTape = ${createTape.toString()}
-registerProcessor(NAME, class extends AudioWorkletProcessor {
-  constructor({ processorOptions: { channels, start } }) {
+  var worklet = defineModule(
+    "capture",
+    `const createTape = ${createTape.toString()}
+register(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { channels = 1, start = 0 } }) {
     super()
     this.tape = createTape(channels, start, (samples, late) =>
       this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
@@ -339,25 +368,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   process([input], [output]) {
     return this.tape.hear(input, currentFrame, output[0].length)
   }
-})`;
-  var NAME = "capture-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
-  var ready = /* @__PURE__ */ new WeakMap();
-  function prepareCapture(context) {
-    const add = async () => {
-      try {
-        new AudioWorkletNode(context, NAME, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0);
-      } catch (_) {
-        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      }
-    };
-    if (!ready.has(context)) ready.set(context, add());
-    return ready.get(context);
-  }
+})`
+  );
+  var prepareCapture = worklet.prepare;
   function capture(source, { channels, start, onSamples }) {
     const { context } = source;
     const frame = (time) => Math.round(time * context.sampleRate);
-    const node = new AudioWorkletNode(context, NAME, {
+    const node = new AudioWorkletNode(context, worklet.name, {
       channelCount: channels,
       channelCountMode: "explicit",
       processorOptions: { channels, start: frame(start) }
@@ -988,8 +1005,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     formant: 0
   };
   var NO_GATE = -100;
-  var CODE2 = `
-const createListener = ${createListener.toString()}
+  var CODE = `const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
 const createMeter = ${createMeter.toString()}
@@ -1000,17 +1016,17 @@ const createVocoder = ${createVocoder.toString()}
 const shared = createListener(sampleRate)
 const SILENCE = new Float32Array(128)
 let heard = -1
-registerProcessor(NAME, class extends AudioWorkletProcessor {
+register(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
     Object.entries(NAMES).map(([name, defaultValue]) => ({ name, defaultValue, automationRate: "k-rate" }))
   )}
   constructor({ processorOptions }) {
     super()
-    this.meter = processorOptions?.isEar && createMeter(sampleRate)
+    this.meter = processorOptions.isEar && createMeter(sampleRate)
     this.steady = createSteady()
     this.blocks = 0
     this.note = 0
-    this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
+    this.own = processorOptions.isOwn && createListener(sampleRate) // it hears something else than the others
     this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
@@ -1048,7 +1064,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     this.port.postMessage(note)
   }
 })
-registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
+register(NAME + '-gate', class extends AudioWorkletProcessor {
   static parameterDescriptors = [{ name: 'level', defaultValue: ${NO_GATE}, automationRate: 'k-rate' }]
   constructor() {
     super()
@@ -1067,7 +1083,7 @@ const earFor = (bands, from) => {
   if (!ears.has(key)) ears.set(key, { ear: createEar(sampleRate, createFilters(sampleRate, bands)), at: -1 })
   return ears.get(key)
 }
-registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
+register(NAME + '-vocoder', class extends AudioWorkletProcessor {
   // superdough sets the end of a note to 0 once it is done with it
   static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
   constructor({ processorOptions: { bands, from } }) {
@@ -1092,7 +1108,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return true
   }
 })`;
-  var NAME2 = "live-tuner-" + [...CODE2].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+  var worklet2 = defineModule("live-tuner", CODE);
   var LEAD = 0.03;
   var IDLE = 10;
   var LASTS2 = 80;
@@ -1112,9 +1128,8 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     const heard = { pitch: 0, level: 0 };
     const ofTakes = /* @__PURE__ */ new Map();
     let takes = 0;
-    const ready2 = /* @__PURE__ */ new WeakMap();
     const createNode = (context, processorOptions, on) => {
-      const node = new AudioWorkletNode(context, NAME2, {
+      const node = new AudioWorkletNode(context, worklet2.name, {
         outputChannelCount: [1],
         channelCount: 1,
         channelCountMode: "explicit",
@@ -1152,24 +1167,14 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (level) level.value = L.gate ?? NO_GATE;
     };
     const addGate = (source, gain) => {
-      L.gateNode = new AudioWorkletNode(gain.context, NAME2 + "-gate");
+      L.gateNode = new AudioWorkletNode(gain.context, worklet2.name + "-gate");
       setGate();
       source.disconnect();
       source.connect(L.gateNode).connect(gain);
     };
-    const prepare = (context) => {
-      if (!ready2.has(context)) ready2.set(context, addTo(context));
-      return ready2.get(context);
-    };
     const added = /* @__PURE__ */ new WeakSet();
-    const addTo = async (context) => {
-      try {
-        new AudioWorkletNode(context, NAME2).port.postMessage("stop");
-      } catch (_) {
-        const code = `const NAME = '${NAME2}'` + CODE2;
-        const url = URL.createObjectURL(new Blob([code], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      }
+    const prepare = async (context) => {
+      await worklet2.prepare(context);
       added.add(context);
     };
     const attach = async () => {
@@ -1238,9 +1243,9 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       };
     };
     const set = (node, v, time) => Object.entries(settingsOf(v)).forEach(([name, value]) => node.parameters.get(name).setValueAtTime(value, time));
-    const control = (name, scale, ready3) => ({
+    const control = (name, scale, ready) => ({
       scale,
-      ready: ready3,
+      ready,
       each: isTuned,
       params: (_, orbit) => [...L.tuners ?? [], ...ofTakes].filter(([key]) => key.startsWith(orbit + ":")).map(([, { node }]) => node.parameters.get(name))
     });
@@ -1282,7 +1287,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
       notesOf,
       // makes a sound say what a voice says. `from` tells voices apart.
       vocoder(context, voice, bands, from) {
-        const node = new AudioWorkletNode(context, NAME2 + "-vocoder", {
+        const node = new AudioWorkletNode(context, worklet2.name + "-vocoder", {
           numberOfInputs: 2,
           outputChannelCount: [2],
           processorOptions: { bands, from }

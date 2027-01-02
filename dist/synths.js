@@ -444,6 +444,32 @@
   });
 
   // src/shared/worklet.ts
+  function defineModule(title, code) {
+    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+    const add = async (context) => {
+      try {
+        new AudioWorkletNode(context, name, { processorOptions: {} }).port.postMessage(0);
+      } catch (_) {
+        const text = `const NAME = '${name}'
+const register = (name, processor) => {
+  try {
+    registerProcessor(name, processor)
+  } catch (_) {
+    // another feature was adding it at the same time
+  }
+}
+${code}`;
+        const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    const ready = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (!ready.has(context)) ready.set(context, add(context));
+      return ready.get(context);
+    };
+    return { name, prepare };
+  }
   var TAIL = 0.03;
   function defineWorklet(title, params, functions, make) {
     const descriptors = Object.entries(params).map(([name2, [defaultValue, minValue, maxValue, each]]) => {
@@ -452,7 +478,7 @@
     const code = `
 ${Object.entries(functions).map(([name2, fn]) => `const ${name2} = ${fn}`).join("\n")}
 const EACH = new Set(${JSON.stringify(Object.keys(params).filter((name2) => params[name2][3]))})
-class Effect extends AudioWorkletProcessor {
+register(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(descriptors)}
   constructor({ processorOptions: options }) {
     super()
@@ -474,28 +500,9 @@ class Effect extends AudioWorkletProcessor {
     if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
   }
-}
-try {
-  registerProcessor(NAME, Effect)
-} catch (_) {
-  // another feature was adding it at the same time
-}`;
-    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+})`;
+    const { name, prepare } = defineModule(title, code);
     const create = (context, options = {}) => new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} });
-    const add = async (context) => {
-      try {
-        create(context).port.postMessage(0);
-      } catch (_) {
-        const text = `const NAME = '${name}'` + code;
-        const url = URL.createObjectURL(new Blob([`{${text}}`], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      }
-    };
-    const ready = /* @__PURE__ */ new WeakMap();
-    const prepare = (context) => {
-      if (!ready.has(context)) ready.set(context, add(context));
-      return ready.get(context);
-    };
     return { create, prepare };
   }
   function preload(rt, feature, worklets) {

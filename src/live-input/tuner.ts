@@ -1,6 +1,7 @@
 import type { FeatureContext } from '../feature'
 import type { Controls } from '../shared/controls'
 import type { LiveControl } from '../shared/extensions'
+import { defineModule } from '../shared/worklet'
 import type { Input } from '.'
 import { createEar, createFilters, createVocoder } from './vocoder'
 import { createListener, createSinger } from './corrector'
@@ -43,8 +44,7 @@ const NAMES = {
 
 export const NO_GATE = -100 // dB
 
-const CODE = `
-const createListener = ${createListener.toString()}
+const CODE = `const createListener = ${createListener.toString()}
 const createSinger = ${createSinger.toString()}
 const createGate = ${createGate.toString()}
 const createMeter = ${createMeter.toString()}
@@ -55,17 +55,17 @@ const createVocoder = ${createVocoder.toString()}
 const shared = createListener(sampleRate)
 const SILENCE = new Float32Array(128)
 let heard = -1
-registerProcessor(NAME, class extends AudioWorkletProcessor {
+register(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(
     Object.entries(NAMES).map(([name, defaultValue]) => ({ name, defaultValue, automationRate: 'k-rate' })),
   )}
   constructor({ processorOptions }) {
     super()
-    this.meter = processorOptions?.isEar && createMeter(sampleRate)
+    this.meter = processorOptions.isEar && createMeter(sampleRate)
     this.steady = createSteady()
     this.blocks = 0
     this.note = 0
-    this.own = processorOptions?.isOwn && createListener(sampleRate) // it hears something else than the others
+    this.own = processorOptions.isOwn && createListener(sampleRate) // it hears something else than the others
     this.singer = createSinger(sampleRate, this.own || shared, processorOptions)
     this.settings = {}
     this.port.onmessage = () => (this.stopped = true)
@@ -103,7 +103,7 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
     this.port.postMessage(note)
   }
 })
-registerProcessor(NAME + '-gate', class extends AudioWorkletProcessor {
+register(NAME + '-gate', class extends AudioWorkletProcessor {
   static parameterDescriptors = [{ name: 'level', defaultValue: ${NO_GATE}, automationRate: 'k-rate' }]
   constructor() {
     super()
@@ -122,7 +122,7 @@ const earFor = (bands, from) => {
   if (!ears.has(key)) ears.set(key, { ear: createEar(sampleRate, createFilters(sampleRate, bands)), at: -1 })
   return ears.get(key)
 }
-registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
+register(NAME + '-vocoder', class extends AudioWorkletProcessor {
   // superdough sets the end of a note to 0 once it is done with it
   static parameterDescriptors = [{ name: 'end', defaultValue: 1, automationRate: 'k-rate' }]
   constructor({ processorOptions: { bands, from } }) {
@@ -147,8 +147,7 @@ registerProcessor(NAME + '-vocoder', class extends AudioWorkletProcessor {
     return true
   }
 })`
-// another name for other code, since a processor can't be replaced
-const NAME = 'live-tuner-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
+const worklet = defineModule('live-tuner', CODE)
 export const LEAD = 0.03 // seconds by which a take plays early, to know its pitch in time
 const IDLE = 10 // seconds without a note after which a singer is removed
 
@@ -185,10 +184,9 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   const heard: Heard = { pitch: 0, level: 0 } // what is sung now
   const ofTakes = new Map<string, Tuner>() // one for each note that plays a take
   let takes = 0
-  const ready = new WeakMap<BaseAudioContext, Promise<void>>()
 
   const createNode = <T = number>(context: BaseAudioContext, processorOptions: object, on: (data: T) => void) => {
-    const node = new AudioWorkletNode(context, NAME, {
+    const node = new AudioWorkletNode(context, worklet.name, {
       outputChannelCount: [1],
       channelCount: 1,
       channelCountMode: 'explicit',
@@ -227,25 +225,15 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
   }
   // in front of the boost, so that its level doesn't depend on that
   const addGate = (source: AudioNode, gain: GainNode) => {
-    L.gateNode = new AudioWorkletNode(gain.context, NAME + '-gate')
+    L.gateNode = new AudioWorkletNode(gain.context, worklet.name + '-gate')
     setGate()
     source.disconnect()
     source.connect(L.gateNode).connect(gain)
   }
 
-  const prepare = (context: BaseAudioContext) => {
-    if (!ready.has(context)) ready.set(context, addTo(context))
-    return ready.get(context)!
-  }
   const added = new WeakSet<BaseAudioContext>()
-  const addTo = async (context: BaseAudioContext) => {
-    try {
-      new AudioWorkletNode(context, NAME).port.postMessage('stop')
-    } catch (_) {
-      const code = `const NAME = '${NAME}'` + CODE
-      const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' }))
-      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
-    }
+  const prepare = async (context: BaseAudioContext) => {
+    await worklet.prepare(context)
     added.add(context)
   }
   // put the gate in front of the input, and get ready to put singers behind it
@@ -381,7 +369,7 @@ export function createTuner({ rt, L }: { rt: FeatureContext; L: Input }) {
     notesOf,
     // makes a sound say what a voice says. `from` tells voices apart.
     vocoder(context: BaseAudioContext, voice: AudioNode, bands: number, from: string) {
-      const node = new AudioWorkletNode(context, NAME + '-vocoder', {
+      const node = new AudioWorkletNode(context, worklet.name + '-vocoder', {
         numberOfInputs: 2,
         outputChannelCount: [2],
         processorOptions: { bands, from },

@@ -2494,7 +2494,7 @@
   var startOf2 = (v, { control = "", subControl }) => {
     if (subControl) return;
     if (["s", "note", "freq"].includes(control)) return hasFm(v) ? startHz(v) : void 0;
-    const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready: ready2 }) => ready2?.(v) ?? true);
+    const target = [NOTE_TARGETS[control] ?? []].flat().find(({ ready }) => ready?.(v) ?? true);
     if (typeof v[control] !== "number") return;
     if (!target) return orbitTargets()[control] && (orbitTargets()[control].scale(v[control]) || 1);
     if (target.as || target.parts) return;
@@ -2858,15 +2858,15 @@
     rt.onCleanup(() => unwatch.forEach((undo) => undo()));
     const start = (v, find2) => {
       const starts = Object.entries(STARTS).filter(
-        ([control, { ready: ready2, unless }]) => v[control] === 0 && ready2(v) && find2(control) && !unless?.some(find2)
+        ([control, { ready, unless }]) => v[control] === 0 && ready(v) && find2(control) && !unless?.some(find2)
       );
       return starts.length ? { ...v, ...Object.fromEntries(starts.map(([c]) => [c, TOO_LITTLE_TO_HEAR])) } : v;
     };
     const modulate = (v, find2, note) => {
       const modulators = {};
       const done = /* @__PURE__ */ new Set();
-      for (const [name, { controls, as, ready: ready2 }] of Object.entries(ENVELOPE_TARGETS)) {
-        if (!ready2(v)) continue;
+      for (const [name, { controls, as, ready }] of Object.entries(ENVELOPE_TARGETS)) {
+        if (!ready(v)) continue;
         const reads = controls.flatMap((control) => {
           const from = find2(control);
           return from ? [[control, from.read]] : [];
@@ -2881,7 +2881,7 @@
         const from = done.has(control) ? null : find2(control);
         if (!from) continue;
         const variants = [targets].flat();
-        const i = variants.findIndex(({ ready: ready2 }) => ready2?.(v) ?? true);
+        const i = variants.findIndex(({ ready }) => ready?.(v) ?? true);
         if (i < 0) continue;
         const { scale, as = control, times, parts } = variants[i];
         const bus = busFor(control + (i || ""), scale, from);
@@ -2916,13 +2916,13 @@
     };
     const follow = (v, find2, begin, starts) => {
       if (v.orbit === void 0) return;
-      for (const [control, { ready: ready2, each, resets: resets2 }] of Object.entries(orbitTargets())) {
+      for (const [control, { ready, each, resets: resets2 }] of Object.entries(orbitTargets())) {
         const id = v.orbit + ":" + control;
         if (each?.(v) && differs(id, begin, v[control], starts)) {
           following.delete(id);
           continue;
         }
-        const from = ready2?.(v) === false ? null : find2(control);
+        const from = ready?.(v) === false ? null : find2(control);
         if (from) {
           const last = (from.note ? void 0 : following.get(id)?.last) ?? from.read(M.live);
           following.set(id, { orbit: v.orbit, control, read: from.read, last });
@@ -4232,6 +4232,34 @@
     return { bindings, DIGIT, hints, isShiftDown: () => shiftNow, isActive, helpShown: () => down.has("Slash") };
   }
 
+  // src/shared/worklet.ts
+  function defineModule(title, code) {
+    const name = title + "-" + [...code].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
+    const add = async (context) => {
+      try {
+        new AudioWorkletNode(context, name, { processorOptions: {} }).port.postMessage(0);
+      } catch (_) {
+        const text = `const NAME = '${name}'
+const register = (name, processor) => {
+  try {
+    registerProcessor(name, processor)
+  } catch (_) {
+    // another feature was adding it at the same time
+  }
+}
+${code}`;
+        const url = URL.createObjectURL(new Blob([text], { type: "text/javascript" }));
+        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
+      }
+    };
+    const ready = /* @__PURE__ */ new WeakMap();
+    const prepare = (context) => {
+      if (!ready.has(context)) ready.set(context, add(context));
+      return ready.get(context);
+    };
+    return { name, prepare };
+  }
+
   // src/shared/capture.ts
   function createTape(channels, start, send) {
     const SIZE = 4096 * channels;
@@ -4264,10 +4292,11 @@
       }
     };
   }
-  var CODE = `
-const createTape = ${createTape.toString()}
-registerProcessor(NAME, class extends AudioWorkletProcessor {
-  constructor({ processorOptions: { channels, start } }) {
+  var worklet = defineModule(
+    "capture",
+    `const createTape = ${createTape.toString()}
+register(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { channels = 1, start = 0 } }) {
     super()
     this.tape = createTape(channels, start, (samples, late) =>
       this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
@@ -4276,25 +4305,13 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   process([input], [output]) {
     return this.tape.hear(input, currentFrame, output[0].length)
   }
-})`;
-  var NAME = "capture-" + [...CODE].reduce((h, c) => Math.imul(h, 31) + c.charCodeAt(0) >>> 0, 7).toString(36);
-  var ready = /* @__PURE__ */ new WeakMap();
-  function prepareCapture(context) {
-    const add = async () => {
-      try {
-        new AudioWorkletNode(context, NAME, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0);
-      } catch (_) {
-        const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: "text/javascript" }));
-        await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url));
-      }
-    };
-    if (!ready.has(context)) ready.set(context, add());
-    return ready.get(context);
-  }
+})`
+  );
+  var prepareCapture = worklet.prepare;
   function capture(source, { channels, start, onSamples }) {
     const { context } = source;
     const frame = (time) => Math.round(time * context.sampleRate);
-    const node = new AudioWorkletNode(context, NAME, {
+    const node = new AudioWorkletNode(context, worklet.name, {
       channelCount: channels,
       channelCountMode: "explicit",
       processorOptions: { channels, start: frame(start) }

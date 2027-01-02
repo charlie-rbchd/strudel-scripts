@@ -1,3 +1,5 @@
+import { defineModule } from './worklet'
+
 // Records what goes through a node, from one audio time to another. It only listens.
 
 // What the worklet does, which gets it as text. `send` gets the samples in blocks, channels interleaved, and how
@@ -38,10 +40,11 @@ export function createTape(
   }
 }
 
-const CODE = `
-const createTape = ${createTape.toString()}
-registerProcessor(NAME, class extends AudioWorkletProcessor {
-  constructor({ processorOptions: { channels, start } }) {
+const worklet = defineModule(
+  'capture',
+  `const createTape = ${createTape.toString()}
+register(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { channels = 1, start = 0 } }) {
     super()
     this.tape = createTape(channels, start, (samples, late) =>
       this.port.postMessage({ samples, late }, samples ? [samples.buffer] : []))
@@ -50,24 +53,9 @@ registerProcessor(NAME, class extends AudioWorkletProcessor {
   process([input], [output]) {
     return this.tape.hear(input, currentFrame, output[0].length)
   }
-})`
-const NAME = 'capture-' + [...CODE].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
-
-// Has to be done once for an audio context, before the first capture
-const ready = new WeakMap<BaseAudioContext, Promise<void>>()
-export function prepareCapture(context: BaseAudioContext) {
-  const add = async () => {
-    try {
-      // another feature, or an earlier run of the prebake, may have added it already
-      new AudioWorkletNode(context, NAME, { processorOptions: { channels: 1, start: 0 } }).port.postMessage(0)
-    } catch (_) {
-      const url = URL.createObjectURL(new Blob([`const NAME = '${NAME}'` + CODE], { type: 'text/javascript' }))
-      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
-    }
-  }
-  if (!ready.has(context)) ready.set(context, add())
-  return ready.get(context)!
-}
+})`,
+)
+export const prepareCapture = worklet.prepare
 
 export interface Capture {
   stopAt(time: number): Promise<void> // settles once everything up to then is there
@@ -78,7 +66,7 @@ export function capture(
 ): Capture {
   const { context } = source
   const frame = (time: number) => Math.round(time * context.sampleRate)
-  const node = new AudioWorkletNode(context, NAME, {
+  const node = new AudioWorkletNode(context, worklet.name, {
     channelCount: channels,
     channelCountMode: 'explicit',
     processorOptions: { channels, start: frame(start) },

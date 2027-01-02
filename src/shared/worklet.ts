@@ -20,6 +20,36 @@ export type Param = readonly [otherwise: number, from: number, to: number, each?
 export type Mod = ArrayLike<number>
 export const BY_MOD: Param = [0, -1e9, 1e9, 'each']
 
+// Code for the audio thread. It calls `register` with its processors, and `NAME` or a name that starts with it. That name
+// changes with the code, since a processor can't be replaced. `prepare` has to be done before the first node of a context.
+export function defineModule(title: string, code: string) {
+  const name = title + '-' + [...code].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
+  const add = async (context: BaseAudioContext) => {
+    try {
+      // another feature, or an earlier run of the prebake, may have added it already. The message ends this one.
+      new AudioWorkletNode(context, name, { processorOptions: {} }).port.postMessage(0)
+    } catch (_) {
+      const text = `const NAME = '${name}'
+const register = (name, processor) => {
+  try {
+    registerProcessor(name, processor)
+  } catch (_) {
+    // another feature was adding it at the same time
+  }
+}
+${code}`
+      const url = URL.createObjectURL(new Blob([text], { type: 'text/javascript' }))
+      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
+    }
+  }
+  const ready = new WeakMap<BaseAudioContext, Promise<void>>()
+  const prepare = (context: BaseAudioContext) => {
+    if (!ready.has(context)) ready.set(context, add(context))
+    return ready.get(context)!
+  }
+  return { name, prepare }
+}
+
 const TAIL = 0.03 // seconds that an effect goes on after its input ended, for what it still has to play
 
 export function defineWorklet(
@@ -36,7 +66,7 @@ ${Object.entries(functions)
   .map(([name, fn]) => `const ${name} = ${fn}`)
   .join('\n')}
 const EACH = new Set(${JSON.stringify(Object.keys(params).filter((name) => params[name][3]))})
-class Effect extends AudioWorkletProcessor {
+register(NAME, class extends AudioWorkletProcessor {
   static parameterDescriptors = ${JSON.stringify(descriptors)}
   constructor({ processorOptions: options }) {
     super()
@@ -58,32 +88,10 @@ class Effect extends AudioWorkletProcessor {
     if (this.run(input, output, this.values, currentFrame) === false) return false
     return this.waiting || this.left > 0 // false ends it for good
   }
-}
-try {
-  registerProcessor(NAME, Effect)
-} catch (_) {
-  // another feature was adding it at the same time
-}`
-  const name = title + '-' + [...code].reduce((h, c) => (Math.imul(h, 31) + c.charCodeAt(0)) >>> 0, 7).toString(36)
-
+})`
+  const { name, prepare } = defineModule(title, code)
   const create = (context: BaseAudioContext, options: AudioWorkletNodeOptions = {}) =>
     new AudioWorkletNode(context, name, { ...options, processorOptions: options.processorOptions ?? {} })
-  const add = async (context: BaseAudioContext) => {
-    try {
-      // another feature, or an earlier run of the prebake, may have added it already. The message ends this one.
-      create(context).port.postMessage(0)
-    } catch (_) {
-      const text = `const NAME = '${name}'` + code
-      const url = URL.createObjectURL(new Blob([`{${text}}`], { type: 'text/javascript' }))
-      await context.audioWorklet.addModule(url).finally(() => URL.revokeObjectURL(url))
-    }
-  }
-  // Has to be done once for an audio context, before the first node
-  const ready = new WeakMap<BaseAudioContext, Promise<void>>()
-  const prepare = (context: BaseAudioContext) => {
-    if (!ready.has(context)) ready.set(context, add(context))
-    return ready.get(context)!
-  }
   return { create, prepare }
 }
 
