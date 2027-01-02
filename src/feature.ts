@@ -8,6 +8,7 @@ export interface FeatureContext {
 
 // Run a prebake feature once per evaluation: re-running it first undoes the previous run.
 // setup(ctx) gets { onCleanup, listen, reinstalling } and may also return its own cleanup function.
+// One that fails to start is undone, and doesn't keep the others from starting.
 export function installFeature(name: string, setup: (ctx: FeatureContext) => Cleanup | void) {
   const key = '__' + name + 'Cleanup'
   const cleanups: Cleanup[] = []
@@ -21,7 +22,7 @@ export function installFeature(name: string, setup: (ctx: FeatureContext) => Cle
   }
   const registry = globalThis as unknown as Record<string, ((reinstall?: boolean) => void) | undefined>
   registry[key]?.(true) // undo the previous run, telling it this is a re-install
-  registry[key] = (reinstall) => {
+  const cleanUp = (reinstall?: boolean) => {
     ctx.reinstalling = !!reinstall
     // one failing cleanup must not stop the others
     cleanups
@@ -35,6 +36,12 @@ export function installFeature(name: string, setup: (ctx: FeatureContext) => Cle
         }
       })
   }
-  const own = setup(ctx) // registered before setup runs, so a setup that throws can still be undone
-  if (typeof own === 'function') cleanups.push(own)
+  registry[key] = cleanUp
+  try {
+    const own = setup(ctx)
+    if (typeof own === 'function') cleanups.push(own)
+  } catch (err) {
+    console.error(name + ' could not start:', err)
+    cleanUp()
+  }
 }

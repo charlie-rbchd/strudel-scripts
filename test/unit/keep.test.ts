@@ -32,6 +32,14 @@ beforeEach(() => {
 })
 
 describe('after a reload', () => {
+  it('starts without what is missing in the storage', () => {
+    localStorage.setItem('mixer-kept', JSON.stringify({ one: { scene: 1 } }))
+    crash()
+    evaluate(code)
+    mixer.mute('b')
+    expect([muted(), state().scene, knob('a.x', 1).queryArc(0, 0)[0].value]).toEqual([['b'], 1, 1])
+  })
+
   it('brings back mutes, solos, knobs and the active scene', () => {
     mixer.storeScene(3)
     mixer.mute('a')

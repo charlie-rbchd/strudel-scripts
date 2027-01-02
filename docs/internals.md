@@ -2,7 +2,7 @@
 
 What each feature adds to Strudel and the browser, and how the code is put together. To use the features, you only need the [manual](../MANUAL.md). [CONTRIBUTING.md](../CONTRIBUTING.md) tells how to build and test them.
 
-Every feature is set up with `installFeature`, and undoes what it changed on teardown: when the prebake is evaluated again, or when you call its cleanup, such as `__mixerCleanup()`.
+Every feature is set up with `installFeature`, and undoes what it changed on teardown: when the prebake is evaluated again, or when you call its cleanup, such as `__mixerCleanup()`. One that fails to start is undone as well, and the others start without it.
 
 ## Performance mixer
 

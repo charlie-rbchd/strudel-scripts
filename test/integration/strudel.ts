@@ -12,7 +12,7 @@ export class Strudel {
     page.on('console', (msg) => {
       if (msg.text().endsWith('dependencies: activePattern')) return // a new browser has no pattern yet
       if (
-        /mixer|prebake|cleanup|live input|vim clipboard/.test(msg.text()) &&
+        /mixer|prebake|cleanup|could not start|live input|vim clipboard/.test(msg.text()) &&
         ['warning', 'error'].includes(msg.type())
       )
         this.problems.push(msg.text())

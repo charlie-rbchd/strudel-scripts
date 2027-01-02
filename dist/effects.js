@@ -5152,7 +5152,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
     };
     const registry = globalThis;
     registry[key]?.(true);
-    registry[key] = (reinstall) => {
+    const cleanUp = (reinstall) => {
       ctx.reinstalling = !!reinstall;
       cleanups.splice(0).reverse().forEach((fn) => {
         try {
@@ -5162,8 +5162,14 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         }
       });
     };
-    const own = setup(ctx);
-    if (typeof own === "function") cleanups.push(own);
+    registry[key] = cleanUp;
+    try {
+      const own = setup(ctx);
+      if (typeof own === "function") cleanups.push(own);
+    } catch (err) {
+      console.error(name + " could not start:", err);
+      cleanUp();
+    }
   }
 
   // src/entries/effects.ts

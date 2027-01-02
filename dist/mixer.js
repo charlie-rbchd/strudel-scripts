@@ -17,7 +17,7 @@
     };
     const registry = globalThis;
     registry[key]?.(true);
-    registry[key] = (reinstall) => {
+    const cleanUp = (reinstall) => {
       ctx.reinstalling = !!reinstall;
       cleanups.splice(0).reverse().forEach((fn) => {
         try {
@@ -27,8 +27,14 @@
         }
       });
     };
-    const own = setup(ctx);
-    if (typeof own === "function") cleanups.push(own);
+    registry[key] = cleanUp;
+    try {
+      const own = setup(ctx);
+      if (typeof own === "function") cleanups.push(own);
+    } catch (err) {
+      console.error(name + " could not start:", err);
+      cleanUp();
+    }
   }
 
   // src/shared/reference.ts
@@ -171,10 +177,10 @@
     const empty = () => ({ muted: /* @__PURE__ */ new Set(), soloed: /* @__PURE__ */ new Set(), params: {} });
     const clone = (s) => ({ muted: new Set(s.muted), soloed: new Set(s.soloed), params: { ...s.params } });
     const toSnap = (s) => ({ muted: [...s.muted], soloed: [...s.soloed], params: { ...s.params } });
-    const fromSnap = (sn) => ({
-      muted: new Set(sn.muted),
-      soloed: new Set(sn.soloed),
-      params: { ...sn.params }
+    const fromSnap = ({ muted, soloed, params } = {}) => ({
+      muted: new Set(muted),
+      soloed: new Set(soloed),
+      params: { ...params }
     });
     return { empty, clone, toSnap, fromSnap };
   }

@@ -29,6 +29,17 @@ describe('installFeature', () => {
     expect(warn).toHaveBeenCalledOnce()
   })
 
+  it('undoes one that fails to start, and lets the others start', () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const cleanup = vi.fn()
+    installFeature('broken', (rt) => {
+      rt.onCleanup(cleanup)
+      throw new Error('no')
+    })
+    expect(cleanup).toHaveBeenCalledOnce()
+    expect(error).toHaveBeenCalledWith('broken could not start:', new Error('no'))
+  })
+
   it('removes its listeners', () => {
     const onBlur = vi.fn()
     installFeature('listening', (rt) => rt.listen('blur', onBlur))
