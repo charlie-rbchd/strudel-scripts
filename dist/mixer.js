@@ -3111,11 +3111,10 @@
       if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h;
       return h.withValue(() => locked);
     };
-    const countIn = (begin, slot, steps) => {
+    const countIn = (slot, steps) => {
       const now = performance.now();
-      if (begin < count.at - 1) Object.assign(count, { next: 0, press: null });
-      if (begin < count.at - 1 || now - count.t > 1e3 || count.steps !== steps) count.bySlot.clear();
-      Object.assign(count, { steps, at: begin, t: now });
+      if (now - count.t > 1e3 || count.steps !== steps) count.bySlot.clear();
+      Object.assign(count, { steps, t: now });
       const known = count.bySlot.get(slot);
       if (known !== void 0) return known;
       const on = fillOn(ALL, slot / steps, true);
@@ -3133,7 +3132,7 @@
       const parts = [];
       const first2 = slotAt(begin.valueOf(), steps);
       for (let slot = first2; slot === first2 || slot < end.valueOf() * steps - 1e-9; slot++) {
-        const n = countIn(begin.valueOf(), slot, steps);
+        const n = countIn(slot, steps);
         if (parts.at(-1)?.n === n) continue;
         parts.push({ n, from: slot === first2 ? begin : begin.sub(begin).add(slot).div(steps) });
       }
@@ -3147,13 +3146,20 @@
         }
       });
     });
+    const startOver = () => {
+      fillState.clear();
+      count.bySlot.clear();
+      Object.assign(count, { next: 0, press: null });
+    };
     const decide = (pat) => new Pattern((state) => {
       if (state.controls?.cyclist) {
         const [begin, end] = [state.span.begin.valueOf(), state.span.end.valueOf()];
+        if (begin < count.at - 1) startOver();
+        count.at = begin;
         const steps = stepsNow();
         const first2 = slotAt(begin, steps);
         for (let slot = first2; slot === first2 || slot < end * steps - 1e-9; slot++)
-          if (count.used) countIn(begin, slot, steps);
+          if (count.used) countIn(slot, steps);
           else fillOn(ALL, slot / steps, true);
       }
       return pat.query(state);

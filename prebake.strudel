@@ -5054,11 +5054,10 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
       if (!fillOn(key, (h.whole?.begin ?? h.part.begin).valueOf(), scheduling)) return h;
       return h.withValue(() => locked);
     };
-    const countIn = (begin, slot, steps) => {
+    const countIn = (slot, steps) => {
       const now = performance.now();
-      if (begin < count2.at - 1) Object.assign(count2, { next: 0, press: null });
-      if (begin < count2.at - 1 || now - count2.t > 1e3 || count2.steps !== steps) count2.bySlot.clear();
-      Object.assign(count2, { steps, at: begin, t: now });
+      if (now - count2.t > 1e3 || count2.steps !== steps) count2.bySlot.clear();
+      Object.assign(count2, { steps, t: now });
       const known = count2.bySlot.get(slot);
       if (known !== void 0) return known;
       const on = fillOn(ALL, slot / steps, true);
@@ -5076,7 +5075,7 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
       const parts = [];
       const first2 = slotAt(begin.valueOf(), steps);
       for (let slot = first2; slot === first2 || slot < end2.valueOf() * steps - 1e-9; slot++) {
-        const n = countIn(begin.valueOf(), slot, steps);
+        const n = countIn(slot, steps);
         if (parts.at(-1)?.n === n) continue;
         parts.push({ n, from: slot === first2 ? begin : begin.sub(begin).add(slot).div(steps) });
       }
@@ -5090,13 +5089,20 @@ register(NAME + '-vocoder', class extends AudioWorkletProcessor {
         }
       });
     });
+    const startOver = () => {
+      fillState.clear();
+      count2.bySlot.clear();
+      Object.assign(count2, { next: 0, press: null });
+    };
     const decide = (pat) => new Pattern((state) => {
       if (state.controls?.cyclist) {
         const [begin, end2] = [state.span.begin.valueOf(), state.span.end.valueOf()];
+        if (begin < count2.at - 1) startOver();
+        count2.at = begin;
         const steps = stepsNow();
         const first2 = slotAt(begin, steps);
         for (let slot = first2; slot === first2 || slot < end2 * steps - 1e-9; slot++)
-          if (count2.used) countIn(begin, slot, steps);
+          if (count2.used) countIn(slot, steps);
           else fillOn(ALL, slot / steps, true);
       }
       return pat.query(state);

@@ -28,8 +28,8 @@ export interface FillCount {
   bySlot: Map<number, number> // how many fills came before the one of a slot, or before the next one
   next: number // the number of the next fill
   press: number | null // which press of the key made the fill that is on
-  at: number // the cycle and the time it was last updated
-  t: number
+  at: number // the cycle that the scheduler asked for last
+  t: number // when it was last updated
 }
 
 // that alt+G goes through
@@ -169,11 +169,10 @@ export function createFills({
     return h.withValue(() => locked)
   }
   // The count goes up when a fill ends, and with each cycle of a held one. It is decided slot by slot, like the fills.
-  const countIn = (begin: number, slot: number, steps: number) => {
+  const countIn = (slot: number, steps: number) => {
     const now = performance.now()
-    if (begin < count.at - 1) Object.assign(count, { next: 0, press: null }) // stopped: start over
-    if (begin < count.at - 1 || now - count.t > 1000 || count.steps !== steps) count.bySlot.clear()
-    Object.assign(count, { steps, at: begin, t: now })
+    if (now - count.t > 1000 || count.steps !== steps) count.bySlot.clear()
+    Object.assign(count, { steps, t: now })
     const known = count.bySlot.get(slot)
     if (known !== undefined) return known
     const on = fillOn(ALL, slot / steps, true)
@@ -194,7 +193,7 @@ export function createFills({
       const parts: { from: Strudel.Time; n: number }[] = []
       const first = slotAt(begin.valueOf(), steps)
       for (let slot = first; slot === first || slot < end.valueOf() * steps - 1e-9; slot++) {
-        const n = countIn(begin.valueOf(), slot, steps)
+        const n = countIn(slot, steps)
         if (parts.at(-1)?.n === n) continue
         parts.push({ n, from: slot === first ? begin : begin.sub(begin).add(slot).div(steps) }) // as an exact fraction
       }
@@ -208,16 +207,24 @@ export function createFills({
         }
       })
     })
+  // playback was stopped, maybe only for a moment: what was decided for these cycles is of the last time
+  const startOver = () => {
+    fillState.clear()
+    count.bySlot.clear()
+    Object.assign(count, { next: 0, press: null })
+  }
   // Decides the slots for all tracks as the scheduler gets to them, also when no track needs it: what follows the
   // sound, such as the effects of master(), asks later, and has to get the same answer as the tracks
   const decide = (pat: Pattern): Pattern =>
     new Pattern((state) => {
       if (state.controls?.cyclist) {
         const [begin, end] = [state.span.begin.valueOf(), state.span.end.valueOf()]
+        if (begin < count.at - 1) startOver()
+        count.at = begin
         const steps = stepsNow()
         const first = slotAt(begin, steps)
         for (let slot = first; slot === first || slot < end * steps - 1e-9; slot++)
-          if (count.used) countIn(begin, slot, steps)
+          if (count.used) countIn(slot, steps)
           else fillOn(ALL, slot / steps, true)
       }
       return pat.query(state)

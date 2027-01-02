@@ -57,6 +57,17 @@ describe('fills', () => {
     expect(drawnValues('a', 0)[0].note).toBe('alt') // drawn the way it was played
   })
 
+  it('start over with the playback, however soon that is', () => {
+    withFill()
+    notes(0)
+    tap()
+    expect([1, 2, 3].map(notes)).toEqual([['alt'], ['main'], ['main']])
+    wait(300) // stopped, and started again
+    expect([0, 1].map(notes)).toEqual([['main'], ['main']])
+    tap()
+    expect([2, 3].map(notes)).toEqual([['alt'], ['main']])
+  })
+
   it('an unused tap expires', () => {
     withFill()
     tap()
@@ -239,10 +250,10 @@ describe('fills', () => {
       expect(gains(2).filter(Boolean)).toEqual([2, 2])
     })
 
-    it('goes on after an evaluation, and starts over when playback does', () => {
+    it.each([300, 2000])('goes on after an evaluation, and starts over when playback does after %s ms', (pause) => {
       const code = () =>
         note('main')
-          .fill(cat(note('x'), note('y')).perFill())
+          .fill(cat(note('x'), note('y'), note('z')).perFill())
           .p('a')
       evaluate(code)
       notes(0)
@@ -251,7 +262,7 @@ describe('fills', () => {
       evaluate(code)
       tap()
       expect(sounds('a', 3, 4).flat()).toEqual(['y', 'main'])
-      wait(2000)
+      wait(pause)
       tap()
       expect(sounds('a', 0, 1).flat()).toEqual(['x', 'main'])
     })
