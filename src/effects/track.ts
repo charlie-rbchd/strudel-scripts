@@ -334,7 +334,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       const names = new Set([...(coming.get(number) ?? []), ...(inFills?.(+number) ?? [])])
       if (!RUNNING.some((effect) => turnsOn(effect, names))) continue
       const { context } = orbit.summingNode
-      if (!isReady(context)) return
+      if (context instanceof OfflineAudioContext || !isReady(context)) return // an export would skip a part of the sound
       const insert = inserts.get(orbit) ?? addInsert(orbit)
       const now = context.currentTime
       RUNNING.forEach((effect, i) => {

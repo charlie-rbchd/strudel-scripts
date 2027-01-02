@@ -5048,7 +5048,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         const names2 = /* @__PURE__ */ new Set([...coming.get(number2) ?? [], ...inFills?.(+number2) ?? []]);
         if (!RUNNING.some((effect) => turnsOn(effect, names2))) continue;
         const { context } = orbit.summingNode;
-        if (!isReady(context)) return;
+        if (context instanceof OfflineAudioContext || !isReady(context)) return;
         const insert = inserts.get(orbit) ?? addInsert(orbit);
         const now = context.currentTime;
         RUNNING.forEach((effect, i) => {

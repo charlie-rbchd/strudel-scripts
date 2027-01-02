@@ -423,6 +423,36 @@ for (const [on, code] of [
     expect(await loudest).toBe(0)
   })
 
+test("stays out of Strudel's export to a file, which has no gaps", async ({ strudel }) => {
+  await strudel.evaluate('setcps(1)\na: note("c3 e3 g3 b3").s("triangle").haze(.6).brine(.5)')
+  await strudel.expectAudible('a')
+  const gap = await strudel.page.evaluate(async () => {
+    const { strudelMirror: editor, renderPatternAudio } = globalThis as any
+    const { startRendering } = OfflineAudioContext.prototype
+    let sound: Float32Array | undefined
+    OfflineAudioContext.prototype.startRendering = async function () {
+      const buffer = await startRendering.call(this)
+      if (buffer.duration > 100) sound = buffer.getChannelData(0)
+      return buffer
+    }
+    HTMLAnchorElement.prototype.click = () => {} // no download
+    await editor.evaluate(false)
+    editor.repl.scheduler.stop()
+    // long enough for what runs every 100 ms to come in between
+    await renderPatternAudio(editor.repl.state.pattern, 1, 0, 120, 48000, 64, false, 'export')
+    let [longest, silent] = [0, 0]
+    for (const x of sound!) {
+      silent = Math.abs(x) < 0.0001 ? silent + 1 : 0
+      longest = Math.max(longest, silent)
+    }
+    return longest / 48000
+  })
+  expect(gap).toBeLessThan(0.02)
+  // the export closes the audio that the effects were in, which the browser warns about
+  const others = strudel.problems.filter((problem) => !/context (has been|is) closed/.test(problem))
+  strudel.problems.splice(0, Infinity, ...others)
+})
+
 test('plays the partials of a reel as a note, from the place that a knob sets', async ({ strudel }) => {
   const { page } = strudel
   // a dark half and a bright one
