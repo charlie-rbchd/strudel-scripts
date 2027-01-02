@@ -26,6 +26,10 @@ class Worklet extends Node {
 }
 
 let orbit: { summingNode: Node; output: Node }
+const newOrbit = () => {
+  orbit = { summingNode: new Node(context), output: new Node(context) }
+  orbit.summingNode.connect(orbit.output)
+}
 let see: (note: object) => void
 let nodeOn: ReturnType<typeof installTrackEffects>
 const play = (value: object) => see({ value: { orbit: 1, duration: 1, ...value }, audioContext: context, start: time })
@@ -35,13 +39,13 @@ const pass = (seconds: number) => {
     vi.advanceTimersByTime(100)
   }
 }
+const install = () => installFeature('effects', (rt) => void (nodeOn = installTrackEffects(rt, () => true)))
 const hasHaze = () => !!nodeOn(1, 'haze')
 
 beforeEach(() => {
   vi.useFakeTimers()
   time = 0
-  orbit = { summingNode: new Node(context), output: new Node(context) }
-  orbit.summingNode.connect(orbit.output)
+  newOrbit()
   Object.assign(g, {
     GainNode: Node,
     ConstantSourceNode: Node,
@@ -50,7 +54,7 @@ beforeEach(() => {
   })
   g.registerChainEffect = (_: string, fn: typeof see) => (see = fn)
   g.getSuperdoughAudioController = () => ({ nodes: { 1: orbit } })
-  installFeature('effects', (rt) => void (nodeOn = installTrackEffects(rt, () => true)))
+  install()
 })
 afterEach(() => {
   g.__effectsCleanup()
@@ -70,6 +74,27 @@ it('takes an effect out a while after a note without it, and then leaves the orb
   pass(2)
   expect(hasHaze()).toBe(false)
   expect(orbit.summingNode.to).toEqual([orbit.output])
+})
+
+it('starts over when Strudel makes the orbit again, as when it resets its audio', () => {
+  play({ haze: 0.5 })
+  const [before, first] = [orbit, nodeOn(1, 'haze')]
+  newOrbit()
+  pass(1)
+  expect([hasHaze(), before.summingNode.to]).toEqual([false, [before.output]])
+  play({ haze: 0.5 })
+  expect(hasHaze()).toBe(true)
+  expect(nodeOn(1, 'haze')).not.toBe(first)
+})
+
+it('goes on when the prebake is evaluated again, and leaves the orbit as it was once it is gone', () => {
+  play({ haze: 0.5 })
+  const first = nodeOn(1, 'haze')
+  install()
+  expect(nodeOn(1, 'haze')).toBe(first)
+  g.__effectsCleanup()
+  expect(orbit.summingNode.to).toEqual([orbit.output])
+  expect(g.__trackEffects).toBeUndefined()
 })
 
 it('takes out those of a track that is gone from the code, once its last note is over', () => {
