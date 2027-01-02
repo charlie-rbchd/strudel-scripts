@@ -1757,17 +1757,40 @@ register(NAME, class extends AudioWorkletProcessor {
       return heard ? waveOf(heard.partials) : new Float32Array(LENGTH);
     });
   }
+  var shelf = defineModule(
+    "reel-waves",
+    `register(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { key, waves } }) {
+    super()
+    if (waves) Object.defineProperty(Object.prototype, key, { value: waves, configurable: true })
+    this.port.postMessage(0)
+  }
+  process() {
+    return false
+  }
+})`
+  );
+  var put = async (context, { url, waves }) => {
+    await shelf.prepare(context);
+    const key = `${url},${LENGTH}`;
+    const { port } = new AudioWorkletNode(context, shelf.name, { processorOptions: { key, waves } });
+    await new Promise((resolve) => port.onmessage = resolve);
+    port.close();
+  };
   function createWaves(load) {
     const made = /* @__PURE__ */ new Map();
+    const urls = /* @__PURE__ */ new Map();
     const make = async (name, n) => {
       const reel = await load(name);
-      if (!reel) return "";
+      if (!reel) return;
       const size = reel.samples[0].length;
       const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size];
       const count2 = edges.length > 2 ? edges.length : 1;
       const splice = (n % count2 + count2) % count2;
       const waves = await wavesOf(reel, splice ? edges[splice - 1] : 0, splice ? edges[splice] : size);
-      return URL.createObjectURL(wav(waves, { channels: 1, rate: 48e3 }));
+      const key = `${splice} ${name}`;
+      if (!urls.has(key)) urls.set(key, URL.createObjectURL(wav(waves, { channels: 1, rate: 48e3 })));
+      return { url: urls.get(key), waves, there: /* @__PURE__ */ new WeakMap() };
     };
     return {
       triggerFor: (name) => async (time, value, onended = () => {
@@ -1777,19 +1800,21 @@ register(NAME, class extends AudioWorkletProcessor {
         if (!made.has(name)) made.set(name, /* @__PURE__ */ new Map());
         const splices = made.get(name);
         if (!splices.has(n)) splices.set(n, make(name, n));
-        const url = await splices.get(n);
+        const waves = await splices.get(n);
         const context = audioController()?.audioContext;
-        if (!url || !context) return;
+        if (!waves || !context) return;
+        if (!waves.there.has(context)) waves.there.set(context, put(context, waves));
+        await waves.there.get(context);
         if (context.currentTime > time) return;
-        return globalThis.onTriggerSynth?.(time, { ...v, n: 0 }, onended, [url], cps2, LENGTH);
+        return globalThis.onTriggerSynth?.(time, { ...v, n: 0 }, onended, [waves.url], cps2, LENGTH);
       },
       // it was saved: what plays goes on with those before until the new ones are there
       async refresh(name) {
         const splices = made.get(name);
         if (!splices) return;
         for (const n of [...splices.keys()]) {
-          const url = await make(name, n);
-          if (url) splices.set(n, Promise.resolve(url));
+          const waves = await make(name, n);
+          if (waves) splices.set(n, Promise.resolve(waves));
         }
       },
       forget: (name) => void made.delete(name)
@@ -1837,7 +1862,7 @@ register(NAME, class extends AudioWorkletProcessor {
     };
     const keyOf = (name) => name.toLowerCase().replace(/\s+/g, "_");
     const isOurs = (name) => !!globalThis.soundMap?.get()[keyOf(name)]?.data?.isReel;
-    const put = (name, trigger, data) => {
+    const put2 = (name, trigger, data) => {
       if (isOurs(name) || !globalThis.soundMap?.get()[keyOf(name)])
         registerSound(name, trigger, { ...data, isReel: true });
     };
@@ -1847,8 +1872,8 @@ register(NAME, class extends AudioWorkletProcessor {
     const add = (name) => {
       if (added.has(name)) return;
       added.add(name);
-      put(name, triggerFor(name), { type: "reel" });
-      put(waveName(name), waves.triggerFor(name), { type: "wavetable", tables: [name] });
+      put2(name, triggerFor(name), { type: "reel" });
+      put2(waveName(name), waves.triggerFor(name), { type: "wavetable", tables: [name] });
     };
     const remove = (name) => {
       added.delete(name);

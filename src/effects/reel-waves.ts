@@ -1,6 +1,7 @@
 import { isControls } from '../shared/controls'
 import { wav } from '../shared/files'
 import * as strudel from '../shared/strudel'
+import { defineModule } from '../shared/worklet'
 import type { Reel } from './reels'
 
 // Reels as wavetables, which Strudel's own synth plays: each moment of one becomes a wave with the partials it has there.
@@ -118,17 +119,50 @@ export async function wavesOf({ samples: [left, right], rate }: Reel, from: numb
   })
 }
 
+// Strudel's synth never forgets waves, which the audio thread has in an object by their address. So those of a loop that
+// goes on changing would fill the memory. Instead they keep the address that they had at first, and the newest are where
+// that object finds what it doesn't have itself.
+const shelf = defineModule(
+  'reel-waves',
+  `register(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { key, waves } }) {
+    super()
+    if (waves) Object.defineProperty(Object.prototype, key, { value: waves, configurable: true })
+    this.port.postMessage(0)
+  }
+  process() {
+    return false
+  }
+})`,
+)
+interface Waves {
+  url: string
+  waves: Float32Array[]
+  there: WeakMap<BaseAudioContext, Promise<void>> // once its audio thread has them
+}
+
+const put = async (context: BaseAudioContext, { url, waves }: Waves) => {
+  await shelf.prepare(context)
+  const key = `${url},${LENGTH}` // as Strudel's synth has it
+  const { port } = new AudioWorkletNode(context, shelf.name, { processorOptions: { key, waves } })
+  await new Promise((resolve) => (port.onmessage = resolve))
+  port.close()
+}
+
 export function createWaves(load: (name: string) => Promise<Reel | undefined>) {
-  const made = new Map<string, Map<number, Promise<string>>>() // their addresses, by reel and splice, for those that were played
+  const made = new Map<string, Map<number, Promise<Waves | undefined>>>() // by reel and splice, for those that were played
+  const urls = new Map<string, string>() // the same
   const make = async (name: string, n: number) => {
     const reel = await load(name)
-    if (!reel) return ''
+    if (!reel) return
     const size = reel.samples[0].length
     const edges = [0, ...(reel.markers ?? []).map((x) => Math.round(x * size)), size]
     const count = edges.length > 2 ? edges.length : 1 // all of it, and its splices
     const splice = ((n % count) + count) % count
     const waves = await wavesOf(reel, splice ? edges[splice - 1] : 0, splice ? edges[splice] : size)
-    return URL.createObjectURL(wav(waves as BlobPart[], { channels: 1, rate: 48000 }))
+    const key = `${splice} ${name}`
+    if (!urls.has(key)) urls.set(key, URL.createObjectURL(wav(waves as BlobPart[], { channels: 1, rate: 48000 })))
+    return { url: urls.get(key)!, waves, there: new WeakMap() }
   }
   return {
     triggerFor:
@@ -139,20 +173,22 @@ export function createWaves(load: (name: string) => Promise<Reel | undefined>) {
         if (!made.has(name)) made.set(name, new Map())
         const splices = made.get(name)!
         if (!splices.has(n)) splices.set(n, make(name, n))
-        const url = await splices.get(n)!
+        const waves = await splices.get(n)!
         const context = strudel.audioController()?.audioContext
-        if (!url || !context) return
+        if (!waves || !context) return
+        if (!waves.there.has(context)) waves.there.set(context, put(context, waves))
+        await waves.there.get(context)
         // Strudel leaves out a note whose sound isn't there in time, as it does with samples
         if (context.currentTime > time) return
-        return globalThis.onTriggerSynth?.(time, { ...v, n: 0 }, onended, [url], cps, LENGTH)
+        return globalThis.onTriggerSynth?.(time, { ...v, n: 0 }, onended, [waves.url], cps, LENGTH)
       },
     // it was saved: what plays goes on with those before until the new ones are there
     async refresh(name: string) {
       const splices = made.get(name)
       if (!splices) return
       for (const n of [...splices.keys()]) {
-        const url = await make(name, n)
-        if (url) splices.set(n, Promise.resolve(url))
+        const waves = await make(name, n)
+        if (waves) splices.set(n, Promise.resolve(waves))
       }
     },
     forget: (name: string) => void made.delete(name),

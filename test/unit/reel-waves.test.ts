@@ -1,5 +1,7 @@
-import { describe, expect, it } from 'vitest'
-import { findNote, spectrum, wavesOf } from '../../src/effects/reel-waves'
+import { createContext, runInContext } from 'node:vm'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createWaves, findNote, spectrum, wavesOf } from '../../src/effects/reel-waves'
+import type { Reel } from '../../src/effects/reels'
 
 const RATE = 48000
 const SIZE = 8192
@@ -67,5 +69,81 @@ describe('the waves of a reel', () => {
       RATE,
     )
     expect(Math.max(...empty.map(rms))).toBe(0)
+  })
+})
+
+describe('the waves that the synth of Strudel has of a reel', () => {
+  let files: Blob[]
+  const newContext = () => {
+    const thread = createContext({ processors: {} })
+    runInContext(
+      `class AudioWorkletProcessor { port = { postMessage: () => tell() } }
+       const registerProcessor = (name, processor) => void (processors[name] = processor)`,
+      thread,
+    )
+    const addModule = async (url: string) => void runInContext(await files[+url].text(), thread)
+    const kept: Record<string, [Float32Array]> = runInContext('({})', thread)
+    return { currentTime: 0, audioWorklet: { addModule }, thread, kept }
+  }
+  let context: ReturnType<typeof newContext>
+  let reel: Reel
+  let waves: ReturnType<typeof createWaves>
+  let played: { key: string; second: number }[] // what it is for the synth, and how strong its second partial is
+  const play = async (n = 0) => {
+    await waves.triggerFor('pads')(1, { note: 'c4', n }, () => {}, 1)
+    return played.at(-1)!
+  }
+
+  beforeEach(() => {
+    files = []
+    played = []
+    context = newContext()
+    waves = createWaves(async () => reel)
+    vi.stubGlobal('URL', { createObjectURL: (file: Blob) => `${files.push(file) - 1}`, revokeObjectURL() {} })
+    vi.stubGlobal('getSuperdoughAudioController', () => ({ audioContext: context }))
+    vi.stubGlobal(
+      'AudioWorkletNode',
+      class {
+        port = { onmessage: () => {}, postMessage() {}, close() {} }
+        constructor({ thread }: typeof context, name: string, options: object) {
+          const Processor = thread.processors[name]
+          if (!Processor) throw new Error(`no ${name}`)
+          const start = () => {
+            thread.tell = () => this.port.onmessage()
+            new Processor(options)
+          }
+          setTimeout(start, 5) // the audio thread gets to it later
+        }
+      },
+    )
+    // it keeps the first ones that it gets for an address
+    vi.stubGlobal('onTriggerSynth', async (...[, , , [url], , length]: Parameters<typeof onTriggerSynth & {}>) => {
+      const key = `${url},${length}`
+      const [first] = (context.kept[key] ??= [new Float32Array(length)])
+      played.push({ key, second: partials(first, 2)[1] })
+    })
+  })
+  afterEach(() => vi.unstubAllGlobals())
+
+  it('are the newest, in the place of those before, as it never forgets any', async () => {
+    reel = reelOf(1, tone(220, [1]))
+    const { key, second } = await play()
+    expect(second).toBeCloseTo(0, 1)
+    reel = reelOf(1, tone(220, [1, 1]))
+    await waves.refresh('pads')
+    expect(await play()).toEqual({ key, second: expect.closeTo(1, 1) })
+    context = newContext() // as an export does
+    expect(await play()).toEqual({ key, second: expect.closeTo(1, 1) })
+    waves.forget('pads')
+    reel = reelOf(1, tone(220, [1, 0.5])) // another one with that name
+    expect(await play()).toEqual({ key, second: expect.closeTo(0.5, 1) })
+  })
+
+  it('are others for each splice', async () => {
+    reel = { ...reelOf(2, (t) => tone(220, t < 1 ? [1] : [1, 1])(t)), markers: [0.5] }
+    const [first, second] = [await play(1), await play(2)]
+    expect([first.second, second.second]).toEqual([expect.closeTo(0, 1), expect.closeTo(1, 1)])
+    expect(first.key).not.toBe(second.key)
+    expect(await play(1)).toEqual(first)
   })
 })

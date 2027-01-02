@@ -1508,6 +1508,19 @@ register(NAME, class extends AudioWorkletProcessor {
   var PARTIALS = 64;
   var PHASES = Array.from({ length: PARTIALS }, (_, i) => -Math.PI * i * (i + 1) / PARTIALS);
   var SINES = Float64Array.from({ length: LENGTH }, (_, i) => Math.sin(2 * Math.PI * i / LENGTH));
+  var shelf = defineModule(
+    "reel-waves",
+    `register(NAME, class extends AudioWorkletProcessor {
+  constructor({ processorOptions: { key, waves } }) {
+    super()
+    if (waves) Object.defineProperty(Object.prototype, key, { value: waves, configurable: true })
+    this.port.postMessage(0)
+  }
+  process() {
+    return false
+  }
+})`
+  );
 
   // src/effects/loops.ts
   var watchLayers = (node) => {

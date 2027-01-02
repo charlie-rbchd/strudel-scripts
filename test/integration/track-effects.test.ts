@@ -1,3 +1,4 @@
+import { wav } from '../../src/shared/files'
 import { readWav } from './files'
 import { expect, listen, type Strudel, test } from './strudel'
 
@@ -362,19 +363,14 @@ test('plays a reel as it was last saved, without keeping every version of it', a
   expect(await page.evaluate(() => (globalThis as any).made.length)).toBeLessThanOrEqual(8)
 })
 
-const SILENCE = Buffer.from(new Uint8Array(44 + 96_000)) // a second of it, as a WAV file
-SILENCE.write('RIFF', 0)
-SILENCE.writeUInt32LE(36 + 96_000, 4)
-SILENCE.write('WAVEfmt ', 8)
-SILENCE.writeUInt32LE(16, 16)
-SILENCE.writeUInt16LE(1, 20) // whole numbers
-SILENCE.writeUInt16LE(1, 22) // channel
-SILENCE.writeUInt32LE(48_000, 24)
-SILENCE.writeUInt32LE(96_000, 28)
-SILENCE.writeUInt16LE(2, 32)
-SILENCE.writeUInt16LE(16, 34)
-SILENCE.write('data', 36)
-SILENCE.writeUInt32LE(96_000, 40)
+// puts a second of a tone in the reel "pads", or of silence
+async function importPads(strudel: Strudel, level: number) {
+  const tone = Float32Array.from({ length: 48_000 }, (_, i) => level * Math.sin((2 * Math.PI * 220 * i) / 48_000))
+  const buffer = Buffer.from(await wav([tone], { channels: 1, rate: 48_000 }).arrayBuffer())
+  const choosing = strudel.page.waitForEvent('filechooser')
+  await strudel.alt('KeyL', 'KeyI')
+  await (await choosing).setFiles({ name: 'pads.wav', mimeType: 'audio/wav', buffer })
+}
 test('plays what is imported over a reel, and nothing once it is deleted', async ({ strudel }) => {
   const { page } = strudel
   const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 1300)
@@ -383,9 +379,7 @@ test('plays what is imported over a reel, and nothing once it is deleted', async
   await strudel.expectAudible('a')
   await strudel.waitForCycle(1.5, 2, 64)
   expect(await loudest()).toBeGreaterThan(0.05)
-  const choosing = page.waitForEvent('filechooser')
-  await strudel.alt('KeyL', 'KeyI')
-  await (await choosing).setFiles({ name: 'pads.wav', mimeType: 'audio/wav', buffer: SILENCE })
+  await importPads(strudel, 0)
   await listen(loudest, TIME).toBeLessThan(0.001)
   // and back to something
   await strudel.evaluate(loop('a4'))
@@ -469,6 +463,26 @@ test('plays the partials of a reel as a note, from the place that a knob sets', 
     .toBeLessThan(12)
   await page.evaluate(() => (globalThis as any).loops.clearReel('pads'))
   await expect.poll(() => page.evaluate(() => (globalThis as any).soundMap.get().wt_pads)).toBeUndefined()
+})
+
+test('plays the waves of a reel as it was last saved, and lets Strudel keep only the first', async ({ strudel }) => {
+  const { page } = strudel
+  await page.evaluate(() => {
+    const g = globalThis as any
+    g.loaded = 0
+    document.addEventListener('strudel.log', (event: any) => void (g.loaded += event.detail.type === 'loaded-table'))
+  })
+  await importPads(strudel, 0.5)
+  await strudel.evaluate('a: note("a4*8").s("wt_pads")')
+  const loudest = async () => strudel.peak(await strudel.orbitOf('a'), 300)
+  for (let i = 0; i < 2; i++) {
+    await listen(loudest, TIME).toBeGreaterThan(0.05)
+    await importPads(strudel, 0)
+    await listen(loudest, TIME).toBeLessThan(0.001)
+    await importPads(strudel, 0.5)
+  }
+  await listen(loudest, TIME).toBeGreaterThan(0.05)
+  expect(await page.evaluate(() => (globalThis as any).loaded)).toBe(1)
 })
 
 test('cuts a reel into splices with a key, and takes them to a file and back', async ({ strudel }) => {
