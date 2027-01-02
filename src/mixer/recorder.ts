@@ -15,6 +15,7 @@ import * as strudel from '../shared/strudel'
 
 const CHANNELS = 2
 const LARGEST = 3.9e9 // bytes. A WAV file can't hold much more.
+const LEAD = 0.1 // seconds until it starts, for all that listens to be there, or the tracks would start later than the mix
 
 interface Tape {
   tracks: Set<string>
@@ -92,7 +93,7 @@ export function createRecorder({ rt, mixer, audio }: { rt: FeatureContext; mixer
       listen(recording)
       await prepareCapture(context)
       if (now !== recording || recording.end < Infinity) return // stopped in the meantime
-      recording.start = context.currentTime
+      recording.start = context.currentTime + LEAD
       recording.safe = createSafe(context.sampleRate, CHANNELS)
       const keep = recording.safe.tape()
       const onSamples = (samples: Float32Array) => {

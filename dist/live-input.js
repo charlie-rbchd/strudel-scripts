@@ -382,9 +382,16 @@ register(NAME, class extends AudioWorkletProcessor {
     let finish = () => {
     };
     const finished = new Promise((resolve) => finish = resolve);
+    let heard = 0;
+    let end = Infinity;
+    const add = (samples) => {
+      const part = samples.subarray(0, Math.max(0, end - heard));
+      heard += part.length;
+      if (part.length) onSamples(part);
+    };
     node.port.onmessage = ({ data }) => {
-      if (data.late) onSamples(new Float32Array(data.late * channels));
-      if (data.samples) return onSamples(data.samples);
+      if (data.late) add(new Float32Array(data.late * channels));
+      if (data.samples) return add(data.samples);
       try {
         source.disconnect(node);
       } catch (_) {
@@ -395,6 +402,7 @@ register(NAME, class extends AudioWorkletProcessor {
     source.connect(node);
     return {
       stopAt(time) {
+        end = Math.max(0, frame(time) - frame(start)) * channels;
         node.port.postMessage(frame(time));
         return finished;
       }

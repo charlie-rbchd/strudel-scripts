@@ -53,10 +53,14 @@ afterEach(async () => {
   for (const name of ['GainNode', 'getSuperdoughAudioController']) Reflect.deleteProperty(g, name)
 })
 const seconds = (n: number) => new Float32Array(2 * RATE * n).fill(0.5)
-const record = async (...parts: number[]) => {
+const start = async (withTracks = false) => {
   heard = []
-  mixer.toggleRecording()
+  mixer.toggleRecording(withTracks)
   await settled()
+  if (heard.length) context.currentTime = heard[0].start // a moment after the key
+}
+const record = async (...parts: number[]) => {
+  await start()
   for (const n of parts) {
     hear(seconds(n))
     context.currentTime += n
@@ -96,7 +100,7 @@ describe('a recording', () => {
   })
   it('shows its hours once it has them', async () => {
     await record()
-    context.currentTime = 3725
+    context.currentTime += 3725
     expect(text()).toBe('rec 1:02:05')
   })
   it('can be stopped before it has started, which saves nothing', async () => {
@@ -127,11 +131,6 @@ describe('a recording with its tracks', () => {
     tracks[n] = names
     vi.advanceTimersByTime(15)
   }
-  const start = async () => {
-    heard = []
-    mixer.toggleRecording(true)
-    await settled()
-  }
   const pass = async (n: number, ...playing: number[]) => {
     for (const [i, one] of heard.entries()) one.hear(playing.includes(i) ? seconds(n) : new Float32Array(2 * RATE * n))
     context.currentTime += n
@@ -148,10 +147,10 @@ describe('a recording with its tracks', () => {
   it('has a file for each that played, all as long as the mix', async () => {
     orbit(1, 'bass')
     orbit(2, 'silent')
-    await start()
+    await start(true)
     await pass(3, 0, 1)
     orbit(3, 'a/b')
-    expect(heard[3].start).toBe(3)
+    expect(heard[3].start).toBe(heard[0].start + 3)
     await pass(1, 0)
     await pass(2, 0, 3)
     expect(text()).toBe('rec tracks 0:06')
@@ -167,7 +166,7 @@ describe('a recording with its tracks', () => {
   })
   it('follows a track to another orbit, and gives its orbit to the next one', async () => {
     orbit(1, 'a')
-    await start()
+    await start(true)
     const [first, tap] = [orbits[1].output, orbits[1].output.connect.mock.calls[0][0]]
     tracks[1] = []
     vi.advanceTimersByTime(15) // it is gone, but may still ring
@@ -181,7 +180,7 @@ describe('a recording with its tracks', () => {
   })
   it('has one file for tracks that share an orbit', async () => {
     orbit(1, 'a', 'b')
-    await start()
+    await start(true)
     await pass(3, 0, 1)
     expect((await stop()).map(([name]) => name)).toEqual(['', 'a + b'])
   })

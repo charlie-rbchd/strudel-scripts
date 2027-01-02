@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { createTape } from '../../src/shared/capture'
+import { describe, expect, it, vi } from 'vitest'
+import { capture, createTape } from '../../src/shared/capture'
 
 const BLOCK = 128
 // what is on a tape of the numbers of the frames, from the first block that it hears
@@ -44,5 +44,30 @@ describe('a tape', () => {
 
   it('has the sound of a mono input in all channels', () => {
     expect(tape({ start: 0, end: 3, channels: 2 }).heard).toEqual([0, 0, 1, 1, 2, 2])
+  })
+})
+
+describe('a capture', () => {
+  it('ends on a sample, when the audio thread hears about that a bit later', async () => {
+    const port = { postMessage: vi.fn(), onmessage: (_: { data: object }) => {} }
+    vi.stubGlobal(
+      'AudioWorkletNode',
+      class {
+        port = port
+      },
+    )
+    const source = { context: { sampleRate: 100 }, connect: vi.fn(), disconnect: vi.fn() } as unknown as AudioNode
+    const heard: number[] = []
+    const { stopAt } = capture(source, { channels: 2, start: 1, onSamples: (samples) => heard.push(samples.length) })
+    const send = (frames: number, late = 0) => port.onmessage({ data: { samples: new Float32Array(2 * frames), late } })
+    send(60, 10)
+    const end = stopAt(2)
+    expect(port.postMessage).toHaveBeenCalledWith(200)
+    send(60)
+    send(60)
+    port.onmessage({ data: { samples: null, late: 0 } })
+    await end
+    expect(heard).toEqual([20, 120, 60]) // 100 frames
+    vi.unstubAllGlobals()
   })
 })

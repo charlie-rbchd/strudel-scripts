@@ -3304,7 +3304,7 @@
   }) {
     const { isMuted } = mutes;
     const RAMP = 5e-3;
-    const LEAD = 4 * RAMP;
+    const LEAD2 = 4 * RAMP;
     const SOLO_RAMP = 0.03;
     const orbitsOf = globalThis.__mixerOrbitsOf ??= /* @__PURE__ */ new Map();
     const users = globalThis.__mixerUsers ??= /* @__PURE__ */ new Map();
@@ -3417,7 +3417,7 @@
       });
     };
     const timer = setInterval(syncOrbits, 15);
-    quantize.onLand((time) => syncOrbits(time - LEAD));
+    quantize.onLand((time) => syncOrbits(time - LEAD2));
     mutes.onChange(syncOrbits);
     rt.onCleanup(() => {
       clearInterval(timer);
@@ -4319,9 +4319,16 @@ register(NAME, class extends AudioWorkletProcessor {
     let finish = () => {
     };
     const finished = new Promise((resolve) => finish = resolve);
+    let heard = 0;
+    let end = Infinity;
+    const add = (samples) => {
+      const part = samples.subarray(0, Math.max(0, end - heard));
+      heard += part.length;
+      if (part.length) onSamples(part);
+    };
     node.port.onmessage = ({ data }) => {
-      if (data.late) onSamples(new Float32Array(data.late * channels));
-      if (data.samples) return onSamples(data.samples);
+      if (data.late) add(new Float32Array(data.late * channels));
+      if (data.samples) return add(data.samples);
       try {
         source.disconnect(node);
       } catch (_) {
@@ -4332,6 +4339,7 @@ register(NAME, class extends AudioWorkletProcessor {
     source.connect(node);
     return {
       stopAt(time) {
+        end = Math.max(0, frame(time) - frame(start)) * channels;
         node.port.postMessage(frame(time));
         return finished;
       }
@@ -4485,6 +4493,7 @@ register(NAME, class extends AudioWorkletProcessor {
   // src/mixer/recorder.ts
   var CHANNELS = 2;
   var LARGEST = 39e8;
+  var LEAD = 0.1;
   function createRecorder({ rt, mixer, audio }) {
     let now = null;
     let unsaved = null;
@@ -4535,7 +4544,7 @@ register(NAME, class extends AudioWorkletProcessor {
         listen(recording);
         await prepareCapture(context);
         if (now !== recording || recording.end < Infinity) return;
-        recording.start = context.currentTime;
+        recording.start = context.currentTime + LEAD;
         recording.safe = createSafe(context.sampleRate, CHANNELS);
         const keep = recording.safe.tape();
         const onSamples = (samples) => {

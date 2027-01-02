@@ -73,9 +73,16 @@ export function capture(
   })
   let finish = () => {}
   const finished = new Promise<void>((resolve) => (finish = resolve))
+  let heard = 0 // samples
+  let end = Infinity // how many there will be. The worklet gets to know that a moment later, and goes on until then.
+  const add = (samples: Float32Array) => {
+    const part = samples.subarray(0, Math.max(0, end - heard))
+    heard += part.length
+    if (part.length) onSamples(part)
+  }
   node.port.onmessage = ({ data }: MessageEvent<{ samples: Float32Array | null; late: number }>) => {
-    if (data.late) onSamples(new Float32Array(data.late * channels)) // silence, so that it starts with the others
-    if (data.samples) return onSamples(data.samples)
+    if (data.late) add(new Float32Array(data.late * channels)) // silence, so that it starts with the others
+    if (data.samples) return add(data.samples)
     try {
       source.disconnect(node)
     } catch (_) {} // the source is gone
@@ -85,6 +92,7 @@ export function capture(
   source.connect(node)
   return {
     stopAt(time) {
+      end = Math.max(0, frame(time) - frame(start)) * channels
       node.port.postMessage(frame(time))
       return finished
     },
