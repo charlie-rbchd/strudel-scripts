@@ -1,6 +1,6 @@
 # Roadmap
 
-What may come next for the mixer, and what won't. Nothing here is built yet.
+What may come next for the mixer and the effects, and what won't. Nothing here is built yet.
 
 **Guiding rules**
 
@@ -8,10 +8,12 @@ What may come next for the mixer, and what won't. Nothing here is built yet.
 - Code never addresses the mixer. A pattern declares its knobs and fills without knowing what plays them, and everything the mixer does with them is on the keyboard and in the dock.
 - What Strudel does by itself stays as it is.
 
-| #   | Feature                                 | Size   | Builds on |
-| --- | --------------------------------------- | ------ | --------- |
-| 1   | [Knob motion](#1-knob-motion)           | Medium | Knobs     |
-| 2   | [MIDI controllers](#2-midi-controllers) | Large  |           |
+| #   | Feature                                     | Size   | Builds on  |
+| --- | ------------------------------------------- | ------ | ---------- |
+| 1   | [Knob motion](#1-knob-motion)               | Medium | Knobs      |
+| 2   | [MIDI controllers](#2-midi-controllers)     | Large  |            |
+| 3   | [More live settings](#3-more-live-settings) | Small  | Live knobs |
+| 4   | [Faster grains](#4-faster-grains)           | Medium |            |
 
 ## 1. Knob motion
 
@@ -38,6 +40,38 @@ Play the mixer from hardware: dials for knobs, pads for mutes, solos, scenes and
 **In Strudel:** `midin()` already gives the value of a dial to a pattern, but it would bypass the mixer's knobs, and so scenes, revert and the dock. The mixer needs to listen to the controller itself, and can call the same actions as the keyboard (`src/mixer/actions.ts`). The browser asks for permission first, and not every browser supports MIDI.
 
 **To decide:** which controller to design for first, and whether knobs without an assignment are filled in automatically, in display order.
+
+## 3. More live settings
+
+More of what [follows a knob while a note rings](MANUAL.md#live-knobs).
+
+- **The settings inside `env()`** come first: `attack`, `decay`, `sustain`, `release`, `depth` and `depthabs`. They can work as those of `lfo()` do, since Strudel has a parameter for each (`lfoTargets` in `src/mixer/live-targets.ts`). A first try worked for the depth, attack and sustain.
+- **`tremolodepth`** has to move two parameters together, and Strudel only gives one of them a name.
+- **`dry` and `busgain`** are plain volumes, but Strudel doesn't name their nodes.
+- **`lpg`** could only get shorter, as the length of a note is set when it starts.
+- **`tunescale`** already is a parameter of the pitch correction. A knob or a button would need a way to choose a scale by name.
+
+**To decide:** whether `env()` on the [effects of a track](MANUAL.md#modulation) follows knobs as well. Those have envelopes of their own (`src/effects/modulate.ts`).
+
+## 4. Faster grains
+
+Make [`grains`](MANUAL.md#grains) and [`looper`](MANUAL.md#looper) take less of the processor, for sets with many of them, without changing how they sound.
+
+On an Apple M4, one track takes about this much of a processor core, measured outside the browser:
+
+| Settings                        | Of a core |
+| ------------------------------- | --------- |
+| `looper` alone                  | 0.9%      |
+| `grains` as they are, 4 at once | 1.1%      |
+| 16 grains at once               | 2.4%      |
+| 30 at once, which is the most   | 3.9%      |
+| 30, frozen, with `loopwear`     | 4.7%      |
+
+- **Each grain adds about 0.1%,** so what it does for each sample counts most: reading the tape, its envelope and its level (`render` in `src/effects/grains.ts`).
+- **The rest, about 0.7%,** is there for any sound, also with few grains.
+- **The sound has to stay the same.** So first record what the engine puts out for many settings, and compare each step with that. It has about 540 lines that depend on each other, which is why it was left alone so far.
+
+**To decide:** whether it is worth it, by how much of the audio thread a real set takes.
 
 ## Decided against
 
