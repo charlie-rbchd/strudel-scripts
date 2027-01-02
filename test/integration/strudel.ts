@@ -4,7 +4,7 @@ import { test as base, expect, type Page } from '@playwright/test'
 const PREBAKE = readFileSync(new URL('../../prebake.strudel', import.meta.url), 'utf8')
 
 // what the browser and Strudel tell about things that aren't ours
-const HARMLESS = /Service Worker|fallback to silence|outside nominal range/
+const HARMLESS = /Service Worker|fallback to silence|outside nominal range|GL Driver Message \(OpenGL, Performance/
 
 // A local Strudel with the built prebake in its settings, the way a user has it.
 export class Strudel {
