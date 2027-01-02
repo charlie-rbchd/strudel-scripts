@@ -40,6 +40,17 @@ describe('installFeature', () => {
     expect(error).toHaveBeenCalledWith('broken could not start:', new Error('no'))
   })
 
+  it('ends its timers', () => {
+    vi.useFakeTimers()
+    const tick = vi.fn()
+    installFeature('ticking', (rt) => rt.every(20, tick))
+    vi.advanceTimersByTime(45)
+    ;(globalThis as any).__tickingCleanup()
+    vi.advanceTimersByTime(45)
+    expect(tick).toHaveBeenCalledTimes(2)
+    vi.useRealTimers()
+  })
+
   it('removes its listeners', () => {
     const onBlur = vi.fn()
     installFeature('listening', (rt) => rt.listen('blur', onBlur))

@@ -13,6 +13,10 @@
       listen: (type, fn, capture) => {
         window.addEventListener(type, fn, capture);
         cleanups.push(() => window.removeEventListener(type, fn, capture));
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        cleanups.push(() => clearInterval(timer));
       }
     };
     const registry = globalThis;
@@ -1200,7 +1204,7 @@ register(NAME, class extends AudioWorkletProcessor {
     };
     let wanted = /* @__PURE__ */ new Set();
     let playing2 = playing();
-    const timer = setInterval(() => {
+    rt.every(50, () => {
       if (playing2 !== (playing2 = playing())) {
         ;
         [...followed.keys()].filter((key) => !wanted.has(key)).forEach(forget);
@@ -1226,9 +1230,8 @@ register(NAME, class extends AudioWorkletProcessor {
         const threshold = one.threshold?.();
         if (threshold !== void 0) one.ears.forEach(({ node }) => node.parameters.get("threshold").value = threshold);
       });
-    }, 50);
+    });
     rt.onCleanup(() => {
-      clearInterval(timer);
       if (rt.reinstalling) return;
       [...followed.keys()].forEach(forget);
       Reflect.deleteProperty(globalThis, "__ears");

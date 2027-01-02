@@ -13,6 +13,10 @@
       listen: (type, fn, capture2) => {
         window.addEventListener(type, fn, capture2);
         cleanups.push(() => window.removeEventListener(type, fn, capture2));
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        cleanups.push(() => clearInterval(timer));
       }
     };
     const registry = globalThis;
@@ -596,8 +600,7 @@
       if (M.morph && now >= M.morph.end) M.morph = null;
       if (M.held?.morph && now >= M.held.morph.end) M.held.morph = null;
     };
-    const timer = setInterval(advance, 15);
-    rt.onCleanup(() => clearInterval(timer));
+    rt.every(15, advance);
     const remaining = () => {
       const s = scheduler();
       const g = morphOf(M);
@@ -1038,11 +1041,10 @@
       const s = scheduler();
       if (before && (!s || heardNow(s) >= before.at)) before = null;
     };
-    const timer = setInterval(() => {
+    rt.every(15, () => {
       land();
       forget();
-    }, 15);
-    rt.onCleanup(() => clearInterval(timer));
+    });
     const upcoming = () => {
       const { muted, soloed, params, presses } = M.staged;
       return { muted, soloed, params: { ...params ?? M.live.params, ...presses } };
@@ -1233,14 +1235,13 @@
       const now = audioController()?.audioContext.currentTime ?? 0;
       landed = performance.now() + Math.max(0, time - now) * 1e3;
     });
-    const timer = setInterval(() => {
+    rt.every(15, () => {
       for (const name of springs) {
         if (!is(name) || !isOn(name, M.live.params[name] ?? M.knobs[name].def)) since.delete(name);
         else if (!since.has(name)) since.set(name, Math.max(performance.now(), landed));
         else if (performance.now() > since.get(name) + SPRING) sendBack(name);
       }
-    }, 15);
-    rt.onCleanup(() => clearInterval(timer));
+    });
     return {
       is,
       isOn,
@@ -1400,8 +1401,7 @@
       } else if (isNew && !isComing && decided > at - glide - EARLY * s.cps)
         enter(step, glide ? Math.max(at - glide, decided) : at, at);
     };
-    const timer = setInterval(advance, 15);
-    rt.onCleanup(() => clearInterval(timer));
+    rt.every(15, advance);
     const toDraft = () => M.steps.map((step) => ({ ...step, of: step }));
     let last = null;
     const edit = (to) => {
@@ -1882,12 +1882,9 @@
       store.replace(mixes.empty(), M.saved);
       last = JSON.stringify(now());
     };
-    const timer = setInterval(save, EVERY_MS);
+    rt.every(EVERY_MS, save);
     rt.listen("pagehide", save);
-    rt.onCleanup(() => {
-      clearInterval(timer);
-      save();
-    });
+    rt.onCleanup(save);
     return { save, bringBack, startOver, prune: kept.prune };
   }
 
@@ -2995,10 +2992,9 @@
         });
       });
     };
-    const timer = setInterval(() => sync(), 15);
+    rt.every(15, sync);
     quantize.onLand((time) => sync(time - 4 * LAND));
     rt.onCleanup(nameWorkletParams());
-    rt.onCleanup(() => clearInterval(timer));
     const nameOf = (v, control) => markIn(v, control)?.key;
     return { mark, apply, nameOf };
   }
@@ -3416,11 +3412,10 @@
         }
       });
     };
-    const timer = setInterval(syncOrbits, 15);
+    rt.every(15, syncOrbits);
     quantize.onLand((time) => syncOrbits(time - LEAD2));
     mutes.onChange(syncOrbits);
     rt.onCleanup(() => {
-      clearInterval(timer);
       AudioNode.prototype.connect = nativeConnect;
       if (!rt.reinstalling) {
         gates.forEach((e) => e.gate?.gain.setValueAtTime(1, e.gate.context.currentTime));
@@ -4532,7 +4527,7 @@ register(NAME, class extends AudioWorkletProcessor {
       output.connect(r.tap);
       r.output = output;
     };
-    const timer = setInterval(() => now && listen(now), 15);
+    rt.every(15, () => now && listen(now));
     const start = async (withTracks) => {
       const context = audioController()?.audioContext;
       if (!context) return;
@@ -4627,7 +4622,6 @@ register(NAME, class extends AudioWorkletProcessor {
       void finish(remove);
     };
     rt.onCleanup(() => {
-      clearInterval(timer);
       if (now) ended ??= end();
       release();
     });
@@ -5609,8 +5603,7 @@ register(NAME, class extends AudioWorkletProcessor {
       repair(ctx, speeds[TIMES - 1]);
       speeds = [];
     };
-    const timer = setInterval(check, CHECK);
-    rt.onCleanup(() => clearInterval(timer));
+    rt.every(CHECK, check);
     return { speed: () => speeds.at(-1) };
   }
 

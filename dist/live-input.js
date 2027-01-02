@@ -13,6 +13,10 @@
       listen: (type, fn, capture2) => {
         window.addEventListener(type, fn, capture2);
         cleanups.push(() => window.removeEventListener(type, fn, capture2));
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        cleanups.push(() => clearInterval(timer));
       }
     };
     const registry = globalThis;

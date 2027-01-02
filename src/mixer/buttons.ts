@@ -61,14 +61,13 @@ export function createButtons({
     const now = audioController()?.audioContext.currentTime ?? 0
     landed = performance.now() + Math.max(0, time - now) * 1000
   })
-  const timer = setInterval(() => {
+  rt.every(15, () => {
     for (const name of springs) {
       if (!is(name) || !isOn(name, M.live.params[name] ?? M.knobs[name].def)) since.delete(name)
       else if (!since.has(name)) since.set(name, Math.max(performance.now(), landed))
       else if (performance.now() > since.get(name)! + SPRING) sendBack(name)
     }
-  }, 15)
-  rt.onCleanup(() => clearInterval(timer))
+  })
 
   return {
     is,

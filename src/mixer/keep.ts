@@ -69,12 +69,9 @@ export function createKeep({ rt, M, mixes, store }: { rt: FeatureContext; M: Sta
     last = JSON.stringify(now())
   }
 
-  const timer = setInterval(save, EVERY_MS)
+  rt.every(EVERY_MS, save)
   rt.listen('pagehide', save)
-  rt.onCleanup(() => {
-    clearInterval(timer)
-    save()
-  })
+  rt.onCleanup(save)
 
   return { save, bringBack, startOver, prune: kept.prune }
 }

@@ -80,7 +80,7 @@ export function createRecorder({ rt, mixer, audio }: { rt: FeatureContext; mixer
     output.connect(r.tap)
     r.output = output
   }
-  const timer = setInterval(() => now && listen(now), 15)
+  rt.every(15, () => now && listen(now))
 
   const start = async (withTracks: boolean) => {
     const context = strudel.audioController()?.audioContext
@@ -183,7 +183,6 @@ export function createRecorder({ rt, mixer, audio }: { rt: FeatureContext; mixer
   }
 
   rt.onCleanup(() => {
-    clearInterval(timer)
     if (now) ended ??= end()
     release()
   })

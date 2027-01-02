@@ -162,8 +162,7 @@ export function createChain({
     } else if (isNew && !isComing && decided > at - glide - EARLY * s.cps)
       enter(step, glide ? Math.max(at - glide, decided) : at, at)
   }
-  const timer = setInterval(advance, 15)
-  rt.onCleanup(() => clearInterval(timer))
+  rt.every(15, advance)
 
   const toDraft = (): Draft => M.steps.map((step) => ({ ...step, of: step }))
   // one level of undo, for everything that you changed while the key was down

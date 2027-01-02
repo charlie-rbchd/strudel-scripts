@@ -4,10 +4,11 @@ export interface FeatureContext {
   reinstalling: boolean // true while a re-evaluation is replacing this run, so features can keep what should survive it
   onCleanup(fn: Cleanup): void
   listen<K extends keyof WindowEventMap>(type: K, fn: (e: WindowEventMap[K]) => void, capture?: boolean): void
+  every(ms: number, fn: () => void): void
 }
 
 // Run a prebake feature once per evaluation: re-running it first undoes the previous run.
-// setup(ctx) gets { onCleanup, listen, reinstalling } and may also return its own cleanup function.
+// setup(ctx) gets { onCleanup, listen, every, reinstalling } and may also return its own cleanup function.
 // One that fails to start is undone, and doesn't keep the others from starting.
 export function installFeature(name: string, setup: (ctx: FeatureContext) => Cleanup | void) {
   const key = '__' + name + 'Cleanup'
@@ -18,6 +19,10 @@ export function installFeature(name: string, setup: (ctx: FeatureContext) => Cle
     listen: (type, fn, capture) => {
       window.addEventListener(type, fn, capture)
       cleanups.push(() => window.removeEventListener(type, fn, capture))
+    },
+    every: (ms, fn) => {
+      const timer = setInterval(fn, ms)
+      cleanups.push(() => clearInterval(timer))
     },
   }
   const registry = globalThis as unknown as Record<string, ((reinstall?: boolean) => void) | undefined>

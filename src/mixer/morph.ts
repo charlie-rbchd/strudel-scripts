@@ -115,8 +115,7 @@ export function createMorph({
     if (M.morph && now >= M.morph.end) M.morph = null
     if (M.held?.morph && now >= M.held.morph.end) M.held.morph = null
   }
-  const timer = setInterval(advance, 15)
-  rt.onCleanup(() => clearInterval(timer))
+  rt.every(15, advance)
 
   // where it goes, and how long until that is heard
   const remaining = () => {

@@ -13,6 +13,10 @@
       listen: (type, fn, capture) => {
         window.addEventListener(type, fn, capture);
         cleanups.push(() => window.removeEventListener(type, fn, capture));
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        cleanups.push(() => clearInterval(timer));
       }
     };
     const registry = globalThis;
@@ -4482,15 +4486,14 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       }
     };
     rt.onCleanup(extend("master", { mixLoop: () => M.route?.nodeOn("looper") }));
-    const timer = setInterval(() => {
+    rt.every(TICK, () => {
       try {
         follow();
       } catch (err) {
         warn(String(err));
       }
-    }, TICK);
+    });
     rt.onCleanup(() => {
-      clearInterval(timer);
       if (rt.reinstalling) return;
       M.route?.remove();
       unregister?.();

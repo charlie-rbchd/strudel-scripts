@@ -402,10 +402,9 @@ export function createLiveKnobs({
       })
     })
   }
-  const timer = setInterval(() => sync(), 15)
+  rt.every(15, sync)
   quantize.onLand((time) => sync(time - 4 * LAND))
   rt.onCleanup(strudel.nameWorkletParams())
-  rt.onCleanup(() => clearInterval(timer))
 
   // the name of the knob that a control got its value from
   const nameOf = (v: Controls, control: string) => markIn(v, control)?.key

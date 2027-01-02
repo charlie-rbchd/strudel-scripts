@@ -161,16 +161,15 @@ export function installMaster(rt: FeatureContext) {
     }
   }
   rt.onCleanup(extend('master', { mixLoop: () => M.route?.nodeOn('looper') as AudioWorkletNode | undefined }))
-  const timer = setInterval(() => {
+  rt.every(TICK, () => {
     try {
       follow()
     } catch (err) {
       warn(String(err)) // an error in the pattern
     }
-  }, TICK)
+  })
 
   rt.onCleanup(() => {
-    clearInterval(timer)
     if (rt.reinstalling) return
     M.route?.remove()
     unregister?.()

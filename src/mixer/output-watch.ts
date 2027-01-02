@@ -59,8 +59,7 @@ export function createOutputWatch({ rt }: { rt: FeatureContext }) {
     repair(ctx!, speeds[TIMES - 1])
     speeds = []
   }
-  const timer = setInterval(check, CHECK)
-  rt.onCleanup(() => clearInterval(timer))
+  rt.every(CHECK, check)
 
   return { speed: () => speeds.at(-1) }
 }

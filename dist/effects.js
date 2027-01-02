@@ -4990,7 +4990,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         });
       }
     };
-    const timer = setInterval(() => {
+    rt.every(100, () => {
       const scheduler2 = scheduler();
       try {
         if (scheduler2) lookAhead(scheduler2);
@@ -5010,7 +5010,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         if (!insert.slots.some((slot) => slot) && insert.cables.isEmpty()) remove(orbit, insert);
         else if (!scheduler2 && !insert.isResting) rest(insert);
       });
-    }, 100);
+    });
     const live = Object.fromEntries(
       RUNNING.flatMap(
         ({ controls }, i) => Object.entries(controls).map(([name, control]) => [
@@ -5045,7 +5045,6 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       })
     );
     rt.onCleanup(() => {
-      clearInterval(timer);
       if (rt.reinstalling) return;
       inserts.forEach((insert, orbit) => remove(orbit, insert));
       Reflect.deleteProperty(globalThis, "__trackEffects");
@@ -5074,6 +5073,10 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       listen: (type, fn, capture) => {
         window.addEventListener(type, fn, capture);
         cleanups.push(() => window.removeEventListener(type, fn, capture));
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        cleanups.push(() => clearInterval(timer));
       }
     };
     const registry = globalThis;

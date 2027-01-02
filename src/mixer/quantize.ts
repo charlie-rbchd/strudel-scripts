@@ -63,11 +63,10 @@ export function createQuantize({
     const s = scheduler()
     if (before && (!s || heardNow(s) >= before.at)) before = null
   }
-  const timer = setInterval(() => {
+  rt.every(15, () => {
     land()
     forget()
-  }, 15)
-  rt.onCleanup(() => clearInterval(timer))
+  })
 
   const upcoming = (): Mix => {
     const { muted, soloed, params, presses } = M.staged!

@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { installFeature } from '../../src/feature'
 import { createRecorder, type Recorder } from '../../src/mixer/recorder'
 import { createSafe, KEEP } from '../../src/mixer/recording-store'
 import { breakStorage, downloads, files, settled, stored, useStorage } from './storage'
@@ -22,18 +23,16 @@ let context: { currentTime: number; sampleRate: number }
 let output: { connect: ReturnType<typeof vi.fn>; disconnect: ReturnType<typeof vi.fn> }
 let recorder: Recorder
 let mixer: any
-let cleanups: (() => void)[]
 let orbits: Record<number, { output: typeof output }>
 let tracks: Record<number, string[]> // on each orbit
 const install = async () => {
-  cleanups = []
   mixer = {}
-  const rt = { reinstalling: false, onCleanup: (fn: () => void) => cleanups.push(fn), listen: () => {} }
-  recorder = createRecorder({ rt, mixer, audio: { tracksOn: (orbit: number) => tracks[orbit] ?? [] } as any })
+  const audio = { tracksOn: (orbit: number) => tracks[orbit] ?? [] } as any
+  installFeature('recorder', (rt) => void (recorder = createRecorder({ rt, mixer, audio })))
   await settled()
 }
 const uninstall = async () => {
-  cleanups.splice(0).forEach((fn) => fn())
+  g.__recorderCleanup()
   await settled()
 }
 beforeEach(async () => {

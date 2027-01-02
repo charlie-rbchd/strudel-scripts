@@ -71,6 +71,10 @@
       listen: (type, fn, capture) => {
         window.addEventListener(type, fn, capture);
         cleanups.push(() => window.removeEventListener(type, fn, capture));
+      },
+      every: (ms, fn) => {
+        const timer = setInterval(fn, ms);
+        cleanups.push(() => clearInterval(timer));
       }
     };
     const registry = globalThis;

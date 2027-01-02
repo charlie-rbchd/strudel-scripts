@@ -130,7 +130,7 @@ export function createEars(rt: FeatureContext) {
   // the keys in the code since the last one that worked, and what plays
   let wanted = new Set<string>()
   let playing = strudel.playing()
-  const timer = setInterval(() => {
+  rt.every(50, () => {
     if (playing !== (playing = strudel.playing())) {
       ;[...followed.keys()].filter((key) => !wanted.has(key)).forEach(forget)
       wanted = new Set()
@@ -155,10 +155,9 @@ export function createEars(rt: FeatureContext) {
       const threshold = one.threshold?.()
       if (threshold !== undefined) one.ears.forEach(({ node }) => (node.parameters.get('threshold')!.value = threshold))
     })
-  }, 50)
+  })
 
   rt.onCleanup(() => {
-    clearInterval(timer)
     if (rt.reinstalling) return
     ;[...followed.keys()].forEach(forget)
     Reflect.deleteProperty(globalThis, '__ears')

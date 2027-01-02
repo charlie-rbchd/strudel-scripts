@@ -318,7 +318,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     }
   }
 
-  const timer = setInterval(() => {
+  rt.every(100, () => {
     const scheduler = strudel.scheduler()
     try {
       if (scheduler) lookAhead(scheduler)
@@ -338,7 +338,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       if (!insert.slots.some((slot) => slot) && insert.cables.isEmpty()) remove(orbit, insert)
       else if (!scheduler && !insert.isResting) rest(insert)
     })
-  }, 100)
+  })
 
   const live: Record<string, LiveControl> = Object.fromEntries(
     RUNNING.flatMap(({ controls }, i) =>
@@ -374,7 +374,6 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     }),
   )
   rt.onCleanup(() => {
-    clearInterval(timer)
     if (rt.reinstalling) return
     inserts.forEach((insert, orbit) => remove(orbit, insert))
     Reflect.deleteProperty(globalThis, '__trackEffects')

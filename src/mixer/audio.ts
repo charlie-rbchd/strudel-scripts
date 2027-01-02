@@ -184,11 +184,10 @@ export function createAudio({
       }
     })
   }
-  const timer = setInterval(syncOrbits, 15)
+  rt.every(15, syncOrbits)
   quantize.onLand((time) => syncOrbits(time - LEAD))
   mutes.onChange(syncOrbits) // a momentary hold applies at once, not on the next tick
   rt.onCleanup(() => {
-    clearInterval(timer)
     AudioNode.prototype.connect = nativeConnect as AudioNode['connect']
     if (!rt.reinstalling) {
       // a real teardown: leave nothing muted, and forget the gate nodes
