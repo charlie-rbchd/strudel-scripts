@@ -3,16 +3,19 @@ import { expect } from './strudel'
 
 test.use({ permissions: ['microphone'] })
 
+// Takes what is no longer used out of memory. In a task of its own, as an old address on the stack can keep one of them.
+const CLEAR = `gc({ type: 'major', execution: 'async' })`
+
 // The browser keeps a worklet that tells the page something, unless its port is closed
 test('what has ended leaves nothing in the audio thread', async ({ strudel }) => {
   const { page } = strudel
-  await page.evaluate(async () => {
+  await page.evaluate(async (clear) => {
     await liveInput.recordTake(1, 1)
     const { audioContext } = (globalThis as any).getSuperdoughAudioController()
     const code = `registerProcessor('collector', class extends AudioWorkletProcessor {
       constructor() {
         super()
-        this.port.onmessage = () => this.port.postMessage(gc())
+        this.port.onmessage = async () => this.port.postMessage(await ${clear})
       }
       process() {
         return true
@@ -20,19 +23,18 @@ test('what has ended leaves nothing in the audio thread', async ({ strudel }) =>
     })`
     await audioContext.audioWorklet.addModule(URL.createObjectURL(new Blob([code], { type: 'text/javascript' })))
     Object.assign(globalThis, { collector: new AudioWorkletNode(audioContext, 'collector') })
-  })
+  }, CLEAR)
   const devtools = await page.context().newCDPSession(page)
   await devtools.send('Performance.enable')
   const processors = async () => {
-    for (let i = 0; i < 3; i++)
-      await page.evaluate(async () => {
-        const g = globalThis as any
-        await new Promise((resolve) => {
-          g.collector.port.onmessage = resolve
-          g.collector.port.postMessage(0)
-        })
-        g.gc()
+    await page.evaluate(async () => {
+      const { port } = (globalThis as any).collector
+      await new Promise((resolve) => {
+        port.onmessage = resolve
+        port.postMessage(0)
       })
+    })
+    await page.evaluate(CLEAR)
     const { metrics } = await devtools.send('Performance.getMetrics')
     return metrics.find(({ name }) => name === 'AudioWorkletProcessors')!.value
   }
