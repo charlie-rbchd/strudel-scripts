@@ -1,4 +1,6 @@
+import { level } from './effects/level'
 import type { FeatureContext } from './feature'
+import { preload } from './shared/worklet'
 
 // Fixes for clear bugs of Strudel, until it has them itself. Nothing here may change how a pattern sounds that
 // already plays as it should. docs/internals.md has the cause of each.
@@ -53,9 +55,39 @@ function fixReusedFilters(rt: FeatureContext) {
   rt.onCleanup(restore)
 }
 
+// What is in the delay goes around in it. Most sounds get softer each time, but one that broke, as from a filter that moves
+// too fast, doesn't: everything on that orbit would be silent from then on. So each round goes through a worklet of ours,
+// which takes out what isn't a sound, and leaves the rest as it is.
+function fixBrokenDelay(rt: FeatureContext) {
+  const context = BaseAudioContext.prototype
+  const { createFeedbackDelay } = context
+  if (!createFeedbackDelay) return
+  const isReady = preload(rt, 'strudel-fixes', [level])
+  const create: typeof createFeedbackDelay = function (this: BaseAudioContext, ...settings) {
+    const delay = createFeedbackDelay.apply(this, settings)
+    const { feedbackGain, disconnect } = delay
+    if (feedbackGain && isReady(this)) {
+      const clean = level.create(this)
+      feedbackGain.disconnect()
+      feedbackGain.connect(clean).connect(delay)
+      // without the delay, nothing would ask for its sound anymore, so it would never get to its end
+      delay.disconnect = (...to: unknown[]) => {
+        Reflect.apply(disconnect, delay, to)
+        if (!to.length) clean.disconnect()
+      }
+    }
+    return delay
+  }
+  context.createFeedbackDelay = create
+  rt.onCleanup(() => {
+    if (context.createFeedbackDelay === create) context.createFeedbackDelay = createFeedbackDelay
+  })
+}
+
 export function installStrudelFixes(rt: FeatureContext) {
   fixHydraSize(rt)
   fixReusedFilters(rt)
+  fixBrokenDelay(rt)
   const Original = globalThis.AudioWorkletNode
   const Fixed = new Proxy(Original, {
     construct(target, [context, name, options]: ConstructorParameters<typeof AudioWorkletNode>, newTarget) {

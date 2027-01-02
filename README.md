@@ -195,7 +195,7 @@ Turn it on with Alt+M in the mixer, and use headphones.
 
 - **Vim clipboard.** Yank in Strudel's Vim mode and paste anywhere, and the other way around. `vim-clipboard.js` · [Manual](MANUAL.md#vim-clipboard)
 - **Theme.** A red cursor that is easy to find on stage, and a clearer active line. `theme.js` · [Manual](MANUAL.md#theme)
-- **Strudel fixes.** Notes that sometimes went missing, and hydra visuals that got cropped. `strudel-fixes.js` · [Manual](MANUAL.md#strudel-fixes)
+- **Strudel fixes.** Notes that sometimes went missing, tracks with a delay that went silent, and hydra visuals that got cropped. `strudel-fixes.js` · [Manual](MANUAL.md#strudel-fixes)
 
 ## More
 

@@ -79,12 +79,19 @@ declare namespace Strudel {
     value: object
     start: number // the audio time
   }
+  // what is in it goes around through feedbackGain, and gets out through delayGain
+  type Delay = AudioNode & {
+    feedbackGain?: AudioNode
+    delayGain?: AudioNode
+    delayTime?: AudioParam
+    feedback?: AudioParam
+  }
   interface Orbit {
     summingNode: AudioNode
     output: AudioNode
     getDjf?(value: number, at?: number): AudioWorkletNode // makes it the first time, between the two above
     reverbNode?: AudioNode
-    delayNode?: AudioNode & { delayGain?: AudioNode; delayTime?: AudioParam; feedback?: AudioParam }
+    delayNode?: Delay
     djfNode?: AudioWorkletNode
   }
   interface AudioController {
@@ -274,6 +281,9 @@ interface VimRegisterController {
 }
 interface Window {
   Vim?: { getRegisterController?(): VimRegisterController }
+}
+interface BaseAudioContext {
+  createFeedbackDelay?(wet: number, time: number, feedback: number): Strudel.Delay // added by superdough
 }
 
 // in browsers based on Chromium, in seconds

@@ -1478,4 +1478,5 @@ Fixes for clear bugs in Strudel, until it has them itself. Patterns that already
 
 - **Missing notes.** A note of `pulse`, `bytebeat` or `goabd`, an LFO or an envelope could stay silent when the browser was busy.
 - **Silent notes with a filter.** Now and then, a note with a filter was silent from start to end, most of all in fast ones.
+- **Silent tracks with a delay.** A filter that moves very fast can break. With `delay`, its track then stayed silent, even with other code.
 - **Hydra in a window that changes size.** The picture was cropped or stretched until you reloaded the page.

@@ -43,6 +43,7 @@ test('what has ended leaves nothing in the audio thread', async ({ strudel }) =>
     'a: note("c4*16").s("string").clip(.5)',
     'b: s("take1*4").note("c4")',
     'c: s("sawtooth*8").clip(.5).vocoder(8)',
+    'e: s("sine*8").clip(.5).FX(delay(.5))', // a delay for each note
   ]
   const loop = (order: string) => `master(x => x.looper(.9).haze(.5).fxorder("${order}"))`
   for (let i = 0; i < 3; i++)
