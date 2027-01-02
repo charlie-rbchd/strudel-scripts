@@ -247,7 +247,6 @@ test('perScene plays a sound where a scene lands, and only once', async ({ strud
       },
     }
   })
-  await strudel.expectSilent('a')
   await strudel.alt('KeyQ', 'Digit2')
   await strudel.expectAudible('a')
   await strudel.expectSilent('a')

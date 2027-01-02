@@ -3,18 +3,19 @@ import { test as base, expect, type Page } from '@playwright/test'
 
 const PREBAKE = readFileSync(new URL('../../prebake.strudel', import.meta.url), 'utf8')
 
+// what the browser and Strudel tell about things that aren't ours
+const HARMLESS = /Service Worker|fallback to silence|outside nominal range/
+
 // A local Strudel with the built prebake in its settings, the way a user has it.
 export class Strudel {
-  readonly problems: string[] = [] // warnings and errors of the page
+  // Warnings and errors of the page, such as for code that doesn't work: then the code from before goes on playing, which
+  // could be enough for a test to pass.
+  readonly problems: string[] = []
 
   constructor(readonly page: Page) {
     page.on('pageerror', (err) => this.problems.push(err.message))
     page.on('console', (msg) => {
-      if (
-        /mixer|prebake|cleanup|could not start|live input|vim clipboard/.test(msg.text()) &&
-        ['warning', 'error'].includes(msg.type())
-      )
-        this.problems.push(msg.text())
+      if (['warning', 'error'].includes(msg.type()) && !HARMLESS.test(msg.text())) this.problems.push(msg.text())
     })
   }
 
@@ -101,13 +102,14 @@ export class Strudel {
   orbitOf = (track: string) =>
     this.page.evaluate((track) => (globalThis as any).mixer.diag().orbitOf[track] as number, track)
 
-  // the loudest an orbit gets over a while, measured after the mixer's gates
+  // The loudest an orbit gets over a while, measured after the mixer's gates. Without the orbit, that is neither audible
+  // nor silent.
   peak = (orbit: number, ms = 600) =>
     this.page.evaluate(
       async ([orbit, ms]) => {
         const { nodes, audioContext } = (globalThis as any).getSuperdoughAudioController()
         const output = nodes[orbit]?.output
-        if (!output) return 0
+        if (!output) return NaN
         const analyser: AnalyserNode = audioContext.createAnalyser()
         output.connect(analyser)
         const samples = new Float32Array(analyser.fftSize)

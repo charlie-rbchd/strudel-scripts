@@ -265,15 +265,16 @@ test('a knob lets go when its dial moved while you dragged it', async ({ strudel
   await expect(values).toHaveText(['0.5', '0.6', '0.5'])
 })
 
-for (const [error, breakIt] of [
-  ['a syntax error', (code: string) => code + '\nc: note('],
-  ['an error halfway', (code: string) => code.replace('\n', '\nnope()\n')],
+for (const [error, breakIt, message] of [
+  ['a syntax error', (code: string) => code + '\nc: note(', 'Unexpected token'],
+  ['an error halfway', (code: string) => code.replace('\n', '\nnope()\n'), 'nope is not defined'],
 ] as const)
   test(`${error} leaves the knobs and tracks alone`, async ({ strudel }) => {
     const code = ['a', 'b'].map((n) => drone(n, `.gain(knob('${n}.gain', 0.5, 0, 1))`)).join('\n')
     await strudel.evaluate(code)
     await strudel.mixer((m) => m.set('b.gain', 0.8))
     await strudel.evaluate(breakIt(code))
+    expect(strudel.problems.splice(0)).toEqual([expect.stringContaining(message)])
     await expect(strudel.dock().locator('[data-r=val]')).toHaveText(['0.5', '0.8'])
     await strudel.expectAudible('b') // the previous code still plays
     await strudel.alt('Digit2')
