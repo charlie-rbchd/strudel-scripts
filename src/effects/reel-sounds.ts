@@ -63,22 +63,24 @@ export function installReelSounds(rt: FeatureContext) {
   }
   const waves = createWaves(reels.load)
   const waveName = (name: string) => 'wt_' + name
+  const added = new Set<string>()
   const add = (name: string) => {
+    if (added.has(name)) return
+    added.add(name)
     put(name, triggerFor(name), { type: 'reel' })
     put(waveName(name), waves.triggerFor(name), { type: 'wavetable', tables: [name] })
   }
   const remove = (name: string) => {
+    added.delete(name)
     files.delete(name)
     spares.delete(name)
     waves.forget(name)
     for (const sound of [name, waveName(name)]) if (isOurs(sound)) globalThis.soundMap!.setKey(keyOf(sound), undefined)
   }
-  const added = new Set<string>()
   // it was saved or cleared
   const changed = async (name: string) => {
     if (!(await reels.names()).includes(name)) return remove(name)
-    if (!added.has(name)) add(name)
-    added.add(name)
+    add(name)
     await waves.refresh(name)
     const reel = files.has(name) && (await reels.load(name))
     if (!reel) return
@@ -93,7 +95,7 @@ export function installReelSounds(rt: FeatureContext) {
     setTimeout(() => old.forEach((url) => URL.revokeObjectURL(url)), 10_000)
   }
   reels.names().then(
-    (names) => names.forEach((name) => (add(name), added.add(name))),
+    (names) => names.forEach(add),
     () => {}, // no storage: then there are none
   )
   rt.onCleanup(() => {

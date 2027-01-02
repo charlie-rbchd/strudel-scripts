@@ -1843,21 +1843,23 @@ try {
     };
     const waves = createWaves(reels.load);
     const waveName = (name) => "wt_" + name;
+    const added = /* @__PURE__ */ new Set();
     const add = (name) => {
+      if (added.has(name)) return;
+      added.add(name);
       put(name, triggerFor(name), { type: "reel" });
       put(waveName(name), waves.triggerFor(name), { type: "wavetable", tables: [name] });
     };
     const remove = (name) => {
+      added.delete(name);
       files.delete(name);
       spares.delete(name);
       waves.forget(name);
       for (const sound of [name, waveName(name)]) if (isOurs(sound)) globalThis.soundMap.setKey(keyOf(sound), void 0);
     };
-    const added = /* @__PURE__ */ new Set();
     const changed = async (name) => {
       if (!(await reels.names()).includes(name)) return remove(name);
-      if (!added.has(name)) add(name);
-      added.add(name);
+      add(name);
       await waves.refresh(name);
       const reel = files.has(name) && await reels.load(name);
       if (!reel) return;
@@ -1872,7 +1874,7 @@ try {
       setTimeout(() => old.forEach((url) => URL.revokeObjectURL(url)), 1e4);
     };
     reels.names().then(
-      (names2) => names2.forEach((name) => (add(name), added.add(name))),
+      (names2) => names2.forEach(add),
       () => {
       }
       // no storage: then there are none

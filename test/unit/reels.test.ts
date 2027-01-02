@@ -205,6 +205,14 @@ describe('the sounds of reels', () => {
     expect([files.has(first), files.has(second)]).toEqual([true, false])
     vi.useRealTimers()
   })
+  it('are there again when a loop takes the name of one that was cleared', async () => {
+    await save()
+    await loops.clearReel('Pads')
+    await settled()
+    expect(Object.keys(sounds)).toEqual([])
+    await save()
+    expect(Object.keys(sounds)).toEqual(['pads', 'wt_pads'])
+  })
   it('leave a sound that has the name already alone', async () => {
     const own = { trigger: vi.fn(), data: { type: 'sample' } }
     sounds.pads = own
