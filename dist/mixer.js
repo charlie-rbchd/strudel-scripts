@@ -4162,6 +4162,7 @@
         disarmAll();
         return;
       }
+      if (e.metaKey) return;
       if (e.code !== tap?.code) tap = null;
       const hit = resolveKey(e);
       if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.());

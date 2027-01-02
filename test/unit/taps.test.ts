@@ -17,6 +17,12 @@ beforeEach(() => {
   wait(4001)
 })
 
+it('leaves the shortcuts of the browser alone', () => {
+  const pressed = ['Digit1', 'KeyC', 'KeyJ'].map((code) => key('keydown', code, { metaKey: true }))
+  expect([pressed.some((e) => e.defaultPrevented), muted(), hint()]).toEqual([false, [], undefined])
+  expect(key('keydown', 'Digit1').defaultPrevented).toBe(true)
+})
+
 describe('a tapped letter', () => {
   it('stays on until you let go of alt', () => {
     press('KeyX')

@@ -482,6 +482,7 @@ export function createKeyboard({
       disarmAll() // alt is not held
       return
     }
+    if (e.metaKey) return // the browser's, such as Cmd+Option+J for its console
     if (e.code !== tap?.code) tap = null
     const hit = resolveKey(e)
     if (!MODIFIERS.has(e.key)) armedKeys().forEach((a) => a !== hit?.owner && a.stray?.())
