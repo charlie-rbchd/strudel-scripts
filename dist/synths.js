@@ -1004,12 +1004,14 @@ register(NAME, class extends AudioWorkletProcessor {
   // src/synths/resonator.ts
   function createFilter() {
     let [g, r, h] = [0, 1, 1];
-    const held = new Float64Array(2);
+    const held = new Float64Array(4);
     return {
       tune(f, q) {
+        const before = g;
         g = Math.tan(Math.PI * Math.min(0.497, f));
         r = 1 / q;
         h = 1 / (1 + r * g + g * g);
+        if (g < before) for (let i = 0; i < 2; i++) held[i] = held[i + 2] + g / before * (held[i] - held[i + 2]);
       },
       lowpass(x) {
         const a = held[0];
@@ -1019,6 +1021,8 @@ register(NAME, class extends AudioWorkletProcessor {
         const low = g * band + b;
         held[0] = g * high + band;
         held[1] = g * band + low;
+        held[2] = band;
+        held[3] = low;
         return low;
       }
     };

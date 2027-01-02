@@ -41,12 +41,16 @@ export interface ResonatorParams {
 // From stmlib: glows at `f`, a fraction of the sample rate
 export function createFilter() {
   let [g, r, h] = [0, 1, 1]
-  const held = new Float64Array(2)
+  const held = new Float64Array(4) // what each half holds, and then what each gave last
   return {
     tune(f: number, q: number) {
+      const before = g
       g = Math.tan(Math.PI * Math.min(0.497, f))
       r = 1 / q
       h = 1 / (1 + r * g + g * g)
+      // What is still on its way into a half gets less too. Otherwise a string with a pitch that moves fast gets louder by
+      // itself, without end.
+      if (g < before) for (let i = 0; i < 2; i++) held[i] = held[i + 2] + (g / before) * (held[i] - held[i + 2])
     },
     lowpass(x: number) {
       const a = held[0]
@@ -56,6 +60,8 @@ export function createFilter() {
       const low = g * band + b
       held[0] = g * high + band
       held[1] = g * band + low
+      held[2] = band
+      held[3] = low
       return low
     },
   }

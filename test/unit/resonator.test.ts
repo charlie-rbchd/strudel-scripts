@@ -17,7 +17,7 @@ const BLOCK = 128
 const HZ = 220
 interface Settings {
   hz?: number
-  cents?: number
+  cents?: number | ((t: number) => number) // by the time in seconds
   structure?: number
   brightness?: number
   damping?: number
@@ -25,6 +25,8 @@ interface Settings {
 }
 const play = (model: Model, { hz = HZ, cents = 0, ...rest }: Settings = {}, seconds = 1, rate = 48000, start = 0) => {
   const run = createResonator(rate, start, model, PARTS)
+  const detune = (i: number) =>
+    typeof cents === 'number' ? [cents] : Array.from({ length: BLOCK }, (_, j) => cents((i + j) / rate))
   const output = new Float32Array(Math.ceil((seconds * rate) / BLOCK) * BLOCK)
   let over = Infinity // seconds
   for (let i = 0; i < output.length && over === Infinity; i += BLOCK) {
@@ -33,7 +35,7 @@ const play = (model: Model, { hz = HZ, cents = 0, ...rest }: Settings = {}, seco
       { port: { postMessage: () => void (over = i / rate) } },
       [],
       [output.subarray(i, i + BLOCK)],
-      { ...params, frequency: [hz], detune: [cents] } satisfies ResonatorParams,
+      { ...params, frequency: [hz], detune: detune(i) } satisfies ResonatorParams,
       i,
     )
   }
@@ -141,6 +143,15 @@ describe('the resonators', () => {
       const { output } = play('string', { hz, structure, brightness: 1, damping: 1 }, 12)
       const [early, late] = [1, 11].map((from) => peak(output.subarray(from * 48000, (from + 1) * 48000)))
       expect(late, [hz, structure].join()).toBeLessThan(0.3 * early)
+    }
+  })
+
+  it('fade as well when the pitch moves as fast as a sound', () => {
+    for (const model of ['string', 'sympathetic'] as const) {
+      const cents = (t: number) => 2400 * Math.sin(2 * Math.PI * 700 * t)
+      const { output } = play(model, { cents, structure: 0.5 }, 2)
+      expect(peak(output.subarray(0, 9600)), model).toBeGreaterThan(0.05)
+      expect(peak(output.subarray(-9600)), model).toBeLessThan(0.001)
     }
   })
 
