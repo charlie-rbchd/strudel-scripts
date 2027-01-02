@@ -2,7 +2,20 @@ import * as core from '@strudel/core'
 import { note } from '@strudel/core'
 import { describe, expect, it } from 'vitest'
 import { extensions } from '../../src/shared/extensions'
-import { drawnValues, evaluate, key, dock, press, releaseAlt, state, useMixer, values, wait } from './helpers'
+import {
+  dock,
+  drawnValues,
+  evaluate,
+  evaluateWithError,
+  key,
+  playing,
+  press,
+  releaseAlt,
+  state,
+  useMixer,
+  values,
+  wait,
+} from './helpers'
 
 useMixer()
 
@@ -39,6 +52,35 @@ describe('fills', () => {
     expect([0, 1].map(notes)).toEqual([['alt'], ['alt']])
     key('keyup', 'KeyF')
     expect(notes(2)).toEqual(['main'])
+  })
+
+  it('a hold ends when the window loses focus, and a tap is none then', () => {
+    withFill()
+    key('keydown', 'KeyF')
+    wait(250)
+    expect(notes(0)).toEqual(['alt'])
+    window.dispatchEvent(new Event('blur'))
+    expect(notes(1)).toEqual(['main'])
+    key('keydown', 'KeyF')
+    window.dispatchEvent(new Event('blur'))
+    expect(notes(2)).toEqual(['main'])
+  })
+
+  it('leave a slot as it was that is only asked for after the next one', () => {
+    withFill()
+    notes(0)
+    key('keydown', 'KeyF')
+    wait(250)
+    expect([2, 1].map(notes)).toEqual([['alt'], ['main']])
+    key('keyup', 'KeyF')
+    expect([4, 3].map(notes)).toEqual([['main'], ['alt']])
+  })
+
+  it('only remember the last slots', () => {
+    evaluate(() => note('main').fill(note('alt').perFill()).p('a'))
+    for (let cycle = 0; cycle < 300; cycle++) notes(cycle)
+    const sizes = [__mixerFillState!.get('a')!.hist.size, __mixerFillCount!.bySlot.size]
+    sizes.forEach((size) => expect(size).toBeLessThan(100))
   })
 
   it('never change a slot that was already decided', () => {
@@ -87,6 +129,20 @@ describe('fills', () => {
     evaluate(() => note('main').p('a'))
     values('a', 0)
     expect(inFills()).toEqual([])
+  })
+
+  it('are still shown when the code has an error after that', () => {
+    const shown = () => dock().cells.map((cell) => cell.textContent!.includes('fill'))
+    const code = () => {
+      note('main').p('a')
+      note('main').fill(note('alt')).p('b')
+    }
+    evaluate(code)
+    expect(shown()).toEqual([false, true])
+    const before = playing()
+    evaluateWithError(() => note('main').p('a'))
+    before.forEach((pat) => pat.queryArc(1, 2, { cyclist: 'cyclist' })) // the code from before plays on
+    expect(shown()).toEqual([false, true])
   })
 
   it('fillAdd plays on top, fillSet replaces values', () => {

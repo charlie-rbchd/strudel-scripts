@@ -130,13 +130,52 @@ describe('prepared changes', () => {
   })
 })
 
+describe('from the console', () => {
+  it('prepares a scene, a revert or a restore, and applies it', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.storeScene(1)
+    mixer.mute('a')
+    mixer.storeScene(2)
+    mixer.mute('b')
+    const steps: [() => void, string[]][] = [
+      [() => mixer.prepareRevert(), ['a']],
+      [() => mixer.prepareRestore(), ['a', 'b']],
+      [() => mixer.prepareScene(1), []],
+    ]
+    for (const [prepare, after] of steps) {
+      const before = muted()
+      prepare()
+      expect(muted()).toEqual(before)
+      mixer.commit()
+      expect(muted()).toEqual(after)
+    }
+  })
+  it('applies a morph that was prepared too, which starts', () => {
+    const scheduler = { started: true, cps: 1, latency: 0.1, lastEnd: 2, now: () => 1.5, getTime: () => 0 }
+    globalThis.strudelMirror = { repl: { state: { pending: false }, scheduler } } as any
+    evaluate(tracks('a'))
+    mixer.storeScene(2)
+    press('KeyP')
+    key('keydown', 'KeyW')
+    press('Digit2')
+    expect(state().morph).toBe(null)
+    mixer.commit()
+    expect(state().morph?.scene).toBe(2)
+  })
+})
+
 describe('preferences', () => {
-  it('survive a page reload', () => {
-    mixer.setMode('momentary')
-    mixer.setFillQuant('step', 8)
+  it.each([
+    ['the mode', () => mixer.setMode('momentary'), { mode: 'momentary' }],
+    ['the fill grid', () => mixer.setFillQuant('step', 8), { fillQuant: 'step', fillSteps: 8 }],
+    ['the launch quantization', () => mixer.setLaunchQuant(4), { launchQuant: 4 }],
+    ['the length of a morph', () => mixer.setMorphLen(16), { morphLen: 16 }],
+    ['the view', () => mixer.setView('tracks'), { view: 'tracks' }],
+  ])('survive a page reload: %s', (_, set, kept) => {
+    set()
     delete (globalThis as any).__mixerState
     install()
-    expect(state()).toMatchObject({ mode: 'momentary', fillQuant: 'step', fillSteps: 8 })
+    expect(state()).toMatchObject(kept)
   })
 
   it('ignore values of the wrong type, and a mode that is gone', () => {

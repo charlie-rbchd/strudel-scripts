@@ -75,6 +75,14 @@ describe('tracks', () => {
     expect(missing).toContain('activePattern')
   })
 
+  it('gives Strudel its own way to add a track back when the mixer goes', () => {
+    evaluate(tracks('a'))
+    const ours = Pattern.prototype.p
+    ;(globalThis as any).__mixerCleanup()
+    const { value, writable } = Object.getOwnPropertyDescriptor(Pattern.prototype, 'p')!
+    expect([typeof value, value === ours, writable]).toEqual(['function', false, true])
+  })
+
   it('keeps mutes when the prebake is evaluated again', () => {
     evaluate(tracks('a', 'b'))
     mixer.mute('b')

@@ -99,6 +99,18 @@ describe('the letters as a piano', () => {
     expect(player.press).not.toHaveBeenCalled()
     expect(press('KeyQ').defaultPrevented).toBe(true) // does nothing, but isn't typed either
   })
+  it('keeps its keys from the editor', () => {
+    const editor = document.body.appendChild(document.createElement('div'))
+    const seen = vi.fn()
+    editor.addEventListener('keydown', seen)
+    const type = () => editor.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyA', key: 'a', bubbles: true }))
+    type()
+    expect(seen).toHaveBeenCalledOnce()
+    toggle()
+    type()
+    expect(seen).toHaveBeenCalledOnce()
+    editor.remove()
+  })
   it('plays a key once while it is down, also when it repeats', () => {
     toggle()
     send('keydown', 'KeyA')
@@ -115,6 +127,15 @@ describe('the letters as a piano', () => {
     send('keydown', 'KeyD')
     happen()
     expect(player.release.mock.calls).toEqual([['KeyA'], ['KeyD']])
+  })
+  it.each([
+    ['it is turned off', toggle],
+    ['another pattern is loaded', () => g.strudelMirror.setCode('b: jam()')],
+  ])('ends the notes that you hold when %s', (_, end) => {
+    toggle()
+    send('keydown', 'KeyA')
+    end()
+    expect(player.release.mock.calls).toEqual([['KeyA']])
   })
   it('needs a jam() in the code, that was evaluated', () => {
     code = '// jam()\nlead: note("c3")'
@@ -147,7 +168,7 @@ describe('recording from the letters', () => {
     expect([said(), title()]).toEqual(['live recording needs the music to play', 'KEYS'])
     scheduler.started = true
     press('KeyR')
-    press('Minus')
+    for (const key of ['Minus', 'Equal', 'Minus']) press(key) // from 4 cycles
     time = 1
     send('keydown', 'KeyA')
     time = 1.5
@@ -156,12 +177,24 @@ describe('recording from the letters', () => {
     press('KeyR')
     expect(code).toBe('lead: note("<~@2 c4 ~>*2").s("sawtooth")')
   })
+  it('writes a note that you still hold as long as it is by then', () => {
+    toggle()
+    press('KeyR')
+    for (const key of ['Minus', 'Minus']) press(key) // from 4 cycles
+    send('keydown', 'KeyA')
+    time = 0.5
+    press('Enter')
+    expect(code).toBe('lead: note("c4 ~").s("sawtooth")')
+  })
   it('can change the steps, take the last one back, or drop it all', () => {
     toggle()
     press('KeyR', { shiftKey: true })
     press('BracketLeft')
     press('Digit3')
     expect(does('[ ]')).toBe('1/8T')
+    press('Digit2')
+    press('BracketRight')
+    expect(does('[ ]')).toBe('1/16')
     press('KeyA')
     press('Backspace')
     send('keydown', 'KeyS')
@@ -202,6 +235,7 @@ describe('recording from the letters', () => {
     expect([said(), title(), code]).toEqual(['recording dropped', undefined, 'b: jam()'])
     g.strudelMirror.repl.state.activeCode = code
     toggle()
+    expect(title()).toBe('KEYS') // not recording anymore
     g.strudelMirror.setCode('c: jam()')
     expect([title(), Object.hasOwn(g.strudelMirror, 'setCode')]).toEqual([undefined, false])
   })

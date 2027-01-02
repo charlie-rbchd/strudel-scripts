@@ -67,6 +67,11 @@ describe('all', () => {
       expect(now().slice(0, 3)).toEqual([0.5, 0.2, 8])
     })
   })
+  it('starts from where they are when you hold the key again', () => {
+    all(() => times(60, 'Minus'))
+    all(() => times(10, 'Equal'))
+    expect(now().slice(0, 3)).toEqual([0.2, 0.2, 2])
+  })
   it('goes on from where a scene put them', () => {
     mixer.set('b.x', 0.9)
     mixer.storeScene(2)
@@ -99,6 +104,14 @@ describe('all', () => {
     })
     expect(now().slice(0, 3)).toEqual([0.5, 0.2, 8])
     expect(state().live.params).toEqual({})
+  })
+  it('jumps back when the mode changes while the key is down', () => {
+    mixer.setMode('momentary')
+    all(() => {
+      times(5, 'Equal')
+      press('Tab')
+      expect(now().slice(0, 3)).toEqual([0.5, 0.2, 8])
+    })
   })
   it('jumps back on the boundary with launch quantization, also after a second turn', () => {
     mixer.setMode('momentary')

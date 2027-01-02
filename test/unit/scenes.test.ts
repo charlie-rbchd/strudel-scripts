@@ -61,8 +61,10 @@ describe('scenes', () => {
     expect(Object.keys(stored().default)).toEqual(['1', '2'])
     mixer.clearScenes()
     expect(stored().default).toEqual({})
+    expect(dock().mode.textContent).toContain('all scenes cleared alt+z undo')
     mixer.undoClear()
     expect(Object.keys(state().scenes)).toEqual(['1', '2'])
+    expect(dock().mode.textContent).toContain('scenes are as before')
   })
 
   it('undoes storing over one, and goes back to the scene before it', () => {
@@ -226,6 +228,13 @@ describe('in momentary mode', () => {
     expect(x()).toBe(1.5)
   })
 
+  it('end when you open another pattern', () => {
+    key('keydown', 'Digit2')
+    sessionStorage.setItem('activePattern', 'two')
+    evaluate(code)
+    expect([state().held, muted(), x()]).toEqual([null, [], undefined])
+  })
+
   it('do nothing for an empty slot', () => {
     key('keydown', 'Digit5')
     expect(state().held).toBeNull()
@@ -247,6 +256,19 @@ describe('banks', () => {
     evaluate(tracks('a'))
     expect(state().scenes[1].muted).toEqual(['a'])
     expect([...state().saved.muted]).toEqual(['a'])
+  })
+
+  it('are there after a reload, before you evaluate', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.mute('a')
+    mixer.storeScene(1)
+    mixer.mute('b')
+    Reflect.deleteProperty(globalThis, '__mixerState')
+    install()
+    expect(Object.keys(state().scenes)).toEqual(['1'])
+    evaluate(tracks('a', 'b')) // not saved yet, so there is nothing else to bring back
+    mixer.revert()
+    expect(muted()).toEqual(['a'])
   })
 
   it('are removed once their pattern is deleted', () => {
@@ -291,6 +313,7 @@ describe('files', () => {
     mixer.playChain([{ scene: 3, glide: true, cycles: 16 }])
     mixer.pauseChain()
     press('KeyE')
+    expect(line()).toContain('scenes exported')
     expect(click).toHaveBeenCalledOnce()
     expect((click.mock.contexts[0] as HTMLAnchorElement).download).toMatch(/^scenes-\d{4}-\d\d-\d\d\.json$/)
     const { scenes, steps } = state()

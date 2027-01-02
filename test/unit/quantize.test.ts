@@ -99,7 +99,8 @@ describe('immediate mode', () => {
   })
 
   it('takes a change back when you press the key again', () => {
-    evaluate(tracks('a'))
+    evaluate(tracks('a', 'b'))
+    mixer.mute('b')
     mixer.setLaunchQuant(1)
     press('Digit1')
     press('Digit1')
@@ -251,10 +252,20 @@ describe('other ways to play', () => {
     pressK()
     wait(500)
     expect(state().staged?.presses).toEqual({ x: 1 })
+    scheduler.now = () => 3.9 // it is heard a quarter of a second later
     reach(4.1)
+    wait(300)
     expect(x()).toBe(1)
-    wait(1000)
+    wait(100)
     expect(x()).toBe(0)
+    evaluate(() =>
+      note('c3')
+        .gain(knob('x', 0, 0, 1, 1))
+        .p('a'),
+    )
+    mixer.set('x', 1)
+    wait(500)
+    expect(x()).toBe(1) // it is for something that lasts now
     undo()
   })
 
@@ -356,6 +367,48 @@ describe('the boundary', () => {
   })
 })
 
+// The mixer looks every 15 ms. What you do in between comes after a change whose notes are planned already.
+describe('once the scheduler has passed a change', () => {
+  const during = (armed: string, code: string, opts = {}) => {
+    key('keydown', armed)
+    press(code, opts)
+    key('keyup', armed)
+  }
+  const heard = () => [state().live.params.x, muted(), state().scene]
+
+  it.each([
+    ['a mute', () => press('Digit1')],
+    ['a button', () => during('KeyK', 'Digit1')],
+    ['the fader', () => mixer.setFader(0.5)],
+    ['a morph', () => during('KeyW', 'Digit1')],
+    ['a morph back', () => during('KeyW', 'KeyR')],
+    ['a morph to what was there before', () => during('KeyW', 'KeyR', { shiftKey: true })],
+    ['escape', () => press('Escape')],
+  ])('it lands before %s', (_, act) => {
+    evaluate(() => {
+      tracks('a', 'b')()
+      knob('x', 100, 0, 1000)
+      knob('press', 0, 0, 1, 1)
+    })
+    mixer.selectKnob(1)
+    mixer.assignKnob(1)
+    mixer.storeScene(1)
+    mixer.set('x', 900)
+    mixer.mute('b')
+    mixer.storeScene(2)
+    mixer.recallScene(1)
+    mixer.morphScene(2, 0) // the fader
+    mixer.setLaunchQuant(1)
+    during('KeyQ', 'Digit2')
+    scheduler.lastEnd = 2.1
+    expect(heard()).toEqual([undefined, [], 1])
+    act()
+    expect(heard()).toEqual([900, ['b'], 2])
+    wait(SYNC)
+    expect(heard()).toEqual([900, ['b'], 2])
+  })
+})
+
 describe('changes made while others wait', () => {
   it('from the console apply at once, and stay after landing', () => {
     evaluate(tracks('a', 'b', 'c'))
@@ -409,6 +462,19 @@ describe('the setting', () => {
     Reflect.deleteProperty(globalThis, '__mixerState')
     install()
     expect(state().launchQuant).toBe(1)
+  })
+
+  it('is in the console', () => {
+    mixer.cycleLaunchQuant()
+    expect(state().launchQuant).toBe(1)
+  })
+
+  it('applies what you picked in one menu when you go to another', () => {
+    press('KeyG')
+    press('KeyB')
+    expect(state()).toMatchObject({ fillQuant: 'step', fillSteps: 4, picked: { launchQuant: 1 } })
+    press('KeyH')
+    expect(state()).toMatchObject({ launchQuant: 1, picked: { view: 'tracks' } })
   })
 
   it('only applies the setting you stop at, when alt is released', () => {

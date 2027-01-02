@@ -17,6 +17,16 @@ describe('mute and solo', () => {
     expect(live().muted).toEqual(['b'])
   })
 
+  it('solos them the same way', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.solo(1)
+    mixer.toggleSolo('b')
+    mixer.toggleSolo(1)
+    expect(live().soloed).toEqual(['b'])
+    mixer.unsoloAll()
+    expect(live().soloed).toEqual([])
+  })
+
   it('ignores a number without a track', () => {
     evaluate(tracks('a'))
     mixer.mute(5)
@@ -44,6 +54,8 @@ describe('mute and solo', () => {
     press('Digit2')
     key('keyup', 'KeyX')
     expect(live().muted).toEqual(['t11'])
+    press('Period')
+    expect(live().muted).toHaveLength(11)
   })
 })
 
@@ -71,11 +83,45 @@ describe('momentary mode', () => {
     expect(hold()).toEqual({})
   })
 
-  it('lets go of everything when the window loses focus', () => {
-    evaluate(tracks('a'))
+  it('mutes everything while that key is down', () => {
+    evaluate(tracks('a', 'b'))
+    mixer.setMode('momentary')
+    key('keydown', 'Period')
+    expect(hold()).toEqual({ a: 'mute', b: 'mute' })
+    key('keyup', 'Period')
+    expect(hold()).toEqual({})
+  })
+
+  it.each([
+    ['the window loses focus', () => window.dispatchEvent(new Event('blur'))],
+    ['the mode changes', () => press('Tab')],
+  ])('lets go of everything when %s, also of buttons', (_, end) => {
+    evaluate(() => {
+      tracks('a')()
+      knob('x', 0, 0, 1, 1)
+    })
     mixer.setMode('momentary')
     key('keydown', 'Digit1')
-    window.dispatchEvent(new Event('blur'))
-    expect(hold()).toEqual({})
+    key('keydown', 'Equal') // the button
+    expect([hold(), state().pressed]).toEqual([{ a: 'mute' }, { x: 1 }])
+    end()
+    expect([hold(), state().pressed]).toEqual([{}, {}])
+  })
+
+  it('only lets go of a button with the key that holds it', () => {
+    evaluate(() => {
+      tracks('a')()
+      knob('x', 0, 0, 1, 1)
+    })
+    mixer.assignKnob(1)
+    mixer.setMode('momentary')
+    key('keydown', 'KeyK')
+    press('Digit1')
+    key('keyup', 'KeyK')
+    key('keydown', 'Equal')
+    press('Digit1') // mutes the track this time
+    expect(state().pressed).toEqual({ x: 1 })
+    key('keyup', 'Equal')
+    expect(state().pressed).toEqual({})
   })
 })

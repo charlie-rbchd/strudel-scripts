@@ -1,11 +1,12 @@
 import { note } from '@strudel/core'
-import { beforeEach, describe, expect, it } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   evaluate,
   install,
   isOpen,
   key,
   dock,
+  orbitNodes,
   play,
   press,
   releaseAlt,
@@ -113,6 +114,19 @@ describe('a morph', () => {
     mixer.mute('a')
     mixer.revert()
     expect([x(), muted()]).toEqual([500, ['b']])
+  })
+
+  it('closes the gates when its end is heard', () => {
+    prepare(code)
+    play()
+    morph()
+    reach(5.9)
+    const close = vi.spyOn(__mixerGates.get(orbitNodes()[21].summingNode as any)!.gate.gain, 'setTargetAtTime')
+    reach(6.1) // half a cycle before that
+    expect(close).toHaveBeenCalledOnce()
+    const [gain, time] = close.mock.lastCall!
+    expect(gain).toBe(0)
+    expect(time).toBeCloseTo(0.4 - 0.02) // a little early, for the fade
   })
 
   it('can be undone', () => {
@@ -242,12 +256,27 @@ describe('a morph', () => {
     evaluate(tracks('b')) // without the knob
     evaluate(code)
     install()
+    expect(dock().knobs.textContent).not.toContain('500') // it doesn't go there anymore
     reach(7)
     expect([x(), muted()]).toEqual([undefined, ['b']])
   })
 })
 
 describe('with the modes', () => {
+  it('takes the place of a scene that you hold', () => {
+    prepare(code)
+    mixer.setMode('momentary')
+    key('keydown', 'KeyQ')
+    key('keydown', 'Digit2')
+    expect([x(), muted()]).toEqual([500, ['b']])
+    mixer.morphScene(2, 4)
+    expect([x(), muted()]).toEqual([100, []])
+    reach(4.5)
+    key('keyup', 'Digit2')
+    key('keyup', 'KeyQ')
+    expect([x(), muted()]).toEqual([300, []])
+  })
+
   it('starts on the launch boundary', () => {
     prepare(code)
     mixer.setLaunchQuant(4)

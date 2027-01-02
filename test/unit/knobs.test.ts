@@ -7,6 +7,7 @@ import {
   dock,
   evaluate,
   evaluateWithError,
+  install,
   key,
   press,
   startEvaluation,
@@ -195,6 +196,18 @@ describe('knobLink', () => {
     expect(read(inverted)).toBe(0.75)
   })
 
+  it('is called after its leader, with a number, unless you give it a name', () => {
+    evaluate(() => {
+      knob('x', 0, 0, 1)
+      knob('y', 0, 0, 1)
+      knobLink('x', 0, 1)
+      knobLink('y', 0, 1)
+      knobLink('x', 0, 1)
+      knobLink('x', 0, 1, 'lin', 'size')
+    })
+    expect(state().links.map(({ label }) => label)).toEqual(['x.1', 'y.1', 'x.2', 'size'])
+  })
+
   it('stays at its minimum without a leader', () => {
     expect(read(knobLink('missing', 3, 9))).toBe(3)
   })
@@ -264,6 +277,24 @@ describe('order and selection', () => {
     expect(dials()).toEqual(['5 new', 'x'])
     pressK('Digit5', true) // stays
     expect(dials()).toEqual(['5 new', 'x'])
+  })
+
+  it('keeps the numbers for each pattern until that is deleted', () => {
+    const numbers = () => [...dock().knobs.querySelectorAll('[data-r=label]')].map((el) => parseInt(el.textContent!))
+    const reload = () => {
+      Reflect.deleteProperty(globalThis, '__mixerState')
+      install()
+      declare()
+    }
+    sessionStorage.setItem('activePattern', 'one')
+    declare()
+    mixer.assignKnob(4)
+    reload()
+    expect(numbers()[0]).toBe(4)
+    sessionStorage.setItem('activePattern', 'two')
+    localStorage.setItem('strudel-settingsuserPatterns', JSON.stringify({ two: {} }))
+    reload()
+    expect([numbers()[0], localStorage.getItem('mixer-knob-keys')]).toEqual([NaN, '{}'])
   })
 
   it('clears a number with delete, and all of them with a second one', () => {

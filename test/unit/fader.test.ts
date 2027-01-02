@@ -91,15 +91,46 @@ describe('the fader', () => {
     press('BracketLeft')
     expect(state().selected).toBe('y')
   })
-  it('leaves out what you do by hand', () => {
+  it('leaves out what you do by hand, and goes on with the rest', () => {
+    mixer.set('y', 9)
     morph()
     mixer.setFader(0.5)
-    mixer.set('x', 50)
+    mixer.set('x', 1500) // also beyond its range
     mixer.mute('c')
+    mixer.setFader(0.25)
+    expect([...all(), state().live.params.y]).toEqual([1500, ['c'], 1, 7])
     mixer.setFader(1)
-    expect(all()).toEqual([50, ['b', 'c'], 2])
+    expect([...all(), state().live.params.y]).toEqual([1500, ['b', 'c'], 2, 1])
     mixer.setFader(0)
-    expect(all()).toEqual([50, ['c'], 1])
+    expect([...all(), state().live.params.y]).toEqual([1500, ['c'], 1, 9])
+  })
+  it('starts where the notes that are planned already have the knobs', () => {
+    mixer.morphScene(2, 4) // from 2 to 6
+    reach(4) // 3.5 is heard
+    mixer.morphScene(1, 0)
+    expect(x()).toBe(300)
+  })
+  it('takes the place of a scene that you hold, and of one that waits', () => {
+    const recall = () => {
+      key('keydown', 'KeyQ')
+      key('keydown', 'Digit2')
+      key('keyup', 'KeyQ')
+    }
+    mixer.setLaunchQuant(4)
+    recall()
+    key('keyup', 'Digit2')
+    expect(state().staged?.scene).toBe(2)
+    morph()
+    expect([state().staged, state().fader?.scene]).toEqual([null, 2])
+    press('Escape')
+    mixer.setMode('momentary')
+    recall()
+    expect(all()).toEqual([500, ['b'], 1])
+    morph()
+    expect(all()).toEqual([100, [], 1])
+    mixer.setFader(0.5)
+    key('keyup', 'Digit2')
+    expect(all()).toEqual([300, [], 1])
   })
   it('lands the mutes on the beat, unless it is back by then', () => {
     mixer.setLaunchQuant(4)
@@ -244,6 +275,8 @@ describe('in the dock', () => {
     mixer.setFader(0.5)
     expect(dock().knobs.textContent).toContain('→ 100')
     expect(dock().cells[1].textContent).toContain('mute → on')
+    mixer.set('x', 50)
+    expect(dock().knobs.textContent).not.toContain('→ 100') // it stays there
   })
   it('is dragged with the mouse, and back to its start with a double click', () => {
     morph()

@@ -1,7 +1,7 @@
 import { note } from '@strudel/core'
 import { describe, expect, it, vi } from 'vitest'
 import { extend } from '../../src/shared/extensions'
-import { evaluate, key, dock, press, releaseAlt, state, tracks, useMixer, wait } from './helpers'
+import { evaluate, key, dock, press, releaseAlt, state, SYNC, tracks, useMixer, wait } from './helpers'
 
 useMixer()
 
@@ -267,9 +267,9 @@ describe('knob panel', () => {
 })
 
 describe('the rest of the dock', () => {
+  const hints = () => dock().mode.querySelector('[data-r=hints]')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
   it('shows what you did last: a message, until you press another key', () => {
     evaluate(tracks('a'))
-    const hints = () => dock().mode.querySelector('[data-r=hints]')?.textContent?.replace(/\s+/g, ' ').trim() ?? ''
     key('keydown', 'KeyQ')
     wait(1)
     press('Digit2', { shiftKey: true })
@@ -284,6 +284,16 @@ describe('the rest of the dock', () => {
     expect(hints()).toContain('RECALL 1-9 go')
     key('keyup', 'KeyQ')
     expect(hints()).toBe('')
+  })
+  it('shows the last one of two messages', () => {
+    const says = (text: string, at: number) => ({
+      code: text, label: text, doc: '', hint: () => null, message: () => ({ text, at }),
+    }) // prettier-ignore
+    const now = performance.now()
+    const end = extend('test', { arms: [says('first', now + 1), says('second', now + 2)] })
+    wait(SYNC)
+    expect(hints()).toBe('second')
+    end()
   })
   it('escapes names in a message', () => {
     extend('test', {
@@ -391,5 +401,69 @@ describe('keyboard', () => {
     expect(key('keydown', 'Digit1', { altKey: false }).defaultPrevented).toBe(false)
     expect(key('keydown', 'KeyV').defaultPrevented).toBe(false)
     expect(key('keydown', 'Digit1').defaultPrevented).toBe(true)
+  })
+
+  it('keeps those from the editor, and no others', () => {
+    const editor = document.body.appendChild(document.createElement('div'))
+    const seen: string[] = []
+    editor.addEventListener('keydown', (e) => seen.push(e.code))
+    for (const [code, altKey] of [
+      ['Digit1', true],
+      ['Digit1', false],
+      ['KeyV', true],
+    ] as const)
+      editor.dispatchEvent(new KeyboardEvent('keydown', { code, altKey, bubbles: true }))
+    expect(seen).toEqual(['Digit1', 'KeyV'])
+  })
+
+  it('shows what each key that you hold is for', () => {
+    const hint = (code: string) => {
+      key('keydown', code)
+      const text = dock().mode.querySelector('[data-r=hints]')!.textContent!.replace(/\s+/g, ' ').trim()
+      key('keyup', code)
+      releaseAlt()
+      return text
+    }
+    expect(['KeyQ', 'KeyW', 'KeyN', 'KeyX', 'KeyF', 'KeyK', 'KeyA', 'Slash'].map((code) => hint(code))).toEqual([
+      expect.stringMatching(/^RECALL 1-9 go/),
+      expect.stringMatching(/^MORPH 1-9 go/),
+      expect.stringMatching(/^NEXT 1-9 add/),
+      expect.stringMatching(/^TRACKS 10-18 1-9 mute/),
+      'FILL tap once hold go on',
+      expect.stringMatching(/^KNOB 1-9 select/),
+      expect.stringMatching(/^ALL - = or drag/),
+      'HELP',
+    ])
+  })
+
+  it('drops what a held key has not done yet when the window loses focus', () => {
+    evaluate(tracks('a'))
+    mixer.storeScene(1)
+    key('keydown', 'KeyN')
+    press('Digit1')
+    window.dispatchEvent(new Event('blur'))
+    key('keyup', 'KeyN')
+    expect(state().steps).toEqual([])
+  })
+
+  it('undoes the last change, whichever feature it is of', () => {
+    const undone: string[] = []
+    const change = (name: string) => ({ at: performance.now(), run: () => undone.push(name) })
+    evaluate(tracks('a'))
+    mixer.storeScene(2)
+    wait(1)
+    let latest = change('first')
+    const undo = extend('test', { undo: () => latest })
+    press('KeyZ')
+    expect([undone, Object.keys(state().scenes)]).toEqual([['first'], ['2']])
+    wait(1)
+    press('KeyZ') // the same one isn't undone again, nor are those before it
+    expect([undone, Object.keys(state().scenes)]).toEqual([['first'], ['2']])
+    latest = change('second')
+    wait(1)
+    mixer.clearScene(2)
+    press('KeyZ')
+    expect([undone, Object.keys(state().scenes)]).toEqual([['first'], ['2']])
+    undo()
   })
 })

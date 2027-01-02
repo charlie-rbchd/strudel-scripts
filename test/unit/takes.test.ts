@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { extensions } from '../../src/shared/extensions'
-import { evaluate, install, press, releaseAlt, tracks, useMixer, wait } from './helpers'
+import { evaluate, install, key, press, releaseAlt, tracks, useMixer, wait } from './helpers'
 import { breakStorage, choose, downloads, settled, stored, useStorage } from './storage'
 
 // what is recorded is silence, and there as soon as it is asked for
@@ -63,6 +63,11 @@ describe('takes', () => {
     expect(arm().hint!()!.keys).toContainEqual(['- =', '64 cycles'])
     liveInput.setTakeLen(NaN)
     expect(arm().hint!()!.keys).toContainEqual(['- =', '1 cycle'])
+    key('keydown', 'KeyT')
+    for (const code of ['Equal', 'Equal', 'Minus']) press(code)
+    expect(arm().hint!()!.keys).toContainEqual(['- =', '2 cycles'])
+    key('keyup', 'KeyT')
+    expect(JSON.parse(localStorage.getItem('live-input')!).takeLen).toBe(2)
   })
   it('are canceled by the same number, and make way for another one', async () => {
     isWaiting = true
@@ -79,6 +84,18 @@ describe('takes', () => {
     captures.forEach(({ stop }) => stop())
     await settled()
     expect(liveInput.takes()).toEqual([2])
+  })
+  it.each([
+    ['the input is turned off', () => liveInput.stop()],
+    ['the prebake is evaluated again', () => install()],
+  ])('are canceled when %s', async (_, end) => {
+    isWaiting = true
+    void liveInput.recordTake(1)
+    await settled()
+    end()
+    captures[0].stop()
+    await settled()
+    expect([registered(), stored('live-input')]).toEqual([[], []])
   })
   it('say so when they could not be recorded', async () => {
     Object.assign(navigator.mediaDevices, { getUserMedia: async () => Promise.reject(new Error('refused')) })
@@ -116,6 +133,10 @@ describe('clearing takes', () => {
     expect(await keys('Delete', 'Delete')).toEqual([])
     expect(said()).toBe('no take to clear')
   })
+  it('takes one from code, too', async () => {
+    await liveInput.clearTake(2)
+    expect(liveInput.takes()).toEqual([1, 3])
+  })
   it("doesn't when another key comes in between, or alt is let go", async () => {
     // prettier-ignore
     press('KeyT')
@@ -128,11 +149,17 @@ describe('clearing takes', () => {
     expect(arm().hint!()!.title).toBe('TAKE')
     expect(liveInput.takes()).toEqual([1, 2, 3])
   })
-  it('can be undone, once', async () => {
+  it.each([
+    ['the key', () => press('KeyZ')],
+    ['code', () => liveInput.undoTake()],
+  ])('can be undone with %s, once', async (_, undo) => {
+    wait(20)
     await liveInput.clearTakes()
-    await liveInput.undoTake()
+    await undo()
+    await settled()
     expect([liveInput.takes(), said()]).toEqual([[1, 2, 3], 'take 1 is back, take 2 is back, take 3 is back'])
-    await liveInput.undoTake()
+    await undo()
+    await settled()
     expect(liveInput.takes()).toEqual([1, 2, 3])
   })
 })
@@ -140,9 +167,11 @@ describe('clearing takes', () => {
 describe('the files of takes', () => {
   it('go where their name says, and others where there is room', async () => {
     choose(file('Take3.wav'), file('voice.mp3'), file('take12.wav'), file('hum.ogg'))
-    await liveInput.importTakes()
+    press('KeyT')
+    press('KeyI')
+    await settled()
     expect(liveInput.takes()).toEqual([1, 2, 3, 4])
-    liveInput.exportTakes()
+    press('KeyE')
     wait(1000)
     expect(downloads.sort()).toEqual(['take1.mp3', 'take2.wav', 'take3.wav', 'take4.ogg'])
   })

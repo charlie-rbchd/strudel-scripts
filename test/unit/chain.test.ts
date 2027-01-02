@@ -112,6 +112,15 @@ describe('a chain of scenes', () => {
     reach(11)
     expect([x(), [...state().live.muted]]).toEqual([300, []])
   })
+  it('has the knobs of a short scene before that is heard, as its notes are planned by then', () => {
+    mixer.playChain([
+      { scene: 2, cycles: 1 },
+      { scene: 3, cycles: 1 },
+    ]) // from 2
+    reach(2.75) // scene 3 is known by now
+    expect([x(), state().morph?.scene]).toEqual([200, 3])
+    expect([lpf(2.75), lpf(3)]).toEqual([200, 300])
+  })
   it('goes on after a revert during a glide', () => {
     chain(1, -3)
     reach(5)
@@ -222,6 +231,16 @@ describe('a chain of scenes', () => {
       reach(6.75)
       expect([state().scene, !!state().chain]).toEqual([2, true])
     })
+    it('cancels a revert, which is not for the next scene', () => {
+      chain(1, 2)
+      reach(3)
+      mixer.set('x', 700)
+      mixer.setLaunchQuant(8)
+      press('KeyR')
+      expect(state().staged?.at).toBe(8)
+      reach(8.5)
+      expect([state().scene, x(), state().staged]).toEqual([2, 200, null])
+    })
     it('ends when both land at once', () => {
       reach(3.5)
       chain(1, -2) // from 4 to 8
@@ -242,6 +261,10 @@ describe('a chain of scenes', () => {
       expect(state().staged).toBe(null)
       reach(8.5)
       expect([state().scene, !!state().chain]).toEqual([2, true])
+      toggle()
+      queue()
+      toggle()
+      expect(state().staged).toBe(null)
     })
   })
 
@@ -251,7 +274,7 @@ describe('a chain of scenes', () => {
     expect(state().scene).toBe(3)
     scheduler.started = false
     wait(SYNC * 2)
-    expect([state().scene, x()]).toEqual([2, 200])
+    expect([state().scene, x(), state().place.now?.scene]).toEqual([2, 200, 2])
     Object.assign(scheduler, { started: true, lastEnd: 0.125 })
     wait(SYNC)
     reach(3.9)
@@ -287,6 +310,19 @@ describe('a chain of scenes', () => {
     reach(4.5)
     expect(state().morph!.begin).toBeGreaterThanOrEqual(4)
     expect(state().morph!.end).toBe(8)
+  })
+  it('glides on from the scene that it has just got to', () => {
+    const scenes = [2, 3, 1].map((scene) => ({ scene, cycles: 2, glide: true }))
+    mixer.playChain(scenes) // from 2
+    while (state().morph?.scene !== 1) reach(scheduler.lastEnd + 0.125)
+    expect(state().morph!.from).toEqual({ x: 300 })
+  })
+  it('starts with its first scene when it takes the place of another one', () => {
+    chain(2, 3)
+    reach(3)
+    mixer.playChain([1, 3])
+    reach(4.5)
+    expect(state().scene).toBe(1)
   })
   it('has 8 scenes at most, and 8 cycles for each from code', () => {
     mixer.playChain([1, 2, 3, 1, 2, 3, 1, 2, 3])
@@ -391,9 +427,10 @@ describe('a chain of scenes', () => {
     expect(state().scene).toBe(3)
   })
   it('turns back from a glide to go to another scene', () => {
-    chain(1, -3, 2)
+    chain(1, -3, 2) // the glide is from 4 to 6
     reach(5.5)
     edit('BracketLeft', 'BracketLeft', 'Enter')
+    expect([x(), lpf(5.75)]).toEqual([250, 250]) // where the notes that are planned have it
     reach(6.5)
     expect([state().scene, x()]).toEqual([2, 200])
   })
@@ -513,6 +550,20 @@ describe('a chain of scenes', () => {
     expect(selected()).toBe(0)
     key('keyup', 'KeyN')
     expect([scenes(), state().place.to]).toEqual([[1, 2, 1], null])
+  })
+  it('shows where it is and where it goes while you hold the key, too', () => {
+    chain(1, 2, 3)
+    reach(4.5)
+    edit('BracketLeft', 'BracketLeft', 'Enter') // to scene 3 at 5, which is one cycle after what is heard
+    key('keydown', 'KeyN')
+    wait(20)
+    const steps = [...dock().chain.querySelectorAll('[data-step]')].map((el) => el.getAttribute('style')!)
+    expect(steps.map((style) => [style.includes(' 75%'), style.includes('dashed')])).toEqual([
+      [true, false],
+      [false, false],
+      [false, true],
+    ])
+    key('keyup', 'KeyN')
   })
   it('stays where it is when you select a scene and let go', () => {
     chain(1, 2, 3)
@@ -706,6 +757,14 @@ describe('a chain of scenes', () => {
     press('Enter')
     key('keyup', 'KeyN')
     expect([scenes(), state().place.to?.scene, !!state().chain]).toEqual([[1, 2], to, true])
+  })
+  it('undoes the only scene, which was selected', () => {
+    wait(20)
+    key('keydown', 'KeyN')
+    for (const code of ['Digit2', 'BracketLeft', 'KeyZ']) press(code)
+    expect(dock().mode.textContent).toMatch(/NEXT\s+1-9\s+add/)
+    key('keyup', 'KeyN')
+    expect(scenes()).toEqual([])
   })
   it('goes on as usual when you undo the scene that it was going to', () => {
     chain(1, 2)
