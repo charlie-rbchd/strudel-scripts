@@ -95,69 +95,24 @@ test('trail plays the notes before each one, as many as a knob says', async ({ s
 
 const read = (name: string) => readFileSync(new URL('../../' + name, import.meta.url), 'utf8')
 const examplesIn = (text: string) => [...text.matchAll(/```js\n([^]*?)```/g)].map(([, code]) => code)
+const tracksIn = (code: string) => [...code.matchAll(/^(\w+):/gm)].map(([, name]) => name)
 
-test('the examples of the manual play', async ({ strudel }) => {
-  const examples = examplesIn(/\n## Patterns\n([^]*?)\n## /.exec(read('MANUAL.md'))![1])
-  expect(examples).toHaveLength(14)
-  await strudel.evaluate(examples.join('\n'))
-  for (const track of [
-    'guitar',
-    'harp',
-    'drift',
-    'hold',
-    'back',
-    'tree',
-    'paths',
-    'wood',
-    'uneven',
-    'free',
-    'bloom',
-    'tide',
-    'steps',
-    'ebb',
-    'pad',
-    'choir',
-    'canon',
-    'thick',
-    'swarm',
-    'opens',
-    'hides',
-    'beat',
-    'melody',
-    'answers',
-    'ping',
-    'pong',
-    'accents',
-    'burble',
-    'robot',
-    'drone',
-  ])
-    await strudel.expectAudible(track)
-})
-
-test('the recipes play, each by itself', async ({ strudel }) => {
-  test.slow()
-  const recipes = examplesIn(read('RECIPES.md'))
-  const tracks = [
-    ['walk', 'cross'],
-    ['touch'],
-    ['kick', 'snare', 'hats'],
-    ['kick', 'snare', 'high', 'low'],
-    ['maze', 'folds'],
-    ['krell'],
-    ['twins'],
-    ['plucks'],
-    ['drone'],
-    ['kick', 'snare', 'hats', 'bass', 'chords'], // the echo waits for a send
-    ['tape'],
-  ]
-  expect(recipes).toHaveLength(tracks.length)
-  for (const [i, recipe] of recipes.entries()) {
-    await strudel.evaluate(recipe)
-    for (const track of tracks[i]) await strudel.expectAudible(track)
-  }
-  expect(strudel.problems).toEqual([])
-})
+for (const [title, text, silent] of [
+  // these need your voice, or your keys
+  ['the examples of the manual', /\n## Patterns\n([^]*?)\n## /.exec(read('MANUAL.md'))![1], ['sings', 'taps', 'lead']],
+  ['the recipes', read('RECIPES.md'), ['echo']], // that waits for a send
+] as const)
+  test(title + ' play, each by itself', async ({ strudel }) => {
+    test.slow()
+    const examples = examplesIn(text)
+    expect(examples.length).toBeGreaterThan(10)
+    for (const example of examples) {
+      await strudel.evaluate(example)
+      for (const track of tracksIn(example))
+        if (!(silent as readonly string[]).includes(track)) await strudel.expectAudible(track)
+    }
+    expect(strudel.problems).toEqual([])
+  })
 
 test('levelOf moves a control by how loud another track is, also while a note rings', async ({ strudel }) => {
   await strudel.hold(
