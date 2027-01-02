@@ -3,9 +3,13 @@ import { expect, test } from './strudel'
 
 const README = readFileSync(new URL('../../README.md', import.meta.url), 'utf8')
 const LINES = /```js\n(await import[^`]+)```/.exec(README)![1] // what the README tells people to paste
+// what Strudel has before that, which the code of others relies on
+const REMEMBER = `globalThis.before = [Pattern.prototype, globalThis].flatMap((on) =>
+  Object.entries(Object.getOwnPropertyDescriptors(on)).map(([name, { value }]) => ({ on, name, value })))
+`
 
 test.describe('the lines of the README', () => {
-  test.use({ prebake: LINES, settings: { keybindings: 'vim' } })
+  test.use({ prebake: REMEMBER + LINES, settings: { keybindings: 'vim' } })
 
   test('install every feature', async ({ strudel }) => {
     await expect(strudel.page.locator('.cm-fat-cursor')).toHaveCSS('background-color', 'rgba(250, 0, 0, 0.8)')
@@ -26,6 +30,24 @@ test.describe('the lines of the README', () => {
       '__themeOverridesCleanup',
       '__vimSystemClipboardCleanup',
     ])
+  })
+
+  // Strudel gets new functions all the time, and one of them could have a name of ours
+  test('replace nothing of Strudel but what we know of', async ({ strudel }) => {
+    await strudel.evaluate('a: s("sine")')
+    const replaced = await strudel.page.evaluate(() =>
+      (globalThis as any).before
+        .filter(({ on, name, value }: any) => typeof value === 'function' && on[name] !== value)
+        .map(({ name }: any) => name),
+    )
+    const known = [
+      'AudioWorkletNode', // knows more names of parameters, for live knobs
+      ...['modulate', 'bpshape', 'hpshape', 'lpshape', 'tremoloshape', 'tremshape', 'warpshape', 'wtshape'], // random LFOs
+      'glide', // does the same in Strudel, for another engine
+      'fill', // is the color of a shape in Strudel, for animate()
+      'diode', // is a distortion in Strudel
+    ]
+    expect(replaced.sort()).toEqual(known.sort())
   })
 })
 

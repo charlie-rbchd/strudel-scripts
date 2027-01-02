@@ -1498,7 +1498,6 @@ register(NAME, class extends AudioWorkletProcessor {
     installResonators(rt, glide);
     addToReference(rt, SYNTH_DOCS);
     preload(rt, "synths", [dco, complex, resonator]);
-    rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, "glide"));
   }
 
   // src/entries/synths.ts

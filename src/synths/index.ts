@@ -13,10 +13,9 @@ import { installResonators } from './resonators'
 export function installSynths(rt: FeatureContext) {
   if (!globalThis.registerSound || !globalThis.registerControl) return
   const glide = createGlide()
-  globalThis.registerControl('glide')
+  globalThis.registerControl('glide') // Strudel has it too, for another engine, so it stays when the synths go
   installOscillators(rt, glide)
   installResonators(rt, glide)
   addToReference(rt, SYNTH_DOCS)
   preload(rt, 'synths', [dco, complex, resonator])
-  rt.onCleanup(() => Reflect.deleteProperty(Pattern.prototype, 'glide'))
 }
