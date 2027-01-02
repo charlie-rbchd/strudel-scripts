@@ -4800,6 +4800,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         modulators: createModulators(output.context),
         buses: [],
         bused: -Infinity,
+        until: 0,
         isResting: false
       };
       const first = orbit.djfNode ?? orbit.summingNode;
@@ -4898,6 +4899,7 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       if (!insert && !hasAny && v.fxbus === void 0) return;
       if (!isReady(context)) return;
       insert ??= addInsert(orbit);
+      insert.until = Math.max(insert.until, end2);
       insert.isResting = false;
       RUNNING.forEach((effect, i) => {
         let slot = insert.slots[i];
@@ -5002,6 +5004,10 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
         });
       }
     };
+    const isInUse = (number2) => {
+      const tracksOn = extensions().find((x) => x.tracksOn)?.tracksOn;
+      return !tracksOn || coming.has(number2) || tracksOn(+number2).length > 0;
+    };
     rt.every(100, () => {
       const scheduler2 = scheduler();
       try {
@@ -5011,11 +5017,14 @@ Takes its settings in one string too, in this order: \`${[name, ...LISTS[name]].
       }
       prepare();
       if (!inserts.size) return;
-      const orbits = new Set(Object.values(nodesOf()));
+      const numbers = new Map(Object.entries(nodesOf()).map(([number2, orbit]) => [orbit, number2]));
       inserts.forEach((insert, orbit) => {
-        if (!orbits.has(orbit)) return remove(orbit, insert);
+        const number2 = numbers.get(orbit);
+        const now = orbit.output.context.currentTime;
+        if (number2 !== void 0 && isInUse(number2)) insert.until = Math.max(insert.until, now);
+        if (number2 === void 0 || now > insert.until + IDLE) return remove(orbit, insert);
         insert.slots.forEach((slot, i) => {
-          if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i);
+          if (slot && slot.since !== null && now > slot.since + IDLE) removeSlot(orbit, insert, i);
         });
         insert.cables.tidy();
         [insert, ...insert.slots].forEach((x) => x?.modulators.tidy());

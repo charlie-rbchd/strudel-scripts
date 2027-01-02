@@ -42,6 +42,7 @@ interface Insert {
   bused: number // when the latest note that has an fxbus starts
   djf?: Stage // from when Strudel makes it
   own?: Strudel.Orbit['getDjf']
+  until: number // when its latest note ends, or later while a track can still play on it
   isResting: boolean
   isMuted?: boolean
 }
@@ -98,6 +99,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
       modulators: createModulators(output.context),
       buses: [],
       bused: -Infinity,
+      until: 0,
       isResting: false,
     }
     const first = orbit.djfNode ?? orbit.summingNode
@@ -205,6 +207,7 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     if (!insert && !hasAny && v.fxbus === undefined) return
     if (!isReady(context)) return
     insert ??= addInsert(orbit)
+    insert.until = Math.max(insert.until, end)
     insert.isResting = false
     RUNNING.forEach((effect, i) => {
       let slot = insert.slots[i]
@@ -318,6 +321,11 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     }
   }
 
+  // Once a track is gone from the code, no note turns its effects off. The mixer knows when that is.
+  const isInUse = (number: string) => {
+    const tracksOn = extensions().find((x) => x.tracksOn)?.tracksOn
+    return !tracksOn || coming.has(number) || tracksOn(+number).length > 0
+  }
   rt.every(100, () => {
     const scheduler = strudel.scheduler()
     try {
@@ -327,11 +335,14 @@ export function installTrackEffects(rt: FeatureContext, isReady: (context: BaseA
     }
     prepare()
     if (!inserts.size) return
-    const orbits = new Set(Object.values(nodesOf()))
+    const numbers = new Map(Object.entries(nodesOf()).map(([number, orbit]) => [orbit, number]))
     inserts.forEach((insert, orbit) => {
-      if (!orbits.has(orbit)) return remove(orbit, insert)
+      const number = numbers.get(orbit)
+      const now = orbit.output.context.currentTime
+      if (number !== undefined && isInUse(number)) insert.until = Math.max(insert.until, now)
+      if (number === undefined || now > insert.until + IDLE) return remove(orbit, insert)
       insert.slots.forEach((slot, i) => {
-        if (slot && slot.since !== null && slot.context.currentTime > slot.since + IDLE) removeSlot(orbit, insert, i)
+        if (slot && slot.since !== null && now > slot.since + IDLE) removeSlot(orbit, insert, i)
       })
       insert.cables.tidy()
       ;[insert, ...insert.slots].forEach((x) => x?.modulators.tidy())
