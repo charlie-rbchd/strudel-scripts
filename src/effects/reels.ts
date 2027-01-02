@@ -96,22 +96,26 @@ export const reels = {
     downloadAll(files)
     return files.length
   },
-  // each file is a reel with its name
+  // each file is a reel with its name, unless it isn't a sound
   async importFiles() {
     const context = strudel.audioController()?.audioContext
     const files = context ? await choose('audio/*', true) : []
-    const added: string[] = []
+    const [added, left]: string[][] = [[], []]
     for (const file of files) {
       const data = await file.arrayBuffer()
       const markers = inOrder(cuesOf(data)) // before it is decoded, which takes the data away
-      const buffer = await context!.decodeAudioData(data)
+      const buffer = await context!.decodeAudioData(data).catch(() => null)
+      if (!buffer) {
+        left.push(file.name)
+        continue
+      }
       const samples = [0, 1].map((c) => buffer.getChannelData(Math.min(c, buffer.numberOfChannels - 1)).slice())
       const name = file.name.replace(/\.\w+$/, '')
       added.push(name)
       await saveReel(name, { samples, rate: buffer.sampleRate, markers })
       replace(name, samples)
     }
-    return added
+    return { added, left }
   },
 }
 

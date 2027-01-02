@@ -111,8 +111,9 @@ export function installLoops(rt: FeatureContext, nodeOn: (orbit: number) => Audi
     say((await reels.exportAll()) ? 'reels exported' : 'no reels to export')
   }
   const importReels = async () => {
-    const names = await reels.importFiles()
-    if (names.length) say('reels: ' + names.join(', '))
+    const { added, left } = await reels.importFiles()
+    const parts = Object.entries({ reels: added, 'not a sound': left }).filter(([, names]) => names.length)
+    if (parts.length) say(parts.map(([what, names]) => `${what}: ${names.join(', ')}`).join(', '))
   }
   const arm: ArmBinding = {
     code: 'KeyL',

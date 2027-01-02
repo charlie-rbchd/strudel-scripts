@@ -234,14 +234,16 @@ describe('reels as files', () => {
     expect([downloads, said()]).toEqual([['Pads.wav'], 'reels exported'])
 
     const buffer = { sampleRate: RATE, numberOfChannels: 1, getChannelData: () => new Float32Array(8).fill(0.1) }
-    g.getSuperdoughAudioController = () => ({ audioContext: { decodeAudioData: async () => buffer } })
+    const decodeAudioData = async ({ byteLength }: ArrayBuffer) => (byteLength ? buffer : Promise.reject())
+    g.getSuperdoughAudioController = () => ({ audioContext: { decodeAudioData } })
     const data = await wav([new Float32Array(16)], { channels: 2, rate: RATE, cues: [2] }).arrayBuffer()
     const file = Object.assign(new File([], 'Pads.wav'), { arrayBuffer: async () => data })
     name('Pads')
-    choose(file)
+    const other = Object.assign(new File([], 'notes.txt'), { arrayBuffer: async () => new ArrayBuffer(0) })
+    choose(other, file)
     await loops.importReels()
     Reflect.deleteProperty(g, 'getSuperdoughAudioController')
-    expect([said(), await loops.markers('Pads')]).toEqual(['reels: Pads', [0.25]])
+    expect([said(), await loops.markers('Pads')]).toEqual(['reels: Pads, not a sound: notes.txt', [0.25]])
     const reel = (await reels.load('Pads'))!
     expect(reel.samples.map(({ length }) => length)).toEqual([8, 8]) // mono is in both
     expect(node.port.sent.at(-1)).toMatchObject({ load: 'Pads', samples: reel.samples })
