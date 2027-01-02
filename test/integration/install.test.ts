@@ -45,7 +45,6 @@ test.describe('the lines of the README', () => {
       ...['modulate', 'bpshape', 'hpshape', 'lpshape', 'tremoloshape', 'tremshape', 'warpshape', 'wtshape'], // random LFOs
       'glide', // does the same in Strudel, for another engine
       'fill', // is the color of a shape in Strudel, for animate()
-      'diode', // is a distortion in Strudel
     ]
     expect(replaced.sort()).toEqual(known.sort())
   })

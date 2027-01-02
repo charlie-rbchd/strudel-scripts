@@ -395,7 +395,7 @@ It goes on a line of its own, anywhere in the code. They go in this order, whate
 | Saturation | `distort`, `distortvol`, `distorttype` |
 | Compressor | `compressor`, `compressorRatio`, `compressorKnee`, `compressorAttack`, `compressorRelease` |
 | Level after the compressor | `postgain` |
-| [Effects](#effects) | `glow`, `peaks`, `diode`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
+| [Effects](#effects) | `glow`, `peaks`, `brine`, `sway`, `looper`, `grains`, `haze`, `shimmer`, `wow` and `flutter`, `tapespeed`, `wear`, `dropout` and `hiss`, `stutter`, `tapestop`, with their settings |
 | DJ filter | `djf` |
 | Level at the end | [`level`](#level) |
 | Limiter | `limit`, only here |
@@ -426,7 +426,7 @@ master(x => x.wow(.3).hiss(.3))
 | | [`looper`](#looper) | A loop that everything new is added to |
 | **Another instrument** | [`glow`](#glow) | Bells, strings and chords that ring when the sound strikes them |
 | **Filters** | [`peaks`](#peaks) | Two peaks on each side, which you can pull apart, up to vowels |
-| | [`diode`](#diode) | A dirty filter that sings, and that a click makes ring as a kick |
+| | [`brine`](#brine) | A dirty filter that sings, and that a click makes ring as a kick |
 | | [`lpg`](#low-pass-gate) | A low-pass gate, which makes a woody pluck of each note |
 | **Movement** | [`sway`](#sway) | From a wide chorus to a vibrato |
 | **Tricks with the whole sound** | [`tapespeed`](#tape-speed) | Plays at another speed, or backwards |
@@ -454,7 +454,7 @@ master(x => x.wow(.3).hiss(.3))
 
 The order in the code makes no difference. On a track, Strudel's own effects on each note come first, then its `delay` and `room`, and then these:
 
-`glow` → `peaks` → `diode` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → [`fxbus`](#cables) → `level`
+`glow` → `peaks` → `brine` → `sway` → `looper` and `grains` → `haze` → `shimmer` → `wow` and `flutter` → `tapespeed` → `wear`, `dropout` and `hiss` → `stutter` → `tapestop` → `djf` → [`fxbus`](#cables) → `level`
 
 `fxorder` changes that. The first effect that it names stays where it is, and each of the others comes right after the one before it. The rest keep their order:
 
@@ -589,35 +589,35 @@ vowels: note("c2*5").s("sawtooth").peaks(1).peaksq(.7).peaksfreq("860 890 710 59
 - **[`levelOf`](#following-other-sounds) or a knob** moves it while a note rings, and a pattern when a note starts.
 - **It comes after [`glow`](#glow) and before the others,** so a loop records what it does.
 
-### Diode
+### Brine
 
-`diode` is a dirty filter that sings by itself, after the Winterbloom Neptune. It follows the circuit of that one, which its makers published. A short click makes it ring, which is a kick:
+`brine` is a dirty filter that sings by itself, after the Winterbloom Neptune. It follows the circuit of that one, which its makers published. A short click makes it ring, which is a kick:
 
 ```js
 kick: s("square*4").freq(1).decay(.01).sustain(0) // only a click
-  .diode(1).diodelp(3).diodesalt(knob('kick.salt', 0, 0, 1))
-  .diodefreq(knob('kick.pitch', 50, 25, 200, 'log'))
-  .env({ c: 'diodefreq', a: .001, d: knob('kick.drop', .05, .01, .3, 'log'), s: 0, depthabs: knob('kick.bend', 100, 0, 400) })
-  .diodeq(knob('kick.reso', .6, 0, 1))
-  .env({ c: 'diodeq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .35 })
-bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").diode(1) // and as a filter like any other
-  .diodefreq(knob('bass.freq', 500, 50, 8000, 'log')).diodeq(knob('bass.reso', .7, 0, 1)).diodesalt(knob('bass.salt', 0, 0, 1))
-  .diodelp(knob('bass.lows', 1, 0, 3)).diodehp(knob('bass.highs', 0, 0, 3))
+  .brine(1).brinelp(3).brinesalt(knob('kick.salt', 0, 0, 1))
+  .brinefreq(knob('kick.pitch', 50, 25, 200, 'log'))
+  .env({ c: 'brinefreq', a: .001, d: knob('kick.drop', .05, .01, .3, 'log'), s: 0, depthabs: knob('kick.bend', 100, 0, 400) })
+  .brineq(knob('kick.reso', .6, 0, 1))
+  .env({ c: 'brineq', a: .001, d: knob('kick.length', .3, .05, 1.5, 'log'), s: 0, depthabs: .35 })
+bass: note("c2 c2 eb2 c3 c2 g1 bb1 c2").s("sawtooth").brine(1) // and as a filter like any other
+  .brinefreq(knob('bass.freq', 500, 50, 8000, 'log')).brineq(knob('bass.reso', .7, 0, 1)).brinesalt(knob('bass.salt', 0, 0, 1))
+  .brinelp(knob('bass.lows', 1, 0, 3)).brinehp(knob('bass.highs', 0, 0, 3))
 ```
 
 | Control | Default | What it does |
 | --- | --- | --- |
-| `diode` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
-| `diodefreq` | 800 | Its frequency in Hz, and the pitch that it rings at |
-| `diodeq` | .5 | The resonance, from 0 to 1. It rings longer and longer up to .9, and sings by itself from there. A loud sound already makes it sing from about .86. |
-| `diodesalt` | 0 | Lets its sound shake its own frequency: from grit to chaos, up to 1 |
-| `diodelp` | 1 | How loud the sound goes in, up to 3, to lose what is above the frequency |
-| `diodehp` | 0 | The same, to lose what is below the frequency instead. With both, the sound keeps its lows and its highs. |
+| `brine` | | How much of it you hear, from 0 (only the sound) to 1 (only the filter) |
+| `brinefreq` | 800 | Its frequency in Hz, and the pitch that it rings at |
+| `brineq` | .5 | The resonance, from 0 to 1. It rings longer and longer up to .9, and sings by itself from there. A loud sound already makes it sing from about .86. |
+| `brinesalt` | 0 | Lets its sound shake its own frequency: from grit to chaos, up to 1 |
+| `brinelp` | 1 | How loud the sound goes in, up to 3, to lose what is above the frequency |
+| `brinehp` | 0 | The same, to lose what is below the frequency instead. With both, the sound keeps its lows and its highs. |
 
-- **The kick** sings for a moment with each click, as the `env` on `diodeq` lifts it above .9. So `kick.length` is how long it is, and with a `kick.reso` close to .9 it never ends. Without that `env`, it only rings, which is softer.
-- **Salt and resonance work together.** With a `diodeq` below .6, salt does little.
-- **A soft sound lets it ring more,** and a loud one covers it. That is what `diodelp` is for.
-- **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `diodeq` of .95. It gets to its pitch as it fades.
+- **The kick** sings for a moment with each click, as the `env` on `brineq` lifts it above .9. So `kick.length` is how long it is, and with a `kick.reso` close to .9 it never ends. Without that `env`, it only rings, which is softer.
+- **Salt and resonance work together.** With a `brineq` below .6, salt does little.
+- **A soft sound lets it ring more,** and a loud one covers it. That is what `brinelp` is for.
+- **It is flat when it sings,** by less than a semitone in the kick and about 1.5 with a `brineq` of .95. It gets to its pitch as it fades.
 - **It is on the whole track,** so it goes on ringing from one note to the next. When you mute or stop the track, it fades out.
 
 ### Sway

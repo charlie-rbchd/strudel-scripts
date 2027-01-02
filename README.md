@@ -115,7 +115,7 @@ For a track or the whole mix, but for `lpg` and `fxbus`, which are for tracks:
 - **`grains`** turns a sound into a cloud of small pieces.
 - **`glow`** lets drums play notes, as they strike bars, strings or chords.
 - **`peaks`** is a stereo filter with two peaks on each side. Pull them apart, up to vowels.
-- **`diode`** is a dirty filter that sings, for basses, and for a kick when a click strikes it.
+- **`brine`** is a dirty filter that sings, for basses, and for a kick when a click strikes it.
 - **`sway`** goes from a wide chorus to a vibrato.
 - **`lpg`** is a low-pass gate, which makes a woody pluck of any sound.
 - **`shimmer`** is a reverb that climbs an octave each time around, and **`stutter`** repeats a bit of the sound.
@@ -215,7 +215,7 @@ Parts of the grains and the shimmer come from [Beads](https://github.com/pichene
 
 Two others follow the circuits of open hardware by Winterbloom, without any of its files or code. The hardware is under the CERN-OHL-P v2 license:
 
-- `diode` follows [Neptune](https://github.com/wntrblm/Neptune), © 2024 Winterbloom LLC, Alethea Katherine Flowers and Carson Walls.
+- `brine` follows [Neptune](https://github.com/wntrblm/Neptune), © 2024 Winterbloom LLC, Alethea Katherine Flowers and Carson Walls.
 - The hard sync and the sub of `dco` follow [Castor & Pollux](https://github.com/wntrblm/Castor_and_Pollux), © 2020 Winterbloom / Alethea Katherine Flowers. So does [its recipe](RECIPES.md#twin-oscillators).
 
 Product names belong to their owners. This project isn't affiliated with or endorsed by any of them.

@@ -161,7 +161,7 @@ test('catches the attack of the beat it starts on, also in the first fill', asyn
 test('has every effect, and none of them stops in a silence', async ({ strudel }) => {
   const all =
     'x.gain(1).lpf(9000).hpf(100).bpf(2000).coarse(2).crush(12).distort("1:1:hard").compressor("-20:4").postgain(1)' +
-    '.djf(.5).glow(0).peaks(0).diode(0).sway(.2).looper(0).haze(0).shimmer(0).wow(.2).flutter(.2).tapespeed(1).wear(.2).dropout(.2).hiss(0).stutter(0).tapestop(0).level(1).limit(0)'
+    '.djf(.5).glow(0).peaks(0).brine(0).sway(.2).looper(0).haze(0).shimmer(0).wow(.2).flutter(.2).tapespeed(1).wear(.2).dropout(.2).hiss(0).stutter(0).tapestop(0).level(1).limit(0)'
   await strudel.evaluate(`a: note("c7").s("sine").clip(.1).slow(2)\nmaster(x => ${all})`)
   const { page } = strudel
   await listen(() => loudness(strudel, 100)).toBeGreaterThan(0.05)
@@ -197,7 +197,7 @@ test('limits the sum of the tracks, and a knob moves the ceiling', async ({ stru
 
 test('goes on after a sound that broke, as from a filter of Strudel that moves too fast', async ({ strudel }) => {
   await strudel.hold(
-    `setcps(1)\na: note("a4").s("sine").slow(64).haze(.2).diode(.2)\nmaster(x => x.lpf(5000).haze(.1))`,
+    `setcps(1)\na: note("a4").s("sine").slow(64).haze(.2).brine(.2)\nmaster(x => x.lpf(5000).haze(.1))`,
   )
   const before = await loudness(strudel)
   await strudel.page.evaluate(() => {

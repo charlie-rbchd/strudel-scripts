@@ -11897,19 +11897,19 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     delete node.perGrain;
   };
 
-  // src/effects/diode.ts
-  var DIODE_CONTROLS = {
-    diode: [0, 0, 1],
+  // src/effects/brine.ts
+  var BRINE_CONTROLS = {
+    brine: [0, 0, 1],
     // default, from, to
-    diodefreq: [800, 10, 18e3],
+    brinefreq: [800, 10, 18e3],
     // Hz
-    diodeq: [0.5, 0, 1],
-    diodesalt: [0, 0, 1],
-    diodelp: [1, 0, 3],
+    brineq: [0.5, 0, 1],
+    brinesalt: [0, 0, 1],
+    brinelp: [1, 0, 3],
     // what goes in
-    diodehp: [0, 0, 3]
+    brinehp: [0, 0, 3]
   };
-  function createDiode(rate) {
+  function createBrine(rate) {
     const VOLT = 0.0455;
     const INPUT = 0.0163 / 0.3 / VOLT;
     const GAIN = 1 + 68 / 3.9;
@@ -12043,23 +12043,23 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
     let isStereo = false;
     const NONE = [0];
     return function play2(input, output, p) {
-      const { diodefreqby: by = NONE, open: open2 = 1 } = p;
-      if (p.diode > 0) last = { ...p };
+      const { brinefreqby: by = NONE, open: open2 = 1 } = p;
+      if (p.brine > 0) last = { ...p };
       for (let i = 0; i < output[0].length; i++) {
         const left = input[0]?.[i] ?? 0;
         const right = (input[1] ?? input[0])?.[i] ?? 0;
         const isNew = amount === 0;
-        amount += (p.diode - amount) * FADE7;
-        if (p.diode === 0 && amount < 1e-5) amount = 0;
+        amount += (p.brine - amount) * FADE7;
+        if (p.brine === 0 && amount < 1e-5) amount = 0;
         let a = left;
         let b = right;
         if (last && amount > 0) {
           const speed = isNew ? 1 : SMOOTH3;
-          now.freq += (Math.log2(last.diodefreq) - now.freq) * speed;
-          now.q += ((open2 > 0.5 ? last.diodeq : Math.min(last.diodeq, QUIET)) - now.q) * speed;
-          now.salt += (last.diodesalt - now.salt) * speed;
-          now.lp += (last.diodelp - now.lp) * speed;
-          now.hp += (last.diodehp - now.hp) * speed;
+          now.freq += (Math.log2(last.brinefreq) - now.freq) * speed;
+          now.q += ((open2 > 0.5 ? last.brineq : Math.min(last.brineq, QUIET)) - now.q) * speed;
+          now.salt += (last.brinesalt - now.salt) * speed;
+          now.lp += (last.brinelp - now.lp) * speed;
+          now.hp += (last.brinehp - now.hp) * speed;
           if (!isStereo && left !== right) {
             isStereo = true;
             cores[1].become(cores[0].all);
@@ -12080,11 +12080,11 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       }
     };
   }
-  var diode = defineWorklet(
-    "diode",
-    { ...DIODE_CONTROLS, diodefreqby: BY_MOD, open: [1, 0, 1] },
-    { createDiode },
-    `createDiode(sampleRate)`
+  var brine = defineWorklet(
+    "brine",
+    { ...BRINE_CONTROLS, brinefreqby: BY_MOD, open: [1, 0, 1] },
+    { createBrine },
+    `createBrine(sampleRate)`
   );
 
   // src/effects/glow.ts
@@ -12972,11 +12972,11 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       prepare: peaks.prepare
     },
     {
-      on: "diode",
-      controls: controlsOf(DIODE_CONTROLS, { diodefreq: { by: "diodefreqby" } }),
-      endless: ["diodeq"],
-      make: (context) => diode.create(context, STEREO),
-      prepare: diode.prepare
+      on: "brine",
+      controls: controlsOf(BRINE_CONTROLS, { brinefreq: { by: "brinefreqby" } }),
+      endless: ["brineq"],
+      make: (context) => brine.create(context, STEREO),
+      prepare: brine.prepare
     },
     {
       on: "sway",
@@ -13095,7 +13095,7 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
   var LISTS = {
     glow: ["glownote", "glowmodel", "glowstructure", "glowbrightness", "glowdamping", "glowposition"],
     peaks: ["peaksfreq", "peaksspread", "peakswidth", "peaksq", "peakstype"],
-    diode: ["diodefreq", "diodeq", "diodesalt", "diodelp", "diodehp"],
+    brine: ["brinefreq", "brineq", "brinesalt", "brinelp", "brinehp"],
     sway: ["swayrate", "swaydepth", "swaywidth"],
     grains: [
       ...["graindensity", "grainjitter", "graindelay", "grainsize", "grainpitch", "grainshape", "grainfeedback"],
@@ -13181,35 +13181,35 @@ pad: note("<c3 ab2>").s("sawtooth").lpf(levelOf('drums', 200, 4000, 'log'))`
       args: { type: ['"bp", "lp", "hp" or "smile"', "bp", "string | Pattern"] },
       example: 'note("c2*4").s("sawtooth").peaks(1).peakstype("<bp lp hp smile>")'
     },
-    diode: {
+    brine: {
       text: "A dirty filter made of diodes, which sings by itself and can fall apart. A short click makes it ring, as a kick.",
       args: { amount: ["from 0 (only the sound) to 1 (only the filter)"] },
-      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq(.82)'
+      example: 's("square*4").freq(1).decay(.01).sustain(0).brine(1).brinefreq(50).brineq(.82)'
     },
-    diodefreq: {
-      text: "The frequency of `diode`, which is also the pitch that it rings at.",
+    brinefreq: {
+      text: "The frequency of `brine`, which is also the pitch that it rings at.",
       args: { frequency: ["in Hz, from 10 to 18000", 800] },
-      example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.7).diodefreq(sine.rangex(100, 3000).slow(4))'
+      example: 'note("c2*4").s("sawtooth").brine(1).brineq(.7).brinefreq(sine.rangex(100, 3000).slow(4))'
     },
-    diodeq: {
-      text: "The resonance of `diode`. It rings longer and longer up to 0.9, and from there it sings by itself.",
+    brineq: {
+      text: "The resonance of `brine`. It rings longer and longer up to 0.9, and from there it sings by itself.",
       args: { amount: ["from 0 to 1", 0.5] },
-      example: 's("square*4").freq(1).decay(.01).sustain(0).diode(1).diodefreq(50).diodeq("<.6 .72 .82 .85>")'
+      example: 's("square*4").freq(1).decay(.01).sustain(0).brine(1).brinefreq(50).brineq("<.6 .72 .82 .85>")'
     },
-    diodesalt: {
-      text: "Lets the sound of `diode` shake its own frequency: from grit to chaos, and more so with a high `diodeq`.",
+    brinesalt: {
+      text: "Lets the sound of `brine` shake its own frequency: from grit to chaos, and more so with a high `brineq`.",
       args: { amount: ["from 0 to 1", 0] },
-      example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.8).diodesalt("<0 .1 .3 1>")'
+      example: 'note("c2*4").s("sawtooth").brine(1).brineq(.8).brinesalt("<0 .1 .3 1>")'
     },
-    diodelp: {
-      text: "How loud the sound goes into `diode`, which takes away what is above its frequency. Softer is cleaner, and lets it ring more.",
+    brinelp: {
+      text: "How loud the sound goes into `brine`, which takes away what is above its frequency. Softer is cleaner, and lets it ring more.",
       args: { level: ["from 0 to 3", 1] },
-      example: 'note("c2*4").s("sawtooth").diode(1).diodeq(.8).diodelp("<.3 1 3>")'
+      example: 'note("c2*4").s("sawtooth").brine(1).brineq(.8).brinelp("<.3 1 3>")'
     },
-    diodehp: {
+    brinehp: {
       text: "The same for a second way in, which takes away what is below its frequency instead.",
       args: { level: ["from 0 to 3", 0] },
-      example: 's("white*8").decay(.1).sustain(0).diode(1).diodelp(0).diodehp(1).diodefreq("<500 2000>")'
+      example: 's("white*8").decay(.1).sustain(0).brine(1).brinelp(0).brinehp(1).brinefreq("<500 2000>")'
     },
     sway: {
       text: "From a chorus to a vibrato: a copy of the sound whose pitch goes up and down.",

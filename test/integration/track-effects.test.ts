@@ -658,9 +658,9 @@ test('peaks filters a track and the mix, and a knob moves its peaks at once', as
   await strudel.expectAudible('a')
 })
 
-test('a click makes the diode filter ring as a kick, which a knob makes longer', async ({ strudel }) => {
+test('a click makes brine ring as a kick, which a knob makes longer', async ({ strudel }) => {
   await strudel.evaluate(`a: s("square*2").freq(1).decay(.01).sustain(0)
-    .diode(1).diodelp(3).diodefreq(50).diodeq(knob('a.length', .5, 0, 1))`)
+    .brine(1).brinelp(3).brinefreq(50).brineq(knob('a.length', .5, 0, 1))`)
   // how much of the time it is heard
   const share = async () => {
     const orbit = await strudel.orbitOf('a')

@@ -22,7 +22,7 @@ A dirty filter that sings, and a mode line that takes clicks.
 
 **Effects**
 
-- **Diode:** `diode` is a dirty filter that sings at the top of its resonance, for basses, and for a kick when a short click strikes it. It works on a track and in `master`. See [Diode](MANUAL.md#diode).
+- **Diode:** `diode` is a dirty filter that sings at the top of its resonance, for basses, and for a kick when a short click strikes it. It works on a track and in `master`. See [Brine](MANUAL.md#brine), which is its name now.
 
 **Playing the mixer**
 

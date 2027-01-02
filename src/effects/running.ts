@@ -7,7 +7,7 @@ import { haze, HAZE_CONTROLS } from './haze'
 import { setByHand, watchLayers } from './loops'
 import { feedGrains, stopFeeding } from './per-grain'
 import { endReel, setReel } from './reels'
-import { diode, DIODE_CONTROLS } from './diode'
+import { brine, BRINE_CONTROLS } from './brine'
 import { glow, GLOW_CONTROLS, resonatorOf } from './glow'
 import { level } from './level'
 import { shimmer, SHIMMER_CONTROLS } from './shimmer'
@@ -94,11 +94,11 @@ export const RUNNING: RunningEffect[] = [
     prepare: peaks.prepare,
   },
   {
-    on: 'diode',
-    controls: controlsOf(DIODE_CONTROLS, { diodefreq: { by: 'diodefreqby' } }),
-    endless: ['diodeq'],
-    make: (context) => diode.create(context, STEREO),
-    prepare: diode.prepare,
+    on: 'brine',
+    controls: controlsOf(BRINE_CONTROLS, { brinefreq: { by: 'brinefreqby' } }),
+    endless: ['brineq'],
+    make: (context) => brine.create(context, STEREO),
+    prepare: brine.prepare,
   },
   {
     on: 'sway',
@@ -216,7 +216,7 @@ export const RUNNING_CONTROLS = [
 export const LISTS: Record<string, string[] | undefined> = {
   glow: ['glownote', 'glowmodel', 'glowstructure', 'glowbrightness', 'glowdamping', 'glowposition'],
   peaks: ['peaksfreq', 'peaksspread', 'peakswidth', 'peaksq', 'peakstype'],
-  diode: ['diodefreq', 'diodeq', 'diodesalt', 'diodelp', 'diodehp'],
+  brine: ['brinefreq', 'brineq', 'brinesalt', 'brinelp', 'brinehp'],
   sway: ['swayrate', 'swaydepth', 'swaywidth'],
   grains: [
     ...['graindensity', 'grainjitter', 'graindelay', 'grainsize', 'grainpitch', 'grainshape', 'grainfeedback'],

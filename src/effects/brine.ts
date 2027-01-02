@@ -10,20 +10,20 @@ import { BY_MOD, defineWorklet, type Mod } from '../shared/worklet'
 // capacitor. Diodes let more through the further they are pushed, so the filter bends with the level.
 //
 // It runs in an audio worklet (see worklet.ts), so it can't use anything from outside the function.
-export const DIODE_CONTROLS = {
-  diode: [0, 0, 1], // default, from, to
-  diodefreq: [800, 10, 18000], // Hz
-  diodeq: [0.5, 0, 1],
-  diodesalt: [0, 0, 1],
-  diodelp: [1, 0, 3], // what goes in
-  diodehp: [0, 0, 3],
+export const BRINE_CONTROLS = {
+  brine: [0, 0, 1], // default, from, to
+  brinefreq: [800, 10, 18000], // Hz
+  brineq: [0.5, 0, 1],
+  brinesalt: [0, 0, 1],
+  brinelp: [1, 0, 3], // what goes in
+  brinehp: [0, 0, 3],
 } as const
-export type DiodeParams = Record<keyof typeof DIODE_CONTROLS, number> & {
-  diodefreqby?: Mod // that is added for each sample, in Hz
+export type BrineParams = Record<keyof typeof BRINE_CONTROLS, number> & {
+  brinefreqby?: Mod // that is added for each sample, in Hz
   open?: number // 0 while the track is muted
 }
 
-export function createDiode(rate: number) {
+export function createBrine(rate: number) {
   const VOLT = 0.0455 // what makes a diode let e times as much through. All in the filter is in this unit.
   const INPUT = 0.0163 / 0.3 / VOLT // at the mark of its volume knobs, if 5 V is as loud as an oscillator of Strudel, 0.3
   const GAIN = 1 + 68 / 3.9 // of the output
@@ -164,29 +164,29 @@ export function createDiode(rate: number) {
   }
   const cores = [createCore(), createCore()]
   const now = { freq: 0, q: 0, salt: 0, lp: 0, hp: 0 } // the frequency in octaves
-  let last: DiodeParams | undefined // what rings out keeps its settings, such as after a fill
+  let last: BrineParams | undefined // what rings out keeps its settings, such as after a fill
   let amount = 0
   let isStereo = false // until then, one filter does for both sides
   const NONE = [0]
 
-  return function play(input: Float32Array[], output: Float32Array[], p: DiodeParams) {
-    const { diodefreqby: by = NONE, open = 1 } = p
-    if (p.diode > 0) last = { ...p }
+  return function play(input: Float32Array[], output: Float32Array[], p: BrineParams) {
+    const { brinefreqby: by = NONE, open = 1 } = p
+    if (p.brine > 0) last = { ...p }
     for (let i = 0; i < output[0].length; i++) {
       const left = input[0]?.[i] ?? 0
       const right = (input[1] ?? input[0])?.[i] ?? 0
       const isNew = amount === 0
-      amount += (p.diode - amount) * FADE
-      if (p.diode === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
+      amount += (p.brine - amount) * FADE
+      if (p.brine === 0 && amount < 1e-5) amount = 0 // then the sound passes as it is
       let a = left
       let b = right
       if (last && amount > 0) {
         const speed = isNew ? 1 : SMOOTH
-        now.freq += (Math.log2(last.diodefreq) - now.freq) * speed
-        now.q += ((open > 0.5 ? last.diodeq : Math.min(last.diodeq, QUIET)) - now.q) * speed
-        now.salt += (last.diodesalt - now.salt) * speed
-        now.lp += (last.diodelp - now.lp) * speed
-        now.hp += (last.diodehp - now.hp) * speed
+        now.freq += (Math.log2(last.brinefreq) - now.freq) * speed
+        now.q += ((open > 0.5 ? last.brineq : Math.min(last.brineq, QUIET)) - now.q) * speed
+        now.salt += (last.brinesalt - now.salt) * speed
+        now.lp += (last.brinelp - now.lp) * speed
+        now.hp += (last.brinehp - now.hp) * speed
         if (!isStereo && left !== right) {
           isStereo = true
           cores[1].become(cores[0].all)
@@ -208,9 +208,9 @@ export function createDiode(rate: number) {
   }
 }
 
-export const diode = defineWorklet(
-  'diode',
-  { ...DIODE_CONTROLS, diodefreqby: BY_MOD, open: [1, 0, 1] },
-  { createDiode },
-  `createDiode(sampleRate)`,
+export const brine = defineWorklet(
+  'brine',
+  { ...BRINE_CONTROLS, brinefreqby: BY_MOD, open: [1, 0, 1] },
+  { createBrine },
+  `createBrine(sampleRate)`,
 )

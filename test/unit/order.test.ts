@@ -21,7 +21,7 @@ describe('fxorder', () => {
   it('has the djf at the end, only before what goes to a bus and the level, and moves it as the others', () => {
     expect(usual.slice(-3)).toEqual(['djf', 'fxbus', 'level'])
     expect(names('djf:haze').slice(-4)).toEqual(['djf', 'haze', 'fxbus', 'level'])
-    expect(names('peaks:djf').slice(0, 4)).toEqual(['glow', 'peaks', 'djf', 'diode'])
+    expect(names('peaks:djf').slice(0, 4)).toEqual(['glow', 'peaks', 'djf', 'brine'])
   })
 
   it('moves an effect up too, and leaves it all as it is with one name', () => {
